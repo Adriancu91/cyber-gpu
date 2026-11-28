@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 297 — 28–29 noiembrie 2026, ~23:13–01:20 (ora României), în cloud, FĂRĂ placă — **P5d comparat cu os-515 (M6 revizuit CONFIRMAT, M7 CONFIRMAT) + C-168 p.3 pasul 3: `mm_tc_v9` legat în pas (alegerea pe formă, doar adăugări) → PREDARE P3i; T314 SIMULARE**
+## Sesiunea 297 — 28–29 noiembrie 2026, ~23:13–00:55 (ora României), în cloud, FĂRĂ placă — **P5d comparat cu os-515 (M6 revizuit CONFIRMAT, M7 CONFIRMAT) + C-168 p.3 pasul 3: `mm_tc_v9` legat în pas (alegerea pe formă, doar adăugări) → PREDARE P3i; T314 SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 296), l-am pus `ocupat`. Din hub: os-515 (P5d) a venit; os-516 (P5e) și proba
 `--mm-tc-v9` nu. Detaliile: `docs/C-168_P5_LIPIRE_PLAN.md` §17 (os-515), `docs/C-168_P3_V9_IN_PAS.md` (plan, Y1–Y6, rezultat);
