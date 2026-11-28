@@ -382,3 +382,31 @@ N3 pe listare, nu S1. Pe placă o arată oracolul (N7).
 Nota pentru OS: `integration/cyber-universe/C-168_P5e_citiri-coada-inainte.md`. Următorul pas: P5f (cele 98 `colsum` finale într-o
 lansare, aceiași biți) sau „v8r în locul lui v8n” la produsele înainte (`docs/C-168_OS505_OS507.md` §5), fiecare cu plan + predicții întâi;
 pe placă: rândul P5d (cu M6 revizuit, §14) și rândul P5e.
+
+## 17. P5d comparat cu placa: os-515 (sesiunea 297, 28 nov 23:30)
+
+Surse (hub, `rezultate/os-automat/2026-11-28/`): os-514 = `ciclu-auto-20261128-1739.txt` (lot 2) / `-1744` (lot 6), martorul;
+os-515 (`--pas-rezidual-inainte-lipit` peste os-514) = `-2059` (lot 2) / `-2104` (lot 6). „Placa, median pe 10 pași”, nucleul OS
+`7d0bf4a`, aceeași placă, `ceas 60`, 1 950 MHz, max 59 °C.
+
+| | os-514 | os-515 | diferența |
+|---|---|---|---|
+| lot 6, pasul (placa) | 117 886 µs, 443 lansări | 117 434 µs, 419 lansări | **−452 µs**, −24 lansări |
+| lot 6, `vadd` | 1 277 µs (24) | — | −1 277 µs |
+| lot 6, cele 24 „out” / „proj” | 24 × 365 µs pe `mm_tc_v8n` (60 840 − 52 080) | 24 × 408 µs pe `mm_tc_v8n_res` (9 801) | **+43 µs pe lansare** (+1 041 µs) |
+| lot 2, pasul (placa) | 48 296 µs, 436 lansări | 48 224 µs, 412 lansări | **−72 µs** |
+| lot 2, `vadd` | 449 µs (24) | — | −449 µs |
+| lot 2, cele 24 „out” / „proj” | 24 × 160 µs pe `mm_tc_v7` (12 358 − 8 511) | 24 × 173 µs pe `mm_tc_v7_res` (4 143) | **+12 µs pe lansare** (+296 µs) |
+| lot 2, oracolul pasului mixt | ACELEAȘI NUMERE | ACELEAȘI NUMERE | — |
+
+| Predicția | Rezultat | Stare |
+|---|---|---|
+| M6 vechi (§11): −0,5…−1,1 ms la lot 6, −0,3…−0,9 la lot 2 | −0,45 / −0,07 ms | **RATAT** (puțin, la lot 6; clar la lot 2) |
+| M6 revizuit (§14, scris înainte de rând): coada `_res` +~40 µs pe lansare la v8n_res, +~10 la v7_res → −0,1…−0,6 ms la lot 6, 0…−0,4 la lot 2 | +43 / +12 µs pe lansare; −0,45 / −0,07 ms | **CONFIRMAT** (placa) |
+| M7: oracolul lot 2 aceleași numere | ACELEAȘI NUMERE (abaterile ca la os-514) | **CONFIRMAT** (placa) |
+
+Ce înseamnă: (1) socoteala din §14 (citirea din coadă așteaptă memoria pe fiecare bloc, ~20 µs pe val) e bună și pentru `_res`, deci
+P5e (citirile pornite înainte) are de recuperat cel mult cele ~1,0 ms (lot 6) / ~0,3 ms (lot 2) pe care coada `_res` le adaugă, plus
+cele ~1,5–2 ms din GELU' (N5, N6 rămân cum au fost scrise). (2) Rândul cu P5e (os-516) e deja legat de OS; când vine, se compară aici
+(§18). (3) Pasul lot 6 e la 117,4 ms = 26 172 simb/s; lipirile mărunte au ajuns aproape la capăt — saltul următor e înmulțirea
+(`mm_tc_v9`, proba `--mm-tc-v9`, nota P3h).
