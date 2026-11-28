@@ -1,0 +1,286 @@
+// C-168 point 3, step after os-513 (session 296): the training matmul on the tensor cores, version 9 — FEWER INTEGER
+// INSTRUCTIONS PER hmma. Proposal + predictions X1-X6 written before this file: docs/C-168_P3_V9_PROPUNERE.md (session 295:
+// on v8n / v8r every K slice of 16 hmma carries ~230-240 integer instructions and movs, and "tensor time + integer time,
+// not overlapped" gives the board's speeds within -6..+1 %). One source, six programs:
+//   mm_tc_v9_{nn,nt,tn}  (default): 128x128 block of C, 256 threads = 8 warps (2 x 4)
+//   mm_tc_v9n_{nn,nt,tn} (-DV9N):   128x64  block of C, 128 threads = 4 warps (2 x 2)
+//   _nt = -DOPB_T (B stored n x k, mm_tc's TB), _tn = -DOPA_T (A stored k x m, mm_tc's TA), _nn = neither.
+// Each warp computes a 64x32 piece (4 x 4 accumulators of 16x8). Read order inside a slice: v9n = v8r's (the 8 B
+// fragments, then one A row at a time); v9 = one A row at a time with its B fragments re-read (128 registers).
+// The orders, the transposed store (4 rows per unit) and the branch-free last slice were chosen on the NAK 26.3.1
+// listings (session 296, docs/C-168_P3_V9_LISTARE.md): other orders made NAK copy every accumulator around each hmma.
+// The four changes against mm_tc_v8r, all of INSTRUCTIONS, none of arithmetic:
+//   1. The transposes are fixed at compile time (OPA_T / OPB_T): no select on the flags, no branch in the loads / stores.
+//      The flags word is still read for BIAS only; its TA / TB bits must match the program (the picker checks, fits9).
+//   2. Aligned products only, no bound check anywhere (fits9 in nvidia_ga104::mm_tc_v9: m % 128, n % BN, k % 32, the
+//      stored rows multiples of 4, addresses multiples of 16). Every other product stays on mm_tc_v8* / v7 / mm_tc.
+//   3. K slice = 32 (two hmma along K per accumulator per barrier): the barrier, the loop count and the address step are
+//      paid once per 32 hmma instead of 16. Shared row = 32 halves + 8 of padding = 80 bytes: the 8 rows of one ldsm
+//      matrix start at 0, 80, 160, ... = 16-byte groups 0, 5, 2, 7, 4, 1, 6, 3 of the 128-byte line (no conflict).
+//   4. Each load unit's global vec4 index is computed once and moved by a fixed step per slice (direct +8, transposed
+//      +8 * ld); its shared offset is computed once (only the stage base changes).
+// The same bits as mm_tc: products of the same f16 values, each accumulator gets its K pieces of 16 in order from 0 (the
+// slice of 32 = the two pieces of 16 one after the other), one f32 add of the bias at the end. No value is ever outside
+// the matrix (fits9), so the "0 outside" of mm_tc never occurs. Same 48 bytes of push constants. Nothing here has run on
+// a board.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_shader_subgroup_basic : require
+
+#ifdef V9N
+#define BN 64u
+#define THREADS 128u
+#define WCOLS 2u        // warps along the columns of the block
+#define NUA 4u          // load units of A per thread and slice (a unit = 2 vec4 = 8 floats)
+#define NUB 2u          // load units of B per thread and slice
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+#else
+#define BN 128u
+#define THREADS 256u
+#define WCOLS 4u
+#define NUA 2u
+#define NUB 2u
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+#endif
+#define BM 128u
+#define BK 32u
+#define BIAS 4u
+#define LS 40u          // shared row: 32 halves + 8 of padding = 80 bytes
+// coopMatLoad stride in f16vec2 units (LS / 2), written as a literal so the stride lint (program_lint) can check it:
+#define SS 20u
+#define AST ((BM * LS) / 2u)   // f16vec2 per A stage: 2560 (10 240 B)
+#define BST ((BN * LS) / 2u)   // f16vec2 per B stage: 2560 / 1280
+#define STAGE (AST + BST)      // f16vec2 per stage
+
+// A: direct (vec4 along K) unless OPA_T; B: direct only with OPB_T, else transposed (vec4 along the columns).
+#ifdef OPA_T
+#define TRA true
+#else
+#define TRA false
+#endif
+#ifdef OPB_T
+#define TRB false
+#else
+#define TRB true
+#endif
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+
+// The same 48 bytes as mm_tc.
+layout(push_constant) uniform Args {
+    In4 a;
+    In4 b;
+    Out c;
+    In bias;
+    uint m;
+    uint n;
+    uint k;
+    uint flags;
+} args;
+
+// Two stages, each: op(A) [r][p] (128 rows of LS halves) then op(B) [c][p] (BN rows of LS halves). After the K loop the
+// first 8 KiB (v9) / 4 KiB (v9n) hold one 16x16 f32 scratch per warp (256 words each).
+shared f16vec2 sh_[2u * STAGE];
+
+// One operand of a slice, seen as X rows of 32 values along p (X = 128 for A, BN for B). A thread has NU slots of 2 vec4:
+//   direct     (vec4 along p): slot s = unit u = tid + s * THREADS: x = u / 4, p0 = 8 * (u % 4);
+//              vec4 0 = (x, p0..p0+3), vec4 1 = (x, p0+4..p0+7) -> one row of shared memory, 16 bytes.
+//   transposed (vec4 along x): slots (2q, 2q+1) = unit uu = tid + q * THREADS: x0 = 4 * (uu % (X / 4)),
+//              p = 4 * (uu / (X / 4)); the 4 vec4 = rows p, p+1 (slot 2q) and p+2, p+3 (slot 2q+1) at x0..x0+3
+//              -> 4 rows of shared memory, 8 bytes each. (Pairs of rows, 2 vec4 per unit, made NAK 26.3.1 copy every
+//              accumulator in and out around each hmma: 330 movs per slice in _tn; with 4 rows: 10. Session 296.)
+// unit_g0 = the vec4 index of the slot's vec4 0 at slice 0 (ld in floats, a multiple of 4); vec4 1 is at +1 (direct) /
+// +ld/4 (transposed). unit_so = the f16vec2 offset of the slot (direct) / of the pair (transposed, even s) inside its
+// operand area, constant across slices.
+uint unit_g0(uint ld, uint xs, uint tid, uint s, uint xq, bool tr) {
+    if (tr) {
+        uint uu = tid + (s / 2u) * THREADS;
+        return ((4u * (uu / xq) + 2u * (s % 2u)) * ld + xs + 4u * (uu % xq)) / 4u;
+    }
+    uint u = tid + s * THREADS;
+    return ((xs + u / 4u) * ld + 8u * (u % 4u)) / 4u;
+}
+
+uint unit_so(uint tid, uint s, uint xq, bool tr) {
+    if (tr) {
+        uint uu = tid + (s / 2u) * THREADS;
+        return ((4u * (uu % xq)) * LS + 4u * (uu / xq)) / 2u;
+    }
+    uint u = tid + s * THREADS;
+    return ((u / 4u) * LS + 8u * (u % 4u)) / 2u;
+}
+
+// Direct slot: 8 values of one row, converted to f16 and written as 4 neighbouring f16vec2 (16 bytes, 16-aligned).
+void store_unit(uint o, vec4 v0, vec4 v1) {
+    f16vec4 h0 = f16vec4(v0);
+    f16vec4 h1 = f16vec4(v1);
+    sh_[o] = h0.xy;
+    sh_[o + 1u] = h0.zw;
+    sh_[o + 2u] = h1.xy;
+    sh_[o + 3u] = h1.zw;
+}
+// Transposed operand, a pair of slots (s, s+1) = 4 vec4 = rows p..p+3 of the stored matrix at columns x0..x0+3: row x0+i
+// of the shared area gets the 4 halves (p..p+3) — two neighbouring f16vec2 (8 bytes, 8-aligned). The same f16 values.
+void store_quad(uint o, vec4 v0, vec4 v1, vec4 v2, vec4 v3) {
+    for (uint i = 0u; i < 4u; i++) {
+        sh_[o + i * (LS / 2u)] = f16vec2(vec2(v0[i], v1[i]));
+        sh_[o + i * (LS / 2u) + 1u] = f16vec2(vec2(v2[i], v3[i]));
+    }
+}
+#define STORE_OP(TR, NU, base, o, r0, r1) \
+    for (uint s = 0u; s < NU; s++) { \
+        if (TR) { if (s % 2u == 0u) { store_quad(base + o[s], r0[s], r1[s], r0[s + 1u], r1[s + 1u]); } } \
+        else { store_unit(base + o[s], r0[s], r1[s]); } \
+    }
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint w = tid / 32u;
+    uint wr = (w / WCOLS) * 64u;
+    uint wc = (w % WCOLS) * 32u;
+    uint row0 = gl_WorkGroupID.y * BM;
+    uint col0 = gl_WorkGroupID.x * BN;
+#ifdef OPA_T
+    uint lda = args.m;
+#else
+    uint lda = args.k;
+#endif
+#ifdef OPB_T
+    uint ldb = args.k;
+#else
+    uint ldb = args.n;
+#endif
+    // vec4 steps: to the second vec4 of a unit, and from one slice to the next.
+    uint da1 = TRA ? lda / 4u : 1u;
+    uint db1 = TRB ? ldb / 4u : 1u;
+    uint dak = TRA ? 8u * lda : 8u;
+    uint dbk = TRB ? 8u * ldb : 8u;
+
+    coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = 0u; j < 4u; j++) {
+            acc[i][j] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+        }
+    }
+
+    uint ga[NUA];
+    uint oa[NUA];
+    vec4 ra0[NUA];
+    vec4 ra1[NUA];
+    uint gb[NUB];
+    uint ob[NUB];
+    vec4 rb0[NUB];
+    vec4 rb1[NUB];
+    for (uint s = 0u; s < NUA; s++) {
+        ga[s] = unit_g0(lda, row0, tid, s, BM / 4u, TRA);
+        oa[s] = unit_so(tid, s, BM / 4u, TRA);
+        ra0[s] = args.a.v[ga[s]];
+        ra1[s] = args.a.v[ga[s] + da1];
+    }
+    for (uint s = 0u; s < NUB; s++) {
+        gb[s] = unit_g0(ldb, col0, tid, s, BN / 4u, TRB);
+        ob[s] = AST + unit_so(tid, s, BN / 4u, TRB);
+        rb0[s] = args.b.v[gb[s]];
+        rb1[s] = args.b.v[gb[s] + db1];
+    }
+    STORE_OP(TRA, NUA, 0u, oa, ra0, ra1)
+    STORE_OP(TRB, NUB, 0u, ob, rb0, rb1)
+    barrier();
+
+    uint nk = args.k / BK;
+    // Shared offsets of this warp's fragments inside a stage (constant across slices); sa = the current stage.
+    uint fbo = AST + ((wc * LS) / 2u);
+    uint fao = (wr * LS) / 2u;
+    uint sa = 0u;
+    for (uint it = 0u; it < nk; it++) {
+        // The next slice's loads go out now and land while the tensor cores work on this one. No branch: after the
+        // last slice the step is 0, the loads re-read the current slice (valid addresses) and what they write into the
+        // other stage is never read. The step is uniform (the same for the whole block).
+        bool more = it + 1u < nk;
+        uint sta = more ? dak : 0u;
+        uint stb = more ? dbk : 0u;
+        for (uint s = 0u; s < NUA; s++) {
+            ga[s] += sta;
+            ra0[s] = args.a.v[ga[s]];
+            ra1[s] = args.a.v[ga[s] + da1];
+        }
+        for (uint s = 0u; s < NUB; s++) {
+            gb[s] += stb;
+            rb0[s] = args.b.v[gb[s]];
+            rb1[s] = args.b.v[gb[s] + db1];
+        }
+#ifndef V9N
+        // v9: one A row of the warp at a time (its two pieces), the B pieces re-read for every row: 4x the B ldsm, but
+        // 128 registers on _nt / _tn (2 blocks per SM) instead of 144-152 with all 8 B fragments held.
+        for (uint i = 0u; i < 4u; i++) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa0;
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa1;
+            coopMatLoad(fa0, sh_, sa + fao + 8u * LS * i, SS, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 8u * LS * i + 8u, SS, gl_CooperativeMatrixLayoutRowMajor);
+            for (uint j = 0u; j < 4u; j++) {
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb0;
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb1;
+                coopMatLoad(fb0, sh_, sa + fbo + 4u * LS * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
+                coopMatLoad(fb1, sh_, sa + fbo + 4u * LS * j + 8u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+                acc[i][j] = coopMatMulAdd(fa0, fb0, acc[i][j]);
+                acc[i][j] = coopMatMulAdd(fa1, fb1, acc[i][j]);
+            }
+        }
+#else
+        // Both pieces of 16 along K: the 8 B fragments first (16 registers), then one A row of the warp at a time (its
+        // two pieces) and its 8 hmma; every accumulator gets piece 0 then piece 1 (mm_tc's K order).
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb0[4];
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb1[4];
+        for (uint j = 0u; j < 4u; j++) {
+            coopMatLoad(fb0[j], sh_, sa + fbo + 4u * LS * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(fb1[j], sh_, sa + fbo + 4u * LS * j + 8u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+        }
+        for (uint i = 0u; i < 4u; i++) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa0;
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa1;
+            coopMatLoad(fa0, sh_, sa + fao + 8u * LS * i, SS, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 8u * LS * i + 8u, SS, gl_CooperativeMatrixLayoutRowMajor);
+            for (uint j = 0u; j < 4u; j++) {
+                acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
+                acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
+            }
+        }
+#endif
+        // Writing the other stage is safe: everybody passed the barrier that ended the slice which last read it.
+        uint nx = STAGE - sa;
+        STORE_OP(TRA, NUA, nx, oa, ra0, ra1)
+        STORE_OP(TRB, NUB, nx, ob, rb0, rb1)
+        barrier();
+        sa = nx;
+    }
+
+    // Ending (v8r's, without the bound check: fits9 makes every element of the block part of C): after the last
+    // barrier nobody reads the stages. Warp w stores its accumulators one by one into its own 128 of its 256 words and
+    // its lanes copy them out; a subgroup barrier orders the store, the reads and the next store.
+    uint lane = tid % 32u;
+    uint so = w * 256u;
+    bool bias = (args.flags & BIAS) != 0u;
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = 0u; j < 4u; j++) {
+            coopMatStore(acc[i][j], sh_, so, 8u, gl_CooperativeMatrixLayoutRowMajor);
+            subgroupBarrier();
+            for (uint s = 0u; s < 4u; s++) {
+                uint e = lane + s * 32u;
+                uint gr = row0 + wr + 16u * i + e / 8u;
+                uint gc = col0 + wc + 8u * j + e % 8u;
+                float v = uintBitsToFloat(packFloat2x16(sh_[so + e]));
+                if (bias) {
+                    v += args.bias.v[gc];
+                }
+                args.c.v[gr * args.n + gc] = v;
+            }
+            subgroupBarrier();
+        }
+    }
+}

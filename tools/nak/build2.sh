@@ -37,6 +37,7 @@
 #   sh tools/nak/build2.sh mm_tc_v7_res_pf # C-168 p.5 P5e: mm_tc_v7.comp with -DRES -DPF: the tail reads issued one fragment ahead, same bits (session 295)
 #   sh tools/nak/build2.sh mm_tc_v8r_res_pf # C-168 p.5 P5e: mm_tc_v8r.comp with -DRES -DPF: the tail reads issued one fragment ahead, same bits (session 295)
 #   sh tools/nak/build2.sh mm_tc_v8r    # C-168 p.3 follow-up: mm_tc_v8 with B fragments first, A one at a time (fewer register copies), same bits (session 286)
+#   sh tools/nak/build2.sh mm_tc_v9_{nn,nt,tn} / mm_tc_v9n_{nn,nt,tn} # C-168 p.3: transposes fixed, K slices of 32, no bound checks, same bits (session 296)
 #   sh tools/nak/build2.sh mm_tc128_v4  # C-157 p.2: mm_tc128 with mm_tc_v4's cure (loads ahead, 128 bits), same bits (session 231)
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
@@ -182,6 +183,14 @@ mm_tc_v7_res_pf)
 mm_tc_v8r_res_pf)
     GLSL_DEFS="-DRES -DPF"; KSRC=mm_tc_v8r; export GLSL_DEFS KSRC
     exec sh "$0" kernel mm_tc_v8r_res_pf 56
+    ;;
+mm_tc_v9_nn|mm_tc_v9_nt|mm_tc_v9_tn|mm_tc_v9n_nn|mm_tc_v9n_nt|mm_tc_v9n_tn)
+    # C-168 p.3 (session 296): mm_tc_v9.comp, transposes fixed at compile time, slices of 32, no bound checks
+    D=""
+    case "$1" in mm_tc_v9n_*) D="-DV9N";; esac
+    case "$1" in *_nt) D="$D -DOPB_T";; *_tn) D="$D -DOPA_T";; esac
+    GLSL_DEFS=$D; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel "$1" 48
     ;;
 mm_tc128_v4)
     exec sh "$0" kernel mm_tc128_v4 48

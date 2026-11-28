@@ -3784,6 +3784,90 @@ pub fn mm_tc_v8r_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_tiles_mn_on_cpu(l, 128, 128)
 }
 
+/// C-168 p.3 (session 296, `docs/C-168_P3_V9_LISTARE.md`): what the 128×128 programs `tools/nak/out2/mm_tc_v9_*.sm86.sass`
+/// need — two stages of (128 + 128) rows × 80 B (32 f16 + 8 of padding), one barrier.
+pub const MM_TC_V9_NEEDS: Needs = Needs {
+    shared_bytes: 2 * (128 + 128) * 80,
+    barriers: 1,
+};
+
+/// C-168 p.3 (session 296): what the 128×64 programs `tools/nak/out2/mm_tc_v9n_*.sm86.sass` need — two stages of
+/// (128 + 64) rows × 80 B, one barrier.
+pub const MM_TC_V9N_NEEDS: Needs = Needs {
+    shared_bytes: 2 * (128 + 64) * 80,
+    barriers: 1,
+};
+
+/// The checks every `mm_tc_v9*` stand-in makes before the arithmetic: the block size, the program's own TA / TB bits
+/// (the program ignores the flags but BIAS — another bit pattern would be another product, so it is REFUSED, not
+/// guessed), m % 128, n % `tile_n`, k % 32, the `mm_tc_v4` alignment, and a grid that covers C exactly.
+fn mm_tc_v9_check(l: &Launch<'_>, threads: u32, tile_n: u32, trans: u32) -> GpuResult<()> {
+    if l.block != [threads, 1, 1] || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: mm_tc_v9: dimensiunea blocului nu e a programului",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let m = l.mem.read_u32(base + 0x20)?;
+    let n = l.mem.read_u32(base + 0x24)?;
+    let k = l.mem.read_u32(base + 0x28)?;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    if flags & 3 != trans || flags & !7 != 0 {
+        return Err(bad(
+            "SIM: mm_tc_v9: bitii TA / TB nu sunt ai programului (transpunerile sunt fixate in program)",
+        ));
+    }
+    if m == 0 || n == 0 || k == 0 || m % 128 != 0 || n % tile_n != 0 || k % 32 != 0 || c % 4 != 0 {
+        return Err(bad(
+            "SIM: mm_tc_v9: produs nealiniat (m % 128, n % latimea blocului, k % 32)",
+        ));
+    }
+    if !tc_aligned(l)? {
+        return Err(bad(
+            "SIM: mm_tc_v9: produs nealiniat (randuri multiplu de 4, adrese multiplu de 16)",
+        ));
+    }
+    if l.grid[0] != n / tile_n || l.grid[1] != m / 128 {
+        return Err(bad("SIM: mm_tc_v9: grila nu e exact C (nemodelat)"));
+    }
+    Ok(())
+}
+
+/// C-168 p.3 (session 296): the CPU stand-ins for the six `mm_tc_v9*` programs — `mm_tc`'s job on 128×128 (v9) /
+/// 128×64 (v9n) tiles after [`mm_tc_v9_check`]. Every accumulator gets the same f16 products in the same order along K
+/// (the slice of 32 = two pieces of 16 in order), one f32 bias add at the end, so the arithmetic is the same
+/// `gpu_compute::mm_tc::model` as [`mm_tc_v8r_on_cpu`] — a HYPOTHESIS fitted on the board for mm_tc, not a fact for v9.
+pub fn mm_tc_v9_nn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 256, 128, 0)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 128)
+}
+/// See [`mm_tc_v9_nn_on_cpu`]; op(B) = Bᵀ.
+pub fn mm_tc_v9_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 256, 128, 2)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 128)
+}
+/// See [`mm_tc_v9_nn_on_cpu`]; op(A) = Aᵀ.
+pub fn mm_tc_v9_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 256, 128, 1)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 128)
+}
+/// See [`mm_tc_v9_nn_on_cpu`]; 128×64 blocks of 128 threads.
+pub fn mm_tc_v9n_nn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 128, 64, 0)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 64)
+}
+/// See [`mm_tc_v9n_nn_on_cpu`]; op(B) = Bᵀ.
+pub fn mm_tc_v9n_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 128, 64, 2)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 64)
+}
+/// See [`mm_tc_v9n_nn_on_cpu`]; op(A) = Aᵀ.
+pub fn mm_tc_v9n_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v9_check(l, 128, 64, 1)?;
+    mm_tc_tiles_mn_on_cpu(l, 128, 64)
+}
+
 /// C-165 after os-416 (session 220): what `tools/nak/out2/mm_tc128.sm86.sass` needs — the f16 slices of op(A)
 /// (128×32) and op(B) (32×128) plus one 16×16 f32 scratch per subgroup (8 of them): 8 + 8 + 8 KiB, one barrier.
 pub const MM_TC128_NEEDS: Needs = Needs {

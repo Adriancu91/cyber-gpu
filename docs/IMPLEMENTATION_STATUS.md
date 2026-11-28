@@ -1,5 +1,31 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 296 — 28 noiembrie 2026, ~21:10–22:10 (ora României), în cloud, FĂRĂ placă — **C-168 p.3: `mm_tc_v9` (6 programe pe formă) scris, compilat, numărat pe listare (X1 CONFIRMAT, X2 PARȚIAL) și verificat în SIMULARE (X3) → PREDARE proba `--mm-tc-v9`; T313 CALCUL + SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 295), l-am pus `ocupat`. Niciun rând nou de pe placă de comparat (os-515 pornit
+la 20:50, fără raport încă). Unealta NAK a doua (Mesa 26.3.1) reconstruită în cloud: `mm_tc_v8r` a ieșit cu aceeași sumă `6e28d531…`.
+Detaliile: `docs/C-168_P3_V9_LISTARE.md`; nota pentru OS: `integration/cyber-universe/C-168_P3h_mm-tc-v9.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Sursa `tools/nak/mm_tc_v9.comp` → 6 programe (`_nn` / `_nt` / `_tn` × 128×128 / 128×64) | compilate de două ori, aceleași SHA-256; 0 spills, 0 memorie locală | **PASS (CALCUL)** |
+| X1: întregi + copii pe `hmma` ≤ 8 | 2,1 / 2,1 / 5,9 (v9 nt / tn / nn), 2,9 / 2,6 / 6,4 (v9n); v8r / v8n numărate la fel: 19,3 / 16,9 | **CONFIRMAT (CALCUL)** |
+| X2: registre ≤ 168 (v9n) / ≤ 128 (v9) | v9n 160 / 160 / 168 ✓; v9 `_nt` / `_tn` 128 ✓, v9 `_nn` 136 ✗ | **PARȚIAL (CALCUL)** |
+| Ocuparea la 64 KiB | memoria comună (40 960 / 30 720 B) → 1 bloc pe SM (v9), 2 (v9n); treapta de 100 KiB ar da 2 / 3 (nou pentru placă, nefăcut) | CALCUL — riscul (b) din propunere, adevărat |
+| Găsite pe listare | ultima felie fără `if` (−120 copii), operandul transpus pe 4 rânduri (−320 copii la `_tn`), ordinea citirilor aleasă pe formă | CALCUL |
+| X3: aceiași biți ca `mm_tc` | 36 / 36 seturi (6 programe × 3 mărimi × cu/fără BIAS) prin pushbuffer + QMD; refuzate: alți biți TA/TB, k % 32, n % lățime, A nealiniat, bloc / grilă greșite | **PASS (SIMULARE)** |
+| X3 în pasul #513 | v9 nelegat încă în pas | NOT TESTED |
+| X4–X6 (placa) | proba `--mm-tc-v9` cerută OS-ului | NOT TESTED |
+| Verificările întregi (`tools/check.sh`: format, clippy, teste, no_std) | toate trec | **1575 PASS** |
+
+**Nou pentru placă:** 6 programe (`mm_tc_v9_{nn,nt,tn}`, `mm_tc_v9n_{nn,nt,tn}`, SHA-256 în notă), sub o opțiune a OS-ului oprită
+implicit; aceleași câmpuri de QMD ca v8 (registre 128–168, memorie comună sub 48 KiB, treapta 64 KiB). Doar adăugări în bibliotecă:
+`nvidia_ga104::mm_tc_v9`, `gpu_sim::cmdproc::{mm_tc_v9_*_on_cpu, MM_TC_V9_NEEDS, MM_TC_V9N_NEEDS}`. Schimbare de fel (nu de interfață):
+programele v9 ignoră biții TA / TB, se iau doar prin `mm_tc_v9::pick`.
+
+**Următorul pas:** comparațiile când vin (P5d, P5e, `--mm-tc-v9`); altfel alegerea pe formă în pas cu v9 (SIMULARE) și propunerea pentru
+treapta de 100 KiB.
+
 ## Sesiunea 295 — 28 noiembrie 2026, ~18:11–19:30 (ora României), în cloud, FĂRĂ placă — **os-512 / os-513 / os-514 comparate cu predicțiile (J6 RATAT, găsită cauza) + C-168 p.5 P5e: coada lui `_gelu` / `_res` cu citirile pornite înainte (`mm_tc_fast_pf`, 7 programe, aceiași biți) → PREDARE P5e; T312 CALCUL + SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 294), l-am pus `ocupat`. Veniseră trei rânduri de pe placă necomparate: os-512

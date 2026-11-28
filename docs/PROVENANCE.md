@@ -739,3 +739,7 @@ niciun octet de firmware NVIDIA.
   înlocuitorii `gpu_sim::cmdproc::mm_tc_{v7,v8,v8n}_geluf_on_cpu`, unealta `tools/nak/compara_gelu_fwd.py` și testul
   `crates/nvidia-ga104/tests/sim_c168_p5c_gelu_fwd.rs` (T310) — ale noastre, pe tiparul lui P5b; cifrele de placă (os-507 / os-508)
   copiate din rapoartele OS-ului din hub. Nimic copiat, nimic din firmware-ul NVIDIA.
+- **Sesiunea 296 (28 nov 2026):** `tools/nak/mm_tc_v9.comp` (al nostru: transpunerile fixate la compilare, felii de 32, fără margini,
+  adrese cu pas fix, operandul transpus scris pe 4 rânduri; tehnici publice generale de înmulțire pe blocuri, nimic copiat),
+  `nvidia_ga104::mm_tc_v9`, `gpu_sim::cmdproc::mm_tc_v9_*_on_cpu`, testul T313 (ale noastre). Compilat cu Mesa NAK 26.3.1 (MIT), pe
+  gazdă; ordinea citirilor aleasă după listările NAK (ieșirea compilatorului, nu codul lui).

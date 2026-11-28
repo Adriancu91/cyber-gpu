@@ -142,6 +142,7 @@ pub mod mm_tc_v6;
 pub mod mm_tc_v7;
 pub mod mm_tc_v8;
 pub mod mm_tc_v8r;
+pub mod mm_tc_v9;
 pub mod mm_train;
 pub mod mm_train_gelu;
 pub mod mm_train_tile;
