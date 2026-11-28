@@ -4112,6 +4112,21 @@ pub enum TcPick {
     /// C-168 p.5 P5d (session 294): a [`MixedLaunch::TcRes`] on `mm_tc_v8r_res` (where the waves pick v8 and `mm_tc_v8r`
     /// is loaded), only from [`pack_mixed_fast_attn13`].
     V8rRes,
+    /// C-168 p.3 step 3 (session 297, `docs/C-168_P3_V9_IN_PAS.md`): a plain [`MixedLaunch::Tc`] (no TA / TB) the
+    /// waves give to `mm_tc_v8` / `mm_tc_v8r`, on `mm_tc_v9_nn` (128×128, 136 registers), only from
+    /// [`pack_mixed_fast_attn14`].
+    V9Nn,
+    /// C-168 p.3 step 3: as [`TcPick::V9Nn`], a TB product on `mm_tc_v9_nt`.
+    V9Nt,
+    /// C-168 p.3 step 3: as [`TcPick::V9Nn`], a TA product on `mm_tc_v9_tn`.
+    V9Tn,
+    /// C-168 p.3 step 3: a plain [`MixedLaunch::Tc`] (no TA / TB) the waves give to `mm_tc_v8n`, on `mm_tc_v9n_nn`
+    /// (128×64, 168 registers), only from [`pack_mixed_fast_attn14`].
+    V9nNn,
+    /// C-168 p.3 step 3: as [`TcPick::V9nNn`], a TB product on `mm_tc_v9n_nt`.
+    V9nNt,
+    /// C-168 p.3 step 3: as [`TcPick::V9nNn`], a TA product on `mm_tc_v9n_tn`.
+    V9nTn,
 }
 
 /// C-168 p.3 G7 (session 280): where the OS loaded `mm_tc_v8` / `mm_tc_v8n` (both 256-aligned, non-zero), the active
@@ -4246,6 +4261,12 @@ impl TcPick {
             TcPick::V8Res => "mm_tc_v8_res",
             TcPick::V8nRes => "mm_tc_v8n_res",
             TcPick::V8rRes => "mm_tc_v8r_res",
+            TcPick::V9Nn => "mm_tc_v9_nn",
+            TcPick::V9Nt => "mm_tc_v9_nt",
+            TcPick::V9Tn => "mm_tc_v9_tn",
+            TcPick::V9nNn => "mm_tc_v9n_nn",
+            TcPick::V9nNt => "mm_tc_v9n_nt",
+            TcPick::V9nTn => "mm_tc_v9n_tn",
         }
     }
 }
@@ -4852,6 +4873,135 @@ pub fn pack_mixed_fast_attn13(
     step_bytes: Option<u32>,
     zone_va: u64,
 ) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        None,
+        attn,
+        attn_fast,
+        attn0,
+        step_bytes,
+        zone_va,
+    )
+}
+
+/// C-168 p.3 step 3 (session 297, `docs/C-168_P3_V9_IN_PAS.md`): where the OS loaded the six `mm_tc_v9` programs
+/// ([`crate::mm_tc_v9::PROGRAMS`]); 0 = that form is not loaded (its products stay on the program of today). All
+/// 256-aligned. `nn` / `nt` / `tn` = the 128×128 programs, `n_*` = the 128×64 ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct V9Programs {
+    pub nn: u64,
+    pub nt: u64,
+    pub tn: u64,
+    pub n_nn: u64,
+    pub n_nt: u64,
+    pub n_tn: u64,
+}
+
+impl V9Programs {
+    /// The six addresses, in the order of [`crate::mm_tc_v9::PROGRAMS`].
+    pub fn all(&self) -> [u64; 6] {
+        [self.nn, self.nt, self.tn, self.n_nn, self.n_nt, self.n_tn]
+    }
+
+    /// Where the program of a v9 pick is loaded (0 for any other pick).
+    pub fn va(&self, p: TcPick) -> u64 {
+        match v9_index(p) {
+            Some(i) => self.all()[i],
+            None => 0,
+        }
+    }
+}
+
+/// The index in [`crate::mm_tc_v9::PROGRAMS`] of a v9 pick.
+fn v9_index(p: TcPick) -> Option<usize> {
+    Some(match p {
+        TcPick::V9Nn => 0,
+        TcPick::V9Nt => 1,
+        TcPick::V9Tn => 2,
+        TcPick::V9nNn => 3,
+        TcPick::V9nNt => 4,
+        TcPick::V9nTn => 5,
+        _ => return None,
+    })
+}
+
+/// C-168 p.3 step 3: the `mm_tc_v9` program of a v9 pick.
+pub fn v9_program(p: TcPick) -> Option<crate::mm_tc_v9::Program> {
+    v9_index(p).map(|i| crate::mm_tc_v9::PROGRAMS[i])
+}
+
+/// C-168 p.3 step 3: the v9 pick for a plain product the waves gave to `today` (`V8` / `V8r` → 128×128, `V8n` →
+/// 128×64), if [`crate::mm_tc_v9::pick`] has a program for its TA / TB bits that fits and that program is loaded.
+/// `None` = the product stays on `today`.
+fn v9_pick(args: &crate::mm_tc::Args, today: TcPick, v9: &V9Programs) -> Option<TcPick> {
+    let narrow = match today {
+        TcPick::V8 | TcPick::V8r => false,
+        TcPick::V8n => true,
+        _ => return None,
+    };
+    let prog = crate::mm_tc_v9::pick(args, narrow)?;
+    let i = crate::mm_tc_v9::PROGRAMS.iter().position(|p| *p == prog)?;
+    let pick = [
+        TcPick::V9Nn,
+        TcPick::V9Nt,
+        TcPick::V9Tn,
+        TcPick::V9nNn,
+        TcPick::V9nNt,
+        TcPick::V9nTn,
+    ][i];
+    (v9.all()[i] != 0).then_some(pick)
+}
+
+/// C-168 p.3 step 3 (session 297, `docs/C-168_P3_V9_IN_PAS.md`): [`pack_mixed_fast_attn13`] with **`mm_tc_v9`** as
+/// well (`v9`; `None` = [`pack_mixed_fast_attn13`] byte for byte). A plain [`MixedLaunch::Tc`] the waves give to
+/// `mm_tc_v8` / `mm_tc_v8r` goes to the 128×128 v9 program of its TA / TB bits, one given to `mm_tc_v8n` to the 128×64
+/// one ([`crate::mm_tc_v9::pick`]: [`TcPick::V9Nn`] … [`TcPick::V9nTn`]), when that program is loaded (≠ 0) and
+/// [`crate::mm_tc_v9::fits`] holds; otherwise it stays where it was. Products on `mm_tc_v7` and the GELU / residual
+/// tails are not touched. The v9 QMD: that program's registers, block, grid ([`crate::mm_tc_v9::Program::grid`]) and
+/// shared memory, `mm_tc`'s cbuf. Refused before anything is sent: a v9 address not 256-aligned, `v9` without `v8`.
+/// Same bits as `mm_tc` (X3, T313). **SIMULARE only** (T314); `mm_tc_v9` has not run on the board — the OS should
+/// load it in the step only after the probe `--mm-tc-v9` (X4) gives `mm_tc`'s bits.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    step_bytes: Option<u32>,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if v9.is_some() && v8.is_none() {
+        return Err(bad("pas-mixt: mm_tc_v9 fara mm_tc_v8 / mm_tc_v8n"));
+    }
+    let p9 = v9.unwrap_or_default();
+    if p9.all().iter().any(|v| !v.is_multiple_of(256)) {
+        return Err(bad("pas-mixt: un program mm_tc_v9 nealiniat"));
+    }
     use crate::mm_tc as tc;
     use crate::mm_tc_v8 as t8;
     use crate::mm_tc_v8r as t8r;
@@ -5000,6 +5150,16 @@ pub fn pack_mixed_fast_attn13(
             (p, _) => p,
         })
         .collect();
+    let picks: Vec<Option<TcPick>> = launches
+        .iter()
+        .zip(picks)
+        .map(|(l, p)| match (l, p) {
+            (MixedLaunch::Tc { args, .. }, Some(today)) => {
+                Some(v9_pick(args, today, &p9).unwrap_or(today))
+            }
+            (_, p) => p,
+        })
+        .collect();
     for p in picks.iter().flatten() {
         let va = match p {
             TcPick::Tc => progs.tc,
@@ -5027,6 +5187,12 @@ pub fn pack_mixed_fast_attn13(
             TcPick::V8Res => rf.v8,
             TcPick::V8nRes => rf.v8n,
             TcPick::V8rRes => rf.v8r,
+            TcPick::V9Nn
+            | TcPick::V9Nt
+            | TcPick::V9Tn
+            | TcPick::V9nNn
+            | TcPick::V9nNt
+            | TcPick::V9nTn => p9.va(*p),
         };
         if va == 0 {
             return Err(bad(match p {
@@ -5247,6 +5413,24 @@ pub fn pack_mixed_fast_attn13(
                                 Some(TcPick::V8r) => {
                                     let r = (v8r_va, t8r::REGISTERS, t8r::SHARED);
                                     (cb, t8r::grid(args), t8r::BLOCK, r.2, r.0, r.1)
+                                }
+                                Some(
+                                    p @ (TcPick::V9Nn
+                                    | TcPick::V9Nt
+                                    | TcPick::V9Tn
+                                    | TcPick::V9nNn
+                                    | TcPick::V9nNt
+                                    | TcPick::V9nTn),
+                                ) => {
+                                    let g = v9_program(*p).ok_or(bad("pas-mixt: v9"))?;
+                                    (
+                                        cb,
+                                        g.grid(args),
+                                        g.block(),
+                                        g.shared(),
+                                        p9.va(*p),
+                                        g.registers,
+                                    )
                                 }
                                 _ => {
                                     let (va, regs, shared) = match pick {

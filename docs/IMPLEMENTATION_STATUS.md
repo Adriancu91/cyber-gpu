@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 297 — 28–29 noiembrie 2026, ~23:13–01:20 (ora României), în cloud, FĂRĂ placă — **P5d comparat cu os-515 (M6 revizuit CONFIRMAT, M7 CONFIRMAT) + C-168 p.3 pasul 3: `mm_tc_v9` legat în pas (alegerea pe formă, doar adăugări) → PREDARE P3i; T314 SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 296), l-am pus `ocupat`. Din hub: os-515 (P5d) a venit; os-516 (P5e) și proba
+`--mm-tc-v9` nu. Detaliile: `docs/C-168_P5_LIPIRE_PLAN.md` §17 (os-515), `docs/C-168_P3_V9_IN_PAS.md` (plan, Y1–Y6, rezultat);
+nota pentru OS: `integration/cyber-universe/C-168_P3i_v9-in-pas.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| P5d pe placă (os-515 față de os-514) | lot 6 117 886 → 117 434 µs (−0,45 ms, −24 lansări), coada `_res` +43 µs pe lansare (prezis +40); lot 2 −0,07 ms | M6 revizuit **CONFIRMAT** (placa); M6 vechi RATAT |
+| P5d oracolul lot 2 | ACELEAȘI NUMERE | M7 **CONFIRMAT** (placa) |
+| Y1: `v9 = None` = `attn13` octet cu octet | #513 lot 2 / lot 6, și prin RAM | **PASS (SIMULARE)** |
+| Y2: modelul mic cu v9 aceiași biți | 5 pași, 4 viteze, toate cele 6 programe v9 folosite | **PASS (SIMULARE)** |
+| Y3: #513 lot 6 | toate cele 86 `mm_tc_v8n` → v9n (nn 36 / nt 13 / tn 37); v7 și cozile neschimbate | **PASS (SIMULARE)** |
+| Y4: #513 lot 2 | 50 v8n → v9n (nt 13 / tn 37), 49 v7 rămân; v9 128×128 nefolosit în #513 | **PASS (SIMULARE)** |
+| Y5: forme neîncărcate rămân pe v8n; refuzuri | adresă nealiniată, v9 fără v8 refuzate | **PASS (SIMULARE)** |
+| Y6, X4–X6 (placa) | proba `--mm-tc-v9` cerută OS-ului, apoi rândul `--pas-v9` | NOT TESTED |
+| Verificările întregi (`tools/check.sh`: format, clippy, teste, no_std) | toate trec | **1579 PASS** |
+
+**Nou pentru placă:** nimic în plus față de P3h (aceleași 6 programe), doar folosirea lor în pas, **după** proba `--mm-tc-v9`. Doar adăugări:
+`train_step::{V9Programs, v9_program, pack_mixed_fast_attn14, TcPick::V9*}`, `batch_ram::pack_mixed_fast_via_ram_attn14`; `attn13` = învelișul
+lui `attn14` cu `None` (aceiași octeți).
+
+**Următorul pas:** comparațiile când vin (os-516 = P5e: N5–N7; `--mm-tc-v9`: X4 / X5); altfel propunerea treptei de 100 KiB în QMD (2 → 3
+blocuri v9n pe SM; nou pentru placă, de propus întâi, cu predicții).
+
 ## Sesiunea 296 — 28 noiembrie 2026, ~21:10–22:10 (ora României), în cloud, FĂRĂ placă — **C-168 p.3: `mm_tc_v9` (6 programe pe formă) scris, compilat, numărat pe listare (X1 CONFIRMAT, X2 PARȚIAL) și verificat în SIMULARE (X3) → PREDARE proba `--mm-tc-v9`; T313 CALCUL + SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 295), l-am pus `ocupat`. Niciun rând nou de pe placă de comparat (os-515 pornit
