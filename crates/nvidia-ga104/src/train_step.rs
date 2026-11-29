@@ -5798,6 +5798,104 @@ pub fn widen_v9_tn(
     )
 }
 
+/// Time of one **filled** wave of `mm_tc_v9_tn` over one filled wave of `mm_tc_v9n_tn` at 100 KiB, × 1 000: os-523,
+/// qkv-513-dw (2 304 × 768 × 6 144), 1,371 ms / (108 / 96 waves) over 1,442 ms / (216 / 144 waves) = 1,268. MĂSURAT,
+/// one measurement (`docs/C-157_OS523.md`). The `_nt` counterpart is [`V9_WIDE_WAVE_PERMILLE`] (its waves were full).
+pub const V9_WIDE_TN_FILLED_PERMILLE: u64 = 1268;
+
+/// The rule "after filling" (session 304, `docs/C-157_OS523.md` §2): wide iff `permille · blocks_wide / (2 · sms) <
+/// 1 000 · blocks_narrow / (3 · sms)`, i.e. time follows the work, a half-empty last wave costs half. Only when the wide
+/// grid fills at least one wave (`blocks_wide ≥ 2 · sms`); below that, whole waves (as [`v9_wide_nt_wins`]).
+fn v9_wide_wins_filled(
+    wide: &crate::mm_tc_v9::Program,
+    narrow: &crate::mm_tc_v9::Program,
+    permille: u64,
+    args: &crate::mm_tc::Args,
+    sms: u32,
+) -> bool {
+    use crate::mm_tc_v9 as w;
+    if sms == 0 || !w::fits(wide, args) || !w::fits(narrow, args) {
+        return false;
+    }
+    let blocks = |p: &w::Program| {
+        let g = p.grid(args);
+        u64::from(g[0]) * u64::from(g[1])
+    };
+    let (bw, bn) = (blocks(wide), blocks(narrow));
+    let (sw, sn) = (
+        u64::from(V9_WIDE_BLOCKS_100K * sms),
+        u64::from(V9_NARROW_BLOCKS_100K * sms),
+    );
+    if bw < sw {
+        return permille * bw.div_ceil(sw) < 1000 * bn.div_ceil(sn);
+    }
+    // permille · bw / sw < 1 000 · bn / sn, without division.
+    permille * bw * sn < 1000 * bn * sw
+}
+
+/// C-168 p.3 (session 304): [`v9_wide_nt_wins`] "after filling" (`docs/C-157_OS523.md` §2), with
+/// [`V9_WIDE_WAVE_PERMILLE`].
+pub fn v9_wide_nt_wins_filled(args: &crate::mm_tc::Args, sms: u32) -> bool {
+    use crate::mm_tc_v9 as w;
+    v9_wide_wins_filled(&w::V9_NT, &w::V9N_NT, V9_WIDE_WAVE_PERMILLE, args, sms)
+}
+
+/// C-168 p.3 (session 304): [`v9_wide_tn_wins`] "after filling", with [`V9_WIDE_TN_FILLED_PERMILLE`] (os-523).
+pub fn v9_wide_tn_wins_filled(args: &crate::mm_tc::Args, sms: u32) -> bool {
+    use crate::mm_tc_v9 as w;
+    v9_wide_wins_filled(&w::V9_TN, &w::V9N_TN, V9_WIDE_TN_FILLED_PERMILLE, args, sms)
+}
+
+/// C-168 p.3 (session 304): [`widen_v9_nt`] with [`v9_wide_nt_wins_filled`]. Same checks and refusals. SIMULARE only.
+#[allow(clippy::too_many_arguments)]
+pub fn widen_v9_nt_filled(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    picks: &mut [Option<TcPick>],
+    v9: &V9Programs,
+    sms: u32,
+) -> GpuResult<usize> {
+    widen_v9(
+        zone,
+        zone_va,
+        launches,
+        qmds,
+        picks,
+        v9.nt,
+        TcPick::V9nNt,
+        TcPick::V9Nt,
+        &crate::mm_tc_v9::V9_NT,
+        |a| v9_wide_nt_wins_filled(a, sms),
+    )
+}
+
+/// C-168 p.3 (session 304): [`widen_v9_tn`] with [`v9_wide_tn_wins_filled`]. Same checks and refusals. SIMULARE only.
+#[allow(clippy::too_many_arguments)]
+pub fn widen_v9_tn_filled(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    picks: &mut [Option<TcPick>],
+    v9: &V9Programs,
+    sms: u32,
+) -> GpuResult<usize> {
+    widen_v9(
+        zone,
+        zone_va,
+        launches,
+        qmds,
+        picks,
+        v9.tn,
+        TcPick::V9nTn,
+        TcPick::V9Tn,
+        &crate::mm_tc_v9::V9_TN,
+        |a| v9_wide_tn_wins_filled(a, sms),
+    )
+}
+
 /// The common body of [`widen_v9_nt`] / [`widen_v9_tn`]: `from` launches that `wins` wants wide get program `g` at
 /// `va` (pick `to`), the zone being packed at 64 KiB.
 #[allow(clippy::too_many_arguments)]
@@ -5978,6 +6076,25 @@ pub(crate) fn finish_tier_wide(
     v8: Option<V8Programs>,
     tier: V9TierWide,
 ) -> GpuResult<()> {
+    finish_tier_rule(
+        zone, zone_va, launches, qmds, first, picks, v9, v8, tier, false,
+    )
+}
+
+/// [`finish_tier_wide`] with the widening rule chosen: `filled` = the "after filling" rules (session 304).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_tier_rule(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    first: usize,
+    picks: &mut [Option<TcPick>],
+    v9: Option<V9Programs>,
+    v8: Option<V8Programs>,
+    tier: V9TierWide,
+    filled: bool,
+) -> GpuResult<()> {
     let list = qmds
         .get(first..first + launches.len())
         .ok_or(bad("treapta pe lansare: QMD-urile listei lipsesc"))?;
@@ -5986,10 +6103,18 @@ pub(crate) fn finish_tier_wide(
     let mut k = picks.to_vec();
     if let (Some(p9), Some(p8)) = (v9, v8) {
         if tier.wide_nt {
-            widen_v9_nt(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            if filled {
+                widen_v9_nt_filled(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            } else {
+                widen_v9_nt(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            }
         }
         if tier.wide_tn {
-            widen_v9_tn(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            if filled {
+                widen_v9_tn_filled(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            } else {
+                widen_v9_tn(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+            }
         }
     }
     match tier.step {
@@ -6075,6 +6200,61 @@ pub fn pack_mixed_fast_attn14_tiered_wide(
     )?;
     finish_tier_wide(
         &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier,
+    )?;
+    Ok((zone, qmds, picks))
+}
+
+/// C-168 p.3 (session 304, `docs/C-157_OS523.md`): [`pack_mixed_fast_attn14_tiered_wide`] with the "after filling"
+/// widening rules (`widen_v9_nt_filled` / `widen_v9_tn_filled`); `wide_nt: false, wide_tn: false` = the `_tiered_wide`
+/// packer byte for byte. SIMULARE only (T320).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14_tiered_filled(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    tier: V9TierWide,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if (tier.wide_nt || tier.wide_tn) && v8.is_none() {
+        return Err(bad("v9 lat: fara numarul de SM-uri (v8)"));
+    }
+    let (mut zone, qmds, mut picks) = pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        Some(64 << 10),
+        zone_va,
+    )?;
+    finish_tier_rule(
+        &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier, true,
     )?;
     Ok((zone, qmds, picks))
 }

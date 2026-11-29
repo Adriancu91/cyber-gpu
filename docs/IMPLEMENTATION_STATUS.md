@@ -1,5 +1,34 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 304 — 29 noiembrie 2026, ~13:12–15:20 (ora României), în cloud, FĂRĂ placă — **os-523 comparat (dW @100k + diagnosticul P3l); regula valurilor „după umplere” (SIMULARE); nota P3o pentru OS**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 303, 12:40), l-am pus `ocupat`. Rezultat nou de pe placă: **os-523** (13:05,
+punctul 2 al cozii, are întâietate). Clona locală avea iar o ramură veche, divergentă: păstrată local ca `vechi-local-196`, lucrat pe
+`origin/g0-g2-fundatie`. Comparația + predicțiile U1–U6 scrise înainte de cod (`docs/C-157_OS523.md`, commit `4bf7474`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-523 dW (placa) | `v9_tn`@100k 1,371 ms = cel mai rapid pe dW (−6,4 % față de v8n@64k); T1 din sesiunea 303 („qkv-513-dw rămâne îngust”) **RATAT**; T6: raportul cu valuri întregi 0,951 < 1 → ramura „regula de revăzut” | comparat |
+| Modelul nou (CALCUL pe cifrele plăcii) | după umplere raportul `_tn` = **1,268** (față de 1,239 la `_nt`, +2,3 %); verificat pe `v9_tn` 64 → 100 KiB: prezis 1,329, placa 1,371 (+3 %; cu valuri întregi ar fi fost −23 %) | MĂSURAT / DEDUS |
+| os-523 diagnostic P3l | E1 ✓, E4 ✓ (d3 40,3 TFLOP/s); E2 ✓ @64k, mic @100k fiindcă la 100 KiB felia de 72 KiB nu încape în L1 (28 KiB); cea mai mare bucată = citirile f32 din memoria plăcii (78 % din ce e peste d3 @100k) → v10 = operanzi f16 (doar propunere) | comparat |
+| U1 | regula după umplere: toate formele v9 din #513 → lat; grilă mică / `sms = 0` / m nemultiplu → nu | **CONFIRMAT** (CALCUL) |
+| U2 | #513 lot 2 și lot 6: 13 `V9Nt` + 37 `V9Tn` lățite (regula veche: 1 + 1); QMD-urile = construcția directă; masca aceeași | **CONFIRMAT** (CALCUL) |
+| U3 | nimic lat = `_tiered_wide` octet cu octet (direct și prin RAM); refuzurile, zona neatinsă | **CONFIRMAT** (CALCUL) |
+| U4 | modelul mic, 5 pași, `PerLaunch` + după umplere (1 SM): aceiași biți ca la 64 KiB | **PASS în SIMULARE** |
+| U5 / U6 (pe placă, după ce OS-ul leagă) | nota `integration/cyber-universe/C-168_P3o_dw-dupa-umplere.md` | NOT TESTED |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 605 PASS**, 0 FAIL |
+
+Cod nou (doar adăugări): `train_step::{V9_WIDE_TN_FILLED_PERMILLE, v9_wide_nt_wins_filled, v9_wide_tn_wins_filled,
+widen_v9_nt_filled, widen_v9_tn_filled, pack_mixed_fast_attn14_tiered_filled}`, `batch_ram::pack_mixed_fast_via_ram_attn14_tiered_filled`;
+`finish_tier_wide` are acum corpul comun `finish_tier_rule` (aceiași octeți). Test T320. **Nou pentru placă:** nimic ca program
+(`v9_tn` / `v9_nt` deja probate); doar 50 de lansări din #513 pe programele late. **Limite:** raportul `_tn` dintr-o singură
+măsurătoare; umplerea verificată doar cu cel puțin un val lat plin.
+
+Următorul pas: rândul P3m / P3o când îl rulează OS-ul (comparația U5 / U6); apoi documentul v10 (operanzi f16 în memoria plăcii, cu
+predicții), fără cod pe placă.
+
+---
+
 ## Sesiunea 303 — 29 noiembrie 2026, ~11:13–12:35 (ora României), în cloud, FĂRĂ placă — **regula valurilor și pentru dW (`_tn`): `mm_tc_v9_tn` lat unde câștigă (SIMULARE); nota P3n pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 302, 10:45), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat
