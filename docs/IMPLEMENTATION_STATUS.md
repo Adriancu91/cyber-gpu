@@ -1,5 +1,31 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 302 — 29 noiembrie 2026, ~09:11–10:50 (ora României), în cloud, FĂRĂ placă — **„treapta pe lansare”: 100 KiB doar pe lansările v9 + `v9_nt` lat după regula valurilor (SIMULARE); nota P3m pentru OS**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 301, 09:08), l-am pus `ocupat`. Niciun rezultat nou de pe placă (ultimul ciclu,
+07:59, e os-521, deja comparat). Am luat pasul următor din coadă (`docs/C-168_OS521_100K.md` §3, punctele 3 și 4). Planul + predicțiile
+W1–W8 scrise înainte de cod (`docs/C-168_P3_TREAPTA_PE_LANSARE.md`, commit `cd873c1`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Socoteala dinainte (CALCUL) | lot 6: 86 de lansări v9n + **36 de cozi v8n pe forme `TB`** (felul care a pierdut ~9 % la 100 KiB în os-521); qkv **din pas** are m = 3 072, nu 6 144 ca proba → după valuri rămâne îngust; capul (3 072×16 384×768) câștigă lat | — |
+| W1 | lot 2: 50 QMD-uri v9 la 26, 362 la 17; lot 6: 86 / 326; restul zonei = zona la 64 KiB; QMD-urile v9 = construcția directă la 100 KiB | **CONFIRMAT** (CALCUL) |
+| W2 | 100 / 124 de schimbări de treaptă între lansări vecine; fără v9 = 0 | **CONFIRMAT** (CALCUL) |
+| W3 | modelul mic, 5 pași: pe lansare = aceiași biți ca la 64 KiB și ca tot pasul la 100 KiB; simulatorul vede 26 exact pe v9 | **PASS în SIMULARE** |
+| W4 | regula lată: în #513 doar capul (lot 2 și 6); qkv-513 (proba) lat; QMD-ul lățit = construcția directă | **CONFIRMAT** (CALCUL) |
+| W5 | lat pe modelul mic (v8n, 1 SM): aceiași biți | **PASS în SIMULARE** |
+| W6 | refuzuri (mască de altă lungime, QMD deja la 26, lățire pe zonă la 100 KiB, lat fără v8), zona neatinsă; prin RAM copiile la 17 | **CONFIRMAT** (CALCUL) |
+| W7 / W8 (timpii pe placă: −0,5…−2 ms; capul −0,1…−0,3 ms) | nota `integration/cyber-universe/C-168_P3m_treapta-pe-lansare.md` (după P3k) | NOT TESTED |
+| Testele | `tools/check.sh` (ținta no_std reinstalată în sesiune) | **1 598 PASS**, 0 FAIL |
+
+Cod nou (doar adăugări): `train_step::{lift_qmds_to_sm_step_100k, v9_lift_mask, v9_wide_nt_wins, widen_v9_nt, V9Step, V9Tier,
+pack_mixed_fast_attn14_tiered, V9_WIDE_BLOCKS_100K, V9_NARROW_BLOCKS_100K, V9_WIDE_WAVE_PERMILLE}`,
+`batch_ram::pack_mixed_fast_via_ram_attn14_tiered`; test T318. **Nou pentru placă:** doar alternarea 17 / 26 între lansări vecine și
+`mm_tc_v9_nt` pe forma capului (program deja probat).
+
+Următorul pas: comparația pasului P3k când vine (apoi rândul P3m lângă el); cererea rândului scurt dW (`_tn`) rămâne; altfel P3l
+după P3k, sau regula valurilor și pentru `_tn` (v9_tn lat; încă nemăsurat în fereastră).
+
 ## Sesiunea 301 — 29 noiembrie 2026, ~07:14–09:08 (ora României), în cloud, FĂRĂ placă — **proba de diagnostic „unde se duce timpul înmulțirii” (P3l): trei programe-martor din `mm_tc_v9n_nt`, E0 CONFIRMAT (CALCUL) + aceiași biți în SIMULARE; nota pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 300), l-am pus `ocupat`. Din hub: os-521 (proba `--mm-tc-100k`, P3j) a pornit
