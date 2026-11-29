@@ -747,3 +747,6 @@ niciun octet de firmware NVIDIA.
   câmpurilor `MIN_` / `MAX_` / `TARGET_SM_CONFIG_SHARED_MEM_SIZE` pentru 100 KiB (unitatea KiB / 4 + 1 = 26, `MAX` = 0x1a) citite ca
   specificație din tinygrad (MIT), `tinygrad/runtime/ops_nv.py`, commit `d57b3ec`; treptele 8.6 (0/8/16/32/64/100 KiB, 1 KiB rezervat pe
   bloc) din ghidul public CUDA; regula unității și oprirea la 96 KiB din Mesa NAK (MIT), deja notate la C-165. Niciun rând de cod copiat.
+- **Sesiunea 299 (29 nov 2026), codul treptei de 100 KiB (`qmd::encode_with_sm_config_ga10x`, `sm_config_units_ga10x`,
+  `gpu_sim::cmdproc::SM_CONFIG_UNITS_KNOWN`):** scris de noi după valorile notate la sesiunea 298 (tinygrad MIT, `d57b3ec`, doar
+  specificație; ghidul public CUDA). Niciun rând copiat. Cifrele os-517 din T315 sunt copiate din jurnalul plăcii noastre (hub).

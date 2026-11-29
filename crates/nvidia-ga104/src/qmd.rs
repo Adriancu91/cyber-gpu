@@ -75,6 +75,24 @@ pub fn sm_config_shared_units(bytes: u32) -> u32 {
 /// our `MAX` is the 64 KiB step (Mesa NVK's 48 KiB limit per block).
 pub const SM_CONFIG_STEPS: [u32; 4] = [8 << 10, 16 << 10, 32 << 10, 64 << 10];
 
+/// C-168 p.3 (`docs/C-168_P3_V9_TREAPTA_100K.md`): the 100 KiB step of capability 8.6 (CUDA programming guide, public
+/// table: 0/8/16/32/64/100 KiB of shared memory per SM). Nothing sends it unless a caller asks for it.
+pub const SM_CONFIG_STEP_100K: u32 = 100 << 10;
+
+/// C-168 p.3: the steps [`ComputeQmd::encode_with_sm_config_ga10x`] accepts — [`SM_CONFIG_STEPS`] plus
+/// [`SM_CONFIG_STEP_100K`]. The units of 100 KiB (26 = 0x1a) are the value tinygrad (MIT, `ops_nv.py`, QMD V03) writes
+/// on RTX 30xx boards, read as specification only; whether our board takes it is decided by the probe (Z4).
+pub const SM_CONFIG_STEPS_GA10X: [u32; 5] =
+    [8 << 10, 16 << 10, 32 << 10, 64 << 10, SM_CONFIG_STEP_100K];
+
+/// C-168 p.3: the QMD units of one step of [`SM_CONFIG_STEPS_GA10X`], exactly KiB / 4 + 1 (8 KiB → 3 … 100 KiB → 26).
+/// `None` for any other size (no rounding: the caller names the step).
+pub fn sm_config_units_ga10x(step_bytes: u32) -> Option<u32> {
+    SM_CONFIG_STEPS_GA10X
+        .contains(&step_bytes)
+        .then_some((step_bytes >> 10) / 4 + 1)
+}
+
 /// Inputs for one launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComputeQmd {
@@ -261,6 +279,44 @@ impl ComputeQmd {
         Ok(m)
     }
 
+    /// C-168 p.3 (`docs/C-168_P3_V9_TREAPTA_100K.md`, Z1): [`Self::encode_with_sm_config`] that also knows the
+    /// 100 KiB step of GA10x. At 8/16/32/64 KiB it **is** [`Self::encode_with_sm_config`] (same bytes); at
+    /// [`SM_CONFIG_STEP_100K`] it is [`Self::encode_with_shared`] with `MIN = TARGET = MAX = 26` (tinygrad's way, MIT,
+    /// specification only). Every other size is refused before anything is written. That the board accepts 26 and keeps
+    /// more blocks per SM with it is NOT TESTED: the probe decides (Z4, Z5).
+    pub fn encode_with_sm_config_ga10x(
+        &self,
+        s: &SharedMemory,
+        step_bytes: u32,
+    ) -> GpuResult<[u32; QMD_SIZE / 4]> {
+        if step_bytes != SM_CONFIG_STEP_100K {
+            return self.encode_with_sm_config(s, step_bytes);
+        }
+        let units = sm_config_units_ga10x(step_bytes)
+            .ok_or(GpuError::InvalidArgument("QMD: treapta GA10x necunoscuta"))?;
+        let mut m = self.encode_with_shared(s)?;
+        // A block may take at most 48 KiB (`encode_with_shared` checked), so it always fits in 100 KiB.
+        for f in [
+            q::NVC6C0_QMDV03_00_MIN_SM_CONFIG_SHARED_MEM_SIZE,
+            q::NVC6C0_QMDV03_00_MAX_SM_CONFIG_SHARED_MEM_SIZE,
+            q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE,
+        ] {
+            put(&mut m, f, units)?;
+        }
+        Ok(m)
+    }
+
+    /// [`Self::encode_with_sm_config_ga10x`] as little-endian bytes.
+    pub fn to_bytes_with_sm_config_ga10x(
+        &self,
+        s: &SharedMemory,
+        step_bytes: u32,
+    ) -> GpuResult<[u8; QMD_SIZE]> {
+        Ok(words_to_bytes(
+            &self.encode_with_sm_config_ga10x(s, step_bytes)?,
+        ))
+    }
+
     /// [`Self::encode_with_sm_config`] as little-endian bytes.
     pub fn to_bytes_with_sm_config(
         &self,
@@ -386,5 +442,82 @@ mod tests {
         ] {
             assert!(add64().encode_with_shared(&bad).is_err(), "{bad:?}");
         }
+    }
+
+    /// Z1 (`docs/C-168_P3_V9_TREAPTA_100K.md`): the GA10x encoder is the C-165 one at 8/16/32/64 KiB (same words for
+    /// every shared size a block may have), and at 100 KiB differs from it only in the three step fields (26 each).
+    #[test]
+    fn ga10x_steps_z1() {
+        assert_eq!(
+            SM_CONFIG_STEPS_GA10X.map(|b| sm_config_units_ga10x(b).unwrap()),
+            [3, 5, 9, 17, 26]
+        );
+        for b in [0, 1, 96 << 10, 99 << 10, 101 << 10, 128 << 10] {
+            assert_eq!(sm_config_units_ga10x(b), None, "{b}");
+        }
+        let step_fields = [
+            q::NVC6C0_QMDV03_00_MIN_SM_CONFIG_SHARED_MEM_SIZE,
+            q::NVC6C0_QMDV03_00_MAX_SM_CONFIG_SHARED_MEM_SIZE,
+            q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE,
+        ];
+        let mut checked = 0;
+        for bytes in [
+            0u32,
+            2000,
+            8 << 10,
+            18_432,
+            24_576,
+            30_720,
+            40_960,
+            48 << 10,
+        ] {
+            let s = SharedMemory {
+                bytes,
+                max_bytes: MAX_SHARED_BYTES,
+                barriers: 1,
+            };
+            for step in SM_CONFIG_STEPS {
+                let old = add64().encode_with_sm_config(&s, step);
+                let new = add64().encode_with_sm_config_ga10x(&s, step);
+                assert_eq!(old, new, "{bytes} {step}");
+                checked += 1;
+            }
+            let base = add64().encode_with_shared(&s).unwrap();
+            let m = add64()
+                .encode_with_sm_config_ga10x(&s, SM_CONFIG_STEP_100K)
+                .unwrap();
+            for f in step_fields {
+                assert_eq!(f.get(&m), 26, "{bytes}");
+            }
+            let mut back = m;
+            for f in step_fields {
+                f.set(&mut back, f.get(&base)).unwrap();
+            }
+            assert_eq!(back, base, "only the step fields change ({bytes})");
+            assert_eq!(
+                add64()
+                    .to_bytes_with_sm_config_ga10x(&s, SM_CONFIG_STEP_100K)
+                    .unwrap(),
+                words_to_bytes(&m)
+            );
+        }
+        assert_eq!(checked, 32);
+        let s = SharedMemory {
+            bytes: 2000,
+            max_bytes: MAX_SHARED_BYTES,
+            barriers: 1,
+        };
+        for step in [96 << 10, 99 << 10, 128 << 10, 0] {
+            assert!(
+                add64().encode_with_sm_config_ga10x(&s, step).is_err(),
+                "{step}"
+            );
+        }
+        // the C-165 encoder still refuses 100 KiB (the OS binds to it as it is)
+        assert!(
+            add64()
+                .encode_with_sm_config(&s, SM_CONFIG_STEP_100K)
+                .is_err()
+        );
     }
 }

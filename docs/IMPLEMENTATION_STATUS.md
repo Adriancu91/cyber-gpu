@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 299 — 29 noiembrie 2026, ~03:10–04:30 (ora României), în cloud, FĂRĂ placă — **os-517 comparat: `mm_tc_v9` pe placă corect (X4 CONFIRMAT) dar mai lent (X5 RATAT, ×0,80–0,89) + treapta de 100 KiB în cod (Z1, Z2 CONFIRMATE; Z3 în SIMULARE la nivel de program) + proba pentru OS (P3j)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 298), l-am pus `ocupat`. Din hub: os-517 (`--mm-tc-v9`) a venit (raportul
+centrului + jurnalul plăcii `gpu-jurnal-226`). Detaliile: `docs/C-168_OS517_V9.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| X4: cele 6 programe v9 pe placă | 1 / 1 set cu aceiași biți ca `mm_tc` fiecare | **CONFIRMAT** (placa) |
+| X5: viteza v9 @64k (prezis 27–31 TFLOP/s) | v9_nt 1,153 ms (18,9), v9n_nt 1,135 ms (19,1), v9_nn dX 1,166 ms (18,6); față de v8n / v8r ×0,80–0,89 | **RATAT** (modelul §2 greșit; bănuiala: 8 grupuri / SM în loc de 12–16) |
+| X6 / Y6 | v9 nu intră în pas la 64 KiB; rândul `--pas-v9` (P3i) nu se rulează | NOT TESTED (anulat) |
+| Z1: `qmd::encode_with_sm_config_ga10x` (doar adăugare) | 8–64 KiB = aceleași cuvinte ca `encode_with_sm_config` (32 de cazuri); 100 KiB = doar `MIN/TARGET/MAX` = 26 | **PASS** (CALCUL) |
+| Z2: ocuparea la 100 KiB | v9n 2 → 3, v9 _nt/_tn 1 → 2, _nn 1; niciun program nu pierde blocuri | **PASS** (CALCUL) |
+| Z3: v9 cu QMD la 100 KiB | aceiași biți ca la 64 KiB și ca `mm_tc` (24 de seturi); treaptă necunoscută refuzată în `gpu-sim` | **PASS în SIMULARE** (program); în pas NOT TESTED |
+| Z4–Z7 | nota `integration/cyber-universe/C-168_P3j_treapta-100k.md` | NOT TESTED (placa) |
+| Testele | `tools/check.sh` | **1 584 PASS**, 0 FAIL |
+
+Următorul pas: comparația probei `--mm-tc-100k` (Z4 / Z5) când vine; până atunci, Z3 în pas (`pack_with_sm_step` pentru 100 KiB,
+doar adăugare) ca să fie gata legarea dacă Z5 iese.
+
 ## Sesiunea 298 — 29 noiembrie 2026, ~01:11–02:40 (ora României), în cloud, FĂRĂ placă — **P5e comparat cu os-516 (N5 RATAT ca mărime, N6 / N7 CONFIRMATE; pasul lot 6 115,9 ms, record) + propunerea treptei de 100 KiB pentru `mm_tc_v9` (Z1–Z7, scrise înainte de cod)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 297), l-am pus `ocupat`. Din hub: os-516 (P5e) a venit cu toate patru rândurile;

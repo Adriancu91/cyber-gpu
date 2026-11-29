@@ -965,6 +965,11 @@ impl CommandProcessor {
                     "SIM: QMD cu MIN > TARGET sau TARGET > MAX la treapta SM",
                 ));
             }
+            // C-168 p.3 (Z3): only the steps a QMD of ours can name — 8/16/32/64/96 KiB (Mesa NAK) and 100 KiB
+            // (GA10x, `qmd::encode_with_sm_config_ga10x`) — in units 3/5/9/17/25/26; anything else is refused.
+            if sm.iter().any(|u| !SM_CONFIG_UNITS_KNOWN.contains(u)) {
+                return Err(bad("SIM: treapta SM necunoscuta in QMD"));
+            }
             // Units are KiB / 4 + 1 (Mesa NAK `gv100_sm_config_smem_size`).
             let target_bytes = sm[1].saturating_sub(1) * 4096;
             if target_bytes < g(q::NVC6C0_QMDV03_00_SHARED_MEMORY_SIZE) {
@@ -3786,6 +3791,10 @@ pub fn mm_tc_v8r_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 
 /// C-168 p.3 (session 296, `docs/C-168_P3_V9_LISTARE.md`): what the 128×128 programs `tools/nak/out2/mm_tc_v9_*.sm86.sass`
 /// need — two stages of (128 + 128) rows × 80 B (32 f16 + 8 of padding), one barrier.
+/// C-168 p.3 (Z3): the SM shared-memory step units the model accepts in `MIN` / `TARGET` / `MAX` (KiB / 4 + 1 of
+/// 8, 16, 32, 64, 96 and 100 KiB). Which of them the board accepts is not modelled: 100 KiB (26) is NOT TESTED on it.
+pub const SM_CONFIG_UNITS_KNOWN: [u32; 6] = [3, 5, 9, 17, 25, 26];
+
 pub const MM_TC_V9_NEEDS: Needs = Needs {
     shared_bytes: 2 * (128 + 128) * 80,
     barriers: 1,

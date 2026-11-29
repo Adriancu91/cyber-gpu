@@ -217,6 +217,33 @@ mod tests {
         assert_eq!((SHARED.bytes, SHARED_N.bytes), (40_960, 30_720));
     }
 
+    /// Z2 (`docs/C-168_P3_V9_TREAPTA_100K.md`, CALCUL): at the 100 KiB step v9n goes 2 → 3 blocks per SM, v9 _nt / _tn
+    /// 1 → 2, v9 _nn stays 1 (registers), with both readings of the 1 KiB reserve.
+    #[test]
+    fn occupancy_at_100_kib_z2() {
+        for p in PROGRAMS {
+            let k = Kernel {
+                name: p.name,
+                threads: p.block()[0],
+                registers: p.registers,
+                shared_bytes: p.shared().bytes,
+            };
+            let want = match (p.narrow, p.trans) {
+                (true, _) => 3,
+                (false, 0) => 1,
+                (false, _) => 2,
+            };
+            for r in [Reserve::None, Reserve::OneKib] {
+                let at64 = blocks_per_sm(&SM86, &k, 64 << 10, r).unwrap().blocks;
+                let at100 = blocks_per_sm(&SM86, &k, crate::qmd::SM_CONFIG_STEP_100K, r)
+                    .unwrap()
+                    .blocks;
+                assert_eq!(at100, want, "{} {r:?}", p.name);
+                assert!(at100 >= at64, "{}", p.name);
+            }
+        }
+    }
+
     #[test]
     fn fits_and_pick_on_the_513_forms() {
         let a = |m, n, k, flags| tc::Args {
