@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 299 — 29 noiembrie 2026, ~03:10–04:30 (ora României), în cloud, FĂRĂ placă — **os-517 comparat: `mm_tc_v9` pe placă corect (X4 CONFIRMAT) dar mai lent (X5 RATAT, ×0,80–0,89) + treapta de 100 KiB în cod (Z1, Z2 CONFIRMATE; Z3 în SIMULARE la nivel de program) + proba pentru OS (P3j)**
+## Sesiunea 299 — 29 noiembrie 2026, ~03:10–04:20 (ora României), în cloud, FĂRĂ placă — **os-517 comparat: `mm_tc_v9` pe placă corect (X4 CONFIRMAT) dar mai lent (X5 RATAT, ×0,80–0,89) + treapta de 100 KiB în cod (Z1, Z2 CONFIRMATE; Z3 în SIMULARE la nivel de program) + proba pentru OS (P3j)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 298), l-am pus `ocupat`. Din hub: os-517 (`--mm-tc-v9`) a venit (raportul
 centrului + jurnalul plăcii `gpu-jurnal-226`). Detaliile: `docs/C-168_OS517_V9.md`.
