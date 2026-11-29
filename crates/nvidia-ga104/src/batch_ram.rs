@@ -731,6 +731,65 @@ pub fn pack_mixed_fast_via_ram_attn14(
     Ok((bytes, qmds, picks))
 }
 
+/// C-168 p.3 Z3 in the step (session 300, `docs/C-168_P3_Z3_IN_PAS.md`): [`pack_mixed_fast_via_ram_attn14`] that also
+/// takes the **100 KiB** step of GA10x (`step_bytes = Some(`[`crate::qmd::SM_CONFIG_STEP_100K`]`)`): the whole zone —
+/// the copies in, the list, the copies out — packed at 64 KiB, then
+/// [`crate::train_step::lift_zone_to_sm_step_100k`] (one step for every launch). Any other `step_bytes` =
+/// [`pack_mixed_fast_via_ram_attn14`] byte for byte. SIMULARE only (T316); on the board only after the probe P3j.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_via_ram_attn14_ga10x(
+    list: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<crate::train_step::V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<crate::train_step::GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<crate::train_step::GeluFwdFast>,
+    res_fwd: Option<crate::train_step::ResFast>,
+    v9: Option<crate::train_step::V9Programs>,
+    attn: Option<crate::train_step::AttnTcProgram>,
+    attn_fast: Option<crate::train_step::AttnTcFast>,
+    attn0: Attn0Programs,
+    step_bytes: Option<u32>,
+    copy_va: u64,
+    zone_va: u64,
+    v: &ViaRam,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    let lift = step_bytes == Some(crate::qmd::SM_CONFIG_STEP_100K);
+    let (mut zone, qmds, picks) = pack_mixed_fast_via_ram_attn14(
+        list,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        if lift { Some(64 << 10) } else { step_bytes },
+        copy_va,
+        zone_va,
+        v,
+    )?;
+    if lift {
+        crate::train_step::lift_zone_to_sm_step_100k(&mut zone, &qmds, zone_va)?;
+    }
+    Ok((zone, qmds, picks))
+}
+
 /// The per-row losses and the gradient norm from the staging area read back after the wait (`staging` = the
 /// area's bytes, at least as long as [`ViaRam::staging`]).
 pub fn results(staging: &[u8], v: &ViaRam) -> GpuResult<(Vec<f32>, f32)> {

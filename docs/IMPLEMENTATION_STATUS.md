@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 300 — 29 noiembrie 2026, ~05:10–06:44 (ora României), în cloud, FĂRĂ placă — **Z3 în pas: pasul mixt rapid întreg la treapta de 100 KiB (doar adăugări, SIMULARE) + nota P3k pentru OS (se leagă doar după P3j)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 299), l-am pus `ocupat`. Din hub: proba `--mm-tc-100k` (P3j) **n-a venit**
+(ultimul jurnal din `rezultate/os-automat/2026-11-29/` e lanțul C-54). Am făcut pasul următor din coadă: Z3 în pas. Planul și
+predicțiile Z3a–Z3e scrise înainte de cod (`docs/C-168_P3_Z3_IN_PAS.md`, commit `97c32a6`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Z3a: zona #513 lot 2 / 6 la 100 KiB față de 64 KiB | doar cele 3 câmpuri ale treptei diferă (1 236 de octeți = 3 × 412 QMD-uri), aceleași adrese / alegeri / cbuf-uri | **PASS** (CALCUL) |
+| Z3b: QMD-urile simple și v9 | = construcția directă `to_bytes_with_sm_config_ga10x(…, 100 KiB)` (229 simple + 50 / 86 v9) | **PASS** (CALCUL) |
+| Z3c: modelul mic, 5 pași P5d, la 100 KiB | aceiași biți ca la 64 KiB, fără și cu v9; simulatorul vede 26/26/26 pe fiecare lansare | **PASS în SIMULARE** |
+| Z3d: drumul prin RAM | aceeași zonă în afara celor 3 câmpuri, copiile cu 26 | **PASS** (CALCUL) |
+| Z3e: refuzurile | fără treaptă / amestecată / 80 KiB / funcțiile vechi la 100 KiB → refuzate, zona neatinsă | **PASS** (CALCUL) |
+| Pe placă | nota `integration/cyber-universe/C-168_P3k_pas-la-100k.md` — doar după P3j (Z4, Z5) | NOT TESTED |
+| Testele | `tools/check.sh` | **1 588 PASS**, 0 FAIL (format, clippy, teste pe gazdă, no_std) |
+
+Cod nou (doar adăugări): `train_step::{lift_zone_to_sm_step_100k, pack_with_sm_step_ga10x, pack_mixed_fast_attn14_ga10x}`,
+`batch_ram::pack_mixed_fast_via_ram_attn14_ga10x`; test T316. **Nou pentru placă:** nimic peste P3j.
+
+Următorul pas: comparația probei `--mm-tc-100k` (P3j: Z4 / Z5) când vine; apoi, dacă iese, rândul pasului la 100 KiB (P3k: Z6 / Z7).
+Dacă P3j nu vine: alt punct deschis din C-168 (p.4 / p.5) sau din coada C-157, cu planul + predicțiile întâi.
+
 ## Sesiunea 299 — 29 noiembrie 2026, ~03:10–04:20 (ora României), în cloud, FĂRĂ placă — **os-517 comparat: `mm_tc_v9` pe placă corect (X4 CONFIRMAT) dar mai lent (X5 RATAT, ×0,80–0,89) + treapta de 100 KiB în cod (Z1, Z2 CONFIRMATE; Z3 în SIMULARE la nivel de program) + proba pentru OS (P3j)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 298), l-am pus `ocupat`. Din hub: os-517 (`--mm-tc-v9`) a venit (raportul

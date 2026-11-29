@@ -5532,6 +5532,132 @@ pub fn pack_mixed_fast_attn14(
     Ok((bytes, qmds, picks))
 }
 
+/// C-168 p.3 Z3 in the step (session 300, `docs/C-168_P3_Z3_IN_PAS.md`): the QMD units of the 64 KiB step every QMD of
+/// a zone packed with `Some(64 KiB)` carries in `MIN / TARGET / MAX` (`MAX` = 48 KiB rounded up = 17 as well).
+const STEP_64K_UNITS: u32 = 17;
+
+/// C-168 p.3 Z3 in the step: turns a control zone packed at the **64 KiB** step (any `pack*` of this crate with
+/// `step_bytes = Some(64 KiB)`; `qmds` = its QMD addresses, `zone_va` = where the zone starts) into the same zone at the
+/// **100 KiB** step of GA10x: `MIN = TARGET = MAX = 26` in every QMD, nothing else touched — the same bytes
+/// [`ComputeQmd::to_bytes_with_sm_config_ga10x`] gives (Z1: the two steps differ only in those three fields). Every QMD
+/// is checked first (inside the zone, exactly `17 / 17 / 17`); on any mismatch the zone is left untouched and an error
+/// returned. That the board takes 26 is NOT TESTED (probe P3j, Z4).
+pub fn lift_zone_to_sm_step_100k(zone: &mut [u8], qmds: &[u64], zone_va: u64) -> GpuResult<()> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let fields = [
+        q::NVC6C0_QMDV03_00_MIN_SM_CONFIG_SHARED_MEM_SIZE,
+        q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE,
+        q::NVC6C0_QMDV03_00_MAX_SM_CONFIG_SHARED_MEM_SIZE,
+    ];
+    let units = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("treapta 100 KiB: unitati necunoscute"))?;
+    let n = nvidia_rm570::QMD_SIZE;
+    let words = |b: &[u8]| -> [u32; nvidia_rm570::QMD_SIZE / 4] {
+        let mut w = [0u32; nvidia_rm570::QMD_SIZE / 4];
+        for (i, c) in b.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_le_bytes(*c);
+        }
+        w
+    };
+    let mut at = Vec::with_capacity(qmds.len());
+    for &va in qmds {
+        let off = va
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("treapta 100 KiB: un QMD in afara zonei"))?;
+        let w = words(&zone[off..off + n]);
+        if fields.iter().any(|f| f.get(&w) != STEP_64K_UNITS) {
+            return Err(bad(
+                "treapta 100 KiB: zona nu e impachetata la treapta de 64 KiB",
+            ));
+        }
+        at.push(off);
+    }
+    for off in at {
+        let mut w = words(&zone[off..off + n]);
+        for f in fields {
+            f.set(&mut w, units).map_err(GpuError::InvalidArgument)?;
+        }
+        for (i, x) in w.iter().enumerate() {
+            zone[off + 4 * i..off + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
+/// C-168 p.3 Z3 in the step: [`pack_with_sm_step`] that also takes the 100 KiB step of GA10x
+/// ([`crate::qmd::SM_CONFIG_STEP_100K`]: packed at 64 KiB, then [`lift_zone_to_sm_step_100k`]); any other step is
+/// [`pack_with_sm_step`] byte for byte. SIMULARE only.
+pub fn pack_with_sm_step_ga10x(
+    launches: &[Launch],
+    prog_va: impl Fn(Prog) -> u64,
+    zone_va: u64,
+    step_bytes: u32,
+) -> GpuResult<(Vec<u8>, Vec<u64>)> {
+    if step_bytes != crate::qmd::SM_CONFIG_STEP_100K {
+        return pack_with_sm_step(launches, prog_va, zone_va, step_bytes);
+    }
+    let (mut zone, qmds) = pack_with_sm_step(launches, prog_va, zone_va, 64 << 10)?;
+    lift_zone_to_sm_step_100k(&mut zone, &qmds, zone_va)?;
+    Ok((zone, qmds))
+}
+
+/// C-168 p.3 Z3 in the step (session 300, `docs/C-168_P3_Z3_IN_PAS.md`): [`pack_mixed_fast_attn14`] that also takes
+/// the **100 KiB** step of GA10x for the whole list (`step_bytes = Some(`[`crate::qmd::SM_CONFIG_STEP_100K`]`)`: packed
+/// at 64 KiB, then [`lift_zone_to_sm_step_100k`] — one step for every launch, as in C-165). Any other `step_bytes`
+/// (`None` included) = [`pack_mixed_fast_attn14`] byte for byte. Same bits as at 64 KiB in SIMULARE (T316); the board
+/// has not run it — the OS binds it only after the probe P3j (Z4: the board takes 26, Z5: v9n faster).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14_ga10x(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    step_bytes: Option<u32>,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    let lift = step_bytes == Some(crate::qmd::SM_CONFIG_STEP_100K);
+    let (mut zone, qmds, picks) = pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        if lift { Some(64 << 10) } else { step_bytes },
+        zone_va,
+    )?;
+    if lift {
+        lift_zone_to_sm_step_100k(&mut zone, &qmds, zone_va)?;
+    }
+    Ok((zone, qmds, picks))
+}
+
 /// One figure of the mixed verdict: its name, the deviation, the tolerance written before the run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MixedFigure {
