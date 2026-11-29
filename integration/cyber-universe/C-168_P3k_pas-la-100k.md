@@ -3,7 +3,14 @@
 Sesiunea Cyber-GPU 300, 29 nov 2026, în cloud, fără placă. Planul, predicțiile și rezultatele: `docs/C-168_P3_Z3_IN_PAS.md`
 (Z3a–Z3e). Testul: T316 (`crates/nvidia-ga104/tests/sim_c168_p3_z3_in_pas.rs`).
 
-## Mai întâi: ordinea
+## ACTUALIZARE (sesiunea 301, după os-521): condiția e îndeplinită — rândul se poate rula
+P3j a ieșit pe placă (os-521, `docs/C-168_OS521_100K.md`): **Z4 CONFIRMAT** (26 / 26 / 26, aceiași biți peste tot) și **Z5 CONFIRMAT**
+(v9n qkv −21 %, dX −16 % la 100 KiB; v9_nt qkv 0,834 ms, v9n_nn dX 0,829 ms — cele mai rapide înmulțiri ale noastre). Deci **v9 se
+încarcă** în rândul de mai jos (`V9Programs` ca în nota P3i). Atenție nouă: v8n / v8r pe forma qkv (`TB`) încetinesc ~9 % la 100 KiB
+(L1 mai mic) → predicția pasului e revizuită (scrisă înainte de pas): **lot 6 −2…−8 ms** față de pasul cel mai rapid la 64 KiB
+(fără v9), 35 %; lot 2 = oracolul (aceleași numere). dW nu e măsurat (în os-521 a ieșit din fereastră).
+
+## Mai întâi: ordinea (scrisă în sesiunea 300)
 1. **Proba P3j** (`--mm-tc-100k`, nota `C-168_P3j_treapta-100k.md`) — încă nerulată. Fără ea, nota de față **nu se folosește**.
 2. Doar dacă P3j dă Z4 (placa ia 26, aceiași biți) **și** Z5 (v9n mai rapid la 100 KiB), rândul pasului de mai jos.
 3. Dacă P3j eșuează sau nu aduce câștig: nimic de făcut cu nota aceasta.

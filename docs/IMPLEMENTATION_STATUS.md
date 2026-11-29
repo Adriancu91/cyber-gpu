@@ -1,5 +1,36 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 301 — 29 noiembrie 2026, ~07:14–08:30 (ora României), în cloud, FĂRĂ placă — **proba de diagnostic „unde se duce timpul înmulțirii” (P3l): trei programe-martor din `mm_tc_v9n_nt`, E0 CONFIRMAT (CALCUL) + aceiași biți în SIMULARE; nota pentru OS**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 300), l-am pus `ocupat`. Din hub: os-521 (proba `--mm-tc-100k`, P3j) a pornit
+pe placă la 07:09, rezultatul a venit la 08:00, la sfârșitul lucrului (comparat mai jos). Am luat cererea centrului din 04:10 („înainte de un v10,
+o măsurătoare care să arate unde se duce timpul, cu prezicere scrisă înainte”). Planul + predicțiile E0–E4 scrise înainte de cod
+(`docs/C-168_P3_DIAG_TIMP.md`, commit `c6f3c64`). Unealta NAK (Mesa 26.3.1) refăcută în această sesiune (~10 min).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Prima formă (bucăți scoase din sursă) | NAK reîmparte registrele: d2 cu 323 de `mov` în buclă (martorul 18), d1 cu 208 registre → ar fi măsurat compilatorul | ABANDONATĂ (înainte de placă), scris în §5 |
+| Forma bună: bucăți inerte la rulare (`dz = m / (m + 1)` = 0) | `mm_tc_d1_l1` (citiri doar din L1), `mm_tc_d2_nosts` (+ fără conversie / scriere în memoria comună), `mm_tc_d3_noldg` (+ fără citiri) | scrise, compilate |
+| E0: listările | 160 de registre ca martorul (aceeași ocupare la 64 / 100 KiB), bucla păstrează toate operațiile martorului, pe drumul care rulează 205 / 156 / 97 de instrucțiuni, mereu 32 `hmma` + 16 `ldsm` + 1 barieră + 18 `mov`; `mm_tc_v9n_nt` recompilat = aceeași sumă, SPIR-V-ul celor șase v9 identic | **CONFIRMAT** (CALCUL, T317a) |
+| Ce calculează cele trei | același produs: prima felie K repetată (`mm_tc_diag::tiled_operands`) = `mm_tc` pe operanzii repetați, aceiași biți, 64 și 100 KiB, cu / fără BIAS; refuzuri ca `v9n_nt` | **PASS în SIMULARE** (T317b, 36 de seturi) |
+| E1–E4 (timpii pe placă) | nota `integration/cyber-universe/C-168_P3l_diag-timp.md` (după P3j) | NOT TESTED |
+| **os-521 (P3j) venit la 08:00 — Z4** | placa ia treapta de 100 KiB (26 / 26 / 26): toate seturile aceiași biți, nicio eroare | **CONFIRMAT** (placa) |
+| **Z5** | v9n_nt qkv 1,136 → 0,897 ms (−21,0 %), v9n_nn dX 0,988 → 0,829 (−16,1 %); v9_nt qkv 1,149 → **0,834 ms (26,1 TFLOP/s)**; martorul v9_nn −0,2 % | **CONFIRMAT** (placa) |
+| Martorii v8n / v8r @100k | dX ±2 %, dar qkv **+8,7 / +9,4 %** (L1 28 KiB în loc de 64, doar pe forma `TB`) | RATAT pe qkv (prezis ±3 %) |
+| dW (`_tn`) | toate în afara ferestrei de 1 800 s → timpi nefolosibili (bitii corecți) | NOT TESTED (cerut rând scurt) |
+| Testele | `tools/check.sh` | CHECK_REZULTAT |
+
+Cod nou (doar adăugări): modulul `nvidia_ga104::mm_tc_diag` (`D1_L1`, `D2_NOSTS`, `D3_NOLDG`, `PROGRAMS`, `BASELINE`, `fits`,
+`tiled_operands`), `gpu_sim::cmdproc::{mm_tc_diag_on_cpu, MM_TC_DIAG_NEEDS}`, `#ifdef DIAG_*` în `tools/nak/mm_tc_v9.comp` (fără
+ele, aceleași programe), 3 rânduri în `tools/nak/build2.sh`; test T317. **Nou pentru placă:** trei programe noi (aceleași instrucțiuni
+ca `mm_tc_v9n_nt`), nimic altceva.
+
+Comparația os-521: `docs/C-168_OS521_100K.md`. Nota P3k actualizată: **condiția e îndeplinită, pasul la 100 KiB cu v9 se poate rula**
+(Z7 revizuit: lot 6 −2…−8 ms, 35 %).
+
+Următorul pas: comparația pasului P3k când vine; până atunci „treapta pe lansare” (100 KiB doar pe lansările v9, plan + predicții întâi)
+și alegerea v9_nt lată pe formele qkv la 100 KiB; P3l după P3k și rândul scurt dW.
+
 ## Sesiunea 300 — 29 noiembrie 2026, ~05:10–06:44 (ora României), în cloud, FĂRĂ placă — **Z3 în pas: pasul mixt rapid întreg la treapta de 100 KiB (doar adăugări, SIMULARE) + nota P3k pentru OS (se leagă doar după P3j)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 299), l-am pus `ocupat`. Din hub: proba `--mm-tc-100k` (P3j) **n-a venit**

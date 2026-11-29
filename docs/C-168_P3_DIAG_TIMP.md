@@ -60,5 +60,30 @@ Trei programe noi (aceleași instrucțiuni ca `mm_tc_v9n_nt`, cu bucăți scoase
 nicio valoare nouă în QMD (treptele 64 KiB și, după Z4, 100 KiB). Nimic legat în pas; nimic schimbat în interfața crate-urilor
 (doar adăugări: modulul `nvidia_ga104::mm_tc_diag`).
 
-## 5. Rezultatul
-(se completează după cod: E0 în această sesiune; E1–E4 după proba pe placă)
+## 5. Rezultatul — E0 (sesiunea 301, CALCUL pe listări + SIMULARE); E1–E4 așteaptă placa
+
+**Ce s-a schimbat față de §2 la scrierea codului (înainte de orice cifră de pe placă; predicțiile din §3 rămân neschimbate).**
+Prima variantă din §2 (bucăți **scoase** din sursă) a ieșit proastă pe listarea NAK: fără citiri / fără scrieri, compilatorul a
+reîmpărțit registrele și a mutat acumulatoarele prin același grup de registre în jurul fiecărui `hmma` (d2: 323 de `mov` în buclă
+față de 18 la martor; d1: 208 registre → altă ocupare). Timpii ar fi măsurat compilatorul, nu bucățile. Am schimbat metoda: codul
+buclei rămâne **instrucțiune cu instrucțiune** al martorului, iar bucata e făcută **inertă la rulare** cu o valoare pe care
+compilatorul n-o poate ști (`dz = m / (m + 1)` = 0):
+
+| Program | Cum | Instrucțiuni care rulează pe felie | Ce lipsește la rulare față de martor |
+|---|---|---|---|
+| `mm_tc_v9n_nt` (martorul) | neschimbat (aceeași sumă SHA-256 la recompilare) | 205 | — |
+| `mm_tc_d1_l1` | pasul K înmulțit cu `dz` → fiecare felie recitește prima felie (din L1) | 205 (bucla = a martorului, aceleași operații în aceeași ordine) | citirile din L2 / memoria plăcii (rămân cele din L1) |
+| `mm_tc_d2_nosts` | + conversia și scrierea în memoria comună în spatele `if (dz != 0)`; prima felie scrisă în ambele trepte înainte de buclă | 156 | + 24 `f2fp`, 24 `st.shared` |
+| `mm_tc_d3_noldg` | + citirile în spatele aceluiași test | 97 (32 `hmma`, 16 `ldsm`, bariera, contorul) | + 12 citiri `ld.global.b128` și adresele lor |
+
+Deci față de §2: „d1 fără citiri” a devenit „d1 citiri doar din L1” (rămân instrucțiunile de citire, dispare drumul lung), iar
+fostul „d3 doar `hmma`” nu se poate face curat (fără `ldsm`, NAK mută iar acumulatoarele) → noul d3 = `ldsm` + `hmma` + barieră.
+Citirea din §3 rămâne: E2 = martor față de d1, E3 = d1 față de d2, E4 = d3.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| E0 | toate trei: 160 de registre (= martorul → aceleași blocuri pe SM la 64 și 100 KiB, `mm_tc_diag::tests`), 30 720 B memorie comună, 0 spill; bucla conține toate operațiile martorului; pe drumul care rulează: 205 / 156 / 97 de instrucțiuni, mereu 32 `hmma` + 16 `ldsm` + 1 barieră + 18 `mov` (nicio mutare în plus a acumulatoarelor); programul obișnuit `mm_tc_v9n_nt` iese cu aceeași sumă SHA-256 (`a301ef69…`) și SPIR-V-ul celor șase v9 e identic octet cu octet | **CONFIRMAT** (CALCUL, T317a) |
+| Rezultatul celor trei | același: produsul primei felii K repetate (`mm_tc_diag::tiled_operands`) = `mm_tc` pe operanzii repetați, aceiași biți, la 64 și 100 KiB, cu și fără BIAS; ≠ `mm_tc` pe operanzii reali când k > 32; refuzuri ca `v9n_nt` | **PASS în SIMULARE** (T317b, 36 de seturi) |
+| E1–E4 | nota `integration/cyber-universe/C-168_P3l_diag-timp.md` | NOT TESTED (placa) |
+
+Pe placă, verificarea că bucla a rulat întreagă: `mm_tc` pe operanzii repetați = aceiași biți ca fiecare `mm_tc_d*`.

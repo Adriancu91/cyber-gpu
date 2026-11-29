@@ -129,6 +129,8 @@ pub mod mm_s8;
 pub mod mm_tc;
 pub mod mm_tc128;
 pub mod mm_tc128_v4;
+/// C-168 p.3 (session 301): three time-only programs (`mm_tc_v9n_nt` with loads from L1 only / no stores / no loads).
+pub mod mm_tc_diag;
 pub mod mm_tc_fast_gelu;
 pub mod mm_tc_fast_gelu_fwd;
 pub mod mm_tc_fast_pf;

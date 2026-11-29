@@ -46,6 +46,21 @@ layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
 #define NUB 2u
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #endif
+// Diagnostic programs (C-168 p.3, session 301, docs/C-168_P3_DIAG_TIMP.md), v9n_nt only, for a TIME-ONLY probe (the
+// result is not mm_tc's): -DDIAG_L1 = every slice re-reads the first slice's addresses (the K step is a runtime 0), so
+// the loads hit L1 and nothing comes from L2 / the board's memory; -DDIAG_NOSTS = in addition the next slice is not
+// converted / stored (the stores sit behind a runtime-false test); -DDIAG_NOLDG = in addition no load either (behind the
+// same test): the loop keeps only ldsm + hmma + the barrier. Without them the source compiles to exactly the six
+// programs above.
+#if defined(DIAG_NOLDG) && !defined(DIAG_NOSTS)
+#define DIAG_NOSTS
+#endif
+#if defined(DIAG_NOSTS) && !defined(DIAG_L1)
+#define DIAG_L1
+#endif
+#if defined(DIAG_L1) && !defined(V9N)
+#error "the diagnostic programs exist only for v9n"
+#endif
 #define BM 128u
 #define BK 32u
 #define BIAS 4u
@@ -161,6 +176,12 @@ void main() {
     uint db1 = TRB ? ldb / 4u : 1u;
     uint dak = TRA ? 8u * lda : 8u;
     uint dbk = TRB ? 8u * ldb : 8u;
+#ifdef DIAG_L1
+    // m / (m + 1) = 0 for every m the program runs (m >= 128), but the compiler cannot fold it: the code keeps its shape.
+    uint dz = args.m / (args.m + 1u);
+    dak *= dz;
+    dbk *= dz;
+#endif
 
     coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
     for (uint i = 0u; i < 4u; i++) {
@@ -191,6 +212,11 @@ void main() {
     }
     STORE_OP(TRA, NUA, 0u, oa, ra0, ra1)
     STORE_OP(TRB, NUB, 0u, ob, rb0, rb1)
+#ifdef DIAG_NOSTS
+    // the first slice into BOTH stages: the loop then reads written values on either stage
+    STORE_OP(TRA, NUA, STAGE, oa, ra0, ra1)
+    STORE_OP(TRB, NUB, STAGE, ob, rb0, rb1)
+#endif
     barrier();
 
     uint nk = args.k / BK;
@@ -205,6 +231,9 @@ void main() {
         bool more = it + 1u < nk;
         uint sta = more ? dak : 0u;
         uint stb = more ? dbk : 0u;
+#ifdef DIAG_NOLDG
+        if (dz != 0u) {
+#endif
         for (uint s = 0u; s < NUA; s++) {
             ga[s] += sta;
             ra0[s] = args.a.v[ga[s]];
@@ -215,6 +244,9 @@ void main() {
             rb0[s] = args.b.v[gb[s]];
             rb1[s] = args.b.v[gb[s] + db1];
         }
+#ifdef DIAG_NOLDG
+        }
+#endif
 #ifndef V9N
         // v9: one A row of the warp at a time (its two pieces), the B pieces re-read for every row: 4x the B ldsm, but
         // 128 registers on _nt / _tn (2 blocks per SM) instead of 144-152 with all 8 B fragments held.
@@ -254,8 +286,14 @@ void main() {
 #endif
         // Writing the other stage is safe: everybody passed the barrier that ended the slice which last read it.
         uint nx = STAGE - sa;
+#ifdef DIAG_NOSTS
+        if (dz != 0u) {
+#endif
         STORE_OP(TRA, NUA, nx, oa, ra0, ra1)
         STORE_OP(TRB, NUB, nx, ob, rb0, rb1)
+#ifdef DIAG_NOSTS
+        }
+#endif
         barrier();
         sa = nx;
     }

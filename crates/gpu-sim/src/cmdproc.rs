@@ -3877,6 +3877,64 @@ pub fn mm_tc_v9n_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_tiles_mn_on_cpu(l, 128, 64)
 }
 
+/// C-168 p.3 (session 301, `docs/C-168_P3_DIAG_TIMP.md`): what the three diagnostic programs
+/// `tools/nak/out2/mm_tc_d{1_l1,2_nosts,3_noldg}.sm86.sass` need — exactly `mm_tc_v9n_nt`'s.
+pub const MM_TC_DIAG_NEEDS: Needs = MM_TC_V9N_NEEDS;
+
+/// C-168 p.3 (session 301): the CPU stand-in for the three diagnostic programs (time-only variants of `mm_tc_v9n_nt`).
+/// The checks of [`mm_tc_v9n_nt_on_cpu`]; then what the programs compute when their K step is 0 / their stores and
+/// loads are skipped: every slice is the FIRST K slice, so C = `mm_tc` on A' (m × k) and B' (n × k, op(B) = Bᵀ) with
+/// column 32 j + c = column c (`nvidia_ga104::mm_tc_diag::tiled_operands` makes the same operands), one f32 bias add
+/// at the end. The same `gpu_compute::mm_tc::model` — a HYPOTHESIS fitted on the board for mm_tc, not a fact here.
+pub fn mm_tc_diag_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::mm_tc;
+    mm_tc_v9_check(l, 128, 64, 2)?;
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let bias_va = l.mem.read_u64(base + 0x18)?;
+    let m = l.mem.read_u32(base + 0x20)? as usize;
+    let n = l.mem.read_u32(base + 0x24)? as usize;
+    let k = l.mem.read_u32(base + 0x28)? as usize;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    let x = l.mem.read_f32s(a, m * k)?;
+    let y = l.mem.read_f32s(b, n * k)?;
+    let tile = |v: &[f32], rows: usize| {
+        let mut out = alloc::vec![0.0f32; rows * k];
+        for r in 0..rows {
+            for col in 0..k {
+                out[r * k + col] = v[r * k + col % 32];
+            }
+        }
+        out
+    };
+    let (x, y) = (tile(&x, m), tile(&y, n));
+    let bias = if flags & mm_tc::BIAS != 0 {
+        Some(l.mem.read_f32s(bias_va, n)?)
+    } else {
+        None
+    };
+    let p = mm_tc::Product {
+        a: &x,
+        b: &y,
+        bias: bias.as_deref(),
+        m,
+        n,
+        k,
+        flags,
+    };
+    let out =
+        mm_tc::model(&p).ok_or_else(|| bad("SIM: mm_tc: intrari invalide (f16 sau dimensiuni)"))?;
+    l.mem.write_f32s(c, &out);
+    Ok(())
+}
+
 /// C-165 after os-416 (session 220): what `tools/nak/out2/mm_tc128.sm86.sass` needs — the f16 slices of op(A)
 /// (128×32) and op(B) (32×128) plus one 16×16 f32 scratch per subgroup (8 of them): 8 + 8 + 8 KiB, one barrier.
 pub const MM_TC128_NEEDS: Needs = Needs {
