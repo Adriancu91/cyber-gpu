@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 298 — 29 noiembrie 2026, ~01:11–02:40 (ora României), în cloud, FĂRĂ placă — **P5e comparat cu os-516 (N5 RATAT ca mărime, N6 / N7 CONFIRMATE; pasul lot 6 115,9 ms, record) + propunerea treptei de 100 KiB pentru `mm_tc_v9` (Z1–Z7, scrise înainte de cod)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 297), l-am pus `ocupat`. Din hub: os-516 (P5e) a venit cu toate patru rândurile;
+proba `--mm-tc-v9` (os-517) nu. Detaliile: `docs/C-168_P5_LIPIRE_PLAN.md` §18 (os-516) și `docs/C-168_P3_V9_TREAPTA_100K.md` (propunerea).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| P5e pe placă, lot 6 (os-516 față de os-514 / os-515) | pasul 117 886 → 117 043 µs fără P5d, 117 434 → **115 895 µs** cu P5d (= 26 506 simb/s); „proj-dX+gelu” 9 748 → 8 596 µs (prezis 7 600–8 200) | N5 **RATAT ca mărime** (−1,15 ms din −1,5…−2,1 prezise; cauza confirmată, peste pragul de −0,8) |
+| P5e + P5d, cozile `_res` lot 6 | 9 801 → 9 176 µs (408 → 382 µs pe lansare) | N6 **CONFIRMAT** (placa, −0,63 ms din −0,5…−0,9) |
+| P5e oracolul lot 2 (ambele rânduri) | ACELEAȘI NUMERE | N7 **CONFIRMAT** (placa) |
+| Zgomotul măsurat | programul neatins `_geluf`: ±10 µs la lot 6, până la ±170 µs la lot 2 | lot 2 se citește doar la sute de µs |
+| Treapta de 100 KiB (v9n 2 → 3 blocuri pe SM, v9 1 → 2) | propunere + Z1–Z7; valoarea câmpului (26 = 0x1a) din tinygrad (MIT) ca specificație | PROPUNERE (NOT TESTED; nimic trimis) |
+| `T311` / `T312` în `TEST_MATRIX.md` | placa trecută la os-515 / os-516 | actualizat |
+| Verificările întregi (`tools/check.sh`) | format, clippy, teste pe gazdă, no_std: toate trec | **1579 PASS** |
+
+**Nou pentru placă:** nimic. Pentru OS: rândul lot 6 cu `--pas-coada-pf --pas-rezidual-inainte-lipit` e pasul cel mai rapid măsurat
+(martorul pentru `--pas-v9`, P3i). Treapta de 100 KiB ar fi nouă pentru placă (o valoare nouă în trei câmpuri pe care le scriem deja) —
+doar după os-517 și după codul din pașii 1–2 ai propunerii.
+
+**Următorul pas:** comparația os-517 (`--mm-tc-v9`: X4 / X5) când vine, apoi rândul `--pas-v9` (Y6); altfel pasul 1 al propunerii de 100 KiB
+(`qmd::encode_with_sm_config_ga10x` + `SM_CONFIG_STEPS_GA10X`, doar adăugări, teste Z1 / Z2), apoi SIMULAREA (Z3).
+
 ## Sesiunea 297 — 28–29 noiembrie 2026, ~23:13–00:55 (ora României), în cloud, FĂRĂ placă — **P5d comparat cu os-515 (M6 revizuit CONFIRMAT, M7 CONFIRMAT) + C-168 p.3 pasul 3: `mm_tc_v9` legat în pas (alegerea pe formă, doar adăugări) → PREDARE P3i; T314 SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 296), l-am pus `ocupat`. Din hub: os-515 (P5d) a venit; os-516 (P5e) și proba
