@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 307 — 29 noiembrie 2026, ~19:10–20:00 (ora României), în cloud, FĂRĂ placă — **os-526 (P3o) comparat: +0,86 ms față de P3n; P3p (`_nt` după umplere + dW pe regula veche) gata în SIMULARE**
+## Sesiunea 307 — 29 noiembrie 2026, ~19:10–21:05 (ora României), în cloud, FĂRĂ placă — **os-526 (P3o) comparat: +0,86 ms față de P3n; P3p (`_nt` după umplere + dW pe regula veche) gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:20), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: os-526 (cicluri 17:39 /
 17:44 / 17:50 / 17:53; punctul 2 al cozii, are întâietate). Clona locală veche era divergentă: lucrat pe o clonă nouă din `origin`.
