@@ -743,3 +743,7 @@ niciun octet de firmware NVIDIA.
   adrese cu pas fix, operandul transpus scris pe 4 rânduri; tehnici publice generale de înmulțire pe blocuri, nimic copiat),
   `nvidia_ga104::mm_tc_v9`, `gpu_sim::cmdproc::mm_tc_v9_*_on_cpu`, testul T313 (ale noastre). Compilat cu Mesa NAK 26.3.1 (MIT), pe
   gazdă; ordinea citirilor aleasă după listările NAK (ieșirea compilatorului, nu codul lui).
+- **Sesiunea 298 (29 nov 2026), propunerea treptei de 100 KiB (`docs/C-168_P3_V9_TREAPTA_100K.md`, doar document):** valorile
+  câmpurilor `MIN_` / `MAX_` / `TARGET_SM_CONFIG_SHARED_MEM_SIZE` pentru 100 KiB (unitatea KiB / 4 + 1 = 26, `MAX` = 0x1a) citite ca
+  specificație din tinygrad (MIT), `tinygrad/runtime/ops_nv.py`, commit `d57b3ec`; treptele 8.6 (0/8/16/32/64/100 KiB, 1 KiB rezervat pe
+  bloc) din ghidul public CUDA; regula unității și oprirea la 96 KiB din Mesa NAK (MIT), deja notate la C-165. Niciun rând de cod copiat.
