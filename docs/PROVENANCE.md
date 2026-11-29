@@ -750,3 +750,6 @@ niciun octet de firmware NVIDIA.
 - **Sesiunea 299 (29 nov 2026), codul treptei de 100 KiB (`qmd::encode_with_sm_config_ga10x`, `sm_config_units_ga10x`,
   `gpu_sim::cmdproc::SM_CONFIG_UNITS_KNOWN`):** scris de noi după valorile notate la sesiunea 298 (tinygrad MIT, `d57b3ec`, doar
   specificație; ghidul public CUDA). Niciun rând copiat. Cifrele os-517 din T315 sunt copiate din jurnalul plăcii noastre (hub).
+- **Sesiunea 308 (29 nov 2026), propunerea v10 (`docs/C-168_V10_F16_PROPUNERE.md`, doar document):** cifrele din diagnosticul
+  nostru P3l (os-523) și din profilul os-526 (jurnalele plăcii noastre, hub); pentru transpunerea la citire, instrucțiunea `ldmatrix`
+  cu `.trans` din PTX ISA (documentația publică NVIDIA), citită ca specificație. Niciun cod străin, niciun rând copiat.

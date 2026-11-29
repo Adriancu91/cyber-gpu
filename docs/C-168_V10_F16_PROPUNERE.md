@@ -1,0 +1,143 @@
+# C-168 p.3 — v10: operanzii înmulțirii ținuți în f16 în memoria plăcii (propunerea, scrisă ÎNAINTE de cod)
+
+Sesiunea Cyber-GPU 308, 29 nov 2026, ~21:15–22:30, în cloud, **fără placă**. Doar document: nimic nou n-a rulat, niciun program
+nou, nicio schimbare în crate-uri. Pornește din diagnosticul P3l (os-523, `docs/C-157_OS523.md` §1 și §4) și din profilul pasului
+os-526 (`Cyber-hub/rezultate/os-automat/2026-11-29/ciclu-auto-20261129-1750.txt`). Cifrele copiate de acolo sunt MĂSURATE;
+socotelile sunt CALCUL; tot ce ține de viitor e DEDUS, cu încrederea scrisă lângă.
+
+## 1. De ce (pe scurt, ce a arătat placa)
+
+Pe forma qkv-513 la treapta de 100 KiB, programul `v9n_nt` face **0,902 ms**. Proba P3l l-a desfăcut în bucăți (MĂSURAT os-523):
+
+| Bucata | ms | Din ce e peste d3 |
+|---|---|---|
+| d3 = doar `ldsm` + `hmma` + barieră (circuitele tensoriale, 40,3 TFLOP/s) | 0,539 | — |
+| citirile operanzilor (12 `ld.global.b128` pe fir și felie; d2 → d3) | **0,283** | **78 %** |
+| conversia f32 → f16 + scrierea în memoria comună (24 `f2fp` + 24 scrieri; d1 → d2) | 0,038 | 10 % |
+| drumul L2 față de L1 (martor → d1) | 0,042 | 12 % |
+| **martorul `v9n_nt`** | **0,902** | |
+
+Operanzii stau azi în memoria plăcii ca **f32 (4 octeți pe număr)**, iar programul îi transformă în f16 abia după citire. Placa
+înmulțește oricum pe f16. Deci jumătate din octeții citiți sunt aruncați la conversie. **v10 = aceleași programe v9, dar operanzii
+vin deja ca f16 (2 octeți)**: jumătate din octeți, jumătate din instrucțiunile de citire, fără conversie în buclă.
+
+Profilul pasului (lot 6, os-526, MĂSURAT): înmulțirile pe v9 = **46,3 ms din 109,9** (`v9_tn` 26 356 µs / 37 lansări, `v9n_nn`
+12 364 / 36, `v9_nt` 7 566 / 13). Recordul P3n are aceleași trei familii: dW 25 376, `_nt` 7 815, `_nn` ≈ 12 364 → **45,6 ms**.
+Celelalte înmulțiri (`v8n_res` 9 164, `v8n_geluf` 8 726, `v8n_gelu` 8 609, `v7` 6 918 = 33,4 ms) nu sunt pe v9 și nu intră în v10
+(au cozile lipite: bias + rezidual / GELU; ar veni abia după, ca „v10 cu coadă”).
+
+## 2. Proprietatea care face v10 sigur: ACEIAȘI BIȚI ca azi
+
+Azi, în buclă: `f16vec4(vec4)` = conversia f32 → f16 cu rotunjire la cel mai apropiat (aceeași instrucțiune în toate programele
+`mm_tc*`; oracolul `mm_tc` face la fel). Dacă **programul care produce operandul** scrie copia f16 cu **aceeași conversie**, valorile
+f16 care intră în `hmma` sunt **exact aceleași**, în aceeași ordine → produsul are aceiași biți ca `mm_tc` pe operanzii f32. Deci:
+
+- pasul mixt rămâne **bit cu bit** cel de azi (lot 2 = același oracol, fără nicio marjă nouă);
+- învățarea nu se schimbă deloc (spre deosebire de C-169, unde 8 biți schimbă numerele și cer poarta P-II la Kronos);
+- verificarea pe placă rămâne cea de azi: `mm_tc` pe f32 = `mm_tc_v10*` pe copiile f16, aceiași biți.
+
+Cazurile-limită (CALCUL): numerele peste 65 504 devin ∞ la ambele drumuri; subnormalele f16 la fel (aceeași instrucțiune). Ce
+trebuie verificat în cod (R1): că fiecare producător folosește chiar conversia din `mm_tc` (RN), nu alta (de pildă una cu tăiere).
+
+## 3. Ce se schimbă în program (aceeași sursă `tools/nak/mm_tc_v9.comp`, un `-DOPF16` nou)
+
+Pe felie de 32 și fir (CALCUL din sursă, ca în `docs/C-168_P3_V9_LISTARE.md`):
+
+| | v9n azi (f32) | v10n (f16) | v9 azi (f32) | v10 (f16) |
+|---|---|---|---|---|
+| `ld.global.b128` | 12 (A 8 + B 4) | **6** (A 4 + B 2) | 8 | **4** |
+| octeți citiți pe bloc și felie | 24 KiB | **12 KiB** | 32 KiB | **16 KiB** |
+| conversii `f2fp` | 24 | **0** | 16 | **0** |
+| scrieri în memoria comună (operand direct) | 4 × 32 biți pe unitate | **1 × 128 biți** | la fel | la fel |
+| registre pentru valorile în drum | 48 | **24** | 32 | **16** |
+| memoria comună | 30 720 B | 30 720 B (neschimbată: era deja f16) | 40 960 B | 40 960 B |
+
+Ocuparea nu se schimbă (CALCUL): la 100 KiB, v9n e limitat la 3 blocuri / SM și de memoria comună (3 × 30 720 ≤ 102 400), iar v9 la
+2; registrele mai puține nu adaugă un bloc. Câștigul vine doar din citiri.
+
+**Operandul transpus** (B la `_nn`, A și B la `_tn` — adică dX și dW, 73 din cele 86 de lansări v9) e partea grea:
+- azi: un `vec4` f32 citit de-a lungul lui x = 4 valori de pe același rând p; 4 rânduri p…p+3 → 8 scrieri de câte 2 valori f16;
+- cu f16: un `b128` = **8 valori** de-a lungul lui x. Două drumuri:
+  - **(T1) memoria comună în ordinea citită + `ldsm` cu transpunere** (`ldmatrix … .trans` din PTX ISA public; în GLSL =
+    `coopMatLoad` cu așezarea opusă pe date de 16 biți). Cea mai curată, dar **nu știm dacă NAK 26.3.1 scoate `LDSM … .MT88`**
+    din `coopMatLoad` pe așezarea opusă. Se vede pe listare (R2), fără placă.
+  - **(T2) transpunerea în registre la scriere**: două rânduri p, p+1 (2 × `b128`) → 8 perechi lipite (`prmt`) → 8 scrieri de 32
+    de biți. Aceleași scrieri ca azi, dar jumătate din citiri și 0 conversii, plus ~8 `prmt` (instrucțiuni întregi, ieftine).
+  - Dacă nici T1, nici T2 nu ies curat pe listare (de pildă NAK mută iar acumulatoarele, ca la v9 cu 2 rânduri), dX / dW rămân pe
+    v9 și v10 se oprește la `_nt` (doar 13 lansări).
+
+## 4. Partea scumpă: cine scrie copiile f16
+
+Fiecare operand trebuie să existe ca f16 în memoria plăcii **înainte** de înmulțire. Un program separat de conversie (citește 4,
+scrie 2, apoi înmulțirea citește 2 = 8 octeți) ar fi mai rău decât azi (4). Deci copia o scrie **chiar programul care produce
+valoarea**, în aceeași trecere (+2 octeți scriși, o singură dată). Inventarul pe pas (#513, lot 6 = 3 072 de rânduri, DEDUS din
+forme; de verificat în cod la F0):
+
+| Operand | Folosit ca | Cine îl scrie azi | Copie f16 scrisă de | Octeți f16 pe pas (DEDUS) |
+|---|---|---|---|---|
+| greutățile W (qkv, proj, fc, out, capul) | B la înainte (`_nt`) și la dX (`_nn`, transpus) | `opt_step` | `opt_step` (umbra f16 a fiecărei greutăți) | ~196 MB (98 M numere) |
+| ieșirea LayerNorm 1 / 2 | A la qkv / fc înainte, Aᵀ la dW | `ln_fwd` | `ln_fwd` | 2 × 12 × 4,7 MB = 113 MB |
+| ieșirea atenției | A la proj înainte (`v8n_res`, rămâne f32), Aᵀ la dW proj | `attn_fwd_tc` | `attn_fwd_tc` | 57 MB |
+| GELU(H) | A la out înainte (`v8n_res`, f32), Aᵀ la dW out | `v8n_geluf` (coada) | coada `geluf` | 12 × 18,9 = 226 MB |
+| gradienții dY (qkv, proj, fc, out, capul) | A la dX (`_nn`), B la dW (`_tn`, transpus) | `attn_back*`, `ln_back_res`, coada `gelu`, `xent` | aceiași | ~0,5 GB (cu capul: dlogits 3 072 × 16 384 = 100 MB) |
+
+Total ≈ **1,1 GB scriși în plus pe pas** (DEDUS). La 450–560 GB/s (ce am măsurat la copieri mari, os-526: 562 GB/s trafic) =
+**+2,0…+2,5 ms** dacă scrierile se adună integral la programele producătoare (cele mai multe sunt legate de memorie). Două tăieturi
+posibile (de verificat la F0, CALCUL pe cod): (a) ieșirile LayerNorm par folosite **doar** de înmulțiri (`ln_back` recalculează x̂
+din intrare, μ și rstd) → `ln_fwd` ar scrie **doar** f16 (−113 MB f32 în loc de +113 MB f16); (b) la fel, gradientul qkv din
+`attn_back` dacă singurii cititori sunt dX și dW. Memoria în plus: ~1,1 GB în VRAM (de verificat față de limita de 7 GB).
+
+**Legătura cu C-169:** pista pe 8 biți (`mm_s8`, I3: „operanzii citiți direct ca octeți”) cere **exact aceeași lucrare** la
+producători (o copie îngustă + o scară pe rând). Producătorii f16 de la F3 se scriu cu formatul ca parametru, ca să servească ambele.
+Diferența: v10 păstrează biții (fără risc pentru învățare), 8 biți nu (poarta P-II).
+
+## 5. Fazele (fiecare cu poartă; nimic pe placă înainte de listare)
+
+| Faza | Ce | Unde | Nou pentru placă |
+|---|---|---|---|
+| **F0** | inventarul exact din cod (cele 99 de lansări `mm_tc`: cine scrie A și B, cine mai citește f32-ul) + VRAM-ul în plus | CALCUL | nimic |
+| **F1** | `-DOPF16` în `mm_tc_v9.comp` doar pentru `_nt` (ambii operanzi direcți) → `mm_tc_v10_nt`, `mm_tc_v10n_nt`; listarea NAK (R2, R3); modulul `nvidia_ga104::mm_tc_v10` (doar adăugare); SIMULARE: aceiași biți ca `mm_tc` | cloud (NAK + `gpu-sim`) | nimic încă |
+| **F2** | rândul scurt pe placă `--mm-tc-f16`: qkv-513 @100k, v10 / v10n `_nt` + martorii v9 / v9n `_nt` în aceeași pornire; copiile f16 făcute de un program de conversie (în afara cronometrului) | placa, prin Release-ul OS | 2 programe v10 + 1 de conversie |
+| **F3** | producătorii scriu copia (întâi `opt_step` + `ln_fwd` + capul = tot ce cere `_nt`) + pasul cu cele 13 `_nt` pe v10 | SIMULARE, apoi placa | producătorii cu copie |
+| **F4** | operandul transpus (T1 sau T2) → `_nn` și `_tn`; listare, SIMULARE, rând scurt dX / dW, apoi pasul | ca F1–F3 | 4 programe v10 |
+
+**Poarta G-v10 (după F2):** cel mai bun v10 `_nt` trebuie să fie cu **cel puțin 5 % mai rapid** decât cel mai bun v9 `_nt` pe
+aceeași formă, în aceeași pornire (azi `v9_nt` 0,834 ms → ≤ 0,792 ms). Sub 5 %: v10 se oprește, scriem de ce, nu trecem la F3.
+**Poarta G-v10b (după rândul scurt F4):** același prag pe dX și dW; dacă trece doar unul, doar acela intră în pas.
+
+## 6. Predicțiile (scrise înainte de orice cod)
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| R1 | CALCUL (F0) | toți producătorii de la §4 pot scrie copia cu conversia din `mm_tc` (RN); niciun operand v9 nu vine din altă parte (de pildă direct din lot) | 80 % |
+| R2 | listare NAK (F1) | `_nt` f16: **6 / 4 `ld.global.b128`** pe felie (v10n / v10), **0 `f2fp`** în buclă, scrierile operandului direct ca 128 de biți; nicio mutare în plus a acumulatoarelor (aceleași 18 `mov` ca v9n_nt) | 70 % |
+| R3 | listare NAK (F1) | registrele: v10n_nt ≤ 160, v10_nt ≤ 128 (aceleași blocuri pe SM la 64 și 100 KiB ca v9) | 85 % |
+| R4 | SIMULARE (F1) | `mm_tc_v10*` pe copiile f16 = `mm_tc` pe f32, **aceiași biți**, la 64 și 100 KiB, cu și fără BIAS | 95 % |
+| R5 | placa (F2, DEDUS) | v10n_nt qkv-513 @100k: **0,70–0,82 ms** (v9n_nt 0,897; centrul 0,71 = citirile la jumătate) | 35 % |
+| R6 | placa (F2, DEDUS) | v10_nt @100k: **0,66–0,76 ms** (v9_nt 0,834); deci G-v10 **trece** | 35 % |
+| R7 | listare (F4) | operandul transpus: T1 (`ldsm` cu transpunere) **nu** iese din NAK 26.3.1 pe `coopMatLoad`; T2 (`prmt`) iese curat | 40 % |
+| R8 | placa, pasul, lot 6 (DEDUS) | doar F3 (13 `_nt`): **−0,4…−1,4 ms** (brut −0,7…−1,6, copiile +0,2…+0,3) | 30 % |
+| R9 | placa, pasul, lot 6 (DEDUS) | toate fazele (86 de lansări v9): brut −4,1…−9,5 ms, copiile +1,5…+2,5 ms → **net −2…−8 ms** (109,0 → ~101–107 ms, ~28 700–30 400 simb/s) | 25 % |
+
+Socoteala lui R5 (CALCUL pe bucățile P3l): 0,539 (d3) + 0,283 / 2 (citirile, dacă urmează octeții) + ~0,010 (scrierile rămase, fără
+conversie) + 0,042 / 2 (drumul L2) = **0,712**. Marginea de sus: citirile urmează numărul de instrucțiuni mai puțin decât octeții
+(×0,8 în loc de ×0,5) și drumul L2 nu scade → 0,539 + 0,226 + 0,015 + 0,042 = **0,822**.
+
+Cum se citește (regula scrisă acum): R5 / R6 în bandă → F3. Sub −5 % (G-v10 pică) → frâna nu era octeții, ci numărul de citiri în
+zbor pe SM; atunci nu v10, ci mai multe trepte de citire înainte (3 trepte în memoria comună), cu altă propunere. Peste banda de jos
+(mai rapid de 0,70) → bucata „drum L2” era subestimată; nu schimbă planul.
+
+## 7. Riscuri
+
+1. **Scrierile în plus** pot costa mai mult decât câștigă înmulțirile pe fazele dX / dW (R9 are copiile cât jumătate din câștig).
+   De aceea F3 (doar `_nt`, copiile cele mai ieftine: greutăți + LayerNorm) vine înainte de F4.
+2. **NAK** poate reîmpărți registrele altfel cu `-DOPF16` (ca la v9 cu 2 rânduri pe transpus). Listarea vine înaintea plăcii.
+3. **Memoria plăcii:** ~1,1 GB în plus la lot 6 (DEDUS); de măsurat la F0 față de 7 GB.
+4. **Interfața:** doar adăugări (`mm_tc_v10`, producătorii cu copie ca programe noi, pachete noi). Programele și pachetele de azi
+   rămân neschimbate; OS-ul alege cu un steag nou, ca la v9.
+5. **C-169 poate face v10 inutil pe unele forme:** dacă `mm_s8` trece P-I și P-II, înmulțirile acelea trec pe 8 biți. Producătorii
+   de la F3 se scriu ca să servească ambele formate (§4), deci lucrul nu se pierde.
+
+## 8. Surse
+Doar ale noastre: diagnosticul P3l (os-523), profilul os-526, sursa `tools/nak/mm_tc_v9.comp`. Pentru T1: PTX ISA (documentația
+publică NVIDIA, instrucțiunea `ldmatrix` cu `.trans`) — citită ca specificație, nimic copiat. Niciun cod străin.

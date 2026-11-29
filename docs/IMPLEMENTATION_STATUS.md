@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 308 — 29 noiembrie 2026, ~21:14–22:30 (ora României), în cloud, FĂRĂ placă — **documentul v10 (operanzi f16 în memoria plăcii) scris, cu fazele, porțile și predicțiile R1–R9 înainte de cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:01), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: niciunul (P3p nu a rulat
+încă; os-529 = C-169 I2 al OS-ului, pornit 21:10, fără cifre). Deci, după coadă: documentul v10. Clonele locale vechi erau divergente:
+lucrat pe ramuri noi din `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Documentul v10 | `docs/C-168_V10_F16_PROPUNERE.md`: de ce (P3l: citirile f32 = 78 % din ce e peste d3), proprietatea „aceiași biți” (copia f16 făcută cu conversia din `mm_tc`), schimbările în program (6 / 4 citiri în loc de 12 / 8, 0 conversii), operandul transpus (T1 `ldsm` cu transpunere / T2 `prmt`), inventarul copiilor (~1,1 GB scriși în plus pe pas, DEDUS), fazele F0–F4, porțile G-v10 / G-v10b | gata (document) |
+| Predicții R1–R9 | R5 v10n_nt 0,70–0,82 ms (v9n_nt 0,897), R6 v10_nt 0,66–0,76 (v9_nt 0,834), R8 doar `_nt` −0,4…−1,4 ms pe pas, R9 toate fazele net −2…−8 ms | NOT TESTED |
+| Legătura cu C-169 | producătorii de copii (F3) se scriu cu formatul ca parametru: aceeași lucrare servește și `mm_s8` (I3) | notat |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 608 PASS**, 0 FAIL |
+
+Cod: nimic schimbat. **Nou pentru placă:** nimic.
+
+Următorul pas: comparația P3p față de P3n când o rulează OS-ul; altfel C-169 I3 după cifrele I2 (os-529); altfel v10 F0 (inventarul
+din cod) + F1 (NAK în cloud, listarea `_nt` f16, R2 / R3).
+
+---
+
 ## Sesiunea 307 — 29 noiembrie 2026, ~19:10–21:05 (ora României), în cloud, FĂRĂ placă — **os-526 (P3o) comparat: +0,86 ms față de P3n; P3p (`_nt` după umplere + dW pe regula veche) gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:20), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: os-526 (cicluri 17:39 /
