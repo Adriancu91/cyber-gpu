@@ -3,6 +3,12 @@
 Sesiunea Cyber-GPU 302, 29 nov 2026, în cloud, fără placă. Planul, predicțiile (W1–W8) și rezultatele:
 `docs/C-168_P3_TREAPTA_PE_LANSARE.md`. Testul: T318 (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`).
 
+## REZULTAT PE PLACĂ (sesiunea 305, os-524, cicluri 14:39 / 14:44 / 14:51 — `docs/C-157_OS524_P3M.md`)
+Lot 2 = oracolul (TRECE). Lot 6: **111 795 µs** (27 478 simb/s), **−3,33 ms** față de P3k în aceeași pornire (115 123). Programele
+care nu sunt v9 s-au întors exact la timpii de la 64 KiB (±0,2 %) → schimbarea treptei între lansări nu costă nimic. Capul lat: −0,36 ms.
+W7 / W8 RATATE în sus (câștig mai mare). **P3m e noul martor**; rândul `--pas-treapta-ingust` nu mai trebuie (14:46 s-a oprit la
+`i7-citit`, înainte de #513, fără legătură cu P3m; despărțirea cap / treaptă e făcută din profil).
+
 ## ACTUALIZARE (sesiunea 302, după P3k pe placă — `docs/C-168_P3K_PAS_100K_PLACA.md`)
 P3k a rulat (cicluri 10:04 / 10:09): lot 2 = oracolul (aceleași numere), lot 6 **114 940 µs** (−0,96 ms față de 64 KiB). Profilul pe
 programe arată că v9 a câștigat ~3,2 ms, dar **lansările care nu sunt v9 au pierdut ~2,0 ms** la 100 KiB (cozile `_res` / `geluf` pe

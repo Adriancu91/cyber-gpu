@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 305 — 29 noiembrie 2026, ~15:11–15:45 (ora României), în cloud, FĂRĂ placă — **os-524 (P3m, treapta pe lansare) comparat: lot 6 111 795 µs, −3,33 ms; schimbarea treptei nu costă nimic**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 304, 15:05), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: rândul P3m
+din os-524 (cicluri 14:39 / 14:44 / 14:46 / 14:51; punctul 2 al cozii, are întâietate). Clonele locale vechi erau divergente: lucrat pe
+clone noi din `origin`. Comparația: `docs/C-157_OS524_P3M.md`; nota P3m are acum rezultatul în cap.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Lot 2, P3m (placa) | oracolul pasului mixt: ACELEAȘI NUMERE | **PASS** (placa) |
+| Lot 6, P3m (placa) | **111 795 µs** = 27 478 simb/s (cel mai rapid pas); martorul P3k în aceeași pornire 115 123 → **−3,33 ms** | MĂSURAT |
+| Programele care nu sunt v9 | înapoi exact la timpii de la 64 KiB (±0,2 %) → schimbarea treptei între lansări ≈ 0 | MĂSURAT |
+| W7 (−0,5…−2 ms) | ≈ −2,8 ms fără cap | **RATAT** (câștig mai mare) |
+| W8 (capul lat −0,1…−0,3 ms) | −0,36 ms | **RATAT** la limită |
+| Lot 2, timpul | 49 169 µs, dar și programele neatinse +2–4 % (altă pornire, ceas mai mic nevăzut de tablou) | nu se compară |
+| `--pas-treapta-ingust` (14:46) | lanțul oprit la `i7-citit`, înainte de #513 (nu ține de P3m); nu mai trebuie repetat | NOT TESTED |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 605 PASS**, 0 FAIL |
+
+Cod: nimic schimbat (doar documente). **Nou pentru placă:** nimic. Urmarea: P3m e martorul pentru os-525 (P3n, dW pe v9) și P3o
+(`_filled`); predicțiile U5 / U6 rămân cum sunt scrise.
+
+Următorul pas: comparația os-525 / P3o (U5 / U6) când rulează; altfel documentul v10 (operanzi f16 în memoria plăcii, cu predicții
+scrise înainte), fără cod pe placă.
+
+---
+
 ## Sesiunea 304 — 29 noiembrie 2026, ~13:12–15:20 (ora României), în cloud, FĂRĂ placă — **os-523 comparat (dW @100k + diagnosticul P3l); regula valurilor „după umplere” (SIMULARE); nota P3o pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 303, 12:40), l-am pus `ocupat`. Rezultat nou de pe placă: **os-523** (13:05,
