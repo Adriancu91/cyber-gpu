@@ -820,6 +820,7 @@ enum Mode {
     At64,
     Ga10x100,
     Tier(V9Tier),
+    Wide(ts::V9TierWide),
 }
 
 /// T316's `run_at` with the packer chosen by `mode`.
@@ -855,6 +856,7 @@ fn run_mode(p8: V8Programs, v8r_va: u64, w: Option<V9Programs>, mode: Mode) -> (
             Mode::At64 => pack14_ga10x(&list, Some(p8), v8r_va, w, Some(K64)),
             Mode::Ga10x100 => pack14_ga10x(&list, Some(p8), v8r_va, w, Some(K100)),
             Mode::Tier(t) => pack_tiered(&list, Some(p8), v8r_va, w, t),
+            Mode::Wide(t) => pack_tiered_wide(&list, Some(p8), v8r_va, w, t),
         }
         .unwrap();
         let lifted = match mode {
@@ -866,7 +868,11 @@ fn run_mode(p8: V8Programs, v8r_va: u64, w: Option<V9Programs>, mode: Mode) -> (
             }) => {
                 vec![true; picks.len()]
             }
-            Mode::Tier(_) => ts::v9_lift_mask(&picks),
+            Mode::Wide(ts::V9TierWide {
+                step: V9Step::Whole,
+                ..
+            }) => vec![true; picks.len()],
+            Mode::Tier(_) | Mode::Wide(_) => ts::v9_lift_mask(&picks),
         };
         masks.extend(lifted);
         out.picks = picks;
@@ -1061,5 +1067,303 @@ fn t318_w6_refusals_and_via_ram() {
         qp.len(),
         v.copies_in.len() + v.copies_out.len(),
         count(&kw, TcPick::V9Nt)
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T319 (session 303, `docs/C-168_P3_TN_LAT.md`, predictions T1–T4 written before the code): the wave rule for dW
+// (`v9_wide_tn_wins`, `widen_v9_tn`, `V9TierWide`, `pack_mixed_fast_attn14_tiered_wide`,
+// `pack_mixed_fast_via_ram_attn14_tiered_wide`). CALCUL + SIMULARE; nothing here reached a board.
+
+use ts::V9TierWide;
+
+const fn wide(step: V9Step, wide_nt: bool, wide_tn: bool) -> V9TierWide {
+    V9TierWide {
+        step,
+        wide_nt,
+        wide_tn,
+    }
+}
+
+/// `pack_mixed_fast_attn14_tiered_wide` with [`pack14`]'s programs.
+fn pack_tiered_wide(
+    list: &[MixedLaunch],
+    p8: Option<V8Programs>,
+    v8r_va: u64,
+    w: Option<V9Programs>,
+    tier: V9TierWide,
+) -> Result<Packed, String> {
+    ts::pack_mixed_fast_attn14_tiered_wide(
+        list,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        p8,
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        v8r_va,
+        Some(GFF),
+        Some(RF),
+        w,
+        AT,
+        FV4,
+        A0,
+        tier,
+        ZONE,
+    )
+    .map_err(|e| format!("{e:?}"))
+}
+
+/// The args of a plain `_tn` product (TA, + BIAS when `bias`).
+fn tn_args(m: u32, n: u32, k: u32) -> nvidia_ga104::mm_tc::Args {
+    use nvidia_ga104::mm_tc as tc;
+    tc::Args {
+        a: 0x10_0000,
+        b: 0x20_0000,
+        c: 0x30_0000,
+        bias: 0,
+        m,
+        n,
+        k,
+        flags: tc::TA,
+    }
+}
+
+/// T319 T1 + T2, CALCUL: on #513 (lot 2 and 6, 48 SMs) the dW rule widens exactly the head's dW (16 384 × 768 × k);
+/// qkv-513-dw (the probe form) stays narrow; the widened QMD = the direct construction for `V9Tn` at 100 KiB; the
+/// lift mask is unchanged; `wide_tn: false` = `_tiered` byte for byte; `tn = 0` → nothing widened.
+#[test]
+fn t319_t1_t2_tn_wide_rule_513() {
+    assert!(
+        !ts::v9_wide_tn_wins(&tn_args(2304, 768, 6144), 48),
+        "qkv-513-dw"
+    );
+    assert!(
+        ts::v9_wide_tn_wins(&tn_args(16384, 768, 3072), 48),
+        "capul dW"
+    );
+    assert!(
+        !ts::v9_wide_tn_wins(&tn_args(16384, 768, 3072), 0),
+        "sms = 0"
+    );
+    assert!(
+        !ts::v9_wide_tn_wins(&tn_args(16384 + 64, 768, 3072), 48),
+        "m nu e multiplu de 128"
+    );
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (_, l) = list_513(bsz, true);
+        for nt in [false, true] {
+            let (z0, q0, k0) = pack_tiered(
+                &l,
+                Some(P8),
+                V8R,
+                Some(ALL9),
+                V9Tier {
+                    step: V9Step::PerLaunch,
+                    wide_nt: nt,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                pack_tiered_wide(
+                    &l,
+                    Some(P8),
+                    V8R,
+                    Some(ALL9),
+                    wide(V9Step::PerLaunch, nt, false)
+                )
+                .unwrap(),
+                (z0.clone(), q0.clone(), k0.clone()),
+                "wide_tn: false = _tiered"
+            );
+            let (zw, qw, kw) = pack_tiered_wide(
+                &l,
+                Some(P8),
+                V8R,
+                Some(ALL9),
+                wide(V9Step::PerLaunch, nt, true),
+            )
+            .unwrap();
+            assert_eq!(qw, q0);
+            let mut widened = Vec::new();
+            for (i, (a, b)) in k0.iter().zip(&kw).enumerate() {
+                let at = (qw[i] - ZONE) as usize;
+                if a == b {
+                    assert_eq!(
+                        &zw[at..at + 0x100],
+                        &z0[at..at + 0x100],
+                        "lansarea {i} neatinsa"
+                    );
+                    continue;
+                }
+                assert_eq!(
+                    (*a, *b),
+                    (Some(TcPick::V9nTn), Some(TcPick::V9Tn)),
+                    "lansarea {i}"
+                );
+                let MixedLaunch::Tc { args, .. } = &l[i] else {
+                    panic!()
+                };
+                assert_eq!(
+                    &zw[at..at + 0x100],
+                    &direct_v9(args, TcPick::V9Tn, qw[i], K100)[..],
+                    "T2 lot {bsz}: QMD-ul latit = constructia directa"
+                );
+                widened.push(format!("{}x{}x{}", args.m, args.n, args.k));
+            }
+            assert_eq!(widened.len(), 1, "T1 lot {bsz}: {widened:?}");
+            assert!(
+                widened[0].starts_with("16384x768x"),
+                "T1 lot {bsz}: {widened:?}"
+            );
+            assert_eq!(
+                ts::v9_lift_mask(&kw),
+                ts::v9_lift_mask(&k0),
+                "T2: aceeasi masca"
+            );
+            let no_tn = V9Programs { tn: 0, ..ALL9 };
+            let (_, _, kn) = pack_tiered_wide(
+                &l,
+                Some(P8),
+                V8R,
+                Some(no_tn),
+                wide(V9Step::PerLaunch, nt, true),
+            )
+            .unwrap();
+            assert_eq!(count(&kn, TcPick::V9Tn), 0, "tn = 0");
+            if nt {
+                lines.push(format!(
+                    "lot {bsz}: dW lat doar {} ({} V9nTn ramase)",
+                    widened[0],
+                    count(&kw, TcPick::V9nTn)
+                ));
+            }
+        }
+    }
+    println!(
+        "kt c319 T1/T2 CALCUL: regula valurilor pentru dW (1 239 / 1 000 IMPRUMUTAT de la _nt, 48 SM-uri, 2 / 3 blocuri pe SM): qkv-513-dw ingust; {}; QMD-ul latit = constructia directa V9Tn la 100 KiB; wide_tn: false = _tiered",
+        lines.join("; ")
+    );
+}
+
+/// T319 T3, SIMULARE: the mini model, 5 fast mixed steps, per launch + wide `_nt` + wide `_tn` (v8n + v8r, 1 SM) =
+/// the same bits as at 64 KiB; the simulated board saw 26 exactly on the v9 launches.
+#[test]
+fn t319_t3_mini_same_bits() {
+    let a = run_mode(P8_V8N, V8R, Some(ALL9), Mode::At64).0;
+    let mut lines = Vec::new();
+    for t in [
+        wide(V9Step::PerLaunch, true, true),
+        wide(V9Step::PerLaunch, false, true),
+    ] {
+        let (c, mask) = run_mode(P8_V8N, V8R, Some(ALL9), Mode::Wide(t));
+        same(&a.out, &c.out, "pe lansare + lat tn");
+        assert_eq!(c.sm.len(), mask.len());
+        let mut n26 = 0;
+        for (s, m) in c.sm.iter().zip(&mask) {
+            assert_eq!(*s, if *m { [26, 26, 26] } else { [17, 17, 17] });
+            n26 += usize::from(*m);
+        }
+        let (ntn, nnt) = (
+            count(&c.out.picks, TcPick::V9Tn),
+            count(&c.out.picks, TcPick::V9Nt),
+        );
+        lines.push(format!(
+            "wide_nt {}: {} lansari / pas, {} la 26, {ntn} V9Tn, {nnt} V9Nt",
+            t.wide_nt,
+            c.out.launches,
+            n26 / STEPS as usize
+        ));
+    }
+    println!(
+        "kt c319 T3 SIMULARE: modelul mic, 5 pasi rapizi, pe lansare + lat dW (1 SM) = aceiasi biti ca la 64 KiB; {}",
+        lines.join("; ")
+    );
+}
+
+/// T319 T4, CALCUL: refusals (zone at 100 KiB, other lengths, wide without v8), zone untouched; the RAM path with
+/// `wide_tn` (copies at 17, `wide_tn: false` = `_tiered`).
+#[test]
+fn t319_t4_refusals_and_via_ram() {
+    use nvidia_ga104::batch_ram as br;
+    let (_, l) = list_513(2, true);
+    let (mut zb, qb, mut kb) = pack14_ga10x(&l, Some(P8), V8R, Some(ALL9), Some(K100)).unwrap();
+    let keep = (zb.clone(), kb.clone());
+    let e = ts::widen_v9_tn(&mut zb, ZONE, &l, &qb, &mut kb, &ALL9, 48).unwrap_err();
+    assert!(format!("{e:?}").contains("64 KiB"), "{e:?}");
+    assert_eq!((zb, kb), keep, "zona neatinsa");
+    let (mut z, q, mut k) = pack14(&l, Some(P8), V8R, Some(ALL9)).unwrap();
+    let keep = z.clone();
+    assert!(ts::widen_v9_tn(&mut z, ZONE, &l, &q[1..], &mut k, &ALL9, 48).is_err());
+    assert_eq!(z, keep);
+    assert_eq!(
+        ts::widen_v9_tn(&mut z, ZONE, &l, &q, &mut k, &ALL9, 48).unwrap(),
+        1
+    );
+    assert!(pack_tiered_wide(&l, None, 0, None, wide(V9Step::PerLaunch, false, true)).is_err());
+    // The RAM path (the mini model).
+    let (inputs, targets) = batch();
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let plan = plan_mini(&inputs, true).resident().unwrap();
+    let v = br::via_ram(&plan, &inputs, &targets, VA + 0x80_0000).unwrap();
+    let ml = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let ml =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(ml).unwrap()).unwrap()).unwrap();
+    macro_rules! via {
+        ($f:ident, $t:expr) => {
+            br::$f(
+                &ml,
+                prog_va,
+                &FAST,
+                V5,
+                V6,
+                V7,
+                Some(P8_V8N),
+                t8::LONG_K_OS503,
+                AFT,
+                Some(GF),
+                V8R,
+                Some(GFF),
+                Some(RF),
+                Some(ALL9),
+                AT,
+                FV4,
+                A0,
+                $t,
+                TC,
+                ZONE,
+                &v,
+            )
+            .unwrap()
+        };
+    }
+    assert_eq!(
+        via!(
+            pack_mixed_fast_via_ram_attn14_tiered_wide,
+            wide(V9Step::PerLaunch, true, false)
+        ),
+        via!(pack_mixed_fast_via_ram_attn14_tiered, PER_WIDE),
+        "prin RAM: wide_tn false = _tiered"
+    );
+    let (zp, qp, kp) = via!(
+        pack_mixed_fast_via_ram_attn14_tiered_wide,
+        wide(V9Step::PerLaunch, true, true)
+    );
+    let n_in = v.copies_in.len();
+    for (j, va) in qp.iter().enumerate() {
+        let in_list = j >= n_in && j < n_in + ml.len();
+        let lift = in_list && is9(&kp[j - n_in]);
+        assert_eq!(
+            step_fields(&zp, (va - ZONE) as usize),
+            if lift { [26, 26, 26] } else { [17, 17, 17] }
+        );
+    }
+    println!(
+        "kt c319 T4 CALCUL: latirea dW pe zona la 100 KiB / liste de alta lungime / fara v8 refuzate, zona neatinsa; pe #513 lot 2 widen_v9_tn = 1; prin RAM copiile la 17, wide_tn false = _tiered; lat dW prin RAM (1 SM): {} V9Tn",
+        count(&kp, TcPick::V9Tn)
     );
 }

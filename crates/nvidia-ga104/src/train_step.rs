@@ -5734,14 +5734,93 @@ pub fn widen_v9_nt(
     v9: &V9Programs,
     sms: u32,
 ) -> GpuResult<usize> {
+    widen_v9(
+        zone,
+        zone_va,
+        launches,
+        qmds,
+        picks,
+        v9.nt,
+        TcPick::V9nNt,
+        TcPick::V9Nt,
+        &crate::mm_tc_v9::V9_NT,
+        |a| v9_wide_nt_wins(a, sms),
+    )
+}
+
+/// Time of one wave of `mm_tc_v9_tn` over one wave of `mm_tc_v9n_tn` at 100 KiB, × 1 000. **Not measured** (os-521's dW
+/// sets fell outside the 1 800 s window): borrowed from [`V9_WIDE_WAVE_PERMILLE`] (`_nt`), DEDUS; to be replaced by
+/// `t(v9_tn) / t(v9n_tn)` on qkv-513-dw (2 waves each) from the short dW row (`docs/C-168_P3_TN_LAT.md`, T6).
+pub const V9_WIDE_TN_WAVE_PERMILLE: u64 = 1239;
+
+/// C-168 p.3 (session 303, `docs/C-168_P3_TN_LAT.md`): the wave rule of [`v9_wide_nt_wins`] for dW: should a `_tn`
+/// product at the 100 KiB step run on the wide `mm_tc_v9_tn` (128×128, 2 blocks per SM) instead of `mm_tc_v9n_tn`
+/// (128×64, 3 blocks per SM)? Both must fit; then wide iff `V9_WIDE_TN_WAVE_PERMILLE · waves_wide < 1 000 ·
+/// waves_narrow` on `sms` SMs. `sms = 0` → no.
+pub fn v9_wide_tn_wins(args: &crate::mm_tc::Args, sms: u32) -> bool {
+    use crate::mm_tc_v9 as w;
+    if sms == 0 || !w::fits(&w::V9_TN, args) || !w::fits(&w::V9N_TN, args) {
+        return false;
+    }
+    let blocks = |p: &w::Program| {
+        let g = p.grid(args);
+        u64::from(g[0]) * u64::from(g[1])
+    };
+    let waves_w = blocks(&w::V9_TN).div_ceil(u64::from(V9_WIDE_BLOCKS_100K * sms));
+    let waves_n = blocks(&w::V9N_TN).div_ceil(u64::from(V9_NARROW_BLOCKS_100K * sms));
+    V9_WIDE_TN_WAVE_PERMILLE * waves_w < 1000 * waves_n
+}
+
+/// C-168 p.3 (session 303): [`widen_v9_nt`] for dW — every plain launch on `mm_tc_v9n_tn` that [`v9_wide_tn_wins`]
+/// wants wide gets the QMD of `mm_tc_v9_tn` (the bytes `pack_mixed_fast_attn14` writes for a [`TcPick::V9Tn`]) and
+/// its pick becomes `V9Tn`. Same checks and refusals; `v9.tn == 0` → nothing changed. SIMULARE only.
+#[allow(clippy::too_many_arguments)]
+pub fn widen_v9_tn(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    picks: &mut [Option<TcPick>],
+    v9: &V9Programs,
+    sms: u32,
+) -> GpuResult<usize> {
+    widen_v9(
+        zone,
+        zone_va,
+        launches,
+        qmds,
+        picks,
+        v9.tn,
+        TcPick::V9nTn,
+        TcPick::V9Tn,
+        &crate::mm_tc_v9::V9_TN,
+        |a| v9_wide_tn_wins(a, sms),
+    )
+}
+
+/// The common body of [`widen_v9_nt`] / [`widen_v9_tn`]: `from` launches that `wins` wants wide get program `g` at
+/// `va` (pick `to`), the zone being packed at 64 KiB.
+#[allow(clippy::too_many_arguments)]
+fn widen_v9(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    picks: &mut [Option<TcPick>],
+    va: u64,
+    from: TcPick,
+    to: TcPick,
+    g: &crate::mm_tc_v9::Program,
+    wins: impl Fn(&crate::mm_tc::Args) -> bool,
+) -> GpuResult<usize> {
     use nvidia_rm570::regs::qmd_v03_00 as q;
     if launches.len() != qmds.len() || picks.len() != qmds.len() {
         return Err(bad("v9 lat: listele de alta lungime"));
     }
-    if !v9.nt.is_multiple_of(256) {
+    if !va.is_multiple_of(256) {
         return Err(bad("pas-mixt: un program mm_tc_v9 nealiniat"));
     }
-    if v9.nt == 0 {
+    if va == 0 {
         return Ok(0);
     }
     let n = nvidia_rm570::QMD_SIZE;
@@ -5751,7 +5830,7 @@ pub fn widen_v9_nt(
         let MixedLaunch::Tc { args, .. } = l else {
             continue;
         };
-        if *p != Some(TcPick::V9nNt) || !v9_wide_nt_wins(args, sms) {
+        if *p != Some(from) || !wins(args) {
             continue;
         }
         let off = qmds[i]
@@ -5766,9 +5845,8 @@ pub fn widen_v9_nt(
         if q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE.get(&w) != STEP_64K_UNITS {
             return Err(bad("v9 lat: zona nu e impachetata la treapta de 64 KiB"));
         }
-        let g = crate::mm_tc_v9::V9_NT;
         let qb = ComputeQmd {
-            program_va: v9.nt,
+            program_va: va,
             registers: g.registers,
             cbuf0_va: qmds[i] - c as u64,
             cbuf0_size: c as u32,
@@ -5782,7 +5860,7 @@ pub fn widen_v9_nt(
     let done = todo.len();
     for (i, off, qb) in todo {
         zone[off..off + qb.len()].copy_from_slice(&qb);
-        picks[i] = Some(TcPick::V9Nt);
+        picks[i] = Some(to);
     }
     Ok(done)
 }
@@ -5874,26 +5952,131 @@ pub(crate) fn finish_tier(
     v8: Option<V8Programs>,
     tier: V9Tier,
 ) -> GpuResult<()> {
+    finish_tier_wide(
+        zone,
+        zone_va,
+        launches,
+        qmds,
+        first,
+        picks,
+        v9,
+        v8,
+        V9TierWide::from(tier),
+    )
+}
+
+/// [`finish_tier`] with the dW widening ([`widen_v9_tn`]) after the `_nt` one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_tier_wide(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    first: usize,
+    picks: &mut [Option<TcPick>],
+    v9: Option<V9Programs>,
+    v8: Option<V8Programs>,
+    tier: V9TierWide,
+) -> GpuResult<()> {
     let list = qmds
         .get(first..first + launches.len())
         .ok_or(bad("treapta pe lansare: QMD-urile listei lipsesc"))?;
-    // Work on a copy: on any refusal the caller's zone stays as packed.
+    // Work on copies: on any refusal the caller's zone and picks stay as packed.
     let mut z = zone.to_vec();
-    if tier.wide_nt
-        && let (Some(p9), Some(p8)) = (v9, v8)
-    {
-        widen_v9_nt(&mut z, zone_va, launches, list, picks, &p9, p8.sms)?;
+    let mut k = picks.to_vec();
+    if let (Some(p9), Some(p8)) = (v9, v8) {
+        if tier.wide_nt {
+            widen_v9_nt(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+        }
+        if tier.wide_tn {
+            widen_v9_tn(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
+        }
     }
     match tier.step {
         V9Step::Whole => lift_zone_to_sm_step_100k(&mut z, qmds, zone_va)?,
         V9Step::PerLaunch => {
             let mut mask = alloc::vec![false; qmds.len()];
-            mask[first..first + launches.len()].copy_from_slice(&v9_lift_mask(picks));
+            mask[first..first + launches.len()].copy_from_slice(&v9_lift_mask(&k));
             lift_qmds_to_sm_step_100k(&mut z, qmds, zone_va, &mask)?;
         }
     }
     zone.copy_from_slice(&z);
+    picks.copy_from_slice(&k);
     Ok(())
+}
+
+/// C-168 p.3 (session 303, `docs/C-168_P3_TN_LAT.md`): [`V9Tier`] + the dW widening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct V9TierWide {
+    pub step: V9Step,
+    /// [`widen_v9_nt`] before the lift (`v8.sms` SMs).
+    pub wide_nt: bool,
+    /// [`widen_v9_tn`] before the lift (`v8.sms` SMs).
+    pub wide_tn: bool,
+}
+
+impl From<V9Tier> for V9TierWide {
+    fn from(t: V9Tier) -> Self {
+        V9TierWide {
+            step: t.step,
+            wide_nt: t.wide_nt,
+            wide_tn: false,
+        }
+    }
+}
+
+/// C-168 p.3 (session 303): [`pack_mixed_fast_attn14_tiered`] with a [`V9TierWide`]; `wide_tn: false` = the
+/// `_tiered` packer byte for byte. Any widening without `v8` (no SM count) is refused. SIMULARE only (T319).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14_tiered_wide(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    tier: V9TierWide,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if (tier.wide_nt || tier.wide_tn) && v8.is_none() {
+        return Err(bad("v9 lat: fara numarul de SM-uri (v8)"));
+    }
+    let (mut zone, qmds, mut picks) = pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        Some(64 << 10),
+        zone_va,
+    )?;
+    finish_tier_wide(
+        &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier,
+    )?;
+    Ok((zone, qmds, picks))
 }
 
 /// One figure of the mixed verdict: its name, the deviation, the tolerance written before the run.

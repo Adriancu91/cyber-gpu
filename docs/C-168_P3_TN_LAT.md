@@ -51,3 +51,16 @@ valurilor pentru `_nt`, sesiunea 302).
 ## 4. Ce e nou pentru placă
 Nimic nou: `mm_tc_v9_tn` e deja probat pe placă (os-517 / os-521, aceiași biți); doar forma capului dW pe el, și doar dacă OS-ul
 alege `wide_tn: true` după os-523.
+
+## 5. Rezultatele (sesiunea 303, după cod; test T319 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`)
+
+| Predicție | Ce a ieșit | Stare |
+|---|---|---|
+| T1 | lot 2: lățit doar `16384x768x1024`, lot 6: doar `16384x768x3072` (36 `V9nTn` rămase pe fiecare lot); qkv-513-dw îngust; `sms = 0` / m nemultiplu de 128 → nu | **CONFIRMAT** (CALCUL) |
+| T2 | QMD-ul lățit = construcția directă `V9Tn` la 100 KiB; masca treptei aceeași; `wide_tn: false` = `_tiered` octet cu octet (cu și fără `wide_nt`); `tn = 0` → nimic | **CONFIRMAT** (CALCUL) |
+| T3 | modelul mic, 5 pași, pe lansare + lat dW (1 SM; și cu `wide_nt`): **aceiași biți** ca la 64 KiB; 18 lansări / pas la 26, 5 `V9Tn` (regula a ales lat pe modelul mic) | **PASS în SIMULARE** |
+| T4 | lățirea pe zona la 100 KiB / liste de altă lungime / fără v8 refuzate, zona și alegerile neatinse; prin RAM copiile la 17, `wide_tn: false` = `_tiered` | **CONFIRMAT** (CALCUL) |
+| T5 / T6 | doar pe placă, după rândul scurt dW (os-523) și după ce `_tn` intră în pas | NOT TESTED |
+
+O mică îmbunătățire la `finish_tier` (comună cu `_tiered`): alegerile (`picks`) se schimbă acum doar dacă toată lățirea + ridicarea
+reușesc (înainte, la un refuz după lățire, alegerile rămâneau lățite deși zona nu). Pe drumul fără erori: aceiași octeți.
