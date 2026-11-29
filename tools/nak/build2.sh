@@ -41,6 +41,8 @@
 #   sh tools/nak/build2.sh mm_tc_d1_l1 / mm_tc_d2_nosts / mm_tc_d3_noldg # C-168 p.3 diagnostic: v9n_nt with loads from L1 only / no stores / no loads, TIME ONLY (session 301)
 #   sh tools/nak/build2.sh mm_tc128_v4  # C-157 p.2: mm_tc128 with mm_tc_v4's cure (loads ahead, 128 bits), same bits (session 231)
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
+#   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
+#   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
 #   sh tools/nak/build2.sh attn_back_tile_tc16 # C-157: attn_back_tile_tc in 16 KiB of shared memory, same arithmetic (session 244)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_v4 # C-157: attn_back_tile_tc16 with 128-bit loads, same bits (session 248)
@@ -202,6 +204,26 @@ mm_tc_d1_l1|mm_tc_d2_nosts|mm_tc_d3_noldg)
     ;;
 mm_tc128_v4)
     exec sh "$0" kernel mm_tc128_v4 48
+    ;;
+mm_s8_v9_nt)
+    KSRC=mm_s8_v9; export KSRC
+    exec sh "$0" kernel mm_s8_v9_nt 48
+    ;;
+mm_s8_v9n_nt)
+    GLSL_DEFS=-DV9N; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt 48
+    ;;
+mm_s8_v9h_nt)
+    GLSL_DEFS=-DHOLDB; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9h_nt 48
+    ;;
+mm_s8_v9hn_nt)
+    GLSL_DEFS="-DV9N -DHOLDB"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9hn_nt 48
+    ;;
+mm_s8_v9r_nt)
+    GLSL_DEFS=-DREREADB; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9r_nt 48
     ;;
 mm_s8)
     exec sh "$0" kernel mm_s8 48

@@ -1,0 +1,223 @@
+// C-169 I3 (session 309, docs/C-169_I3_MM_S8_V9.md — the reckoning and predictions J1-J11 were written before this file):
+// the int8 matmul on the tensor cores on the v9 skeleton (tools/nak/mm_tc_v9.comp).
+//   C[M,N] = A[M,K] * B[N,K]^T (+ bias[N])      A, B signed 8-bit; C, bias signed 32-bit
+// ONE layout only: both operands with K along the row (op(A) stored [M,K], op(B) stored [N,K] = mm_tc's TB, the Q8_0
+// weight layout). ldmatrix has no 8-bit transpose, so whoever writes the int8 copies (the quantizer) writes them K-major.
+// One source, two programs:
+//   mm_s8_v9_nt  (default): 128x128 block of C, 256 threads = 8 warps (2 x 4)
+//   mm_s8_v9n_nt (-DV9N):   128x64  block of C, 128 threads = 4 warps (2 x 2)
+// Each warp computes a 64x32 piece (4 x 4 accumulators of 16x8 i32). K slice = 64 bytes (two imma k32 per accumulator
+// per barrier). Shared row = 64 bytes + 16 of padding = 80 bytes: exactly v9's geometry (the 8 rows of one ldsm matrix
+// start at 0, 80, 160, ... = 16-byte groups 0, 5, 2, 7, 4, 1, 6, 3 of the 128-byte line: no conflict), so the two stages
+// take the same 40 960 / 30 720 bytes as v9 / v9n. Global loads of 16 bytes (uvec4 = 16 int8), one slice ahead, no
+// conversion, no bound check (fits in nvidia_ga104::mm_s8_v9: m % 128, n % BN, k % 64, addresses multiples of 16).
+// Read order inside a slice, chosen on the NAK listing (registers, accumulator moves): default = the K half outside
+// (4 B fragments of the half, then the 4 A fragments one at a time); -DHOLDB = v9n's (the 8 B fragments held, then one A
+// row); -DREREADB = v9's wide order (B fragments re-read for every A row). The last two are for listing comparisons.
+// Integer products are exact and i32 addition modulo 2^32 does not depend on the order, so the result is the CPU
+// oracle's bit for bit while it fits in i32. Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
+// fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_shader_subgroup_basic : require
+
+#ifdef V9N
+#define BN 64u
+#define THREADS 128u
+#define WCOLS 2u        // warps along the columns of the block
+#define NUA 4u          // uvec4 loads of A per thread and slice (128 rows x 4)
+#define NUB 2u          // uvec4 loads of B per thread and slice (64 rows x 4)
+layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+#else
+#define BN 128u
+#define THREADS 256u
+#define WCOLS 4u
+#define NUA 2u
+#define NUB 2u
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+#endif
+#define BM 128u
+#define BIAS 4u
+// shared row in uvec4: 64 bytes + 16 of padding = 5 x 16 bytes. coopMatLoad stride in uvec4 units, as a literal:
+#define SS 5u
+#define AST (BM * 5u)           // uvec4 per A stage: 640 (10 240 B)
+#define BST (BN * 5u)           // uvec4 per B stage: 640 / 320
+#define STAGE (AST + BST)       // uvec4 per stage
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { uvec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Bias4 { ivec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { ivec4 v[]; };
+
+// The same 48 bytes as mm_tc / mm_s8.
+layout(push_constant) uniform Args {
+    In4 a;
+    In4 b;
+    Out4 c;
+    Bias4 bias;
+    uint m;
+    uint n;
+    uint k;
+    uint flags;
+} args;
+
+// Two stages, each: op(A) [r][p] (128 rows of 80 bytes) then op(B) [c][p] (BN rows of 80 bytes). After the K loop the
+// first 4 KiB (v9) / 2 KiB (v9n) hold one 16x8 i32 scratch per warp (32 uvec4 each).
+shared uvec4 sh_[2u * STAGE];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint w = tid / 32u;
+    uint wr = (w / WCOLS) * 64u;
+    uint wc = (w % WCOLS) * 32u;
+    uint row0 = gl_WorkGroupID.y * BM;
+    uint col0 = gl_WorkGroupID.x * BN;
+    uint kq = args.k / 16u;     // uvec4 per stored row (both operands are [rows][k])
+
+    coopmat<int, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = 0u; j < 4u; j++) {
+            acc[i][j] = coopmat<int, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0);
+        }
+    }
+
+    // Load unit u = tid + s * THREADS: row x = u / 4, 16-byte group q = u % 4 of the slice's 64 bytes. Global uvec4 index
+    // computed once and moved by 4 per slice; shared offset computed once (only the stage base changes).
+    uint ga[NUA];
+    uint oa[NUA];
+    uvec4 ra[NUA];
+    uint gb[NUB];
+    uint ob[NUB];
+    uvec4 rb[NUB];
+    for (uint s = 0u; s < NUA; s++) {
+        uint u = tid + s * THREADS;
+        ga[s] = (row0 + u / 4u) * kq + u % 4u;
+        oa[s] = (u / 4u) * 5u + u % 4u;
+        ra[s] = args.a.v[ga[s]];
+    }
+    for (uint s = 0u; s < NUB; s++) {
+        uint u = tid + s * THREADS;
+        gb[s] = (col0 + u / 4u) * kq + u % 4u;
+        ob[s] = AST + (u / 4u) * 5u + u % 4u;
+        rb[s] = args.b.v[gb[s]];
+    }
+    for (uint s = 0u; s < NUA; s++) {
+        sh_[oa[s]] = ra[s];
+    }
+    for (uint s = 0u; s < NUB; s++) {
+        sh_[ob[s]] = rb[s];
+    }
+    barrier();
+
+    uint nk = args.k / 64u;
+    // Shared offsets (uvec4) of this warp's fragments inside a stage; sa = the current stage.
+    uint fao = wr * 5u;
+    uint fbo = AST + wc * 5u;
+    uint sa = 0u;
+    for (uint it = 0u; it < nk; it++) {
+        // The next slice's loads go out now and land while the tensor cores work on this one. No branch: after the last
+        // slice the step is 0, the loads re-read the current slice (valid addresses) and what they write into the other
+        // stage is never read.
+        uint st = it + 1u < nk ? 4u : 0u;
+        for (uint s = 0u; s < NUA; s++) {
+            ga[s] += st;
+            ra[s] = args.a.v[ga[s]];
+        }
+        for (uint s = 0u; s < NUB; s++) {
+            gb[s] += st;
+            rb[s] = args.b.v[gb[s]];
+        }
+#ifdef REREADB
+        for (uint i = 0u; i < 4u; i++) {
+            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa0;
+            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa1;
+            coopMatLoad(fa0, sh_, sa + fao + 80u * i, SS, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 80u * i + 2u, SS, gl_CooperativeMatrixLayoutRowMajor);
+            for (uint j = 0u; j < 4u; j++) {
+                coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb0;
+                coopMatLoad(fb0, sh_, sa + fbo + 40u * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
+                acc[i][j] = coopMatMulAdd(fa0, fb0, acc[i][j]);
+            }
+            for (uint j = 0u; j < 4u; j++) {
+                coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb1;
+                coopMatLoad(fb1, sh_, sa + fbo + 40u * j + 2u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+                acc[i][j] = coopMatMulAdd(fa1, fb1, acc[i][j]);
+            }
+        }
+#elif defined(HOLDB)
+        // The 8 B fragments first (k 0..31 and 32..63 of the 4 column groups of 8), then one A row of 16 at a time.
+        coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb0[4];
+        coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb1[4];
+        for (uint j = 0u; j < 4u; j++) {
+            coopMatLoad(fb0[j], sh_, sa + fbo + 40u * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(fb1[j], sh_, sa + fbo + 40u * j + 2u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+        }
+        for (uint i = 0u; i < 4u; i++) {
+            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa0;
+            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa1;
+            coopMatLoad(fa0, sh_, sa + fao + 80u * i, SS, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 80u * i + 2u, SS, gl_CooperativeMatrixLayoutRowMajor);
+            for (uint j = 0u; j < 4u; j++) {
+                acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
+            }
+            for (uint j = 0u; j < 4u; j++) {
+                acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
+            }
+        }
+#else
+        // Default: the K half outside. For k 0..31, then k 32..63: the 4 B fragments of the half (8 registers), then one
+        // A fragment of 16 rows at a time (4 registers) and its 4 imma. The same ldsm as holding all 8 B fragments
+        // (8 x2 + 8 x4 per slice) with 12 fragment registers instead of 24; each accumulator's two imma are 15 apart.
+        // Integer sums do not depend on the order, so no order here changes a bit.
+        for (uint h = 0u; h < 2u; h++) {
+            coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb[4];
+            for (uint j = 0u; j < 4u; j++) {
+                coopMatLoad(fb[j], sh_, sa + fbo + 40u * j + 2u * h, SS, gl_CooperativeMatrixLayoutColumnMajor);
+            }
+            for (uint i = 0u; i < 4u; i++) {
+                coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa;
+                coopMatLoad(fa, sh_, sa + fao + 80u * i + 2u * h, SS, gl_CooperativeMatrixLayoutRowMajor);
+                for (uint j = 0u; j < 4u; j++) {
+                    acc[i][j] = coopMatMulAdd(fa, fb[j], acc[i][j]);
+                }
+            }
+        }
+#endif
+        // Writing the other stage is safe: everybody passed the barrier that ended the slice which last read it.
+        uint nx = STAGE - sa;
+        for (uint s = 0u; s < NUA; s++) {
+            sh_[nx + oa[s]] = ra[s];
+        }
+        for (uint s = 0u; s < NUB; s++) {
+            sh_[nx + ob[s]] = rb[s];
+        }
+        barrier();
+        sa = nx;
+    }
+
+    // Ending: after the last barrier nobody reads the stages. Warp w stores one accumulator (16x8 i32 = 32 uvec4, two per
+    // row) into its own 32 uvec4; lane L copies uvec4 L out = row L / 2, columns 4 * (L % 2) .. +3, as one 16-byte store
+    // (+ the 4 bias values, one 16-byte load). A subgroup barrier orders the store, the reads and the next store.
+    uint lane = tid % 32u;
+    uint so = w * 32u;
+    bool bias = (args.flags & BIAS) != 0u;
+    uint nq = args.n / 4u;
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = 0u; j < 4u; j++) {
+            coopMatStore(acc[i][j], sh_, so, 2u, gl_CooperativeMatrixLayoutRowMajor);
+            subgroupBarrier();
+            uint gr = row0 + wr + 16u * i + lane / 2u;
+            uint gq = (col0 + wc + 8u * j) / 4u + lane % 2u;
+            ivec4 v = ivec4(sh_[so + lane]);
+            if (bias) {
+                v += args.bias.v[gq];
+            }
+            args.c.v[gr * nq + gq] = v;
+            subgroupBarrier();
+        }
+    }
+}

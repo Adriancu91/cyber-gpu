@@ -753,3 +753,9 @@ niciun octet de firmware NVIDIA.
 - **Sesiunea 308 (29 nov 2026), propunerea v10 (`docs/C-168_V10_F16_PROPUNERE.md`, doar document):** cifrele din diagnosticul
   nostru P3l (os-523) și din profilul os-526 (jurnalele plăcii noastre, hub); pentru transpunerea la citire, instrucțiunea `ldmatrix`
   cu `.trans` din PTX ISA (documentația publică NVIDIA), citită ca specificație. Niciun cod străin, niciun rând copiat.
+- **Sesiunea 309 (29 nov 2026), C-169 I3 (`docs/C-169_I3_MM_S8_V9.md`):** `tools/nak/mm_s8_v9.comp` (al nostru; scheletul din
+  `tools/nak/mm_tc_v9.comp` și constantele din `tools/nak/mm_s8.comp`, ambele ale noastre), `nvidia_ga104::mm_s8_v9`,
+  `gpu_sim::cmdproc::{mm_s8_v9_nt_on_cpu, mm_s8_v9n_nt_on_cpu}` și testul T322 sunt scrise de noi. `mm_s8_v9{,n}_nt.sm86.sass` sunt
+  ieșirea Mesa NAK 26.3.1 (MIT, unealtă pe gazdă). Așezarea fragmentelor `mma.m16n8k32` `.s8` și lipsa transpunerii pe 8 biți la
+  `ldmatrix` (`.trans` doar `.b16`): PTX ISA (documentația publică NVIDIA). Vârfurile GA104: NVIDIA Ampere GA102 Whitepaper,
+  Anexa A. Niciun cod străin, niciun rând copiat.

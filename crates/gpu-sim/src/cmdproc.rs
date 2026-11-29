@@ -4003,10 +4003,80 @@ pub const MM_S8_NEEDS: Needs = Needs {
 /// 256×1×1, grid (⌈n/128⌉, ⌈m/128⌉, 1). The arithmetic is `gpu_compute::mma_s8::mm_s8_wrap`: exact whenever the
 /// result fits in i32, in any order (integers); the wrap on overflow is a HYPOTHESIS, not a fact.
 pub fn mm_s8_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
-    use gpu_compute::{mm_tc, mma_s8};
     if l.block != [256, 1, 1] || l.grid[2] != 1 {
         return Err(bad("SIM: mm_s8 cere blocuri de 256x1x1"));
     }
+    mm_s8_arith_on_cpu(l)
+}
+
+/// C-169 I3 (session 309, `docs/C-169_I3_MM_S8_V9.md`): what `tools/nak/out2/mm_s8_v9_nt.sm86.sass` needs — two stages
+/// of (128 + 128) rows × 80 B (64 int8 + 16 of padding), one barrier (v9's geometry).
+pub const MM_S8_V9_NEEDS: Needs = Needs {
+    shared_bytes: 2 * (128 + 128) * 80,
+    barriers: 1,
+};
+
+/// C-169 I3: what `tools/nak/out2/mm_s8_v9n_nt.sm86.sass` needs — two stages of (128 + 64) rows × 80 B, one barrier.
+pub const MM_S8_V9N_NEEDS: Needs = Needs {
+    shared_bytes: 2 * (128 + 64) * 80,
+    barriers: 1,
+};
+
+/// The checks of the `mm_s8_v9*_nt` stand-ins before the arithmetic: the block size, flags exactly TB (+ BIAS) — the
+/// program has one layout, both operands K-major, so any other bit pattern would be another product and is REFUSED —,
+/// m % 128, n % `tile_n`, k % 64 (all non-zero), A / B / C (and the bias when used) at multiples of 16, a grid that
+/// covers C exactly.
+fn mm_s8_v9_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    if l.block != [threads, 1, 1] || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: mm_s8_v9: dimensiunea blocului nu e a programului",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let bias = l.mem.read_u64(base + 0x18)?;
+    let m = l.mem.read_u32(base + 0x20)?;
+    let n = l.mem.read_u32(base + 0x24)?;
+    let k = l.mem.read_u32(base + 0x28)?;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    if flags & 3 != 2 || flags & !7 != 0 {
+        return Err(bad(
+            "SIM: mm_s8_v9: optiunile trebuie sa fie exact TB (+ BIAS): un singur tipar in program",
+        ));
+    }
+    if m == 0 || n == 0 || k == 0 || m % 128 != 0 || n % tile_n != 0 || k % 64 != 0 {
+        return Err(bad(
+            "SIM: mm_s8_v9: produs nealiniat (m % 128, n % latimea blocului, k % 64)",
+        ));
+    }
+    if a % 16 != 0 || b % 16 != 0 || c % 16 != 0 || (flags & 4 != 0 && bias % 16 != 0) {
+        return Err(bad("SIM: mm_s8_v9: adrese nealiniate (multiplu de 16)"));
+    }
+    if l.grid[0] != n / tile_n || l.grid[1] != m / 128 {
+        return Err(bad("SIM: mm_s8_v9: grila nu e exact C (nemodelat)"));
+    }
+    Ok(())
+}
+
+/// C-169 I3 (session 309): the CPU stand-in for `mm_s8_v9_nt` (128×128 blocks of 256 threads): after
+/// [`mm_s8_v9_check`], `mm_s8`'s arithmetic (`gpu_compute::mma_s8::mm_s8_wrap`, TB): integer sums do not depend on how
+/// K is split or ordered, so the program's slices of 64 give the oracle's bits while the result fits in i32.
+pub fn mm_s8_v9_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_s8_v9_check(l, 256, 128)?;
+    mm_s8_arith_on_cpu(l)
+}
+
+/// See [`mm_s8_v9_nt_on_cpu`]; 128×64 blocks of 128 threads.
+pub fn mm_s8_v9n_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_s8_v9_check(l, 128, 64)?;
+    mm_s8_arith_on_cpu(l)
+}
+
+/// `mm_s8`'s cbuf0 reading, refusals and product after the block check (shared by `mm_s8` and `mm_s8_v9*`).
+fn mm_s8_arith_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::{mm_tc, mma_s8};
     if l.mem.read_u64(l.cbuf0)? != 0 {
         return Err(bad(
             "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
