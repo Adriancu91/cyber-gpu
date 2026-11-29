@@ -6095,6 +6095,27 @@ pub(crate) fn finish_tier_rule(
     tier: V9TierWide,
     filled: bool,
 ) -> GpuResult<()> {
+    finish_tier_rules(
+        zone, zone_va, launches, qmds, first, picks, v9, v8, tier, filled, filled,
+    )
+}
+
+/// [`finish_tier_rule`] with the rule chosen per kind: `nt_filled` / `tn_filled` pick the "after filling" widening
+/// for `_nt` / `_tn`, otherwise the whole-wave one (session 307, P3p: `_nt` filled + `_tn` whole waves).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_tier_rules(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    first: usize,
+    picks: &mut [Option<TcPick>],
+    v9: Option<V9Programs>,
+    v8: Option<V8Programs>,
+    tier: V9TierWide,
+    nt_filled: bool,
+    tn_filled: bool,
+) -> GpuResult<()> {
     let list = qmds
         .get(first..first + launches.len())
         .ok_or(bad("treapta pe lansare: QMD-urile listei lipsesc"))?;
@@ -6103,14 +6124,14 @@ pub(crate) fn finish_tier_rule(
     let mut k = picks.to_vec();
     if let (Some(p9), Some(p8)) = (v9, v8) {
         if tier.wide_nt {
-            if filled {
+            if nt_filled {
                 widen_v9_nt_filled(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
             } else {
                 widen_v9_nt(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
             }
         }
         if tier.wide_tn {
-            if filled {
+            if tn_filled {
                 widen_v9_tn_filled(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
             } else {
                 widen_v9_tn(&mut z, zone_va, launches, list, &mut k, &p9, p8.sms)?;
@@ -6255,6 +6276,62 @@ pub fn pack_mixed_fast_attn14_tiered_filled(
     )?;
     finish_tier_rule(
         &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier, true,
+    )?;
+    Ok((zone, qmds, picks))
+}
+
+/// C-168 p.3 P3p (session 307, `docs/C-157_OS526_P3O.md` §4): `_nt` widened with the "after filling" rule
+/// ([`widen_v9_nt_filled`], as P3o) and `_tn` with the whole-wave rule ([`widen_v9_tn`], as P3n: in #513 only the
+/// head). os-526: `_tn` filled was +4,4 % slower in the step, `_nt` filled −0,25 ms. `wide_nt: false` = the
+/// `_tiered_wide` packer byte for byte. SIMULARE only (T321).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14_tiered_nt_filled(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    tier: V9TierWide,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if (tier.wide_nt || tier.wide_tn) && v8.is_none() {
+        return Err(bad("v9 lat: fara numarul de SM-uri (v8)"));
+    }
+    let (mut zone, qmds, mut picks) = pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        Some(64 << 10),
+        zone_va,
+    )?;
+    finish_tier_rules(
+        &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier, true, false,
     )?;
     Ok((zone, qmds, picks))
 }

@@ -822,6 +822,7 @@ enum Mode {
     Tier(V9Tier),
     Wide(ts::V9TierWide),
     Filled(ts::V9TierWide),
+    NtFilled(ts::V9TierWide),
 }
 
 /// T316's `run_at` with the packer chosen by `mode`.
@@ -859,6 +860,7 @@ fn run_mode(p8: V8Programs, v8r_va: u64, w: Option<V9Programs>, mode: Mode) -> (
             Mode::Tier(t) => pack_tiered(&list, Some(p8), v8r_va, w, t),
             Mode::Wide(t) => pack_tiered_wide(&list, Some(p8), v8r_va, w, t),
             Mode::Filled(t) => pack_tiered_filled(&list, Some(p8), v8r_va, w, t),
+            Mode::NtFilled(t) => pack_tiered_nt_filled(&list, Some(p8), v8r_va, w, t),
         }
         .unwrap();
         let lifted = match mode {
@@ -877,8 +879,14 @@ fn run_mode(p8: V8Programs, v8r_va: u64, w: Option<V9Programs>, mode: Mode) -> (
             | Mode::Filled(ts::V9TierWide {
                 step: V9Step::Whole,
                 ..
+            })
+            | Mode::NtFilled(ts::V9TierWide {
+                step: V9Step::Whole,
+                ..
             }) => vec![true; picks.len()],
-            Mode::Tier(_) | Mode::Wide(_) | Mode::Filled(_) => ts::v9_lift_mask(&picks),
+            Mode::Tier(_) | Mode::Wide(_) | Mode::Filled(_) | Mode::NtFilled(_) => {
+                ts::v9_lift_mask(&picks)
+            }
         };
         masks.extend(lifted);
         out.picks = picks;
@@ -1696,6 +1704,213 @@ fn t320_u4_mini_same_bits() {
     }
     println!(
         "kt c320 U4 SIMULARE: modelul mic, 5 pasi rapizi, pe lansare + dupa umplere (1 SM) = aceiasi biti ca la 64 KiB; {} lansari / pas, {} V9Tn, {} V9Nt",
+        c.out.launches,
+        count(&c.out.picks, TcPick::V9Tn),
+        count(&c.out.picks, TcPick::V9Nt)
+    );
+}
+
+// --- T321 (session 307, `docs/C-157_OS526_P3O.md` §4, P3p): `_nt` "after filling" + `_tn` on the whole-wave rule
+// (`pack_mixed_fast_attn14_tiered_nt_filled`, `pack_mixed_fast_via_ram_attn14_tiered_nt_filled`). CALCUL + SIMULARE;
+// nothing here reached a board.
+
+/// `pack_mixed_fast_attn14_tiered_nt_filled` with [`pack14`]'s programs.
+fn pack_tiered_nt_filled(
+    list: &[MixedLaunch],
+    p8: Option<V8Programs>,
+    v8r_va: u64,
+    w: Option<V9Programs>,
+    tier: V9TierWide,
+) -> Result<Packed, String> {
+    ts::pack_mixed_fast_attn14_tiered_nt_filled(
+        list,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        p8,
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        v8r_va,
+        Some(GFF),
+        Some(RF),
+        w,
+        AT,
+        FV4,
+        A0,
+        tier,
+        ZONE,
+    )
+    .map_err(|e| format!("{e:?}"))
+}
+
+/// T321 V1 / V2, CALCUL: on #513 the `_nt` launches are those of P3o and the `_tn` ones those of P3n, QMD for QMD;
+/// nothing wide on `_nt` = P3n byte for byte, nothing wide on `_tn` = `_filled` with `wide_tn: false`.
+#[test]
+fn t321_v1_v2_nt_filled_513() {
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (_, l) = list_513(bsz, true);
+        let t = |nt, tn| wide(V9Step::PerLaunch, nt, tn);
+        let p3n = pack_tiered_wide(&l, Some(P8), V8R, Some(ALL9), t(true, true)).unwrap();
+        let p3o = pack_tiered_filled(&l, Some(P8), V8R, Some(ALL9), t(true, true)).unwrap();
+        let (zp, qp, kp) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), t(true, true)).unwrap();
+        assert_eq!(qp, p3n.1);
+        assert_eq!(qp, p3o.1);
+        let (mut nt, mut tn) = (0usize, 0usize);
+        for (i, k) in kp.iter().enumerate() {
+            let at = (qp[i] - ZONE) as usize;
+            let src = match k {
+                Some(TcPick::V9Nt) | Some(TcPick::V9nNt) => {
+                    nt += usize::from(*k == Some(TcPick::V9Nt));
+                    &p3o
+                }
+                Some(TcPick::V9Tn) | Some(TcPick::V9nTn) => {
+                    tn += usize::from(*k == Some(TcPick::V9Tn));
+                    &p3n
+                }
+                _ => &p3n,
+            };
+            assert_eq!(*k, src.2[i], "V1 lot {bsz}: alegerea {i}");
+            assert_eq!(
+                &zp[at..at + 0x100],
+                &src.0[at..at + 0x100],
+                "V1 lot {bsz}: QMD-ul {i}"
+            );
+        }
+        assert_eq!(nt, count(&p3o.2, TcPick::V9Nt), "V1 lot {bsz}: _nt ca P3o");
+        assert_eq!(tn, count(&p3n.2, TcPick::V9Tn), "V1 lot {bsz}: _tn ca P3n");
+        assert_eq!(
+            ts::v9_lift_mask(&kp),
+            ts::v9_lift_mask(&p3n.2),
+            "V1: aceeasi masca"
+        );
+        if bsz == 6 {
+            assert_eq!((nt, tn), (13, 1), "V1 lot 6: 13 V9Nt + 1 V9Tn");
+            assert_eq!(count(&kp, TcPick::V9nTn), 36, "V1 lot 6: 36 V9nTn raman");
+        }
+        assert_eq!(
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), t(false, true)).unwrap(),
+            pack_tiered_wide(&l, Some(P8), V8R, Some(ALL9), t(false, true)).unwrap(),
+            "V2 lot {bsz}: _nt nelatit = P3n"
+        );
+        assert_eq!(
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), t(true, false)).unwrap(),
+            pack_tiered_filled(&l, Some(P8), V8R, Some(ALL9), t(true, false)).unwrap(),
+            "V2 lot {bsz}: _tn nelatit = _filled"
+        );
+        lines.push(format!(
+            "lot {bsz}: {nt} V9Nt + {tn} V9Tn late, {} V9nTn",
+            count(&kp, TcPick::V9nTn)
+        ));
+    }
+    assert!(
+        pack_tiered_nt_filled(
+            &list_513(2, true).1,
+            None,
+            0,
+            None,
+            wide(V9Step::PerLaunch, true, false)
+        )
+        .is_err()
+    );
+    println!(
+        "kt c321 V1/V2 CALCUL: #513 PerLaunch + _nt_filled: _nt ca P3o, _tn ca P3n, QMD cu QMD, aceeasi masca; _nt nelatit = P3n, _tn nelatit = _filled; fara v8 refuzat; {}",
+        lines.join("; ")
+    );
+}
+
+/// T321 V2, CALCUL: the RAM path, nothing wide = `_tiered_wide`; the 17 / 26 steps as the mask says.
+#[test]
+fn t321_v2_via_ram() {
+    use nvidia_ga104::batch_ram as br;
+    let (inputs, targets) = batch();
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let plan = plan_mini(&inputs, true).resident().unwrap();
+    let v = br::via_ram(&plan, &inputs, &targets, VA + 0x80_0000).unwrap();
+    let ml = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let ml =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(ml).unwrap()).unwrap()).unwrap();
+    macro_rules! via {
+        ($f:ident, $t:expr) => {
+            br::$f(
+                &ml,
+                prog_va,
+                &FAST,
+                V5,
+                V6,
+                V7,
+                Some(P8_V8N),
+                t8::LONG_K_OS503,
+                AFT,
+                Some(GF),
+                V8R,
+                Some(GFF),
+                Some(RF),
+                Some(ALL9),
+                AT,
+                FV4,
+                A0,
+                $t,
+                TC,
+                ZONE,
+                &v,
+            )
+            .unwrap()
+        };
+    }
+    assert_eq!(
+        via!(
+            pack_mixed_fast_via_ram_attn14_tiered_nt_filled,
+            wide(V9Step::PerLaunch, false, true)
+        ),
+        via!(
+            pack_mixed_fast_via_ram_attn14_tiered_wide,
+            wide(V9Step::PerLaunch, false, true)
+        ),
+        "prin RAM: _nt nelatit = _tiered_wide"
+    );
+    let (zp, qp, kp) = via!(
+        pack_mixed_fast_via_ram_attn14_tiered_nt_filled,
+        wide(V9Step::PerLaunch, true, true)
+    );
+    let n_in = v.copies_in.len();
+    for (j, va) in qp.iter().enumerate() {
+        let in_list = j >= n_in && j < n_in + ml.len();
+        let lift = in_list && is9(&kp[j - n_in]);
+        assert_eq!(
+            step_fields(&zp, (va - ZONE) as usize),
+            if lift { [26, 26, 26] } else { [17, 17, 17] }
+        );
+    }
+    println!(
+        "kt c321 V2 CALCUL: prin RAM copiile la 17, _nt nelatit = _tiered_wide; prin RAM (1 SM): {} V9Tn, {} V9Nt",
+        count(&kp, TcPick::V9Tn),
+        count(&kp, TcPick::V9Nt)
+    );
+}
+
+/// T321 V3, SIMULARE: the mini model, 5 fast mixed steps, P3p (1 SM) = the same bits as at 64 KiB; the simulated
+/// board saw 26 exactly on the v9 launches.
+#[test]
+fn t321_v3_mini_same_bits() {
+    let a = run_mode(P8_V8N, V8R, Some(ALL9), Mode::At64).0;
+    let (c, mask) = run_mode(
+        P8_V8N,
+        V8R,
+        Some(ALL9),
+        Mode::NtFilled(wide(V9Step::PerLaunch, true, true)),
+    );
+    same(&a.out, &c.out, "P3p: _nt dupa umplere + _tn regula veche");
+    assert_eq!(c.sm.len(), mask.len());
+    for (s, m) in c.sm.iter().zip(&mask) {
+        assert_eq!(*s, if *m { [26, 26, 26] } else { [17, 17, 17] });
+    }
+    println!(
+        "kt c321 V3 SIMULARE: modelul mic, 5 pasi rapizi, P3p (1 SM) = aceiasi biti ca la 64 KiB; {} lansari / pas, {} V9Tn, {} V9Nt",
         c.out.launches,
         count(&c.out.picks, TcPick::V9Tn),
         count(&c.out.picks, TcPick::V9Nt)

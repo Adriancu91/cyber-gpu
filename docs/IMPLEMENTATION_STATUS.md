@@ -1,5 +1,34 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 307 — 29 noiembrie 2026, ~19:10–20:00 (ora României), în cloud, FĂRĂ placă — **os-526 (P3o) comparat: +0,86 ms față de P3n; P3p (`_nt` după umplere + dW pe regula veche) gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (18:20), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: os-526 (cicluri 17:39 /
+17:44 / 17:50 / 17:53; punctul 2 al cozii, are întâietate). Clona locală veche era divergentă: lucrat pe o clonă nouă din `origin`.
+Comparația + predicțiile V1–V5 (scrise înainte de cod): `docs/C-157_OS526_P3O.md`. Nota pentru OS: `integration/cyber-universe/C-168_P3p_nt-dupa-umplere.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Lot 2, P3o (placa) | oracolul pasului mixt: ACELEAȘI NUMERE | **PASS** (placa) |
+| Lot 6, P3o (placa) | **109 888 µs** = 27 955 simb/s; martorul P3m în aceeași pornire 111 749 → −1,86 ms; față de P3n (109 029) **+0,86 ms** | MĂSURAT |
+| dW (37) | `v9_tn` lat 26 356 µs față de P3n 25 376 (+980, cele 36 lat +4,4 %) | MĂSURAT |
+| `_nt` (13) | `v9_nt` lat 7 566 față de P3n 7 815 (**−249**) | MĂSURAT |
+| U5 / U6 | −1,55 ms față de P3m (−1,5…−3) / −0,25 ms (−0,1…−0,4) | CONFIRMATE |
+| P3o față de P3n (sesiunea 306: −0,6…−1,5 ms) | +0,86 ms | **RATAT** |
+| C-169 I1 `mma16_s8` (placa, de OS) | 11 / 11 seturi aceiași biți ca oracolul | **PASS** (placa) |
+| T321 V1 / V2 (CALCUL) | P3p pe #513: 13 V9Nt + 1 V9Tn, 36 V9nTn; QMD cu QMD = P3o pe `_nt`, P3n pe `_tn`; aceeași mască; prin RAM la fel | PASS |
+| T321 V3 (SIMULARE) | modelul mic, 5 pași, P3p = aceiași biți ca la 64 KiB; treapta 26 exact pe v9 | PASS (SIMULARE) |
+| V4 / V5 (placa) | lot 2 = oracolul; lot 6 −0,1…−0,4 ms față de P3n | NOT TESTED |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 608 PASS**, 0 FAIL |
+
+Cod (doar adăugări): `train_step::pack_mixed_fast_attn14_tiered_nt_filled`, `batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled`
+(intern: `finish_tier_rules` cu regula aleasă separat pentru `_nt` / `_tn`). **Nou pentru placă:** nimic ca program sau registru;
+doar împărțirea lansărilor deja rulate. Regula „după umplere” pe `_tn` e respinsă pentru pas (constanta 1 268 rămâne, neschimbată).
+
+Următorul pas: comparația P3p față de P3n când rulează; altfel documentul v10 (operanzi f16 în memoria plăcii, cu predicții scrise
+înainte); apoi C-169 (B1 / I2).
+
+---
+
 ## Sesiunea 306 — 29 noiembrie 2026, ~17:11–18:20 (ora României), în cloud, FĂRĂ placă — **os-525 (P3n, dW pe v9 în pas) comparat: lot 6 109 029 µs = 28 175 simb/s, −2,98 ms față de P3m**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (16:43), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: os-525 (cicluri 15:59 /

@@ -993,6 +993,74 @@ pub fn pack_mixed_fast_via_ram_attn14_tiered_filled(
     Ok((zone, qmds, picks))
 }
 
+/// C-168 p.3 P3p (session 307, `docs/C-157_OS526_P3O.md` §4): [`pack_mixed_fast_via_ram_attn14_tiered_filled`] with
+/// `_nt` "after filling" and `_tn` on the whole-wave rule (in #513 only the head wide). SIMULARE only (T321).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_via_ram_attn14_tiered_nt_filled(
+    list: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<crate::train_step::V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<crate::train_step::GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<crate::train_step::GeluFwdFast>,
+    res_fwd: Option<crate::train_step::ResFast>,
+    v9: Option<crate::train_step::V9Programs>,
+    attn: Option<crate::train_step::AttnTcProgram>,
+    attn_fast: Option<crate::train_step::AttnTcFast>,
+    attn0: Attn0Programs,
+    tier: crate::train_step::V9TierWide,
+    copy_va: u64,
+    zone_va: u64,
+    v: &ViaRam,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if (tier.wide_nt || tier.wide_tn) && v8.is_none() {
+        return Err(bad("v9 lat: fara numarul de SM-uri (v8)"));
+    }
+    let (mut zone, qmds, mut picks) = pack_mixed_fast_via_ram_attn14(
+        list,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        Some(64 << 10),
+        copy_va,
+        zone_va,
+        v,
+    )?;
+    crate::train_step::finish_tier_rules(
+        &mut zone,
+        zone_va,
+        list,
+        &qmds,
+        v.copies_in.len(),
+        &mut picks,
+        v9,
+        v8,
+        tier,
+        true,
+        false,
+    )?;
+    Ok((zone, qmds, picks))
+}
+
 /// The per-row losses and the gradient norm from the staging area read back after the wait (`staging` = the
 /// area's bytes, at least as long as [`ViaRam::staging`]).
 pub fn results(staging: &[u8], v: &ViaRam) -> GpuResult<(Vec<f32>, f32)> {
