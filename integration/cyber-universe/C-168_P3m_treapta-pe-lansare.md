@@ -3,6 +3,13 @@
 Sesiunea Cyber-GPU 302, 29 nov 2026, în cloud, fără placă. Planul, predicțiile (W1–W8) și rezultatele:
 `docs/C-168_P3_TREAPTA_PE_LANSARE.md`. Testul: T318 (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`).
 
+## ACTUALIZARE (sesiunea 302, după P3k pe placă — `docs/C-168_P3K_PAS_100K_PLACA.md`)
+P3k a rulat (cicluri 10:04 / 10:09): lot 2 = oracolul (aceleași numere), lot 6 **114 940 µs** (−0,96 ms față de 64 KiB). Profilul pe
+programe arată că v9 a câștigat ~3,2 ms, dar **lansările care nu sunt v9 au pierdut ~2,0 ms** la 100 KiB (cozile `_res` / `geluf` pe
+`TB` +6…9 %, `gelu` +3 %, atenția 0 +4 %, `ln_fwd` +7 %). Exact asta repară rândul de mai jos → **P3k e făcut, rândul P3m se poate rula.**
+Cu setul de programe al OS-ului (`v9n_nn`, `v9n_nt`; fără `_tn`) la lot 6 sunt 49 de lansări v9 la 26 (cu `nt` lat încărcat, capul trece
+pe `mm_tc_v9_nt`). Martorul: P3k (`Whole`) în același ciclu.
+
 ## Ordinea (important)
 1. **Întâi pasul P3k** (nota `C-168_P3k_pas-la-100k.md`: tot pasul la 100 KiB, lot 2 cu oracolul, apoi lot 6 lângă pasul la 64 KiB).
 2. Abia după P3k, **în același ciclu**: rândul de mai jos (lot 2 cu oracolul, apoi lot 6), ca să avem trei cifre una lângă alta:

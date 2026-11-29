@@ -16,6 +16,7 @@ W1–W8 scrise înainte de cod (`docs/C-168_P3_TREAPTA_PE_LANSARE.md`, commit `c
 | W5 | lat pe modelul mic (v8n, 1 SM): aceiași biți | **PASS în SIMULARE** |
 | W6 | refuzuri (mască de altă lungime, QMD deja la 26, lățire pe zonă la 100 KiB, lat fără v8), zona neatinsă; prin RAM copiile la 17 | **CONFIRMAT** (CALCUL) |
 | W7 / W8 (timpii pe placă: −0,5…−2 ms; capul −0,1…−0,3 ms) | nota `integration/cyber-universe/C-168_P3m_treapta-pe-lansare.md` (după P3k) | NOT TESTED |
+| **P3k pe placă venit (10:04 / 10:09) — comparat** (`docs/C-168_P3K_PAS_100K_PLACA.md`) | lot 2 47 683 µs (−0,40 ms), oracolul ACELEAȘI NUMERE; lot 6 **114 940 µs = 26 726 simb/s** (−0,96 ms), pierderile identice cu 64 KiB | **CONFIRMAT** lot 2; Z7 (−2…−8 ms) **RATAT**: v9 −3,2 ms, dar non-v9 +2,0 ms la 100 KiB (cozile `TB` +6…9 %, `ln_fwd` +7 %) → exact ce repară P3m |
 | Testele | `tools/check.sh` (ținta no_std reinstalată în sesiune) | **1 598 PASS**, 0 FAIL |
 
 Cod nou (doar adăugări): `train_step::{lift_qmds_to_sm_step_100k, v9_lift_mask, v9_wide_nt_wins, widen_v9_nt, V9Step, V9Tier,
@@ -23,7 +24,7 @@ pack_mixed_fast_attn14_tiered, V9_WIDE_BLOCKS_100K, V9_NARROW_BLOCKS_100K, V9_WI
 `batch_ram::pack_mixed_fast_via_ram_attn14_tiered`; test T318. **Nou pentru placă:** doar alternarea 17 / 26 între lansări vecine și
 `mm_tc_v9_nt` pe forma capului (program deja probat).
 
-Următorul pas: comparația pasului P3k când vine (apoi rândul P3m lângă el); cererea rândului scurt dW (`_tn`) rămâne; altfel P3l
+Următorul pas: comparația rândului P3m (pe lansare, lângă P3k) când vine; cererea rândului scurt dW (`_tn`) rămâne; altfel P3l
 după P3k, sau regula valurilor și pentru `_tn` (v9_tn lat; încă nemăsurat în fereastră).
 
 ## Sesiunea 301 — 29 noiembrie 2026, ~07:14–09:08 (ora României), în cloud, FĂRĂ placă — **proba de diagnostic „unde se duce timpul înmulțirii” (P3l): trei programe-martor din `mm_tc_v9n_nt`, E0 CONFIRMAT (CALCUL) + aceiași biți în SIMULARE; nota pentru OS**
