@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 303 — 29 noiembrie 2026, ~11:13–12:35 (ora României), în cloud, FĂRĂ placă — **regula valurilor și pentru dW (`_tn`): `mm_tc_v9_tn` lat unde câștigă (SIMULARE); nota P3n pentru OS**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 302, 10:45), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat
+(os-522 deja comparat în sesiunea 302; os-523 cu rândul scurt dW + P3l abia „GATA DE TEST”; P3m încă nelegat în OS). Clona locală avea
+o ramură `g0-g2-fundatie` veche, divergentă — păstrată local ca `vechi-local-backup`, lucrat pe `origin/g0-g2-fundatie`.
+Planul + predicțiile T1–T6 scrise înainte de cod (`docs/C-168_P3_TN_LAT.md`, commit `d84f1c8`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Socoteala dinainte (CALCUL) | dW în #513: capul 16 384 × 768 × k = 8 valuri lat / 11 îngust; celelalte 36 de forme dW 2 / 2 → doar capul ar trece lat (cu raportul `_nt`, 1,239) | — |
+| T1 | lot 2 și lot 6: exact 1 lansare lățită (dW-ul capului); qkv-513-dw îngust | **CONFIRMAT** (CALCUL) |
+| T2 | QMD-ul lățit = construcția directă `V9Tn` la 100 KiB; `wide_tn: false` = `_tiered` octet cu octet; `tn = 0` → nimic | **CONFIRMAT** (CALCUL) |
+| T3 | modelul mic, 5 pași, pe lansare + lat dW (1 SM): aceiași biți ca la 64 KiB; 5 `V9Tn` pe pas | **PASS în SIMULARE** |
+| T4 | refuzurile (zona la 100 KiB, liste de altă lungime, fără v8), zona neatinsă; prin RAM copiile la 17 | **CONFIRMAT** (CALCUL) |
+| T5 / T6 (pe placă; raportul pe val pentru `_tn` din rândul scurt dW) | nota `integration/cyber-universe/C-168_P3n_dw-lat.md` | NOT TESTED |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 601 PASS**, 0 FAIL |
+
+Cod nou (doar adăugări): `train_step::{v9_wide_tn_wins, widen_v9_tn, V9_WIDE_TN_WAVE_PERMILLE, V9TierWide,
+pack_mixed_fast_attn14_tiered_wide}`, `batch_ram::pack_mixed_fast_via_ram_attn14_tiered_wide`; `widen_v9_nt` are acum corpul comun
+cu `widen_v9_tn` (aceiași octeți); `finish_tier` schimbă alegerile doar dacă totul reușește. Test T319. **Nou pentru placă:** nimic
+(programul `mm_tc_v9_tn` deja probat); se leagă doar după rândul scurt dW. **Limită:** raportul pe val pentru `_tn` e împrumutat
+de la `_nt` (DEDUS), de înlocuit cu cifra din os-523.
+
+Următorul pas: comparațiile os-523 când vin (rândul scurt dW → raportul `_tn` și dacă `v9n_tn@100k` bate `v8n@64k`; P3l E1–E4),
+apoi rândul P3m când îl rulează OS-ul.
+
+---
+
 ## Sesiunea 302 — 29 noiembrie 2026, ~09:11–10:50 (ora României), în cloud, FĂRĂ placă — **„treapta pe lansare”: 100 KiB doar pe lansările v9 + `v9_nt` lat după regula valurilor (SIMULARE); nota P3m pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 301, 09:08), l-am pus `ocupat`. Niciun rezultat nou de pe placă (ultimul ciclu,
