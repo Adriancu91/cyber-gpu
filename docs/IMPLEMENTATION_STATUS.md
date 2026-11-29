@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 301 — 29 noiembrie 2026, ~07:14–08:30 (ora României), în cloud, FĂRĂ placă — **proba de diagnostic „unde se duce timpul înmulțirii” (P3l): trei programe-martor din `mm_tc_v9n_nt`, E0 CONFIRMAT (CALCUL) + aceiași biți în SIMULARE; nota pentru OS**
+## Sesiunea 301 — 29 noiembrie 2026, ~07:14–09:08 (ora României), în cloud, FĂRĂ placă — **proba de diagnostic „unde se duce timpul înmulțirii” (P3l): trei programe-martor din `mm_tc_v9n_nt`, E0 CONFIRMAT (CALCUL) + aceiași biți în SIMULARE; nota pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 300), l-am pus `ocupat`. Din hub: os-521 (proba `--mm-tc-100k`, P3j) a pornit
 pe placă la 07:09, rezultatul a venit la 08:00, la sfârșitul lucrului (comparat mai jos). Am luat cererea centrului din 04:10 („înainte de un v10,
@@ -18,7 +18,7 @@ o măsurătoare care să arate unde se duce timpul, cu prezicere scrisă înaint
 | **Z5** | v9n_nt qkv 1,136 → 0,897 ms (−21,0 %), v9n_nn dX 0,988 → 0,829 (−16,1 %); v9_nt qkv 1,149 → **0,834 ms (26,1 TFLOP/s)**; martorul v9_nn −0,2 % | **CONFIRMAT** (placa) |
 | Martorii v8n / v8r @100k | dX ±2 %, dar qkv **+8,7 / +9,4 %** (L1 28 KiB în loc de 64, doar pe forma `TB`) | RATAT pe qkv (prezis ±3 %) |
 | dW (`_tn`) | toate în afara ferestrei de 1 800 s → timpi nefolosibili (bitii corecți) | NOT TESTED (cerut rând scurt) |
-| Testele | `tools/check.sh` | CHECK_REZULTAT |
+| Testele | `tools/check.sh` | **1 594 PASS**, 0 FAIL (format, clippy, teste pe gazdă, no_std) |
 
 Cod nou (doar adăugări): modulul `nvidia_ga104::mm_tc_diag` (`D1_L1`, `D2_NOSTS`, `D3_NOLDG`, `PROGRAMS`, `BASELINE`, `fits`,
 `tiled_operands`), `gpu_sim::cmdproc::{mm_tc_diag_on_cpu, MM_TC_DIAG_NEEDS}`, `#ifdef DIAG_*` în `tools/nak/mm_tc_v9.comp` (fără
