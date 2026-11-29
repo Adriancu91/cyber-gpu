@@ -410,3 +410,40 @@ P5e (citirile pornite înainte) are de recuperat cel mult cele ~1,0 ms (lot 6) /
 cele ~1,5–2 ms din GELU' (N5, N6 rămân cum au fost scrise). (2) Rândul cu P5e (os-516) e deja legat de OS; când vine, se compară aici
 (§18). (3) Pasul lot 6 e la 117,4 ms = 26 172 simb/s; lipirile mărunte au ajuns aproape la capăt — saltul următor e înmulțirea
 (`mm_tc_v9`, proba `--mm-tc-v9`, nota P3h).
+
+## 18. P5e comparat cu placa: os-516 (sesiunea 298, 29 nov 01:30)
+
+Surse (hub, `rezultate/os-automat/2026-11-28/`): martorii os-514 = `ciclu-auto-20261128-1739.txt` (lot 2) / `-1744` (lot 6) și
+os-515 = `-2059` / `-2104`; os-516 (`--pas-coada-pf`, nucleul OS `2a51eae`) = `-2309` (lot 2) / `-2319` (lot 6) fără P5d și `-2314`
+(lot 2) / `-2325` (lot 6) cu `--pas-rezidual-inainte-lipit` (P5d). „Placa, median pe 10 pași”, aceeași placă, `ceas 60`, 1 950 MHz
+la lot 6, max 62 °C. „NU TRECE” de pe rândurile lot 6 e cel cunoscut (date SINTETICE, lr 1e-3, pierderea crește; ca la os-514 / os-515).
+
+**Măsura zgomotului:** `mm_tc_v8n_geluf` („fc+gelu”, nu citește nimic, `_pf` nu-l atinge) pe lot 6: 8 753 / 8 744 / 8 749 / 8 739 µs
+în cele patru rânduri = ±10 µs; pe lot 2: 3 087 / 3 091 / 3 095 / **3 260** µs (rândul `-2314` are ceasul median 1 965 MHz și pornește
+mai rece) = până la ±170 µs. Deci lot 6 se citește la zeci de µs, lot 2 doar la sute.
+
+| | martorul | os-516 | diferența |
+|---|---|---|---|
+| lot 6 fără P5d, pasul (placa) | 117 886 µs (os-514, 443 lansări) | 117 043 µs (443) | **−843 µs** |
+| lot 6 fără P5d, cele 12 „proj-dX+gelu” (`mm_tc_v8n_gelu` → `_gelu_pf`) | 9 748 µs | 8 596 µs | **−1 152 µs** (−96 µs pe lansare) |
+| lot 6 cu P5d, pasul (placa) | 117 434 µs (os-515, 419) | **115 895 µs** (419) = 26 506 simb/s | **−1 539 µs** |
+| lot 6 cu P5d, cele 12 „proj-dX+gelu” | 9 694 µs | 8 618 µs | **−1 076 µs** |
+| lot 6 cu P5d, cele 24 „out” / „proj” (`mm_tc_v8n_res` → `_res_pf`) | 9 801 µs (408 pe lansare) | 9 176 µs (382 pe lansare) | **−625 µs** (−26 µs pe lansare) |
+| lot 2 fără P5d, pasul / `mm_tc_v8_gelu` | 48 296 / 3 385 µs (os-514) | 48 220 / 3 118 µs | −76 / **−267 µs** |
+| lot 2 cu P5d, pasul / `mm_tc_v8_gelu` / `mm_tc_v7_res` | 48 224 / 3 396 / 4 143 µs (os-515) | 48 079 / 3 088 / 4 244 µs | −145 / **−308** / +101 µs (în zgomot) |
+| lot 2, oracolul pasului mixt (ambele rânduri) | ACELEAȘI NUMERE | ACELEAȘI NUMERE (abaterile 9,9e-8 / 6,3e-7 / 8,8e-6, ca la martori) | — |
+
+| Predicția (§15, scrisă înainte de cod) | Rezultat | Stare |
+|---|---|---|
+| N5: lot 6 „proj-dX+gelu” 9,75 → 7,6–8,2 ms (−1,5…−2,1); lot 2 `mm_tc_v8_gelu` 3,39 → 2,85–3,05; sub −0,8 ms la lot 6 = cauza greșită | lot 6 9,75 → **8,60** ms (−1,15); lot 2 3,39 → 3,09–3,12 (−0,27…−0,31) | **RATAT ca mărime** (am câștigat ~55–75 % din cât am prezis); cauza (așteptarea citirii lui `u`) **CONFIRMATĂ**: câștigul e peste pragul de −0,8 ms |
+| N6: cu P5d, „out” / „proj” pe `_res_pf`: încă −0,5…−0,9 ms la lot 6 față de `_res` | −0,63 ms (408 → 382 µs pe lansare) | **CONFIRMAT** (placa) |
+| N7: oracolul lot 2 aceleași numere | ACELEAȘI NUMERE pe ambele rânduri | **CONFIRMAT** (placa) |
+
+Ce înseamnă: (1) Pornirea citirilor înainte merge pe placă și nu schimbă niciun număr; pasul lot 6 a coborât de la 117,4 la **115,9 ms**
+(+1,3 %, record), suma celor două cozi (−1 076 − 625 = −1 701 µs) explică tot câștigul pasului (−1 539 µs; restul ±160 µs e în
+programele neatinse). (2) La GELU' am supraestimat cât e așteptare: din ~2 ms prezise au plecat ~1,1. Ce rămâne în coada GELU' nu mai
+e (doar) așteptarea lui `u` — DEDUS, nemăsurat: calculul lui GELU' și scrierea în plus; o probă care să le despartă ar costa o probă
+pe placă pentru ≤ 0,5 ms, deci n-o propun acum. (3) Coada `_res` mai costă ~17 µs pe lansare peste `mm_tc_v8n` simplu (382 față de
+365 la os-514) = ~0,4 ms pe pas la lot 6: lipirile mărunte au ajuns la capăt. (4) Pentru OS: rândul lot 6 cu `--pas-coada-pf
+--pas-rezidual-inainte-lipit` e cel mai rapid pas măsurat; de ținut ca martor pentru `--pas-v9` (P3i). Nou pentru placă: nimic.
+(5) Saltul următor rămâne înmulțirea: `mm_tc_v8n` simplu are 52,2 ms din 115,9 (45 %) — proba `--mm-tc-v9` (os-517) și pasul cu v9.
