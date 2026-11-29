@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 309 — 29 noiembrie 2026, ~23:12 (29 nov) – 00:45 (30 nov) (ora României), în cloud, FĂRĂ placă — **C-169 I3: `mm_s8` pe scheletul v9 (`mm_s8_v9n_nt`), socoteala + predicțiile înainte de cod, gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (22:28), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: niciunul (P3p încă
+nerulat). Deci, după coadă: C-169 I3 (cifrele I2 din os-529 au venit). Clona locală veche era divergentă: lucrat pe o ramură nouă
+din `origin`. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud; reproduce exact binarul `mm_s8` vechi.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Socoteala + predicțiile J1–J11 | `docs/C-169_I3_MM_S8_V9.md`, commit `7da8bab`, **înainte de cod**: la int8 cu bloc 128×128 plafonul devine L2 (170 MB citiți, 0,13–0,21 ms), nu circuitele (0,14 ms); estimat qkv 0,30–0,45, dX 0,24–0,38, dW 0,25–0,45 ms (×2–3 față de v9 f16) | gata (document) |
+| Programul | `tools/nak/mm_s8_v9.comp` → `mm_s8_v9n_nt` (128×64, **propus**) și `mm_s8_v9_nt` (128×128); un singur tipar (ambii operanzi cu K pe rând, flags exact TB); felie K = 64, rândul de 80 B al lui v9, citiri / scrieri de 16 B, fără conversii; ordinea `imma` cu jumătatea K în exterior (la întregi nu schimbă biți) | compilat |
+| J1–J4 (listarea) | 32 `imma` + 16 `ldsm` pe felie, 6 / 4 citiri de 16 B, 0 conversii, 0 scurgeri; registre 128 / 112; memoria comună 30 720 / 40 960 B | **CONFIRMAT** (CALCUL) |
+| Bucla K | îngust **143 de instrucțiuni** pe felie de 64 (28 mutări) față de 207 la `mm_tc_v9n_nt` pe felie de 32 (÷2,9 pe valoare de K); **lat 564 (436 mutări)**: NAK trece fiecare acumulator prin r0–r3, la toate cele 7 ordini / forme încercate | CALCUL (lat = neprevăzut, retras din „propus”) |
+| J5 (T322) | aceiași biți ca `mm_s8_ref` pe forme mici, extreme pe K = 6 144, formele I2 tăiate; refuzuri cu C neatins | **PASS** (SIMULARE, 5 / 5) |
+| J6–J12 (placa) | rescrise pentru îngust înainte de placă: qkv 0,30–0,48, dX 0,26–0,42, dW 0,28–0,48 ms; P-I trece 55 % | NOT TESTED |
+| C-169 IV (studiile) | `docs/C-169_IV_STUDII.md`: (a) din cod — **doar pagini de 4 KiB** (jumătatea mare a PD0 invalidă); efectul paginilor mari = IPOTEZĂ, proba cere ceva nou pentru placă → nu acum; (b) 419 × ~4,3 µs ≈ **1,6–1,8 ms = 1,5–1,7 %** din ~109 ms (DEDUS din MĂSURAT os-392) → sub 3 %, ideea „programului care nu se oprește” **se închide** pentru antrenare | gata (document) |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 616 PASS**, 0 FAIL |
+
+Cod (doar adăugări): `nvidia_ga104::mm_s8_v9` (programele, `fits`, `pick`, `cbuf`, grila), `gpu_sim::cmdproc::{mm_s8_v9_nt_on_cpu,
+mm_s8_v9n_nt_on_cpu, MM_S8_V9_NEEDS, MM_S8_V9N_NEEDS}` (corpul lui `mm_s8_on_cpu` mutat într-o funcție internă comună, comportament
+neschimbat), T322. **Nou pentru placă:** două programe `imma` (instrucțiunea deja trecută în os-526 / os-529); nimic în registre,
+firmware sau QMD. Nota pentru OS: `integration/cyber-universe/C-169_I3_mm-s8-v9.md`.
+
+Următorul pas: rândul I3 pe placă (OS: `mm_s8_v9n_nt` pe qkv / dX / dW @100k, bit cu bit + timpi) și verdictul P-I; comparația
+P3p când rulează; între timp C-169 III (documentul „2 din 4 sărite”, `mma.sp`), apoi v10 F0 + F1.
+
+---
+
 ## Sesiunea 308 — 29 noiembrie 2026, ~21:14–22:30 (ora României), în cloud, FĂRĂ placă — **documentul v10 (operanzi f16 în memoria plăcii) scris, cu fazele, porțile și predicțiile R1–R9 înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:01), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: niciunul (P3p nu a rulat
