@@ -5,6 +5,12 @@ Sesiunea Cyber-GPU 304, 29 nov 2026, în cloud, fără placă. Răspunde cererii
 Testele: T320 (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`). **Înlocuiește P3n** (regula veche pentru dW
 lățea doar capul; pe placă, os-523 a arătat că lat câștigă și unde regula veche zicea „îngust”).
 
+## ACTUALIZARE (sesiunea 306, după os-525 — `docs/C-157_OS525_DW_LAT.md`)
+P3n a rulat pe placă: lot 6 **109 029 µs** (−2,98 ms față de P3m), lot 2 = oracolul. **Martorul pentru rândul acesta e acum P3n**
+(`--pas-dw-lat`), nu `_tn = 0`. Predicție nouă (scrisă înainte, 30 %): P3o față de P3n **−0,6…−1,5 ms** pe pasul lot 6 (cele 36 de dW
+pe `v9_tn` lat −0,9…−1,3 ms + cele 12 qkv `_nt` −0,1…−0,4 ms), adică ~28 300–28 600 simb/s. Rugăminte: P3o și P3n în aceeași pornire,
+niciunul ca testul 1.
+
 ## Ce a arătat os-523, pe scurt
 - dW @100k: `mm_tc_v9_tn` 1,371 ms (−6,4 % față de v8n@64k, −7,2 % față de v8n@100k) → v9 @100k e cel mai rapid pe toate trei
   formele (qkv, dX, dW).

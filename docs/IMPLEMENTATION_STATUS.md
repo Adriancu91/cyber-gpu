@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 306 — 29 noiembrie 2026, ~17:11–18:20 (ora României), în cloud, FĂRĂ placă — **os-525 (P3n, dW pe v9 în pas) comparat: lot 6 109 029 µs = 28 175 simb/s, −2,98 ms față de P3m**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (16:43), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: os-525 (cicluri 15:59 /
+16:00 / 16:06 / 16:11; punctul 2 al cozii, are întâietate). Clona locală veche era divergentă: lucrat pe o ramură nouă din `origin`.
+Comparația: `docs/C-157_OS525_DW_LAT.md`; notele P3n (rezultatul) și P3o (martorul nou + predicția nouă) actualizate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Lot 2, P3n (placa) | oracolul pasului mixt: ACELEAȘI NUMERE | **PASS** (placa) |
+| Lot 6, P3n (placa) | **109 029 µs** = 28 175 simb/s (cel mai rapid pas); martorul P3m în aceeași pornire 112 007 → **−2,98 ms** | MĂSURAT |
+| dW (37 lansări) | `v8n` 27 989 → `v9n_tn` 22 230 + capul `v9_tn` lat 3 146 = 25 376 µs (**−9,3 %**; rândul scurt os-523 arăta −1,5 %) | MĂSURAT |
+| T5 (capul lat −0,2…−0,6 ms) | rândul îngust n-a rulat; din cifre −0,16…−0,45 ms | NOT TESTED direct (DEDUS) |
+| `--pas-dw-v9` (16:00) | lanțul oprit la `i7-citit` („Booter ref uzat sau GSP RISC-V oprit”) după resetul din interior, înainte de #513; 2 din 15 teste azi, 0 din 72 în 25–28 nov | observație pentru OS |
+| U5 / U6 (P3o) | P3o n-a rulat; predicție nouă față de P3n: −0,6…−1,5 ms | NOT TESTED |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | **1 605 PASS**, 0 FAIL |
+
+Cod: nimic schimbat (doar documente). **Nou pentru placă:** nimic. Urmarea: P3n e martorul nou; rândul îngust se taie.
+
+Următorul pas: comparația P3o (`_filled`) față de P3n când rulează; altfel documentul v10 (operanzi f16 în memoria plăcii, cu
+predicții scrise înainte), fără cod pe placă.
+
+---
+
 ## Sesiunea 305 — 29 noiembrie 2026, ~15:11–15:45 (ora României), în cloud, FĂRĂ placă — **os-524 (P3m, treapta pe lansare) comparat: lot 6 111 795 µs, −3,33 ms; schimbarea treptei nu costă nimic**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 304, 15:05), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: rândul P3m
