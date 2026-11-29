@@ -60,6 +60,17 @@ Ce **nu** spune nimic din toate acestea: cât costă pe placă schimbarea de tre
 64 / 100 fără eroare, dar nu a cronometrat trecerea) — de aceea W7 are 30 %. Nou pentru placă: **alternarea** 17 / 26 între lansări
 vecine în același pas (valorile în sine sunt deja probate) și `v9_nt` pe forma capului (programul e deja probat pe placă, aceiași biți).
 
-## 4. Rezultate
+## 4. Rezultate (T318, `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`)
 
-(după cod, mai jos)
+| | Verdict | Ce a ieșit |
+|---|---|---|
+| W1 | **CONFIRMAT** (CALCUL) | lot 2: 50 de QMD-uri v9 la 26, 362 la 17; lot 6: 86 la 26, 326 la 17; zona = zona la 64 KiB cu exact QMD-urile v9 luate din zona întreagă la 100 KiB; fiecare QMD v9 = construcția directă la 100 KiB; aceleași adrese și alegeri; `Whole` = `_ga10x` la 100 KiB octet cu octet |
+| W2 | **CONFIRMAT** (CALCUL) | 100 (lot 2) și 124 (lot 6) schimbări de treaptă între lansări vecine; fără v9: zona la 64 KiB, 0 schimbări |
+| W3 | **CONFIRMAT în SIMULARE** | modelul mic, 5 pași rapizi P5d (82 de lansări pe pas), ratele os-500 (2 lansări v9 pe pas) și v8n + v8r (18): pe lansare = **aceiași biți** ca la 64 KiB și ca tot pasul la 100 KiB; simulatorul a văzut `[26, 26, 26]` exact pe lansările v9, `[17, 17, 17]` pe celelalte |
+| W4 | **CONFIRMAT** (CALCUL) | lot 2 și lot 6: o singură lansare lățită, capul (1 024 / 3 072 × 16 384 × 768); qkv în pas rămâne îngust; forma probei qkv-513 → lat; QMD-ul lățit = construcția directă pentru `V9Nt` la 100 KiB; `v9.nt = 0` → nimic lățit |
+| W5 | **CONFIRMAT în SIMULARE** | pe modelul mic cu v8n pe 1 SM regula lățește capul (1 lansare `V9Nt` pe pas): aceiași biți |
+| W6 | **CONFIRMAT** (CALCUL) | masca de altă lungime, un QMD ales deja la 26, lățirea unei zone la 100 KiB, lat fără v8 → refuzate, zona neatinsă; prin RAM: 89 de QMD-uri, cele 7 copii la 17, 18 v9 la 26, `Whole` = `_ga10x`; lat prin RAM: 1 `V9Nt` |
+| W7, W8 | NOT TESTED (placa) | nota pentru OS: `integration/cyber-universe/C-168_P3m_treapta-pe-lansare.md` |
+
+Concluzie: pasul se poate împacheta cu 100 KiB doar pe lansările v9 (și cu capul pe `v9_nt` lat), cu aceiași biți în SIMULARE.
+Pe placă: **NOT TESTED** — se rulează doar după pasul P3k (`Whole`), ca martor lângă el.

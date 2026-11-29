@@ -5658,6 +5658,244 @@ pub fn pack_mixed_fast_attn14_ga10x(
     Ok((zone, qmds, picks))
 }
 
+/// C-168 p.3 step per launch (session 302, `docs/C-168_P3_TREAPTA_PE_LANSARE.md`): [`lift_zone_to_sm_step_100k`] for
+/// **only** the QMDs with `lift[i] = true` (`lift.len() == qmds.len()`, else refused). Every chosen QMD is checked
+/// first (inside the zone, exactly `17 / 17 / 17`); on any mismatch the zone is left untouched and an error returned.
+/// The others keep the 64 KiB step. That the board takes neighbouring launches at 17 and 26 in one step is NOT
+/// TESTED (W7).
+pub fn lift_qmds_to_sm_step_100k(
+    zone: &mut [u8],
+    qmds: &[u64],
+    zone_va: u64,
+    lift: &[bool],
+) -> GpuResult<()> {
+    if lift.len() != qmds.len() {
+        return Err(bad(
+            "treapta pe lansare: masca de alta lungime decat QMD-urile",
+        ));
+    }
+    let chosen: Vec<u64> = qmds
+        .iter()
+        .zip(lift)
+        .filter(|(_, l)| **l)
+        .map(|(q, _)| *q)
+        .collect();
+    lift_zone_to_sm_step_100k(zone, &chosen, zone_va)
+}
+
+/// C-168 p.3 step per launch: `true` exactly for the launches whose pick is one of the six `mm_tc_v9` programs.
+pub fn v9_lift_mask(picks: &[Option<TcPick>]) -> Vec<bool> {
+    picks
+        .iter()
+        .map(|p| p.is_some_and(|p| v9_index(p).is_some()))
+        .collect()
+}
+
+/// Blocks per SM of the 128×128 `_nt` / `_tn` v9 programs at the 100 KiB step (CALCUL,
+/// `mm_tc_v9::tests::occupancy_at_100_kib_z2`).
+pub const V9_WIDE_BLOCKS_100K: u32 = 2;
+/// Blocks per SM of the 128×64 v9 programs at the 100 KiB step (same test).
+pub const V9_NARROW_BLOCKS_100K: u32 = 3;
+/// Time of one wave of `mm_tc_v9_nt` over one wave of `mm_tc_v9n_nt` at 100 KiB, × 1 000: os-521, qkv-513 (K = 768),
+/// 0,834 ms / 9 waves over 0,897 ms / 12 waves = 1,239. DEDUS from **one** measurement.
+pub const V9_WIDE_WAVE_PERMILLE: u64 = 1239;
+
+/// C-168 p.3 (session 302): should a `_nt` product at the 100 KiB step run on the wide `mm_tc_v9_nt` (128×128, 2 blocks
+/// per SM) instead of `mm_tc_v9n_nt` (128×64, 3 blocks per SM)? Both must fit; then wide iff
+/// `1 239 · waves_wide < 1 000 · waves_narrow` on `sms` SMs (waves = blocks rounded up to whole waves). `sms = 0` → no.
+pub fn v9_wide_nt_wins(args: &crate::mm_tc::Args, sms: u32) -> bool {
+    use crate::mm_tc_v9 as w;
+    if sms == 0 || !w::fits(&w::V9_NT, args) || !w::fits(&w::V9N_NT, args) {
+        return false;
+    }
+    let blocks = |p: &w::Program| {
+        let g = p.grid(args);
+        u64::from(g[0]) * u64::from(g[1])
+    };
+    let waves_w = blocks(&w::V9_NT).div_ceil(u64::from(V9_WIDE_BLOCKS_100K * sms));
+    let waves_n = blocks(&w::V9N_NT).div_ceil(u64::from(V9_NARROW_BLOCKS_100K * sms));
+    V9_WIDE_WAVE_PERMILLE * waves_w < 1000 * waves_n
+}
+
+/// C-168 p.3 (session 302, `docs/C-168_P3_TREAPTA_PE_LANSARE.md`): in a zone packed at the **64 KiB** step by
+/// [`pack_mixed_fast_attn14`] (`qmds` / `picks` = its QMDs and picks, one per launch of `launches`), every plain
+/// launch on `mm_tc_v9n_nt` that [`v9_wide_nt_wins`] wants wide gets the QMD of `mm_tc_v9_nt` instead (its program,
+/// registers, block, grid and shared memory; the cbuf is the same, `mm_tc`'s) — the bytes `pack_mixed_fast_attn14`
+/// writes for a [`TcPick::V9Nt`] — and its pick becomes `V9Nt`. `v9.nt == 0` → nothing changed. Every QMD to rewrite
+/// is checked first (inside the zone, at 64 KiB); on a mismatch nothing is changed. Returns how many were widened.
+/// Meant to be followed by a lift to 100 KiB (the rule is for that step). SIMULARE only.
+#[allow(clippy::too_many_arguments)]
+pub fn widen_v9_nt(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    picks: &mut [Option<TcPick>],
+    v9: &V9Programs,
+    sms: u32,
+) -> GpuResult<usize> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    if launches.len() != qmds.len() || picks.len() != qmds.len() {
+        return Err(bad("v9 lat: listele de alta lungime"));
+    }
+    if !v9.nt.is_multiple_of(256) {
+        return Err(bad("pas-mixt: un program mm_tc_v9 nealiniat"));
+    }
+    if v9.nt == 0 {
+        return Ok(0);
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = crate::mm_tc::CBUF_BYTES;
+    let mut todo = Vec::new();
+    for (i, (l, p)) in launches.iter().zip(picks.iter()).enumerate() {
+        let MixedLaunch::Tc { args, .. } = l else {
+            continue;
+        };
+        if *p != Some(TcPick::V9nNt) || !v9_wide_nt_wins(args, sms) {
+            continue;
+        }
+        let off = qmds[i]
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("v9 lat: un QMD in afara zonei"))?;
+        let mut w = [0u32; nvidia_rm570::QMD_SIZE / 4];
+        for (j, x) in zone[off..off + n].as_chunks::<4>().0.iter().enumerate() {
+            w[j] = u32::from_le_bytes(*x);
+        }
+        if q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE.get(&w) != STEP_64K_UNITS {
+            return Err(bad("v9 lat: zona nu e impachetata la treapta de 64 KiB"));
+        }
+        let g = crate::mm_tc_v9::V9_NT;
+        let qb = ComputeQmd {
+            program_va: v9.nt,
+            registers: g.registers,
+            cbuf0_va: qmds[i] - c as u64,
+            cbuf0_size: c as u32,
+            grid: g.grid(args),
+            block: g.block(),
+            release: None,
+        }
+        .to_bytes_with_sm_config(&g.shared(), 64 << 10)?;
+        todo.push((i, off, qb));
+    }
+    let done = todo.len();
+    for (i, off, qb) in todo {
+        zone[off..off + qb.len()].copy_from_slice(&qb);
+        picks[i] = Some(TcPick::V9Nt);
+    }
+    Ok(done)
+}
+
+/// C-168 p.3 (session 302): which launches of a step take the 100 KiB step of GA10x.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V9Step {
+    /// Every launch (= [`pack_mixed_fast_attn14_ga10x`] at 100 KiB; nota P3k).
+    Whole,
+    /// Only the `mm_tc_v9` launches; every other launch (and, on the RAM path, every copy) stays at 64 KiB.
+    PerLaunch,
+}
+
+/// C-168 p.3 (session 302): the step layout of [`pack_mixed_fast_attn14_tiered`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct V9Tier {
+    pub step: V9Step,
+    /// [`widen_v9_nt`] before the lift (`v8.sms` SMs).
+    pub wide_nt: bool,
+}
+
+/// C-168 p.3 (session 302, `docs/C-168_P3_TREAPTA_PE_LANSARE.md`): [`pack_mixed_fast_attn14`] at 64 KiB, then (if
+/// `tier.wide_nt`) [`widen_v9_nt`], then the lift to 100 KiB of every QMD ([`V9Step::Whole`]) or only of the v9 ones
+/// ([`V9Step::PerLaunch`], [`v9_lift_mask`]). `Whole` without `wide_nt` = [`pack_mixed_fast_attn14_ga10x`] at 100 KiB
+/// byte for byte. `wide_nt` without `v8` (no SM count) is refused. SIMULARE only (T318); on the board NOT TESTED.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn pack_mixed_fast_attn14_tiered(
+    launches: &[MixedLaunch],
+    prog_va: impl Fn(Prog) -> u64,
+    progs: &TcPrograms,
+    v5_va: u64,
+    v6_va: u64,
+    v7_va: u64,
+    v8: Option<V8Programs>,
+    long_k: u32,
+    attn_fwd_va: u64,
+    gelu_fast: Option<GeluFast>,
+    v8r_va: u64,
+    gelu_fwd: Option<GeluFwdFast>,
+    res_fwd: Option<ResFast>,
+    v9: Option<V9Programs>,
+    attn: Option<AttnTcProgram>,
+    attn_fast: Option<AttnTcFast>,
+    attn0: Attn0Programs,
+    tier: V9Tier,
+    zone_va: u64,
+) -> GpuResult<(Vec<u8>, Vec<u64>, Vec<Option<TcPick>>)> {
+    if tier.wide_nt && v8.is_none() {
+        return Err(bad("v9 lat: fara numarul de SM-uri (v8)"));
+    }
+    let (mut zone, qmds, mut picks) = pack_mixed_fast_attn14(
+        launches,
+        prog_va,
+        progs,
+        v5_va,
+        v6_va,
+        v7_va,
+        v8,
+        long_k,
+        attn_fwd_va,
+        gelu_fast,
+        v8r_va,
+        gelu_fwd,
+        res_fwd,
+        v9,
+        attn,
+        attn_fast,
+        attn0,
+        Some(64 << 10),
+        zone_va,
+    )?;
+    finish_tier(
+        &mut zone, zone_va, launches, &qmds, 0, &mut picks, v9, v8, tier,
+    )?;
+    Ok((zone, qmds, picks))
+}
+
+/// The common tail of the `_tiered` packers: `list_qmds` = the QMDs of `launches` inside `qmds` start at `first`
+/// (the RAM path puts its copies around them).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_tier(
+    zone: &mut [u8],
+    zone_va: u64,
+    launches: &[MixedLaunch],
+    qmds: &[u64],
+    first: usize,
+    picks: &mut [Option<TcPick>],
+    v9: Option<V9Programs>,
+    v8: Option<V8Programs>,
+    tier: V9Tier,
+) -> GpuResult<()> {
+    let list = qmds
+        .get(first..first + launches.len())
+        .ok_or(bad("treapta pe lansare: QMD-urile listei lipsesc"))?;
+    // Work on a copy: on any refusal the caller's zone stays as packed.
+    let mut z = zone.to_vec();
+    if tier.wide_nt
+        && let (Some(p9), Some(p8)) = (v9, v8)
+    {
+        widen_v9_nt(&mut z, zone_va, launches, list, picks, &p9, p8.sms)?;
+    }
+    match tier.step {
+        V9Step::Whole => lift_zone_to_sm_step_100k(&mut z, qmds, zone_va)?,
+        V9Step::PerLaunch => {
+            let mut mask = alloc::vec![false; qmds.len()];
+            mask[first..first + launches.len()].copy_from_slice(&v9_lift_mask(picks));
+            lift_qmds_to_sm_step_100k(&mut z, qmds, zone_va, &mask)?;
+        }
+    }
+    zone.copy_from_slice(&z);
+    Ok(())
+}
+
 /// One figure of the mixed verdict: its name, the deviation, the tolerance written before the run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MixedFigure {
