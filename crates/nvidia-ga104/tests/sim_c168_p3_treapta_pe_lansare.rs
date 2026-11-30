@@ -2066,6 +2066,16 @@ fn t331_j1_j2_j5_513() {
             13,
             "J2: 13 ln_fwd_h16"
         );
+        // T334 (after os-538, CALCUL): the profile of the #513 step with v10 has as many names as QMDs.
+        let pv = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&kinds)
+            .unwrap();
+        assert_eq!(
+            pv.launches(),
+            qo.len(),
+            "T334 lot {bsz}: profilul v10 = QMD-urile"
+        );
         lines.push(format!(
             "lot {bsz}: 13 _nt (12 v10n + 1 v10), 13 ln_fwd_h16, 13 f16_copy, copii {} MiB, {} lansari / pas (P3p {}), {changed} octeti schimbati in zona P3p + {} adaugati",
             v.f16_bytes >> 20,
@@ -2273,5 +2283,74 @@ fn t331_j2_via_ram() {
     }
     println!(
         "kt c331 J2 prin RAM CALCUL: {n_in} copii ale lotului, apoi {k} f16_copy, apoi lista; treptele vechi pastrate, cele noi la 17"
+    );
+    // T334 (after os-538, CALCUL): the step profile follows the v10 rewrite (the OS skipped it: 419 names, 432 QMDs).
+    use nvidia_ga104::train_profile::{F16_COPY_PROG, StepProfile};
+    let n_out = rv.copies_out.len();
+    let pr = StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap();
+    assert_eq!(
+        pr.launches(),
+        qmds.len(),
+        "T334: profilul P3p = QMD-urile P3p"
+    );
+    let short = StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap();
+    assert!(
+        short.with_v10(&kinds[1..]).is_err(),
+        "T334: alt numar refuzat"
+    );
+    let mut wrong = kinds.clone();
+    wrong[0] = V10Kind::LnH16; // a batch copy (copy_b128), not an ln_fwd
+    let other = StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap();
+    assert!(other.with_v10(&wrong).is_err(), "T334: alt program refuzat");
+    let mut pv = pr.with_v10(&kinds).unwrap();
+    assert_eq!(
+        pv.launches(),
+        qo.len(),
+        "T334: profilul v10 = QMD-urile v10"
+    );
+    // Synthetic times: launch i takes i + 1 ns, so every group's sum is known.
+    let ns: Vec<u64> = (0..qo.len() as u64).map(|i| i + 1).collect();
+    pv.add_step(&ns).unwrap();
+    let progs = pv.by_prog();
+    let count = |name: &str| {
+        progs
+            .iter()
+            .find(|g| g.name == name)
+            .map_or(0, |g| g.launches)
+    };
+    assert_eq!(count(F16_COPY_PROG) as usize, k);
+    assert_eq!(count("ln_fwd_h16") as usize, v.lns.len());
+    assert_eq!(
+        (count("mm_tc_v10_nt") + count("mm_tc_v10n_nt")) as usize,
+        v.mms.len()
+    );
+    assert_eq!(
+        count("mm_tc_v9_nt") + count("mm_tc_v9n_nt"),
+        0,
+        "T334: nicio _nt ramasa pe v9"
+    );
+    let f16 = pv.by_stage().into_iter().find(|g| g.name == "f16").unwrap();
+    let want: u64 = (n_in as u64 + 1..=(n_in + k) as u64).sum();
+    assert_eq!(
+        (f16.launches as usize, f16.median_ns),
+        (k, want),
+        "T334: copiile f16 la locul lor"
+    );
+    assert!(pv.with_v10(&kinds).is_err(), "T334: dupa pasi refuzat");
+    println!(
+        "kt c334 profil v10 prin RAM CALCUL: {} nume = {} QMD-uri; {k} f16_copy in etapa f16, {} ln_fwd_h16, {} mm_tc_v10*_nt, 0 v9 _nt",
+        qo.len(),
+        qo.len(),
+        v.lns.len(),
+        v.mms.len()
     );
 }

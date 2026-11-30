@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 321 — 1 decembrie 2026, ~00:10–01:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-538 (`--pas-v10`) comparat + profilul pasului cu v10**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (23:49), l-am pus `ocupat`. A venit un rezultat nou pe placă (os-538, 30 nov 23:58,
+cu martorul P3p în aceeași pornire la 23:43) → punctul 2 al cozii are întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-538: P3p + v10 la lot 6, date reale | **108,242 ms** pe pas (28 380 simb/s, record) față de martorul P3p 109,058 → **−0,816 ms**; sub toate cele 12 rânduri P3p din 30 nov (108,786…109,202) | MĂSURAT (de OS) |
+| aceiași biți / H6 / H7 | aceleași pierderi și abateri față de S141 (4,2e-5 / 5,6e-4); H6 −0,4…−1,0 → **CONFIRMAT**; 123 MiB → **CONFIRMAT** | **CONFIRMAT** |
+| H5 (timpul celor 13 `f16_copy`) | OS-ul a sărit profilul (419 nume, 432 QMD-uri) | NOT TESTED |
+| `StepProfile::with_v10(kinds)` (doar adăugare) | profilul urmează rescrierea v10: copiile la locul lor (etapa `f16`), `ln_fwd_h16` / `mm_tc_v10(n)_nt` redenumite; T334: 425 = 425 pe #513, 92 = 92 prin RAM, 3 refuzuri | PASS (CALCUL) |
+| Documente | `docs/C-157_OS538_V10.md`, `docs/C-168_V10_F16_PROPUNERE.md` §17, nota `integration/cyber-universe/C-157_OS538_profil-v10.md` | scrise |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 680 PASS**, 0 FAIL (T334 adăugat în testele T331 existente) |
+
+**Ce e nou pentru placă:** nimic (doar numele din profilul raportului).
+
+**Pasul următor:** rândul `--pas-v10` cu profilul legat (H5, H6a), sau rândul scurt `--mm-tc-f16-dxdw` (F4b) când dă centrul
+fereastra; fără ele F3c (copiile f16 scrise de `opt_step`, fără cele 13 lansări).
+
 ## Sesiunea 320 — 30 noiembrie 2026, ~22:11–23:55 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4a: dX / dW cu operanzii citiți ca f16 (patru programe), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:47), l-am pus `ocupat`. Rândul `--pas-v10` (F3b) nu a rulat încă pe placă (P6-293 în

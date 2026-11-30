@@ -41,6 +41,12 @@ pub const COPY_DOWN: &str = "lot:copiere-jos";
 /// The program name of those copies (`transfer::COPY_B128`).
 pub const COPY_PROG: &str = "copy_b128";
 
+/// The tag of the `f16_copy` launches `v10_step` puts at the start of the step (own stage `f16`, so their time shows
+/// apart from the forward pass).
+pub const F16_COPY_TAG: &str = "f16:copie-greutati";
+/// Their program name (`f16_copy::F16_COPY`).
+pub const F16_COPY_PROG: &str = "f16_copy";
+
 /// The stage of a tag: the text before `:` (`inainte`, `inapoi`, `opt`, `lot`), or the whole tag (`eroarea`).
 pub fn stage(tag: &'static str) -> &'static str {
     match tag.find(':') {
@@ -118,6 +124,56 @@ impl StepProfile {
         names.extend((0..up).map(|_| (COPY_UP, COPY_PROG)));
         names.extend_from_slice(&self.names);
         names.extend((0..down).map(|_| (COPY_DOWN, COPY_PROG)));
+        self.names = names;
+        Ok(self)
+    }
+
+    /// C-157 point 2 after os-538 (`docs/C-157_OS538_V10.md`): the same profile after `v10_step::finish` rewrote the
+    /// step (`kinds` = what `finish` returned, one per QMD sent). Every [`V10Kind::Copy`] becomes a launch
+    /// ([`F16_COPY_TAG`], `f16_copy`) at its place; an [`V10Kind::LnH16`] renames an `ln_fwd` to `ln_fwd_h16`; a
+    /// [`V10Kind::V10`] renames a `mm_tc_v9_nt` / `mm_tc_v9n_nt` to `mm_tc_v10_nt` / `mm_tc_v10n_nt`. Tags stay. Refused
+    /// (nothing guessed) when the counts differ, a rename falls on another program, or steps were already added.
+    ///
+    /// [`V10Kind::Copy`]: crate::v10_step::V10Kind::Copy
+    /// [`V10Kind::LnH16`]: crate::v10_step::V10Kind::LnH16
+    /// [`V10Kind::V10`]: crate::v10_step::V10Kind::V10
+    pub fn with_v10(mut self, kinds: &[crate::v10_step::V10Kind]) -> GpuResult<Self> {
+        use crate::v10_step::V10Kind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: v10 se adauga inaintea pasilor"));
+        }
+        let copies = kinds.iter().filter(|k| **k == K::Copy).count();
+        if kinds.len() != self.names.len() + copies {
+            return Err(bad("profil: v10 cu alt numar de lansari decat profilul"));
+        }
+        let mut old = self.names.iter();
+        let mut names = Vec::with_capacity(kinds.len());
+        for k in kinds {
+            if *k == K::Copy {
+                names.push((F16_COPY_TAG, F16_COPY_PROG));
+                continue;
+            }
+            let (tag, prog) = *old
+                .next()
+                .ok_or(bad("profil: v10 cu alt numar de lansari decat profilul"))?;
+            let prog = match k {
+                K::Same => prog,
+                K::LnH16 if prog == "ln_fwd" => "ln_fwd_h16",
+                K::V10 { narrow } if prog == "mm_tc_v9_nt" || prog == "mm_tc_v9n_nt" => {
+                    if *narrow {
+                        crate::mm_tc_v10::V10N_NT.name
+                    } else {
+                        crate::mm_tc_v10::V10_NT.name
+                    }
+                }
+                _ => {
+                    return Err(bad(
+                        "profil: v10 schimba alt program decat ln_fwd / mm_tc_v9*_nt",
+                    ));
+                }
+            };
+            names.push((tag, prog));
+        }
         self.names = names;
         Ok(self)
     }

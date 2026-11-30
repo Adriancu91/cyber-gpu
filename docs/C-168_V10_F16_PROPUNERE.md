@@ -410,3 +410,11 @@ același cbuf ca `mm_tc` (0x700), aceeași memorie comună ca v9; fără registr
 **Pasul următor (F4b):** rândul scurt dX / dW pe placă (`--mm-tc-f16-dxdw`: qkv-dX 3 072 × 768 × 2 304 și qkv-dW 2 304 × 768 × 3 072
 la 100 KiB, cu martorii v9 în aceeași pornire, copiile f16 făcute de `f16_copy` în afara cronometrului) — nota pentru OS e
 `integration/cyber-universe/C-168_V10_F4a_dxdw.md`; abia după poarta G-v10b, producătorii dY în f16 și legarea în pas.
+
+## 17. F3b pe placă: os-538 (sesiunea 321, 1 dec 2026)
+
+Comparația întreagă: `docs/C-157_OS538_V10.md`. P3p + v10 la lot 6 pe datele reale **108,242 ms** față de martorul P3p din
+aceeași pornire 109,058 → **−0,816 ms** (H6 **CONFIRMAT**; sub toate cele 12 rânduri P3p din 30 nov), aceleași numere ca P3p și
+ca S141; H7 123 MiB **CONFIRMAT**; H5 **NOT TESTED** (profilul sărit de OS: 419 nume / 432 QMD-uri → `StepProfile::with_v10`,
+T334, nota `integration/cyber-universe/C-157_OS538_profil-v10.md`). După regula din §11: F3 rămâne în pas, P3p + v10 = martorul
+nou. Următorul: profilul (H5, H6a), apoi F3c (copiile scrise de `opt_step`) și F4b (rândul scurt `--mm-tc-f16-dxdw`).
