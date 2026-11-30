@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 313 — 30 noiembrie 2026, ~08:12–09:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F0 + F1: inventarul operanzilor `_nt` + `mm_tc_v10_nt` / `mm_tc_v10n_nt` (A și B citiți ca f16) în SIMULARE**
+## Sesiunea 313 — 30 noiembrie 2026, ~08:12–09:55 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F0 + F1: inventarul operanzilor `_nt` + `mm_tc_v10_nt` / `mm_tc_v10n_nt` (A și B citiți ca f16) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:50), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clonele locale vechi
 erau divergente: lucrat pe clone noi din `origin`. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud; `mm_tc_v9_nt` / `v9n_nt`
@@ -16,7 +16,7 @@ recompilate întâi = aceleași SHA-256 ca în modul. Planul și predicțiile R1
 | `gpu_sim::cmdproc` (doar adăugări) | `mm_tc_v10_nt_on_cpu`, `mm_tc_v10n_nt_on_cpu`, `MM_TC_V10_NEEDS`, `MM_TC_V10N_NEEDS` | — |
 | T325 (R4) | prin pushbuffer + QMD: v10 pe copiile f16 = `mm_tc` = v9 `_nt` pe f32, **bit cu bit**, 12 seturi, la 64 și 100 KiB; refuzurile nu scriu nimic | **PASS** (SIMULARE) |
 | Nota pentru OS | `integration/cyber-universe/C-168_V10_F1_mm-tc-f16.md` — rândul scurt F2 (`--mm-tc-f16`), doar cu fereastra centrului | PREDARE |
-| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **@NPASS@ PASS**, 0 FAIL (+9 noi) |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 638 PASS**, 0 FAIL (+9 noi) |
 | R5–R9 (placa) | — | NOT TESTED |
 
 **Ce e nou pentru placă:** nimic trimis. La F2 (cu fereastra): 2 programe v10 (citiri / scrieri de 128 de biți pe date f16), copiile
