@@ -223,3 +223,26 @@ bias (din L1/L2, ~0). H10 rămâne banda, dar cu S3a singur: costul trecerilor s
 
 Dacă K4 pică (registre peste prag → mai puține blocuri), scriu cifra și varianta (citirile scărilor mutate după `coopMatStore`), nu schimb
 bucla K.
+
+## 12. Rezultat S3a (sesiunea 314: CALCUL pe listări + SIMULARE); S3b, S3c, S2, S4 așteaptă
+
+Unealta NAK a doua refăcută în cloud (Mesa 26.3.1, aceeași sumă a arhivei ca în `build2.sh`).
+
+| Program | SHA-256 | Registre | Capătul (CALCUL, listare) |
+|---|---|---|---|
+| `mm_s8_v9n_nt_rs` | `4671a8ce…34fbb44` | 128 | 64 `I2F`, 128 `FMUL`, 64 `FADD`, 0 `FFMA` pe fir |
+| `mm_s8_v9_nt_rs` | `235d62ee…58b7dbc5b` | 112 | la fel |
+
+| # | Rezultat | Stare |
+|---|---|---|
+| K1 | fără `-DRESCALE`: SPIR-V identic, `mm_s8_v9_nt` / `mm_s8_v9n_nt` refăcute = aceleași SHA-256 (`329c5dac…`, `a4f44a16…`) și aceeași listare | **CONFIRMAT** (CALCUL) |
+| K2 | T326: `_nt_rs` îngust și lat = lanțul `mm_s8_v9n_nt` → `q8_rescale` = oracolul, **bit cu bit**, înainte (cu bias) / dX / dW pe 3 forme (128×128×256, 256×768×128, 128×192×128 — ultima doar îngust); o lansare în loc de două | **PASS** (SIMULARE) |
+| K3 | bucla K identică instrucțiune cu instrucțiune (blocul 36: 128 / 489 de rânduri, aceleași mutări 15 / 363, doar numele registrelor diferă); capătul exact 64 `I2F` + 128 `FMUL` + 64 `FADD`, 0 `FFMA`, 0 `ldl`/`stl` | **CONFIRMAT** (CALCUL) |
+| K4 | registre egale cu programele int32 (128 / 112), deci aceleași blocuri pe SM (testul `rs_occupancy_as_the_i32_programs`) | **CONFIRMAT** (CALCUL), mai bine decât banda (+0, nu ≤ +8) |
+| K5 | refuzurile (`sa` / `sb` lipsă sau nealiniate, TA \| TB, BIAS fără adresă) nu scriu nimic | **PASS** (SIMULARE) |
+| K6 | timpul pe placă | NOT TESTED (la rândul S2) |
+
+**Socoteala după S3a (DEDUS):** costul trecerilor separate ~11,9 → ~7,6 GB pe pas și −144 de lansări (de la +576 la +432); H9 devine
+net ~−10…−36 ms (doar socoteală, până la cifrele S2). Ce e nou pentru placă: nimic trimis. Nota pentru OS:
+`integration/cyber-universe/C-169_S3a_mm-s8-cu-scara.md`. Următorul pas: **S3b** (cozile de azi după scară: rezidualul, GELU înainte,
+GELU' — același capăt, `-DRESCALE` cu `-DRES` / `-DGELU_FWD` / `-DGELU`), apoi S3c (rotunjirea ↔ a lui X în `ln_fwd`).

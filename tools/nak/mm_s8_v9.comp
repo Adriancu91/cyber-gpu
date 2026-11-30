@@ -15,7 +15,12 @@
 // (4 B fragments of the half, then the 4 A fragments one at a time); -DHOLDB = v9n's (the 8 B fragments held, then one A
 // row); -DREREADB = v9's wide order (B fragments re-read for every A row). The last two are for listing comparisons.
 // Integer products are exact and i32 addition modulo 2^32 does not depend on the order, so the result is the CPU
-// oracle's bit for bit while it fits in i32. Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
+// oracle's bit for bit while it fits in i32.
+// -DRESCALE (C-169 S3a, docs/C-169_PAS_8BITI_PLAN.md §11): the same K loop, but the ending writes f32
+//   y = (float(p) * sa[r]) * sb[c] (+ bias[c], f32, when BIAS is set) instead of the i32 sum p — q8_rescale.comp's
+//   arithmetic (`precise`: I2F to nearest, FMUL, FMUL, FADD, never an FFMA), so the chain mm_s8 -> q8_rescale and this
+//   one program give the same bits. Push constants: the 48 bytes above + sa (f32 per row of C) + sb (f32 per column).
+// Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
 // fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
 #version 460
 #extension GL_EXT_buffer_reference : require
@@ -50,8 +55,15 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #define STAGE (AST + BST)       // uvec4 per stage
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { uvec4 v[]; };
+#ifdef RESCALE
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Bias4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ScaleA { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ScaleB4 { vec4 v[]; };
+#else
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Bias4 { ivec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { ivec4 v[]; };
+#endif
 
 // The same 48 bytes as mm_tc / mm_s8.
 layout(push_constant) uniform Args {
@@ -63,6 +75,10 @@ layout(push_constant) uniform Args {
     uint n;
     uint k;
     uint flags;
+#ifdef RESCALE
+    ScaleA sa;
+    ScaleB4 sb;
+#endif
 } args;
 
 // Two stages, each: op(A) [r][p] (128 rows of 80 bytes) then op(B) [c][p] (BN rows of 80 bytes). After the K loop the
@@ -213,10 +229,18 @@ void main() {
             uint gr = row0 + wr + 16u * i + lane / 2u;
             uint gq = (col0 + wc + 8u * j) / 4u + lane % 2u;
             ivec4 v = ivec4(sh_[so + lane]);
+#ifdef RESCALE
+            precise vec4 y = (vec4(v) * args.sa.v[gr]) * args.sb.v[gq];
+            if (bias) {
+                y = y + args.bias.v[gq];
+            }
+            args.c.v[gr * nq + gq] = y;
+#else
             if (bias) {
                 v += args.bias.v[gq];
             }
             args.c.v[gr * nq + gq] = v;
+#endif
             subgroupBarrier();
         }
     }

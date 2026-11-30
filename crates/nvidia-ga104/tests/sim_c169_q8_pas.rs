@@ -7,10 +7,11 @@
 
 use gpu_compute::q8_step::{self as q8, Order};
 use gpu_sim::cmdproc::{
-    CommandProcessor, MM_S8_V9N_NEEDS, Needs, Q8_COLS_T_NEEDS, Q8_ROWS_NEEDS, mm_s8_v9n_nt_on_cpu,
-    q8_colmax_on_cpu, q8_cols_t_on_cpu, q8_rescale_on_cpu, q8_rows_on_cpu,
+    CommandProcessor, MM_S8_V9_RS_NEEDS, MM_S8_V9N_NEEDS, MM_S8_V9N_RS_NEEDS, Needs,
+    Q8_COLS_T_NEEDS, Q8_ROWS_NEEDS, mm_s8_v9_nt_rs_on_cpu, mm_s8_v9n_nt_on_cpu,
+    mm_s8_v9n_nt_rs_on_cpu, q8_colmax_on_cpu, q8_cols_t_on_cpu, q8_rescale_on_cpu, q8_rows_on_cpu,
 };
-use nvidia_ga104::mm_s8_v9::{self as s9, V9N_NT};
+use nvidia_ga104::mm_s8_v9::{self as s9, Program, RsArgs, V9_NT_RS, V9N_NT, V9N_NT_RS};
 use nvidia_ga104::mm_tc as tc;
 use nvidia_ga104::push::{self, PushBuf};
 use nvidia_ga104::q8_step::{
@@ -29,6 +30,8 @@ const P_COLMAX: u64 = 0x11_0000;
 const P_COLS_T: u64 = 0x12_0000;
 const P_RESCALE: u64 = 0x13_0000;
 const P_MM: u64 = 0x14_0000;
+const P_RS: u64 = 0x15_0000; // T326: mm_s8_v9n_nt_rs
+const P_RS_W: u64 = 0x16_0000; // T326: mm_s8_v9_nt_rs
 // data (each region 16 MiB apart)
 const X: u64 = 0x100_0000;
 const W: u64 = 0x200_0000;
@@ -54,12 +57,16 @@ impl Sim {
         cp.register_program_with_needs(COLS_T.code, q8_cols_t_on_cpu, Q8_COLS_T_NEEDS);
         cp.register_program_with_needs(RESCALE.code, q8_rescale_on_cpu, Needs::default());
         cp.register_program_with_needs(V9N_NT.code, mm_s8_v9n_nt_on_cpu, MM_S8_V9N_NEEDS);
+        cp.register_program_with_needs(V9N_NT_RS.code, mm_s8_v9n_nt_rs_on_cpu, MM_S8_V9N_RS_NEEDS);
+        cp.register_program_with_needs(V9_NT_RS.code, mm_s8_v9_nt_rs_on_cpu, MM_S8_V9_RS_NEEDS);
         for (va, code) in [
             (P_ROWS, ROWS.code),
             (P_COLMAX, COLMAX.code),
             (P_COLS_T, COLS_T.code),
             (P_RESCALE, RESCALE.code),
             (P_MM, V9N_NT.code),
+            (P_RS, V9N_NT_RS.code),
+            (P_RS_W, V9_NT_RS.code),
         ] {
             cp.mem.write(va, code);
         }
@@ -220,6 +227,37 @@ impl Sim {
         .unwrap();
         self.get(OUT, (m * n) as usize)
     }
+
+    /// T326 (C-169 S3a): one launch of `mm_s8_v9*_nt_rs` — QA [m, k] · QB [n, k]ᵀ, scaled by SA / SB (+ f32 bias),
+    /// written as f32 at `out`.
+    #[allow(clippy::too_many_arguments)]
+    fn product_rs(&mut self, p: &Program, m: u32, n: u32, k: u32, bias: u64, out: u64) -> Vec<f32> {
+        let r = RsArgs {
+            mm: tc::Args {
+                a: QA,
+                b: QB,
+                c: out,
+                bias,
+                m,
+                n,
+                k,
+                flags: if bias != 0 { tc::TB | tc::BIAS } else { tc::TB },
+            },
+            sa: SA,
+            sb: SB,
+        };
+        let va = if p.narrow { P_RS } else { P_RS_W };
+        self.launch(
+            va,
+            p.registers,
+            &p.shared(),
+            &s9::cbuf_rs(p, &r).unwrap(),
+            p.grid(&r.mm),
+            p.block(),
+        )
+        .unwrap();
+        self.get(out, (m * n) as usize)
+    }
 }
 
 struct Rng(u64);
@@ -355,4 +393,137 @@ fn t323c_refusals_write_nothing() {
     );
     sim.cp.mem.read(QA, &mut raw).unwrap();
     assert!(raw.iter().all(|v| *v == 0x5a));
+}
+
+// ---- T326 (C-169 S3a, `docs/C-169_PAS_8BITI_PLAN.md` §11, K2 / K5), SIMULARE ---------------------------------------
+
+const OUT2: u64 = 0xa00_0000;
+
+/// K2: for forward, dX and dW of one Linear, the scale-back programs (narrow and wide) give the bits of today's chain
+/// `mm_s8_v9n_nt` → `q8_rescale`, and of the oracle; one launch instead of two per product.
+fn linear_rs(t: usize, k: usize, n: usize, seed: u64) {
+    let mut rng = Rng(seed);
+    let x = rng.mat(t, k, 2.0);
+    let w = rng.mat(n, k, 0.05);
+    let dy = rng.mat(t, n, 1.0e-3);
+    let b: Vec<f32> = (0..n).map(|_| rng.unit() * 0.1).collect();
+    let mut sim = Sim::new();
+    sim.put(X, &x);
+    sim.put(W, &w);
+    sim.put(DY, &dy);
+    sim.put(BIAS, &b);
+    let (t32, k32, n32) = (t as u32, k as u32, n as u32);
+    let both = |sim: &mut Sim, m: u32, nn: u32, kk: u32, bias: u64| {
+        let narrow = sim.product_rs(&V9N_NT_RS, m, nn, kk, bias, OUT2);
+        let wide = if nn.is_multiple_of(128) {
+            Some(sim.product_rs(&V9_NT_RS, m, nn, kk, bias, OUT2))
+        } else {
+            None
+        };
+        let before = sim.launches;
+        let chain = sim.product(m, nn, kk, bias);
+        assert_eq!(sim.launches, before + 2);
+        assert_eq!(bits(&narrow), bits(&chain), "narrow {m}x{nn}x{kk}");
+        if let Some(wv) = wide {
+            assert_eq!(bits(&wv), bits(&chain), "wide {m}x{nn}x{kk}");
+        }
+        narrow
+    };
+
+    sim.rows(X, QA, SA, t32, k32);
+    sim.rows(W, QB, SB, n32, k32);
+    let y = both(&mut sim, t32, n32, k32, BIAS);
+    let want = q8::linear_fwd(Order::Oracle, &x, &w, Some(&b), t, k, n).unwrap();
+    assert_eq!(bits(&y), bits(&want), "fwd {t}x{k}x{n}");
+
+    sim.rows(DY, QA, SA, t32, n32);
+    sim.cols_t(W, QB, SB, n32, k32);
+    let gx = both(&mut sim, t32, k32, n32, 0);
+    let want = q8::linear_dx(Order::Oracle, &dy, &w, t, k, n).unwrap();
+    assert_eq!(bits(&gx), bits(&want), "dX {t}x{k}x{n}");
+
+    sim.cols_t(DY, QA, SA, t32, n32);
+    sim.cols_t(X, QB, SB, t32, k32);
+    let gw = both(&mut sim, n32, k32, t32, 0);
+    let want = q8::linear_dw(Order::Oracle, &dy, &x, t, k, n).unwrap();
+    assert_eq!(bits(&gw), bits(&want), "dW {t}x{k}x{n}");
+}
+
+#[test]
+fn t326a_rescale_in_the_ending_small_linear() {
+    linear_rs(128, 128, 256, 11);
+}
+
+#[test]
+fn t326b_rescale_in_the_ending_qkv_like_slice() {
+    linear_rs(256, 768, 128, 12);
+}
+
+#[test]
+fn t326c_rescale_in_the_ending_narrow_width() {
+    // k = 192: dX and dW have 192 columns of C, which only the narrow program (64-wide blocks) takes
+    linear_rs(128, 192, 128, 13);
+}
+
+/// K5: the scale-back program refuses (no write) scales that are missing or misaligned, and other layouts.
+#[test]
+fn t326d_refusals_write_nothing() {
+    let mut sim = Sim::new();
+    sim.cp.mem.write(QA, &[1u8; 128 * 64]);
+    sim.cp.mem.write(QB, &[1u8; 64 * 64]);
+    sim.put(SA, &[1.0; 128]);
+    sim.put(SB, &[1.0; 64]);
+    sim.put(OUT2, &[7.0; 128 * 64]);
+    let good = RsArgs {
+        mm: tc::Args {
+            a: QA,
+            b: QB,
+            c: OUT2,
+            bias: 0,
+            m: 128,
+            n: 64,
+            k: 64,
+            flags: tc::TB,
+        },
+        sa: SA,
+        sb: SB,
+    };
+    let cb = s9::cbuf_rs(&V9N_NT_RS, &good).unwrap();
+    let p = V9N_NT_RS;
+    let mut tries: Vec<Vec<u8>> = Vec::new();
+    for (at, v) in [
+        (s9::SA_AT, 0u64),
+        (s9::SB_AT, 0),
+        (s9::SA_AT, SA + 2),
+        (s9::SB_AT, SB + 4),
+    ] {
+        let mut c = cb.to_vec();
+        c[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        tries.push(c);
+    }
+    // TA | TB: another layout
+    let mut c = cb.to_vec();
+    c[0x72c..0x730].copy_from_slice(&(tc::TA | tc::TB).to_le_bytes());
+    tries.push(c);
+    // BIAS set with no bias address
+    let mut c = cb.to_vec();
+    c[0x72c..0x730].copy_from_slice(&(tc::TB | tc::BIAS).to_le_bytes());
+    tries.push(c);
+    for c in &tries {
+        assert!(
+            sim.launch(
+                P_RS,
+                p.registers,
+                &p.shared(),
+                c,
+                p.grid(&good.mm),
+                p.block()
+            )
+            .is_err()
+        );
+        assert!(sim.get(OUT2, 128 * 64).iter().all(|v| *v == 7.0));
+    }
+    // and the good one writes: 64 · 1 · 1 · 1 · 1 = 64.0 everywhere
+    let y = sim.product_rs(&V9N_NT_RS, 128, 64, 64, 0, OUT2);
+    assert!(y.iter().all(|v| *v == 64.0));
 }

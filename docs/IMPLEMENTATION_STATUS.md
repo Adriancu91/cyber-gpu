@@ -1,5 +1,31 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 314 — 30 noiembrie 2026, ~10:11–11:55 (ora României), în cloud, FĂRĂ placă — **C-169 S3a: scara + deplasarea în capătul lui `mm_s8` (`mm_s8_v9n_nt_rs`) în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (09:55), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clona locală veche
+era divergentă (sesiunea 196): lucrat pe o clonă nouă din `origin`. Planul + predicțiile K1–K6 urcate **înainte** de cod (`94cb9fd`,
+`docs/C-169_PAS_8BITI_PLAN.md` §11); rezultatul în §12. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/mm_s8_v9.comp` `-DRESCALE` | aceeași buclă K; capătul scrie f32 `(f32(p)·s_A)·s_B (+ bias f32)` = aritmetica lui `q8_rescale` (`precise`); constante +16 B (`sa` 0x730, `sb` 0x738) | compilat (CALCUL) |
+| K1 | fără `-DRESCALE` SPIR-V identic; `mm_s8_v9_nt` / `v9n_nt` refăcute = aceleași SHA-256 | **CONFIRMAT** |
+| K3, K4 (listarea) | bucla K identică instrucțiune cu instrucțiune; capătul 64 `I2F` + 128 `FMUL` + 64 `FADD`, 0 `FFMA`, 0 `ldl`/`stl`; registre 128 / 112 = ca programele int32 → aceleași blocuri pe SM | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104::mm_s8_v9` (doar adăugări) | `V9N_NT_RS`, `V9_NT_RS`, `RS_PROGRAMS`, `RsArgs`, `fits_rs`, `pick_rs`, `cbuf_rs`, `SA_AT`, `SB_AT`, SHA-256 | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `mm_s8_v9n_nt_rs_on_cpu`, `mm_s8_v9_nt_rs_on_cpu`, `MM_S8_V9N_RS_NEEDS`, `MM_S8_V9_RS_NEEDS` | — |
+| T326 (K2, K5) | prin pushbuffer + QMD: `_nt_rs` (îngust și lat) = lanțul `mm_s8_v9n_nt` → `q8_rescale` = oracolul, **bit cu bit**, înainte / dX / dW pe 3 forme; refuzurile nu scriu nimic | **PASS** (SIMULARE) |
+| Nota pentru OS | `integration/cyber-universe/C-169_S3a_mm-s8-cu-scara.md` — doar informare, nimic de legat | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 645 PASS**, 0 FAIL (+7 noi) |
+| K6 (timpul pe placă) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. Când va fi (rândul S2): 2 programe cu bucla lui `mm_s8_v9n_nt` și un capăt nou (citește 2 vectori
+de scări, scrie f32); fără registre, fără firmware. Pe un Linear 15 → 12 lansări; pe pas −4,3 GB și −144 de lansări (DEDUS).
+
+**Următorul pas:** C-169 S3b în SIMULARE (cozile după scară: rezidualul, GELU înainte, GELU'), apoi S3c (rotunjirea ↔ a lui X în
+`ln_fwd`); v10 F2 (`--mm-tc-f16`) și S2 așteaptă fereastra centrului. Comparațiile de pe placă au întâietate când vin.
+
+---
+
 ## Sesiunea 313 — 30 noiembrie 2026, ~08:12–09:55 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F0 + F1: inventarul operanzilor `_nt` + `mm_tc_v10_nt` / `mm_tc_v10n_nt` (A și B citiți ca f16) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:50), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clonele locale vechi

@@ -4378,6 +4378,89 @@ pub fn q8_rescale_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 S3a (session 314, `docs/C-169_PAS_8BITI_PLAN.md` §11): what `tools/nak/out2/mm_s8_v9_nt_rs.sm86.sass` needs —
+/// exactly `mm_s8_v9_nt`'s shared memory and barrier (only the ending differs).
+pub const MM_S8_V9_RS_NEEDS: Needs = MM_S8_V9_NEEDS;
+/// C-169 S3a: what `tools/nak/out2/mm_s8_v9n_nt_rs.sm86.sass` needs — exactly `mm_s8_v9n_nt`'s.
+pub const MM_S8_V9N_RS_NEEDS: Needs = MM_S8_V9N_NEEDS;
+
+/// C-169 S3a (session 314): the CPU stand-in for `mm_s8_v9_nt_rs` (128×128 blocks of 256 threads) — `mm_s8_v9_nt` with
+/// the scale back in the ending. See [`mm_s8_v9n_nt_rs_on_cpu`].
+pub fn mm_s8_v9_nt_rs_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_s8_v9_rs_on_cpu(l, 256, 128)
+}
+
+/// C-169 S3a (session 314): the CPU stand-in for `mm_s8_v9n_nt_rs` (128×64 blocks of 128 threads): after
+/// `mm_s8_v9`'s checks, the exact integer product `p = A·Bᵀ` (TB, no integer bias) and then, as `q8_rescale`,
+/// `y = (f32(p) · sa[r]) · sb[c] (+ bias[c], f32, when BIAS is set)` (`gpu_compute::q8_step::rescale_gpu_order`),
+/// written as f32 at C. cbuf0: `mm_s8`'s 48 bytes at 0x700, `sa` at 0x730 (multiple of 4), `sb` at 0x738 (multiple of
+/// 16: read as vec4). Anything else is REFUSED before any write.
+pub fn mm_s8_v9n_nt_rs_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_s8_v9_rs_on_cpu(l, 128, 64)
+}
+
+fn mm_s8_v9_rs_on_cpu(l: &mut Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    use gpu_compute::{mm_tc, mma_s8};
+    mm_s8_v9_check(l, threads, tile_n)?;
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let bias_va = l.mem.read_u64(base + 0x18)?;
+    let m = l.mem.read_u32(base + 0x20)? as usize;
+    let n = l.mem.read_u32(base + 0x24)? as usize;
+    let k = l.mem.read_u32(base + 0x28)? as usize;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    let sa = l.mem.read_u64(base + 0x30)?;
+    let sb = l.mem.read_u64(base + 0x38)?;
+    let has_bias = flags & mm_tc::BIAS != 0;
+    if sa == 0
+        || sb == 0
+        || !sa.is_multiple_of(4)
+        || !sb.is_multiple_of(16)
+        || (has_bias && bias_va == 0)
+    {
+        return Err(bad(
+            "SIM: mm_s8_v9_rs: scarile lipsesc sau sunt nealiniate (sa la 4, sb la 16)",
+        ));
+    }
+    if k > gpu_compute::q8_step::MAX_K {
+        return Err(bad("SIM: mm_s8_v9_rs: K prea mare (suma iese din i32)"));
+    }
+    let i8s = |l: &Launch<'_>, va: u64, len: usize| -> GpuResult<Vec<i8>> {
+        let mut raw = alloc::vec![0u8; len];
+        l.mem.read(va, &mut raw)?;
+        Ok(raw.into_iter().map(|v| v as i8).collect())
+    };
+    let x = i8s(l, a, m * k)?;
+    let y = i8s(l, b, n * k)?;
+    let p = mma_s8::ProductS8 {
+        a: &x,
+        b: &y,
+        bias: None,
+        m,
+        n,
+        k,
+        flags: mm_tc::TB,
+    };
+    let pv = mma_s8::mm_s8_wrap(&p).ok_or_else(|| bad("SIM: mm_s8_v9_rs: intrari invalide"))?;
+    let sav = q8_f32s(l, sa, m)?;
+    let sbv = q8_f32s(l, sb, n)?;
+    let bv = if has_bias {
+        Some(q8_f32s(l, bias_va, n)?)
+    } else {
+        None
+    };
+    let out = gpu_compute::q8_step::rescale_gpu_order(&pv, m, n, &sav, &sbv, bv.as_deref())?;
+    q8_write_f32s(l, c, &out);
+    Ok(())
+}
+
 /// `mm_s8`'s cbuf0 reading, refusals and product after the block check (shared by `mm_s8` and `mm_s8_v9*`).
 fn mm_s8_arith_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     use gpu_compute::{mm_tc, mma_s8};

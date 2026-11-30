@@ -131,6 +131,79 @@ pub fn cbuf(p: &Program, args: &tc::Args) -> Option<[u8; CBUF_BYTES]> {
     args.cbuf()
 }
 
+// ---- C-169 S3a (session 314, `docs/C-169_PAS_8BITI_PLAN.md` §11): the scale back in the ending -----------------------
+
+/// `tools/nak/out2/mm_s8_v9_nt_rs.sm86.sass`: `mm_s8_v9.comp` with `-DRESCALE`, 128×128 blocks, 256 threads.
+pub const MM_S8_V9_NT_RS: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9_nt_rs.sm86.sass");
+/// `tools/nak/out2/mm_s8_v9n_nt_rs.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE`, 128×64 blocks, 128 threads.
+pub const MM_S8_V9N_NT_RS: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs.sm86.sass");
+
+/// `mm_s8_v9_nt` whose ending writes `y = (f32(p) · sa[r]) · sb[c] (+ bias[c], f32)` instead of the i32 sum.
+pub const V9_NT_RS: Program = Program {
+    name: "mm_s8_v9_nt_rs",
+    code: MM_S8_V9_NT_RS,
+    sha256: "235d62ee59a4e13ae4a42fed808d8d434f16f548d6766bc4db4c6fa58b7dbc5b",
+    registers: 112,
+    narrow: false,
+};
+/// `mm_s8_v9n_nt` with the scale back in the ending: **the one proposed for the step** (S3a).
+pub const V9N_NT_RS: Program = Program {
+    name: "mm_s8_v9n_nt_rs",
+    code: MM_S8_V9N_NT_RS,
+    sha256: "4671a8ce5d2e25da49fb815c971cc1d41b55bcb03ef9e9555c55131c934fbb44",
+    registers: 128,
+    narrow: true,
+};
+/// Both scale-back programs, the narrow one first.
+pub const RS_PROGRAMS: [Program; 2] = [V9N_NT_RS, V9_NT_RS];
+
+/// Where the two scale vectors go in constant buffer 0 (after `mm_s8`'s 48 bytes at 0x700).
+pub const SA_AT: usize = tc::PUSH_BASE + 0x30;
+pub const SB_AT: usize = tc::PUSH_BASE + 0x38;
+
+/// One product with the scale back in the ending: `mm.c` receives f32 (m × n), `mm.bias` (with BIAS) is f32 [n],
+/// `sa` f32 [m] (one scale per row of op(A)), `sb` f32 [n] (one per row of op(B)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RsArgs {
+    pub mm: tc::Args,
+    pub sa: u64,
+    pub sb: u64,
+}
+
+/// May `p` (one of [`RS_PROGRAMS`]) run this product? [`fits`] for the product, plus `sa` at a multiple of 4 and `sb`
+/// at a multiple of 16 (read as vec4), both non-zero, and K small enough that every sum stays in i32.
+pub fn fits_rs(p: &Program, args: &RsArgs) -> bool {
+    fits(p, &args.mm)
+        && args.sa != 0
+        && args.sb != 0
+        && args.sa.is_multiple_of(4)
+        && args.sb.is_multiple_of(16)
+        && (args.mm.k as usize) <= gpu_compute::q8_step::MAX_K
+}
+
+/// The scale-back program of this block width for this product, if it fits. `None` → the separate chain
+/// (`mm_s8_v9*_nt` then `crate::q8_step::RESCALE`).
+pub fn pick_rs(args: &RsArgs, narrow: bool) -> Option<Program> {
+    RS_PROGRAMS
+        .iter()
+        .find(|p| p.narrow == narrow)
+        .filter(|p| fits_rs(p, args))
+        .copied()
+}
+
+/// Constant buffer 0: [`tc::Args::cbuf`] with `sa` at 0x730 and `sb` at 0x738; `None` when the program does not fit.
+pub fn cbuf_rs(p: &Program, args: &RsArgs) -> Option<[u8; CBUF_BYTES]> {
+    if !fits_rs(p, args) {
+        return None;
+    }
+    let mut cb = args.mm.cbuf()?;
+    cb[SA_AT..SA_AT + 8].copy_from_slice(&args.sa.to_le_bytes());
+    cb[SB_AT..SB_AT + 8].copy_from_slice(&args.sb.to_le_bytes());
+    Some(cb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +248,99 @@ mod tests {
         }
         assert_eq!((SHARED.bytes, SHARED_N.bytes), (40_960, 30_720));
         const { assert!(SHARED.bytes <= MAX_SHARED_BYTES) };
+    }
+
+    #[test]
+    fn rs_programs_are_the_compiled_ones() {
+        for p in RS_PROGRAMS {
+            assert_eq!(p.code.len() % 16, 0, "{}", p.name);
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            for q in PROGRAMS {
+                assert_ne!(p.code, q.code, "{} {}", p.name, q.name);
+            }
+        }
+        assert_ne!(V9_NT_RS.code, V9N_NT_RS.code);
+    }
+
+    /// K4 (CALCUL): the ending does not lower the blocks per SM (shared memory binds, as for the i32 programs).
+    #[test]
+    fn rs_occupancy_as_the_i32_programs() {
+        for (p, q) in RS_PROGRAMS.iter().zip([V9N_NT, V9_NT]) {
+            assert_eq!(p.shared(), q.shared());
+            assert_eq!(p.block(), q.block());
+            let kr = |x: &Program| Kernel {
+                name: x.name,
+                threads: x.block()[0],
+                registers: x.registers,
+                shared_bytes: x.shared().bytes,
+            };
+            for at in [64 << 10, crate::qmd::SM_CONFIG_STEP_100K] {
+                assert_eq!(
+                    blocks_per_sm(&SM86, &kr(p), at, Reserve::OneKib)
+                        .unwrap()
+                        .blocks,
+                    blocks_per_sm(&SM86, &kr(&q), at, Reserve::OneKib)
+                        .unwrap()
+                        .blocks,
+                    "{} @{at}",
+                    p.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fits_rs_and_cbuf_rs() {
+        let mm = tc::Args {
+            a: 0x1000,
+            b: 0x2000,
+            c: 0x3000,
+            bias: 0x4000,
+            m: 1024,
+            n: 2304,
+            k: 768,
+            flags: tc::TB | tc::BIAS,
+        };
+        let r = RsArgs {
+            mm,
+            sa: 0x5004,
+            sb: 0x6000,
+        };
+        assert_eq!(pick_rs(&r, true), Some(V9N_NT_RS));
+        assert_eq!(pick_rs(&r, false), Some(V9_NT_RS));
+        let cb = cbuf_rs(&V9N_NT_RS, &r).unwrap();
+        assert_eq!(&cb[..SA_AT], &mm.cbuf().unwrap()[..SA_AT]);
+        assert_eq!(&cb[SA_AT..SA_AT + 8], &0x5004u64.to_le_bytes());
+        assert_eq!(&cb[SB_AT..SB_AT + 8], &0x6000u64.to_le_bytes());
+        assert_eq!((SA_AT, SB_AT), (0x730, 0x738));
+        // the scales: sa at 4, sb at 16, both present
+        for bad in [
+            RsArgs { sa: 0, ..r },
+            RsArgs { sb: 0, ..r },
+            RsArgs { sa: 0x5002, ..r },
+            RsArgs { sb: 0x6004, ..r },
+        ] {
+            assert_eq!(pick_rs(&bad, true), None, "{bad:?}");
+            assert_eq!(cbuf_rs(&V9N_NT_RS, &bad), None);
+        }
+        // the product's own rules still hold (one layout, alignment)
+        let other = RsArgs {
+            mm: tc::Args {
+                flags: tc::TA,
+                ..mm
+            },
+            ..r
+        };
+        assert_eq!(pick_rs(&other, true), None);
+        let k_bad = RsArgs {
+            mm: tc::Args { k: 800, ..mm },
+            ..r
+        };
+        assert_eq!(pick_rs(&k_bad, true), None);
     }
 
     #[test]
