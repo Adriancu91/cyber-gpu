@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 315 — 30 noiembrie 2026, ~12:10–13:58 (ora României), în cloud, FĂRĂ placă — **C-169 S3b: cozile de azi (rezidual, GELU, GELU') după scară, în capătul lui `mm_s8_v9n_nt_rs`, în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (12:05), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (os-534 a fost
+cerere către OS, nu către noi). Clona locală veche era pe un commit detașat: lucrat pe o clonă nouă din `origin`. Planul + predicțiile
+L1–L7 urcate **înainte** de cod (`0d576a9`, `docs/C-169_PAS_8BITI_PLAN.md` §13); rezultatul în §14. Unealta NAK a doua (Mesa 26.3.1)
+refăcută în cloud (au trebuit în plus pachetele `libllvmspirvlib-18-dev`, `libclc-18-dev`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/mm_s8_v9.comp` `-DRESCALE` + `-DRES` / `-DGELU_FWD` / `-DGELU` | 3 programe înguste: `mm_s8_v9n_nt_rs_res` (scara + bias + rezidual), `_geluf` (C = u, act = GELU(u)), `_gelu` (scara · GELU'(u)); factorul GELU în variabile obișnuite (`precise` doar pe scară) | compilat (CALCUL) |
+| L1 | programele de azi recompilate = aceiași octeți | **CONFIRMAT** |
+| L2, L3, L4 (listarea) | bucla K identică instrucțiune cu instrucțiune; capătul = exact operațiile pe care `v8n_res` / `v8n_geluf` / `v8n_gelu` le adaugă la `v8n`; scara fără `FFMA`; 0 `ldl`/`stl`; 128 registre la toate → 3 blocuri pe SM la 100 KiB | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104::mm_s8_v9` (doar adăugări) | `V9N_NT_RS_RES`, `V9N_NT_RS_GELUF`, `V9N_NT_RS_GELU`, `TAIL_PROGRAMS`, `Tail`, `TailArgs`, `fits_tail`, `cbuf_tail`, `TAIL_AT`, SHA-256 | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `mm_s8_v9n_nt_rs_{res,geluf,gelu}_on_cpu`, `MM_S8_V9N_TAIL_NEEDS` (modelul S3a împărțit, fără schimbare de comportament) | — |
+| T327 (L5, L6) | prin pushbuffer + QMD: fiecare program = lanțul `_rs` → `vadd` / `gelu_tr` = oracolul, **bit cu bit**, 3 forme; refuzurile nu scriu nimic. Limită: în SIMULARE GELU e aceeași funcție de ambele părți — legătura cu placa e L3 | **PASS** (SIMULARE) |
+| Nota pentru OS | `integration/cyber-universe/C-169_S3b_mm-s8-cozi.md` — doar informare, nimic de legat | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 651 PASS**, 0 FAIL (+6 noi); build no_std PASS (după `rustup target add` în containerul nou) |
+| L7 (timpul pe placă) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. Când va fi (rândul S2 / pasul S4): 3 programe cu bucla lui `mm_s8_v9n_nt` și capătul nou; fără
+registre, fără firmware. Pe pas −48 de lansări și ~−3 GB (DEDUS).
+
+**Următorul pas:** C-169 S3c în SIMULARE (rotunjirea ↔ a lui X în `ln_fwd`); v10 F2 (`--mm-tc-f16`) și S2 așteaptă fereastra
+centrului. Comparațiile de pe placă au întâietate când vin.
+
+---
+
 ## Sesiunea 314 — 30 noiembrie 2026, ~10:11–12:05 (ora României), în cloud, FĂRĂ placă — **C-169 S3a: scara + deplasarea în capătul lui `mm_s8` (`mm_s8_v9n_nt_rs`) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:55), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clona locală veche

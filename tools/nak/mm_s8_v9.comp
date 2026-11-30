@@ -20,6 +20,15 @@
 //   y = (float(p) * sa[r]) * sb[c] (+ bias[c], f32, when BIAS is set) instead of the i32 sum p — q8_rescale.comp's
 //   arithmetic (`precise`: I2F to nearest, FMUL, FMUL, FADD, never an FFMA), so the chain mm_s8 -> q8_rescale and this
 //   one program give the same bits. Push constants: the 48 bytes above + sa (f32 per row of C) + sb (f32 per column).
+// C-169 S3b (session 315, docs/C-169_PAS_8BITI_PLAN.md §13), only with -DRESCALE, one of (each compiles to the bytes of
+// -DRESCALE alone when absent):
+//   -DRES       C = y + res[r, c] (vadd.comp's one f32 add on the value C would get), res at 0x740;
+//   -DGELU_FWD  C = y and act[r, c] = gelu_tr.comp mode 0 of y (mm_tc_v8.comp's -DGELU_FWD, letter for letter), act at
+//               0x740;
+//   -DGELU      C = v * GELU'(u) with v = the scaled sum WITHOUT bias and u read at [r, c] from the bias slot (BIAS
+//               unused; mm_tc_v8.comp's -DGELU, letter for letter).
+//   Only the scale is `precise`: precise flows backwards into everything that feeds the variable, so the GELU factor is
+//   computed in plain variables (NAK contracts its polynomial into FFMA exactly as in mm_tc_v8n_gelu / _geluf).
 // Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
 // fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
 #version 460
@@ -78,8 +87,30 @@ layout(push_constant) uniform Args {
 #ifdef RESCALE
     ScaleA sa;
     ScaleB4 sb;
+#if defined(RES) || defined(GELU_FWD)
+    Bias4 tail;     // RES: res (read); GELU_FWD: act (written through Act4)
+#endif
 #endif
 } args;
+
+#if defined(RESCALE) && defined(GELU_FWD)
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Act4 { vec4 v[]; };
+#endif
+
+#if defined(RESCALE) && (defined(GELU) || defined(GELU_FWD))
+// gelu_tr.comp / mm_tc_v8.comp's GELU, letter for letter, one component: cdf = Phi(u), pdf = phi(u).
+void gelu_parts(float u, out float cdf, out float pdf) {
+    float z = u * 0.70710678118654752;
+    float a = abs(z);
+    float t = 1.0 / (1.0 + 0.3275911 * a);
+    float p = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    float ex = exp(-a * a);
+    float e1 = 1.0 - p * ex;
+    float erf = z < 0.0 ? -e1 : e1;
+    cdf = 0.5 * (1.0 + erf);
+    pdf = 0.39894228040143268 * ex;
+}
+#endif
 
 // Two stages, each: op(A) [r][p] (128 rows of 80 bytes) then op(B) [c][p] (BN rows of 80 bytes). After the K loop the
 // first 4 KiB (v9) / 2 KiB (v9n) hold one 16x8 i32 scratch per warp (32 uvec4 each).
@@ -229,12 +260,41 @@ void main() {
             uint gr = row0 + wr + 16u * i + lane / 2u;
             uint gq = (col0 + wc + 8u * j) / 4u + lane % 2u;
             ivec4 v = ivec4(sh_[so + lane]);
-#ifdef RESCALE
+#if defined(RESCALE) && defined(GELU)
+            // S3b -DGELU: v = the scaled sum (no bias), then mm_tc_gelu.comp's store per component.
+            precise vec4 y = (vec4(v) * args.sa.v[gr]) * args.sb.v[gq];
+            vec4 u = args.bias.v[gr * nq + gq];
+            vec4 o;
+            for (uint e = 0u; e < 4u; e++) {
+                float cdf;
+                float pdf;
+                gelu_parts(u[e], cdf, pdf);
+                o[e] = y[e] * fma(u[e], pdf, cdf);
+            }
+            args.c.v[gr * nq + gq] = o;
+#elif defined(RESCALE)
             precise vec4 y = (vec4(v) * args.sa.v[gr]) * args.sb.v[gq];
             if (bias) {
                 y = y + args.bias.v[gq];
             }
+#ifdef RES
+            // S3b -DRES: vadd.comp's add on the value C would get.
+            precise vec4 r = y + args.tail.v[gr * nq + gq];
+            args.c.v[gr * nq + gq] = r;
+#else
             args.c.v[gr * nq + gq] = y;
+#endif
+#ifdef GELU_FWD
+            // S3b -DGELU_FWD: gelu_tr.comp mode 0 on the value just written (u = y).
+            vec4 act;
+            for (uint e = 0u; e < 4u; e++) {
+                float cdf;
+                float pdf;
+                gelu_parts(y[e], cdf, pdf);
+                act[e] = y[e] * cdf;
+            }
+            Act4(uint64_t(args.tail)).v[gr * nq + gq] = act;
+#endif
 #else
             if (bias) {
                 v += args.bias.v[gq];

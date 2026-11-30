@@ -204,6 +204,119 @@ pub fn cbuf_rs(p: &Program, args: &RsArgs) -> Option<[u8; CBUF_BYTES]> {
     Some(cb)
 }
 
+// ---- C-169 S3b (session 315, `docs/C-169_PAS_8BITI_PLAN.md` §13): today's tails after the scale, narrow only -------
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_res.sm86.sass`: `-DV9N -DRESCALE -DRES`.
+pub const MM_S8_V9N_NT_RS_RES: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_res.sm86.sass");
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_geluf.sm86.sass`: `-DV9N -DRESCALE -DGELU_FWD`.
+pub const MM_S8_V9N_NT_RS_GELUF: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_geluf.sm86.sass");
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_gelu.sm86.sass`: `-DV9N -DRESCALE -DGELU`.
+pub const MM_S8_V9N_NT_RS_GELU: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_gelu.sm86.sass");
+
+/// [`V9N_NT_RS`] then `C = y + res` (the residual add of `vadd`, one f32 add): `out` and `proj` forward.
+pub const V9N_NT_RS_RES: Program = Program {
+    name: "mm_s8_v9n_nt_rs_res",
+    code: MM_S8_V9N_NT_RS_RES,
+    sha256: "c55daace4a4daeaa4b24e34872c1f7b7b514bba0caed8c5fd8459218b3ada63f",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS`] (C = u) and `act = gelu_tr` mode 0 of u: `fc` forward.
+pub const V9N_NT_RS_GELUF: Program = Program {
+    name: "mm_s8_v9n_nt_rs_geluf",
+    code: MM_S8_V9N_NT_RS_GELUF,
+    sha256: "a74c137a569e82d1c25b33df043df4bc231dda41770457055acf4adf61986cc2",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS`] without bias, then `C = v · GELU'(u)` (u at the bias slot, `mm_tc_gelu`'s store): `proj` dX.
+pub const V9N_NT_RS_GELU: Program = Program {
+    name: "mm_s8_v9n_nt_rs_gelu",
+    code: MM_S8_V9N_NT_RS_GELU,
+    sha256: "74fbdba179f4244cba592f2a81ee8a4774a602a5374df01679b1912557f79321",
+    registers: 128,
+    narrow: true,
+};
+/// The three tail programs, in [`Tail`] order.
+pub const TAIL_PROGRAMS: [Program; 3] = [V9N_NT_RS_RES, V9N_NT_RS_GELUF, V9N_NT_RS_GELU];
+
+/// Where `res` / `act` go in constant buffer 0 (after `sa`, `sb`). [`Tail::GeluBack`] puts u at the bias slot instead.
+pub const TAIL_AT: usize = tc::PUSH_BASE + 0x40;
+
+/// Which of today's tails follows the scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tail {
+    /// `C = (y + bias) + res`; `tail` = res, f32 [m, n].
+    Res,
+    /// `C = u = y + bias`, `act = gelu(u)`; `tail` = act, f32 [m, n] (written).
+    GeluFwd,
+    /// `C = y · GELU'(u)` (no bias); `tail` = u, f32 [m, n].
+    GeluBack,
+}
+
+impl Tail {
+    /// The program of this tail.
+    pub const fn program(self) -> Program {
+        match self {
+            Tail::Res => V9N_NT_RS_RES,
+            Tail::GeluFwd => V9N_NT_RS_GELUF,
+            Tail::GeluBack => V9N_NT_RS_GELU,
+        }
+    }
+}
+
+/// One product with the scale and a tail in the ending: [`RsArgs`] plus the tail's f32 [m, n] matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TailArgs {
+    pub rs: RsArgs,
+    pub tail: Tail,
+    pub mat: u64,
+}
+
+impl TailArgs {
+    /// Does `[va, va + len)` overlap any matrix or vector the launch reads or writes, other than the tail's own?
+    fn tail_overlaps(&self) -> bool {
+        let a = &self.rs.mm;
+        let (m, n, k) = (u64::from(a.m), u64::from(a.n), u64::from(a.k));
+        let (va, len) = (self.mat, 4 * m * n);
+        let over = |x: u64, xl: u64| va < x + xl && x < va + len;
+        over(a.a, m * k)
+            || over(a.b, n * k)
+            || over(a.c, 4 * m * n)
+            || over(self.rs.sa, 4 * m)
+            || over(self.rs.sb, 4 * n)
+            || (a.flags & tc::BIAS != 0 && over(a.bias, 4 * n))
+    }
+}
+
+/// May the tail program run this product? [`fits_rs`] for [`V9N_NT_RS`], the tail matrix non-zero, at a multiple of 16
+/// and overlapping nothing else; for [`Tail::GeluBack`] no BIAS (u takes the bias slot). `false` → the separate chain
+/// ([`V9N_NT_RS`] then `vadd` / `gelu_tr`).
+pub fn fits_tail(args: &TailArgs) -> bool {
+    fits_rs(&V9N_NT_RS, &args.rs)
+        && args.mat != 0
+        && args.mat.is_multiple_of(16)
+        && !args.tail_overlaps()
+        && (args.tail != Tail::GeluBack || args.rs.mm.flags & tc::BIAS == 0)
+}
+
+/// Constant buffer 0: [`cbuf_rs`] plus the tail matrix at [`TAIL_AT`] (u at the bias slot for [`Tail::GeluBack`]);
+/// `None` when the program does not fit.
+pub fn cbuf_tail(args: &TailArgs) -> Option<[u8; CBUF_BYTES]> {
+    if !fits_tail(args) {
+        return None;
+    }
+    let mut cb = cbuf_rs(&V9N_NT_RS, &args.rs)?;
+    let at = match args.tail {
+        Tail::GeluBack => tc::PUSH_BASE + 0x18,
+        _ => TAIL_AT,
+    };
+    cb[at..at + 8].copy_from_slice(&args.mat.to_le_bytes());
+    Some(cb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,5 +505,119 @@ mod tests {
         assert_eq!(pick(&with_bias(0x4004), true), None);
         assert_eq!(pick(&with_bias(0), true), None);
         assert_eq!(cbuf(&V9N_NT, &with_bias(0x4004)), None);
+    }
+
+    /// L1 / L4 (CALCUL): the tail programs are the compiled ones, all different, and keep 3 blocks per SM at 100 KiB.
+    #[test]
+    fn tail_programs_are_the_compiled_ones() {
+        for (t, p) in [Tail::Res, Tail::GeluFwd, Tail::GeluBack]
+            .into_iter()
+            .zip(TAIL_PROGRAMS)
+        {
+            assert_eq!(t.program(), p);
+            assert!(p.narrow);
+            assert_eq!(p.code.len() % 16, 0, "{}", p.name);
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            assert_ne!(p.code, V9N_NT_RS.code);
+            let k = Kernel {
+                name: p.name,
+                threads: p.block()[0],
+                registers: p.registers,
+                shared_bytes: p.shared().bytes,
+            };
+            for r in [Reserve::None, Reserve::OneKib] {
+                let at100 = blocks_per_sm(&SM86, &k, crate::qmd::SM_CONFIG_STEP_100K, r)
+                    .unwrap()
+                    .blocks;
+                assert_eq!(at100, 3, "{} {r:?}", p.name);
+            }
+        }
+        assert_ne!(V9N_NT_RS_RES.code, V9N_NT_RS_GELUF.code);
+        assert_ne!(V9N_NT_RS_GELUF.code, V9N_NT_RS_GELU.code);
+    }
+
+    #[test]
+    fn fits_tail_and_cbuf_tail() {
+        let rs = RsArgs {
+            mm: tc::Args {
+                a: 0x10_0000,
+                b: 0x20_0000,
+                c: 0x30_0000,
+                bias: 0x40_0000,
+                m: 256,
+                n: 128,
+                k: 768,
+                flags: tc::TB | tc::BIAS,
+            },
+            sa: 0x50_0000,
+            sb: 0x60_0000,
+        };
+        let res = TailArgs {
+            rs,
+            tail: Tail::Res,
+            mat: 0x70_0000,
+        };
+        let cb = cbuf_tail(&res).unwrap();
+        assert_eq!(
+            &cb[..TAIL_AT],
+            &cbuf_rs(&V9N_NT_RS, &rs).unwrap()[..TAIL_AT]
+        );
+        assert_eq!(&cb[TAIL_AT..TAIL_AT + 8], &0x70_0000u64.to_le_bytes());
+        let geluf = TailArgs {
+            tail: Tail::GeluFwd,
+            ..res
+        };
+        assert_eq!(cbuf_tail(&geluf).unwrap(), cb);
+        // GELU': u at the bias slot, no BIAS
+        let mut rs_nb = rs;
+        rs_nb.mm.flags = tc::TB;
+        rs_nb.mm.bias = 0;
+        let back = TailArgs {
+            rs: rs_nb,
+            tail: Tail::GeluBack,
+            mat: 0x70_0000,
+        };
+        let cb = cbuf_tail(&back).unwrap();
+        assert_eq!(&cb[0x718..0x720], &0x70_0000u64.to_le_bytes());
+        assert_eq!(&cb[TAIL_AT..TAIL_AT + 8], &[0u8; 8]);
+        assert!(!fits_tail(&TailArgs { rs, ..back }), "GELU' with BIAS");
+        for bad in [
+            TailArgs { mat: 0, ..res },
+            TailArgs {
+                mat: 0x70_0004,
+                ..res
+            },
+            TailArgs {
+                mat: 0x30_0000,
+                ..res
+            }, // = C
+            TailArgs {
+                mat: 0x2f_ff00,
+                ..res
+            }, // runs into C
+            TailArgs {
+                mat: 0x40_0000,
+                ..res
+            }, // = bias
+            TailArgs {
+                mat: 0x5f_fff0,
+                ..res
+            }, // runs into sb
+            TailArgs {
+                mat: 0x10_0000,
+                ..geluf
+            }, // = A
+        ] {
+            assert!(!fits_tail(&bad), "{bad:?}");
+            assert_eq!(cbuf_tail(&bad), None);
+        }
+        // the product must still fit the narrow program
+        let mut rs_k = rs;
+        rs_k.mm.k = 96;
+        assert!(!fits_tail(&TailArgs { rs: rs_k, ..res }));
     }
 }

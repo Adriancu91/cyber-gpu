@@ -286,3 +286,31 @@ Modelele procesorului (`gpu-sim`): `mm_s8_v9n_nt_rs_{res,geluf,gelu}_on_cpu` = m
 Dacă L3 pică pe GELU (NAK contractă altfel decât în `v8n_gelu`), nu schimb modelul ca să se potrivească: scriu diferența, schimb sursa
 (variabile obișnuite / ordinea) până când listarea are aceleași operații ca `v8n_gelu`, iar dacă nu se poate, modelul urmează listarea și
 scriu de ce (verdictul pe placă rămâne bit cu bit față de modelul scris înainte de rândul S2).
+
+## 14. Rezultat S3b (sesiunea 315: CALCUL pe listări + SIMULARE); S3c, S2, S4 așteaptă
+
+Unealta NAK a doua refăcută în cloud (Mesa 26.3.1, aceeași sumă a arhivei ca în `build2.sh`).
+
+| Program | SHA-256 | Registre | Capătul față de `mm_s8_v9n_nt_rs` (CALCUL, listare, pe fir) |
+|---|---|---|---|
+| `mm_s8_v9n_nt_rs_res` | `c55daace…b3ada63f` | 128 | +64 `FADD`, +16 citiri de 16 B |
+| `mm_s8_v9n_nt_rs_geluf` | `a74c137a…61986cc2` | 128 | +128 `FADD`, +384 `FFMA`, +384 `FMUL`, +64 `FSETP`, +64 `EX2`, +64 `RCP`, +16 scrieri de 16 B |
+| `mm_s8_v9n_nt_rs_gelu` | `74fbdba1…57f79321` | 128 | +64 `FADD` net, +448 `FFMA`, +448 `FMUL`, +64 `FSETP`, +64 `EX2`, +64 `RCP` |
+
+| # | Rezultat | Stare |
+|---|---|---|
+| L1 | `mm_s8_v9_nt`, `mm_s8_v9n_nt`, `mm_s8_v9_nt_rs`, `mm_s8_v9n_nt_rs` recompilate = aceiași octeți (SPIR-V identic fără opțiunile noi) | **CONFIRMAT** (CALCUL) |
+| L2 | bucla K (blocul cu cele 32 `imma`) identică instrucțiune cu instrucțiune în toate 3 (128 de rânduri, 15 mutări, 16 `ldsm`); la `_gelu` doar numărul blocului următor diferă (blocurile renumerotate) | **CONFIRMAT** (CALCUL) |
+| L3 | exact numerele prezise, adică exact ce adaugă `v8n_res` / `v8n_geluf` / `v8n_gelu` la `v8n` (aceleași operații ale cozii, deci aceeași aritmetică pe care modelele de azi o urmează); scara tot fără `FFMA`; 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| L4 | 128 de registre la toate (= `_rs`) → 3 blocuri pe SM la 100 KiB, ca azi | **CONFIRMAT** (CALCUL), mai bine decât banda |
+| L5 | T327: fiecare program = lanțul `mm_s8_v9n_nt_rs` → `vadd` / `gelu_tr` mod 0 / `gelu_tr` mod 1, **bit cu bit**, prin pushbuffer + QMD, pe 3 forme (128×128×128, 256×192×768, 128×256×512), și = oracolul `q8_step` + aritmetica cozii | **PASS** (SIMULARE) |
+| L6 | refuzurile (matricea cozii la 0, nealiniată, peste C / A / scări; BIAS cu GELU') nu scriu nimic | **PASS** (SIMULARE) |
+| L7 | timpul pe placă | NOT TESTED (la rândul S2) |
+
+**Limită cinstită:** în SIMULARE programul lipit și lanțul folosesc aceeași funcție pentru GELU (`layer::gelu_tr_gpu`), deci egalitatea
+lor e în parte prin construcție; ce o leagă de placă e L3 (listarea are exact operațiile cozilor de azi, iar acelea au trecut pe placă
+bit cu bit în pasul mixt). Verdictul adevărat rămâne cel de pe placă.
+
+**Socoteala după S3a + S3b (DEDUS):** costul trecerilor separate ~7,6 → ~4,5 GB pe pas, −48 de lansări (de la +432 la +384); H10
+(cu toate lipirile) rămâne banda −15…−39 ms. Nimic nou trimis la placă. Nota pentru OS: `integration/cyber-universe/C-169_S3b_mm-s8-cozi.md`.
+Următorul pas: **S3c** (rotunjirea ↔ a lui X în `ln_fwd`: LayerNorm scrie direct copia int8 și scara rândului).

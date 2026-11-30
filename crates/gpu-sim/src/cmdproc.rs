@@ -4400,6 +4400,42 @@ pub fn mm_s8_v9n_nt_rs_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 }
 
 fn mm_s8_v9_rs_on_cpu(l: &mut Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    let r = mm_s8_v9_rs_values(l, threads, tile_n)?;
+    q8_write_f32s(l, r.c, &r.out);
+    Ok(())
+}
+
+/// What one `mm_s8_v9*_nt_rs*` launch reads from cbuf0 and the scaled values it would write at C (nothing written yet).
+struct RsValues {
+    out: Vec<f32>,
+    a: u64,
+    b: u64,
+    c: u64,
+    bias: u64,
+    sa: u64,
+    sb: u64,
+    m: usize,
+    n: usize,
+    k: usize,
+    has_bias: bool,
+}
+
+impl RsValues {
+    /// Does `[va, va + len)` overlap A, B, C, the scales or (with BIAS) the bias?
+    fn overlaps(&self, va: u64, len: u64) -> bool {
+        let (m, n, k) = (self.m as u64, self.n as u64, self.k as u64);
+        let over = |x: u64, xl: u64| va < x + xl && x < va + len;
+        over(self.a, m * k)
+            || over(self.b, n * k)
+            || over(self.c, 4 * m * n)
+            || over(self.sa, 4 * m)
+            || over(self.sb, 4 * n)
+            || (self.has_bias && over(self.bias, 4 * n))
+    }
+}
+
+/// `mm_s8_v9_rs_on_cpu`'s checks and arithmetic, without the write (shared with the S3b tails).
+fn mm_s8_v9_rs_values(l: &mut Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<RsValues> {
     use gpu_compute::{mm_tc, mma_s8};
     mm_s8_v9_check(l, threads, tile_n)?;
     if l.mem.read_u64(l.cbuf0)? != 0 {
@@ -4457,7 +4493,98 @@ fn mm_s8_v9_rs_on_cpu(l: &mut Launch<'_>, threads: u32, tile_n: u32) -> GpuResul
         None
     };
     let out = gpu_compute::q8_step::rescale_gpu_order(&pv, m, n, &sav, &sbv, bv.as_deref())?;
-    q8_write_f32s(l, c, &out);
+    Ok(RsValues {
+        out,
+        a,
+        b,
+        c,
+        bias: bias_va,
+        sa,
+        sb,
+        m,
+        n,
+        k,
+        has_bias,
+    })
+}
+
+/// C-169 S3b (session 315, `docs/C-169_PAS_8BITI_PLAN.md` §13): what `tools/nak/out2/mm_s8_v9n_nt_rs_{res,geluf,gelu}`
+/// need — exactly `mm_s8_v9n_nt`'s shared memory and barrier (only the ending differs).
+pub const MM_S8_V9N_TAIL_NEEDS: Needs = MM_S8_V9N_NEEDS;
+
+/// C-169 S3b (session 315): the CPU stand-in for `mm_s8_v9n_nt_rs_res` — [`mm_s8_v9n_nt_rs_on_cpu`]'s value
+/// `y = (f32(p)·sa[r])·sb[c] (+ bias[c])`, then `C = y + res[r, c]` with one `FADD.FTZ` (`math::add_f32_ftz`, `vadd`'s
+/// add). `res` (f32 [m, n]) at cbuf0 0x740, a multiple of 16 (read as vec4); `res` at 0, misaligned or overlapping A,
+/// B, C, the scales or the bias is REFUSED with nothing written.
+pub fn mm_s8_v9n_nt_rs_res_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let res = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 0x40)?;
+    let len = 4 * (r.m * r.n) as u64;
+    if res == 0 || !res.is_multiple_of(16) || r.overlaps(res, len) {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_res: res lipsa, nealiniat la 16 sau suprapus",
+        ));
+    }
+    let x = q8_f32s(l, res, r.m * r.n)?;
+    let y: Vec<f32> = r
+        .out
+        .iter()
+        .zip(&x)
+        .map(|(&v, &x)| gpu_compute::math::add_f32_ftz(v, x))
+        .collect();
+    q8_write_f32s(l, r.c, &y);
+    Ok(())
+}
+
+/// C-169 S3b (session 315): the CPU stand-in for `mm_s8_v9n_nt_rs_geluf` — C = u = [`mm_s8_v9n_nt_rs_on_cpu`]'s value
+/// (+ bias), and `act[r, c]` = `gelu_tr` mode 0 of u (`layer::gelu_tr_gpu(u, None)`). `act` (f32 [m, n]) at cbuf0
+/// 0x740, a multiple of 16; at 0, misaligned or overlapping A, B, C, the scales or the bias is REFUSED, nothing
+/// written.
+pub fn mm_s8_v9n_nt_rs_geluf_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let act = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 0x40)?;
+    let len = 4 * (r.m * r.n) as u64;
+    if act == 0 || !act.is_multiple_of(16) || r.overlaps(act, len) {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_geluf: act lipsa, nealiniat la 16 sau suprapus",
+        ));
+    }
+    let g: Vec<f32> = r
+        .out
+        .iter()
+        .map(|&u| gpu_compute::layer::gelu_tr_gpu(u, None))
+        .collect();
+    q8_write_f32s(l, r.c, &r.out);
+    q8_write_f32s(l, act, &g);
+    Ok(())
+}
+
+/// C-169 S3b (session 315): the CPU stand-in for `mm_s8_v9n_nt_rs_gelu` — v = [`mm_s8_v9n_nt_rs_on_cpu`]'s value
+/// WITHOUT bias, then `C = v · GELU'(u)` as `mm_tc_gelu`'s store (`layer::gelu_tr_gpu_back(u, v)`), u (f32 [m, n]) read
+/// at the bias slot (cbuf0 0x718), a multiple of 16. BIAS set, u at 0, misaligned or overlapping A, B, C or the scales
+/// is REFUSED, nothing written.
+pub fn mm_s8_v9n_nt_rs_gelu_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let flags = l.mem.read_u32(l.cbuf0 + MMA16_PUSH_BASE + 0x2c)?;
+    if flags & gpu_compute::mm_tc::BIAS != 0 {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_gelu: BIAS nu se foloseste (u sta in locul lui)",
+        ));
+    }
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let len = 4 * (r.m * r.n) as u64;
+    if r.bias == 0 || !r.bias.is_multiple_of(16) || r.overlaps(r.bias, len) {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_gelu: u lipsa, nealiniat la 16 sau suprapus",
+        ));
+    }
+    let u = q8_f32s(l, r.bias, r.m * r.n)?;
+    let y: Vec<f32> = r
+        .out
+        .iter()
+        .zip(&u)
+        .map(|(&v, &u)| gpu_compute::layer::gelu_tr_gpu_back(u, v))
+        .collect();
+    q8_write_f32s(l, r.c, &y);
     Ok(())
 }
 

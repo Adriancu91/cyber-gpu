@@ -44,6 +44,7 @@
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
 #   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
 #   sh tools/nak/build2.sh mm_s8_v9_nt_rs / mm_s8_v9n_nt_rs  # C-169 S3a: -DRESCALE, the scale back (+ f32 bias) in the ending, f32 out (session 314)
+#   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_{res,geluf,gelu}  # C-169 S3b: -DRESCALE + today's tails (residual / GELU forward / GELU') after the scale (session 315)
 #   sh tools/nak/build2.sh q8_rows / q8_colmax / q8_cols_t / q8_rescale # C-169 leg I, "8 bits in the step": rounding per row / per column (transposed), scale back (session 312)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
@@ -244,6 +245,18 @@ mm_s8_v9_nt_rs)
 mm_s8_v9n_nt_rs)
     GLSL_DEFS="-DV9N -DRESCALE"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel mm_s8_v9n_nt_rs 64
+    ;;
+mm_s8_v9n_nt_rs_res)
+    GLSL_DEFS="-DV9N -DRESCALE -DRES"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_res 72
+    ;;
+mm_s8_v9n_nt_rs_geluf)
+    GLSL_DEFS="-DV9N -DRESCALE -DGELU_FWD"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_geluf 72
+    ;;
+mm_s8_v9n_nt_rs_gelu)
+    GLSL_DEFS="-DV9N -DRESCALE -DGELU"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_gelu 64
     ;;
 mm_s8_v9h_nt)
     GLSL_DEFS=-DHOLDB; KSRC=mm_s8_v9; export GLSL_DEFS KSRC

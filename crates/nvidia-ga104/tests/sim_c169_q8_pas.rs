@@ -527,3 +527,338 @@ fn t326d_refusals_write_nothing() {
     let y = sim.product_rs(&V9N_NT_RS, 128, 64, 64, 0, OUT2);
     assert!(y.iter().all(|v| *v == 64.0));
 }
+
+// ---- T327 (C-169 S3b, `docs/C-169_PAS_8BITI_PLAN.md` §13, L5 / L6), SIMULARE -----------------------------------------
+
+const P_TAIL_RES: u64 = 0x17_0000;
+const P_TAIL_GELUF: u64 = 0x18_0000;
+const P_TAIL_GELU: u64 = 0x19_0000;
+const P_VADD: u64 = 0x1a_0000;
+const P_GELU_TR: u64 = 0x1b_0000;
+const RES: u64 = 0xb00_0000; // the tail's matrix: res / act / u
+const OUT3: u64 = 0xc00_0000;
+
+fn sim_with_tails() -> Sim {
+    use gpu_sim::cmdproc::{
+        MM_S8_V9N_TAIL_NEEDS, gelu_tr_on_cpu, mm_s8_v9n_nt_rs_gelu_on_cpu,
+        mm_s8_v9n_nt_rs_geluf_on_cpu, mm_s8_v9n_nt_rs_res_on_cpu, vadd_on_cpu,
+    };
+    use nvidia_ga104::{gelu_tr, kronos_layer};
+    let mut sim = Sim::new();
+    let cp = &mut sim.cp;
+    cp.register_program_with_needs(
+        s9::V9N_NT_RS_RES.code,
+        mm_s8_v9n_nt_rs_res_on_cpu,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    cp.register_program_with_needs(
+        s9::V9N_NT_RS_GELUF.code,
+        mm_s8_v9n_nt_rs_geluf_on_cpu,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    cp.register_program_with_needs(
+        s9::V9N_NT_RS_GELU.code,
+        mm_s8_v9n_nt_rs_gelu_on_cpu,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    cp.register_program_with_needs(kronos_layer::VADD, vadd_on_cpu, Needs::default());
+    cp.register_program_with_needs(gelu_tr::GELU_TR, gelu_tr_on_cpu, Needs::default());
+    for (va, code) in [
+        (P_TAIL_RES, s9::V9N_NT_RS_RES.code),
+        (P_TAIL_GELUF, s9::V9N_NT_RS_GELUF.code),
+        (P_TAIL_GELU, s9::V9N_NT_RS_GELU.code),
+        (P_VADD, kronos_layer::VADD),
+        (P_GELU_TR, gelu_tr::GELU_TR),
+    ] {
+        cp.mem.write(va, code);
+    }
+    sim
+}
+
+impl Sim {
+    /// One launch of a tail program: QA [m, k] · QB [n, k]ᵀ, scaled by SA / SB (+ bias), tail matrix at RES, C at `out`.
+    #[allow(clippy::too_many_arguments)]
+    fn product_tail(
+        &mut self,
+        tail: s9::Tail,
+        m: u32,
+        n: u32,
+        k: u32,
+        bias: u64,
+        out: u64,
+    ) -> Result<(), gpu_core::error::GpuError> {
+        let a = s9::TailArgs {
+            rs: RsArgs {
+                mm: tc::Args {
+                    a: QA,
+                    b: QB,
+                    c: out,
+                    bias,
+                    m,
+                    n,
+                    k,
+                    flags: if bias != 0 { tc::TB | tc::BIAS } else { tc::TB },
+                },
+                sa: SA,
+                sb: SB,
+            },
+            tail,
+            mat: RES,
+        };
+        let p = tail.program();
+        let va = match tail {
+            s9::Tail::Res => P_TAIL_RES,
+            s9::Tail::GeluFwd => P_TAIL_GELUF,
+            s9::Tail::GeluBack => P_TAIL_GELU,
+        };
+        let cb = s9::cbuf_tail(&a).unwrap();
+        self.launch(
+            va,
+            p.registers,
+            &p.shared(),
+            &cb,
+            p.grid(&a.rs.mm),
+            p.block(),
+        )
+    }
+
+    /// Today's `vadd.comp`: c = a + b on n elements.
+    fn vadd(&mut self, a: u64, b: u64, c: u64, n: u32) {
+        let mut cb = [0u8; 0x48];
+        for (i, va) in [a, b, c].iter().enumerate() {
+            cb[0x28 + 8 * i..0x30 + 8 * i].copy_from_slice(&va.to_le_bytes());
+        }
+        cb[0x40..0x44].copy_from_slice(&n.to_le_bytes());
+        self.launch(
+            P_VADD,
+            19,
+            &RESCALE.shared,
+            &cb,
+            [n.div_ceil(256), 1, 1],
+            [256, 1, 1],
+        )
+        .unwrap();
+    }
+
+    /// Today's `gelu_tr.comp`, forward (y = gelu(u)) or backward (y = g · gelu'(u)).
+    fn gelu_tr(&mut self, u: u64, g: u64, y: u64, n: u32, back: bool) {
+        use nvidia_ga104::gelu_tr;
+        let a = gelu_tr::Args {
+            u,
+            g,
+            y,
+            n,
+            mode: if back {
+                gelu_tr::Mode::Backward
+            } else {
+                gelu_tr::Mode::Forward
+            },
+        };
+        self.launch(
+            P_GELU_TR,
+            gelu_tr::REGISTERS,
+            &RESCALE.shared,
+            &a.cbuf().unwrap(),
+            a.grid(),
+            gelu_tr::BLOCK,
+        )
+        .unwrap();
+    }
+}
+
+/// L5: for one product shape (m × n × k), each tail program = today's chain `mm_s8_v9n_nt_rs` → (`vadd` / `gelu_tr`),
+/// bit for bit, through pushbuffer + QMD, and = the oracle (`q8_step`) followed by today's tail arithmetic.
+fn tails(m: usize, n: usize, k: usize, seed: u64) {
+    use gpu_compute::{layer, math};
+    let mut rng = Rng(seed);
+    let a = rng.mat(m, k, 2.0);
+    let w = rng.mat(n, k, 0.05);
+    let b: Vec<f32> = (0..n).map(|_| rng.unit() * 0.1).collect();
+    // the tail matrix: a residual / a GELU input around 0 (both signs, a few large)
+    let r: Vec<f32> = (0..m * n)
+        .map(|i| rng.unit() * if i % 97 == 0 { 6.0 } else { 2.0 })
+        .collect();
+    let mut sim = sim_with_tails();
+    sim.put(X, &a);
+    sim.put(W, &w);
+    sim.put(BIAS, &b);
+    let (m32, n32, k32) = (m as u32, n as u32, k as u32);
+    let mn = (m * n) as u32;
+    sim.rows(X, QA, SA, m32, k32);
+    sim.rows(W, QB, SB, n32, k32);
+    let y_b = q8::linear_fwd(Order::Oracle, &a, &w, Some(&b), m, k, n).unwrap();
+    let y_nb = q8::linear_fwd(Order::Oracle, &a, &w, None, m, k, n).unwrap();
+
+    // RES: C = (y + bias) + res
+    sim.put(RES, &r);
+    let l0 = sim.launches;
+    sim.product_tail(s9::Tail::Res, m32, n32, k32, BIAS, OUT2)
+        .unwrap();
+    assert_eq!(sim.launches, l0 + 1);
+    let fused = sim.get(OUT2, m * n);
+    sim.product_rs(&V9N_NT_RS, m32, n32, k32, BIAS, OUT3);
+    sim.vadd(OUT3, RES, OUT, mn);
+    let chain = sim.get(OUT, m * n);
+    assert_eq!(bits(&fused), bits(&chain), "res {m}x{n}x{k}");
+    let want: Vec<f32> = y_b
+        .iter()
+        .zip(&r)
+        .map(|(&y, &x)| math::add_f32_ftz(y, x))
+        .collect();
+    assert_eq!(bits(&fused), bits(&want), "res oracle {m}x{n}x{k}");
+
+    // GELU_FWD: C = u = y + bias, act = gelu(u)
+    sim.put(RES, &vec![9.0; m * n]);
+    sim.product_tail(s9::Tail::GeluFwd, m32, n32, k32, BIAS, OUT2)
+        .unwrap();
+    let u = sim.get(OUT2, m * n);
+    let act = sim.get(RES, m * n);
+    assert_eq!(bits(&u), bits(&y_b), "geluf u {m}x{n}x{k}");
+    sim.gelu_tr(OUT2, 0, OUT, mn, false);
+    assert_eq!(
+        bits(&act),
+        bits(&sim.get(OUT, m * n)),
+        "geluf act {m}x{n}x{k}"
+    );
+    let want: Vec<f32> = y_b.iter().map(|&u| layer::gelu_tr_gpu(u, None)).collect();
+    assert_eq!(bits(&act), bits(&want), "geluf oracle {m}x{n}x{k}");
+    assert!(
+        act.iter().zip(&u).any(|(a, u)| a != u),
+        "GELU did something"
+    );
+
+    // GELU': C = v · GELU'(u), v without bias, u at the bias slot
+    sim.put(RES, &r);
+    let fused = {
+        let ta = s9::TailArgs {
+            rs: RsArgs {
+                mm: tc::Args {
+                    a: QA,
+                    b: QB,
+                    c: OUT2,
+                    bias: 0,
+                    m: m32,
+                    n: n32,
+                    k: k32,
+                    flags: tc::TB,
+                },
+                sa: SA,
+                sb: SB,
+            },
+            tail: s9::Tail::GeluBack,
+            mat: RES,
+        };
+        let p = s9::V9N_NT_RS_GELU;
+        sim.launch(
+            P_TAIL_GELU,
+            p.registers,
+            &p.shared(),
+            &s9::cbuf_tail(&ta).unwrap(),
+            p.grid(&ta.rs.mm),
+            p.block(),
+        )
+        .unwrap();
+        sim.get(OUT2, m * n)
+    };
+    sim.product_rs(&V9N_NT_RS, m32, n32, k32, 0, OUT3);
+    sim.gelu_tr(RES, OUT3, OUT, mn, true);
+    let chain = sim.get(OUT, m * n);
+    assert_eq!(bits(&fused), bits(&chain), "gelu {m}x{n}x{k}");
+    let want: Vec<f32> = y_nb
+        .iter()
+        .zip(&r)
+        .map(|(&v, &u)| layer::gelu_tr_gpu_back(u, v))
+        .collect();
+    assert_eq!(bits(&fused), bits(&want), "gelu oracle {m}x{n}x{k}");
+}
+
+#[test]
+fn t327a_tails_small() {
+    tails(128, 128, 128, 21);
+}
+
+#[test]
+fn t327b_tails_model_width() {
+    // the `out` / `fc` forward shape: k = 768, n cut
+    tails(256, 192, 768, 22);
+}
+
+#[test]
+fn t327c_tails_proj_like() {
+    // `proj` dX: n = 768 cut to 256, k = 3 072 cut to 512
+    tails(128, 256, 512, 23);
+}
+
+/// L6: the tail programs refuse (no write) a missing, misaligned or overlapping tail matrix, and BIAS with GELU'.
+#[test]
+fn t327d_tail_refusals_write_nothing() {
+    let mut sim = sim_with_tails();
+    sim.cp.mem.write(QA, &[1u8; 128 * 64]);
+    sim.cp.mem.write(QB, &[1u8; 64 * 64]);
+    sim.put(SA, &[1.0; 128]);
+    sim.put(SB, &[1.0; 64]);
+    sim.put(RES, &[0.5; 128 * 64]);
+    let rs = RsArgs {
+        mm: tc::Args {
+            a: QA,
+            b: QB,
+            c: OUT2,
+            bias: 0,
+            m: 128,
+            n: 64,
+            k: 64,
+            flags: tc::TB,
+        },
+        sa: SA,
+        sb: SB,
+    };
+    for (tail, va) in [
+        (s9::Tail::Res, P_TAIL_RES),
+        (s9::Tail::GeluFwd, P_TAIL_GELUF),
+        (s9::Tail::GeluBack, P_TAIL_GELU),
+    ] {
+        let good = s9::TailArgs { rs, tail, mat: RES };
+        let cb = s9::cbuf_tail(&good).unwrap();
+        let at = if tail == s9::Tail::GeluBack {
+            0x718
+        } else {
+            s9::TAIL_AT
+        };
+        let mut tries: Vec<Vec<u8>> = Vec::new();
+        for v in [0u64, RES + 4, OUT2, QA, SB] {
+            let mut c = cb.to_vec();
+            c[at..at + 8].copy_from_slice(&v.to_le_bytes());
+            tries.push(c);
+        }
+        if tail == s9::Tail::GeluBack {
+            let mut c = cb.to_vec();
+            c[0x72c..0x730].copy_from_slice(&(tc::TB | tc::BIAS).to_le_bytes());
+            tries.push(c);
+        }
+        let p = tail.program();
+        for c in &tries {
+            sim.put(OUT2, &[7.0; 128 * 64]);
+            assert!(
+                sim.launch(va, p.registers, &p.shared(), c, p.grid(&rs.mm), p.block())
+                    .is_err(),
+                "{tail:?}"
+            );
+            assert!(
+                sim.get(OUT2, 128 * 64).iter().all(|v| *v == 7.0),
+                "{tail:?}"
+            );
+            assert!(sim.get(RES, 128 * 64).iter().all(|v| *v == 0.5), "{tail:?}");
+        }
+        // and the good one writes: y = 64 (+ 0.5 for RES)
+        sim.launch(va, p.registers, &p.shared(), &cb, p.grid(&rs.mm), p.block())
+            .unwrap();
+        let y = sim.get(OUT2, 128 * 64);
+        let want = match tail {
+            s9::Tail::Res => 64.5,
+            s9::Tail::GeluFwd => 64.0,
+            s9::Tail::GeluBack => gpu_compute::layer::gelu_tr_gpu_back(0.5, 64.0),
+        };
+        assert!(y.iter().all(|v| *v == want), "{tail:?}");
+        sim.put(RES, &[0.5; 128 * 64]);
+    }
+}
