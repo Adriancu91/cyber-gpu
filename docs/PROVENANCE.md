@@ -765,3 +765,10 @@ niciun octet de firmware NVIDIA.
   `src/nouveau/compiler/nak/{ir.rs, sm70_encode.rs, from_nir.rs}`, `src/compiler/nir/nir_intrinsics.py`, gramatica SPIR-V). PTX ISA
   (documentația publică NVIDIA) necitită în sesiune (acces refuzat) — de confirmat. Niciun cod scris, niciun rând copiat, nimic
   dezasamblat.
+- **Sesiunea 312 (30 nov 2026), C-169 piciorul I, „8 biți în pas” (`docs/C-169_PAS_8BITI_PLAN.md`):** specificația rotunjirii
+  (scara pe rând / pe coloană, `round_half_even`, ±127, rândul zero → 1, ordinea `(p·s_A)·s_B + b`) citită din Kronos A
+  (`cyberspace/module/model_q8.py`, proiectul nostru, Python); codul Rust (`gpu_compute::q8_step`, `nvidia_ga104::q8_step`,
+  `gpu_sim::cmdproc::q8_*_on_cpu`) și GLSL (`tools/nak/q8_{rows,colmax,cols_t,rescale}.comp`, `q8_div.glsl`) scrise de noi.
+  Împărțirea corect rotunjită prin reciproc + corecția restului cu FMA = idee publică (P. Markstein, 1990), scrisă de noi; normalizarea
+  la [1, 2) cu puteri ale lui 2 = tehnică generală. `tools/nak/spv_fma_exact.py` (al nostru) adaugă decorația `NoContraction` din
+  specificația SPIR-V (Khronos, publică). Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.

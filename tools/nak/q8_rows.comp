@@ -1,0 +1,52 @@
+// C-169 leg I, "8 bits in the step" (docs/C-169_PAS_8BITI_PLAN.md): round each row of x [rows, cols] (f32) to 8 bits
+// with one scale per row: s = max|row| / 127, q = roundEven(x / s) clamped to +-127; a zero row gets s = 1.
+// One workgroup (256 threads) per row; each thread takes 4 consecutive values per pass (cols % 4 == 0, addresses
+// aligned to 16 / 4 bytes) and writes them as one 32-bit word. The maximum does not depend on the order, so the bits
+// are those of gpu_compute::q8_step::quantize_rows_gpu_order. Grid: x = rows.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+layout(push_constant) uniform Args { In4 x; OutW q; OutF s; uint cols; } args;
+
+#include "q8_div.glsl"
+
+shared float part[8];
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint w = args.cols / 4u;
+    uint base = row * w;
+    float m = 0.0;
+    for (uint i = t; i < w; i += 256u) {
+        vec4 v = abs(args.x.v[base + i]);
+        m = max(m, max(max(v.x, v.y), max(v.z, v.w)));
+    }
+    m = subgroupMax(m);
+    if (gl_SubgroupInvocationID == 0u) {
+        part[gl_SubgroupID] = m;
+    }
+    barrier();
+    m = part[0];
+    for (uint g = 1u; g < gl_NumSubgroups; g++) {
+        m = max(m, part[g]);
+    }
+    float s = q8_scale(m);
+    if (t == 0u) {
+        args.s.v[row] = s;
+    }
+    for (uint i = t; i < w; i += 256u) {
+        vec4 v = args.x.v[base + i];
+        uint b0 = uint(q8_round(q8_div(v.x, s))) & 0xffu;
+        uint b1 = uint(q8_round(q8_div(v.y, s))) & 0xffu;
+        uint b2 = uint(q8_round(q8_div(v.z, s))) & 0xffu;
+        uint b3 = uint(q8_round(q8_div(v.w, s))) & 0xffu;
+        args.q.v[base + i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+    }
+}

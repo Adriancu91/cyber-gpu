@@ -1,0 +1,27 @@
+// C-169 leg I (docs/C-169_PAS_8BITI_PLAN.md): the scale back after mm_s8_v9n_nt, in place:
+// y[r, c] = (float(p[r, c]) * sa[r]) * sb[c] (+ bias[c] when has_bias != 0), the int32 read and the f32 written at the
+// same address. `precise`: two FMUL and one FADD, never an FFMA (another rounding), as
+// gpu_compute::q8_step::rescale_gpu_order. One thread per element. Grid: x = ceil(m*n/256).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Io { int v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer IoF { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(push_constant) uniform Args { Io p; IoF y; In sa; In sb; In bias; uint m; uint n; uint has_bias; } args;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uint n = args.n;
+    if (i >= args.m * n) {
+        return;
+    }
+    uint r = i / n;
+    uint c = i % n;
+    precise float v = (float(args.p.v[i]) * args.sa.v[r]) * args.sb.v[c];
+    if (args.has_bias != 0u) {
+        v = v + args.bias.v[c];
+    }
+    args.y.v[i] = v;
+}

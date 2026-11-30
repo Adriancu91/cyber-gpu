@@ -11,6 +11,8 @@
 //! - [`mma`]: binary16 conversions and the oracle + tolerance of the first
 //!   tensor-core program (C-147 point 5; SIMULARE only);
 //! - [`mma_s8`]: the bit-exact oracle of the int8 tensor-core probe (B1; SIMULARE only);
+//! - [`q8_step`]: the oracle of the int8 training step's Linear products (C-169 leg I, Kronos A in F32) and the model
+//!   of the planned rounding programs (SIMULARE only);
 //! - [`rows`]: row-range versions of softmax (causal), attention and
 //!   cross-entropy, so one operator can be split over several cores;
 //!   bit-identical to the reference, no global state;
@@ -40,6 +42,7 @@ pub mod mma_s8;
 pub mod model;
 pub mod op;
 pub mod q8;
+pub mod q8_step;
 pub mod reference;
 pub mod rows;
 pub mod tensor;

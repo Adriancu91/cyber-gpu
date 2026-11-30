@@ -135,3 +135,62 @@ Kronos A (`cyberspace/module/model_q8.py`, citit, nimic copiat: e Python, noi sc
 `docs/C-169_OS531_I3.md`); v10 (`docs/C-168_V10_F16_PROPUNERE.md` §4: aceeași lucrare la producători). Împărțirea corect rotunjită prin
 reciproc + corecție cu FMA: P. Markstein, „Computation of elementary functions on the IBM RISC System/6000 processor” (1990) — idee
 publică, scrisă de noi. PTX ISA (public): `rcp.approx.f32` (eroare maximă publicată 1 ulp). Niciun cod străin.
+
+## 9. Rezultat (sesiunea 312, S1a + S1b: SIMULARE + CALCUL pe listări); S0, S2–S4 așteaptă
+
+Unealta NAK a doua refăcută în cloud în această sesiune (Mesa 26.3.1, aceeași sumă a arhivei ca în `build2.sh`).
+
+**Ce s-a schimbat la scrierea codului față de §3 (înainte de orice cifră de pe placă):**
+1. **Împărțirea:** varianta din §3 (rcp + Newton + o corecție) a ieșit greșită cu 1 ulp la câturi mici (|a| sub ~2e-31): restul
+   `fma(−b, q0, a)` e subnormal, placa (FTZ) îl face 0 și corecția nu mai lucrează. Testul a prins-o (`a = −3,3069592e-31`,
+   `s = 1,3504258e-30`); a doua corecție nu ajută. Remediul: **ambii operanzi aduși întâi în [1, 2) cu puteri ale lui 2 (exact)**,
+   împărțirea, apoi exponentul pus la loc în doi pași exacți; cu asta ajunge **o singură corecție**.
+2. **`precise` nu ajunge:** glslang nu pune `NoContraction` pe `fma()` (nici când intră într-o variabilă `precise`), iar NAK 26.3.1
+   a desfăcut două din cele patru `fma` ale împărțirii în `FMUL` + `FADD` (două rotunjiri = împărțire greșită). Remediu:
+   `tools/nak/spv_fma_exact.py` (marchează în SPIR-V fiecare `Fma` cu `NoContraction`), pornit din `build2.sh` cu `FMA_EXACT=1`
+   pentru `q8_rows` și `q8_cols_t`. Cu el, listarea are `FFMA` peste tot unde cere modelul.
+
+| Program | Octeți | SHA-256 | Registre | Memoria comună | Pe valoare (CALCUL, listare) |
+|---|---|---|---|---|---|
+| `q8_rows` | 5 920 | `5b974681…b77e39a` | 24 | 32 B | 1 `MUFU.RCP`, 4 `FFMA`, 5 `FMUL`, 1 `FRND.RE`, 1 `F2I`; o citire de 16 B și o scriere de 4 B la 4 valori |
+| `q8_colmax` | 480 | `b4cb5204…a15d11` | 24 | 0 | 1 citire, 1 `FMNMX` |
+| `q8_cols_t` | 14 656 | `cefc5361…b183903` | 24 | 256 B | ca `q8_rows` (16 împărțiri pe fir), 16 citiri de 4 B, 4 scrieri de 4 B |
+| `q8_rescale` | 896 | `86ad249e…aa184227` | 24 | 0 | `I2F.RE`, `FMUL`, `FMUL`, `FADD` — **fără `FFMA`** |
+
+Sumele întregi: `crates/nvidia-ga104/src/q8_step.rs` (verificate de test). Toate: 0 `ldl` / `stl`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| H1 | `quantize_rows` / `quantize_cols_t` = specificația scrisă a doua oară (std, `round_ties_even`), pe 4 forme cu rânduri pe 41 de binade, rând zero, egalități la ,5 → par, ±127 atins mereu | **PASS** (SIMULARE) |
+| H2 | împărțirea plăcii (normalizare + `rcp` greșit cu −2…+2 ulp + o corecție + FTZ) = IEEE pe > 1,6 M câturi aleatoare (s de la 2⁻¹⁰⁰ la 2¹⁰⁰) + lângă jumătăți + **fiecare al 61-lea împărțitor** din [1, 2) × 4 deîmpărțiți × 3 erori; rotunjirea plăcii = oracolul; excepția FTZ (rând cu maximul subnormal) există și e numărată | **PASS** (SIMULARE), după schimbarea 1 |
+| H3 | înainte / dX / dW prin `TB` + `mm_s8_wrap` + scara = Kronos A scris direct, bit cu bit, pe 4 forme (până la 128 × 768 × 64 și 64 × 1 536 × 32), oracol și ordinea plăcii (±1 ulp) | **PASS** (SIMULARE) |
+| H3′ | **T323**: lanțul întreg prin pushbuffer + QMD în modelul procesorului de comenzi — `q8_rows` / `q8_colmax` / `q8_cols_t` → `mm_s8_v9n_nt` → `q8_rescale` (15 lansări pe Linear) — = oracolul, **bit cu bit**, pe 128 × 128 × 256 și 256 × 768 × 128; refuzurile (p ≠ y, bloc greșit, fără memoria comună) nu scriu nimic | **PASS** (SIMULARE) |
+| H4 | dW cu dY neîntors: > 90 % din valori diferite | **PASS** (SIMULARE) |
+| H5 | inventarul S0 | NOT TESTED (următorul pas) |
+| H6 | 0 `ldl`/`stl` ✓; scara la loc fără `FFMA` ✓; împărțirea 1 `MUFU.RCP` + 4 `FFMA` ✓, dar **5 `FMUL`** (normalizarea + exponentul, nu 1) și doar cu `FMA_EXACT` | **PARȚIAL** (CALCUL) |
+| H7–H10 | placa | NOT TESTED |
+| H11 | 170 MB copiile greutăților + < 20 MB copii de scurtă durată | CALCUL (de refăcut la S0) |
+
+**Ce e nou pentru placă (când va fi):** 4 programe mici, toate legate de memorie, fără registre ale plăcii, fără firmware, fără
+nimic nou în QMD (memoria comună ≤ 256 B). Nimic legat în pas. Următorul pas: **S0** (inventarul din cod), apoi nota pentru rândul
+scurt S2 (doar când dă centrul fereastra; după P-II pentru pas).
+
+## 10. S0 — inventarul din cod (CALCUL, `crates/nvidia-ga104/src/train_step.rs`, `layer_forward` și întoarcerea)
+
+Pe strat, 4 Linear × 3 produse = 12 înmulțiri (n = simbolurile lotului, cc = 768, f = 3 072; numele din cod: `out` = proiecția
+atenției, `proj` = MLP jos):
+
+| Linear | înainte (m, n, k), flags | dX | dW (azi `TA`) | coada de azi |
+|---|---|---|---|---|
+| `qkv` | (n, 2 304, 768), TB + bias | (n, 768, 2 304) | (2 304, 768, n) | — |
+| `out` | (n, 768, 768), TB + bias | (n, 768, 768) | (768, 768, n) | + rezidual (`vadd` / `v8n_res`) |
+| `fc` | (n, 3 072, 768), TB + bias | (n, 768, 3 072) | (3 072, 768, n) | GELU (`geluf`) |
+| `proj` | (n, 768, 3 072), TB + bias | (n, 3 072, 768) (sau lipit cu GELU') | (768, 3 072, n) | + rezidual |
+
+Capul legat (`inainte:logit`, `inapoi:cap-dX`, `inapoi:cap-dW`) și atenția rămân ca azi (Kronos Q8 nu le atinge). Cu recalcularea
+pornită, `qkv` / `out` / `fc` „înainte” se refac la întoarcere (`recalcul:*`) → la 8 biți și acelea trec prin `ROWS` + mm + `RESCALE`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| H5 | toate m multiplu de 128, n și k multiplu de 64, la lot 2 (n = 1 024), lot 6 (3 072) și lot 12 (6 144); K cel mai mare = 6 144 (dW la lot 12) < 133 144 (`MAX_K`) → fără depășire int32 | **CONFIRMAT** (CALCUL) |
+| — | **lansările în plus:** pe Linear 15 în loc de 3 (greutățile: `ROWS` + `COLMAX` + `COLS_T`; X, dY: la fel; 3 × `RESCALE`) → +12 × 48 = **+576 pe pas** (+ recalcularea), nu ~340 cum scria §6 → ~+2,5 ms (la ~4,3 µs pe lansare) în loc de +1,3–1,6 | corectat (CALCUL); H9 coboară cu ~1 ms: **net −1…−26 ms** |

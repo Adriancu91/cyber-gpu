@@ -4074,6 +4074,201 @@ pub fn mm_s8_v9n_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_s8_arith_on_cpu(l)
 }
 
+// --- C-169 leg I, "8 bits in the step" (session 312, `docs/C-169_PAS_8BITI_PLAN.md`) ---------------------------
+
+/// What `q8_rows` needs: 8 floats of shared memory (the per-warp maxima), one barrier.
+pub const Q8_ROWS_NEEDS: Needs = Needs {
+    shared_bytes: 32,
+    barriers: 1,
+};
+/// What `q8_cols_t` needs: 64 floats of shared memory (the column scales), one barrier.
+pub const Q8_COLS_T_NEEDS: Needs = Needs {
+    shared_bytes: 256,
+    barriers: 1,
+};
+
+fn q8_f32s(l: &Launch<'_>, va: u64, len: usize) -> GpuResult<Vec<f32>> {
+    let mut raw = alloc::vec![0u8; 4 * len];
+    l.mem.read(va, &mut raw)?;
+    Ok(raw
+        .chunks(4)
+        .map(|w| f32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .collect())
+}
+
+fn q8_write_f32s(l: &mut Launch<'_>, va: u64, v: &[f32]) {
+    let raw: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+    l.mem.write(va, &raw);
+}
+
+/// The common checks: 256×1×1 blocks, the group base (cbuf0 0x0) at 0, the exact grid, no refused size.
+fn q8_check(l: &Launch<'_>, grid: [u32; 3], what: &'static str) -> GpuResult<u64> {
+    if l.block != [256, 1, 1] {
+        return Err(bad(what));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    if l.grid != grid {
+        return Err(bad("SIM: q8: grila nu e exact cea a programului"));
+    }
+    Ok(l.cbuf0 + MMA16_PUSH_BASE)
+}
+
+/// The CPU stand-in for `tools/nak/out2/q8_rows.sm86.sass`: one block per row, `q [rows, cols]` int8 and `s [rows]`
+/// = `gpu_compute::q8_step::quantize_rows_gpu_order` with the reciprocal correctly rounded (`ulps` = 0; the tests of
+/// that module show the same bits for ±2 ulps). cols % 4, x at 16 bytes, q and s at 4; otherwise REFUSED.
+pub fn q8_rows_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let (x, q, s) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 8)?,
+        l.mem.read_u64(base + 16)?,
+    );
+    let cols = l.mem.read_u32(base + 24)? as usize;
+    let rows = l.grid[0] as usize;
+    q8_check(
+        l,
+        [rows as u32, 1, 1],
+        "SIM: q8_rows cere blocuri de 256x1x1",
+    )?;
+    if rows == 0
+        || cols == 0
+        || !cols.is_multiple_of(4)
+        || !x.is_multiple_of(16)
+        || !q.is_multiple_of(4)
+        || !s.is_multiple_of(4)
+    {
+        return Err(bad("SIM: q8_rows: marimi sau adrese nealiniate"));
+    }
+    let xv = q8_f32s(l, x, rows * cols)?;
+    let r = gpu_compute::q8_step::quantize_rows_gpu_order(&xv, rows, cols, 0)?;
+    let qb: Vec<u8> = r.q.iter().map(|v| *v as u8).collect();
+    l.mem.write(q, &qb);
+    q8_write_f32s(l, s, &r.s);
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_colmax.sm86.sass`: `part[g, c] = max |x[r, c]|` (flushed) over rows 64g … 64g + 63.
+pub fn q8_colmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let (x, part) = (l.mem.read_u64(base)?, l.mem.read_u64(base + 8)?);
+    let rows = l.mem.read_u32(base + 16)? as usize;
+    let cols = l.mem.read_u32(base + 20)? as usize;
+    if rows == 0
+        || cols == 0
+        || !rows.is_multiple_of(64)
+        || !x.is_multiple_of(4)
+        || !part.is_multiple_of(4)
+    {
+        return Err(bad("SIM: q8_colmax: marimi sau adrese nealiniate"));
+    }
+    q8_check(
+        l,
+        [cols.div_ceil(256) as u32, (rows / 64) as u32, 1],
+        "SIM: q8_colmax cere blocuri de 256x1x1",
+    )?;
+    let xv = q8_f32s(l, x, rows * cols)?;
+    let mut p = alloc::vec![0f32; rows / 64 * cols];
+    for (g, chunk) in xv.chunks(64 * cols).enumerate() {
+        for c in 0..cols {
+            p[g * cols + c] = (0..64).fold(0f32, |m, r| {
+                m.max(gpu_compute::math::ftz(chunk[r * cols + c]).abs())
+            });
+        }
+    }
+    q8_write_f32s(l, part, &p);
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_cols_t.sm86.sass`: the column scales from the partial maxima (`scale_gpu_order`, `ulps` =
+/// 0), `q [cols, rows]` = round(x[r, c] / s[c]) with the GPU division, `s [cols]`.
+pub fn q8_cols_t_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::q8_step::{div_gpu, scale_gpu_order};
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let x = l.mem.read_u64(base)?;
+    let part = l.mem.read_u64(base + 8)?;
+    let q = l.mem.read_u64(base + 16)?;
+    let s = l.mem.read_u64(base + 24)?;
+    let rows = l.mem.read_u32(base + 32)? as usize;
+    let cols = l.mem.read_u32(base + 36)? as usize;
+    if rows == 0
+        || cols == 0
+        || !rows.is_multiple_of(64)
+        || !cols.is_multiple_of(64)
+        || [x, part, q, s].iter().any(|a| !a.is_multiple_of(4))
+    {
+        return Err(bad("SIM: q8_cols_t: marimi sau adrese nealiniate"));
+    }
+    q8_check(
+        l,
+        [(cols / 64) as u32, (rows / 64) as u32, 1],
+        "SIM: q8_cols_t cere blocuri de 256x1x1",
+    )?;
+    let pv = q8_f32s(l, part, rows / 64 * cols)?;
+    let xv = q8_f32s(l, x, rows * cols)?;
+    let sc: Vec<f32> = (0..cols)
+        .map(|c| scale_gpu_order((0..rows / 64).fold(0f32, |m, g| m.max(pv[g * cols + c])), 0))
+        .collect();
+    let mut qb = alloc::vec![0u8; rows * cols];
+    for c in 0..cols {
+        for r in 0..rows {
+            let v = div_gpu(xv[r * cols + c], sc[c], 0);
+            qb[c * rows + r] = gpu_compute::q8_step::round_q(v) as u8;
+        }
+    }
+    l.mem.write(q, &qb);
+    q8_write_f32s(l, s, &sc);
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_rescale.sm86.sass`: in place, `y = (f32(p) · sa[r]) · sb[c] (+ bias[c])`
+/// (`gpu_compute::q8_step::rescale_gpu_order`). `p` and `y` must be the same address (the program is written so).
+pub fn q8_rescale_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let p = l.mem.read_u64(base)?;
+    let y = l.mem.read_u64(base + 8)?;
+    let sa = l.mem.read_u64(base + 16)?;
+    let sb = l.mem.read_u64(base + 24)?;
+    let bias = l.mem.read_u64(base + 32)?;
+    let m = l.mem.read_u32(base + 40)? as usize;
+    let n = l.mem.read_u32(base + 44)? as usize;
+    let has_bias = l.mem.read_u32(base + 48)? != 0;
+    if m == 0
+        || n == 0
+        || p != y
+        || [p, sa, sb, bias].iter().any(|a| !a.is_multiple_of(4))
+        || (has_bias && bias == 0)
+    {
+        return Err(bad(
+            "SIM: q8_rescale: marimi sau adrese gresite (p = y, aliniate la 4)",
+        ));
+    }
+    q8_check(
+        l,
+        [(m * n).div_ceil(256) as u32, 1, 1],
+        "SIM: q8_rescale cere blocuri de 256x1x1",
+    )?;
+    let mut raw = alloc::vec![0u8; 4 * m * n];
+    l.mem.read(p, &mut raw)?;
+    let pv: Vec<i32> = raw
+        .chunks(4)
+        .map(|w| i32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .collect();
+    let sav = q8_f32s(l, sa, m)?;
+    let sbv = q8_f32s(l, sb, n)?;
+    let bv = if has_bias {
+        Some(q8_f32s(l, bias, n)?)
+    } else {
+        None
+    };
+    let out = gpu_compute::q8_step::rescale_gpu_order(&pv, m, n, &sav, &sbv, bv.as_deref())?;
+    q8_write_f32s(l, y, &out);
+    Ok(())
+}
+
 /// `mm_s8`'s cbuf0 reading, refusals and product after the block check (shared by `mm_s8` and `mm_s8_v9*`).
 fn mm_s8_arith_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     use gpu_compute::{mm_tc, mma_s8};

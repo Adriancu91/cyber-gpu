@@ -42,6 +42,7 @@
 #   sh tools/nak/build2.sh mm_tc128_v4  # C-157 p.2: mm_tc128 with mm_tc_v4's cure (loads ahead, 128 bits), same bits (session 231)
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
 #   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
+#   sh tools/nak/build2.sh q8_rows / q8_colmax / q8_cols_t / q8_rescale # C-169 leg I, "8 bits in the step": rounding per row / per column (transposed), scale back (session 312)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
 #   sh tools/nak/build2.sh attn_back_tile_tc16 # C-157: attn_back_tile_tc in 16 KiB of shared memory, same arithmetic (session 244)
@@ -205,6 +206,20 @@ mm_tc_d1_l1|mm_tc_d2_nosts|mm_tc_d3_noldg)
 mm_tc128_v4)
     exec sh "$0" kernel mm_tc128_v4 48
     ;;
+q8_rows)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel q8_rows 28
+    ;;
+q8_colmax)
+    exec sh "$0" kernel q8_colmax 24
+    ;;
+q8_cols_t)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel q8_cols_t 40
+    ;;
+q8_rescale)
+    exec sh "$0" kernel q8_rescale 52
+    ;;
 mm_s8_v9_nt)
     KSRC=mm_s8_v9; export KSRC
     exec sh "$0" kernel mm_s8_v9_nt 48
@@ -255,6 +270,11 @@ kernel)
     LIB=$(dirname "$(find -L "$INST" -name libnouveau_noop_drm_shim.so | head -1)")
     # KSRC / GLSL_DEFS: one source compiled into two programs (mm_tc_v8n = mm_tc_v8.comp with -DV8N)
     glslangValidator -V --target-env vulkan1.3 ${GLSL_DEFS:-} "$HERE/${KSRC:-$NAME}.comp" -o "$TMP/$NAME.spv"
+    if [ "${FMA_EXACT:-0}" = 1 ]; then   # C-169 leg I: keep every fma() fused (spv_fma_exact.py)
+        spirv-dis --raw-id "$TMP/$NAME.spv" -o "$TMP/$NAME.dis"
+        python3 "$HERE/spv_fma_exact.py" "$TMP/$NAME.dis" "$TMP/$NAME.fma.dis"
+        spirv-as --target-env vulkan1.3 --preserve-numeric-ids "$TMP/$NAME.fma.dis" -o "$TMP/$NAME.spv"
+    fi
     spirv-val --target-env vulkan1.3 "$TMP/$NAME.spv"
     cc -O1 -Wall -o "$TMP/nak_dump_cm" "$HERE/nak_dump_cm.c" -lvulkan
     VK_ICD_FILENAMES="$INST/share/vulkan/icd.d/nouveau_icd.x86_64.json" \

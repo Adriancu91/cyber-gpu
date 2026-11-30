@@ -1,0 +1,288 @@
+//! C-169 leg I, "8 bits in the step" (`docs/C-169_PAS_8BITI_PLAN.md`, session 312): the four small programs around
+//! [`crate::mm_s8_v9`] that turn an f32 Linear product into an int8 one (second NAK tool, Mesa 26.3.1, SM 8.6):
+//!
+//! - [`ROWS`] (`tools/nak/q8_rows.comp`): x [rows, cols] f32 → q [rows, cols] int8 + one scale per row;
+//! - [`COLMAX`] (`q8_colmax.comp`): the per-column maxima of 64-row chunks (first pass of the per-column scale);
+//! - [`COLS_T`] (`q8_cols_t.comp`): the scale of each column from those maxima, q [cols, rows] int8 (transposed: the
+//!   rows of x are the summed dimension, along the row of the copy, as `mm_s8_v9n_nt` reads it);
+//! - [`RESCALE`] (`q8_rescale.comp`): y = (f32(p) · s_A[r]) · s_B[c] (+ bias[c]) in place over the int32 result.
+//!
+//! The arithmetic (division, FTZ, rounding) is `gpu_compute::q8_step::*_gpu_order`; the CPU stand-ins are
+//! `gpu_sim::cmdproc::q8_*_on_cpu`. `q8_rows` / `q8_cols_t` are built with `FMA_EXACT=1`
+//! (`tools/nak/spv_fma_exact.py`): without it NAK split two of the division's FMAs into FMUL + FADD. Push constants at
+//! cbuf 0 + 0x700 (NVK 26.3.1, [`crate::mm_tc::PUSH_BASE`]). Tested **only in SIMULARE**; nothing here has run on a
+//! board.
+
+use crate::mm_tc as tc;
+use crate::qmd::{MAX_SHARED_BYTES, SharedMemory};
+
+/// One of the four programs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub name: &'static str,
+    pub code: &'static [u8],
+    /// SHA-256 of `code` (`sh tools/nak/build2.sh <name>`; checked by a test).
+    pub sha256: &'static str,
+    /// Registers per thread (NAK dump `Num GPRs`).
+    pub registers: u32,
+    /// Shared memory per block (NAK dump `Shared size`) and barriers.
+    pub shared: SharedMemory,
+}
+
+const fn shared(bytes: u32, barriers: u8) -> SharedMemory {
+    SharedMemory {
+        bytes,
+        max_bytes: MAX_SHARED_BYTES,
+        barriers,
+    }
+}
+
+pub const ROWS: Program = Program {
+    name: "q8_rows",
+    code: include_bytes!("../../../tools/nak/out2/q8_rows.sm86.sass"),
+    sha256: "5b974681718147e2a8e13f529d53f116cf14b8432396e8e662bb4e155b77e39a",
+    registers: 24,
+    shared: shared(32, 1),
+};
+pub const COLMAX: Program = Program {
+    name: "q8_colmax",
+    code: include_bytes!("../../../tools/nak/out2/q8_colmax.sm86.sass"),
+    sha256: "b4cb52047783b4517da4e21574410dba331b12bdb1c137b02478fdfd75a15d11",
+    registers: 24,
+    shared: shared(0, 0),
+};
+pub const COLS_T: Program = Program {
+    name: "q8_cols_t",
+    code: include_bytes!("../../../tools/nak/out2/q8_cols_t.sm86.sass"),
+    sha256: "cefc5361861b08f60999b7242ed4408cd2dc14db30508c9f0c785a999b183903",
+    registers: 24,
+    shared: shared(256, 1),
+};
+pub const RESCALE: Program = Program {
+    name: "q8_rescale",
+    code: include_bytes!("../../../tools/nak/out2/q8_rescale.sm86.sass"),
+    sha256: "86ad249e86d480b9341b9aa61987d9fc8306a3f348b89fe312f7fb32aa184227",
+    registers: 24,
+    shared: shared(0, 0),
+};
+/// All four.
+pub const PROGRAMS: [Program; 4] = [ROWS, COLMAX, COLS_T, RESCALE];
+/// Threads per block (all four).
+pub const BLOCK: [u32; 3] = [256, 1, 1];
+/// Rows per chunk of [`COLMAX`] and per tile of [`COLS_T`]; columns per tile of [`COLS_T`].
+pub const TILE: u32 = 64;
+/// Bytes of constant buffer 0 (as `mm_tc`).
+pub const CBUF_BYTES: usize = tc::CBUF_BYTES;
+
+fn cb(words64: &[u64], words32: &[u32]) -> [u8; CBUF_BYTES] {
+    let mut c = [0u8; CBUF_BYTES];
+    let mut o = tc::PUSH_BASE;
+    for w in words64 {
+        c[o..o + 8].copy_from_slice(&w.to_le_bytes());
+        o += 8;
+    }
+    for w in words32 {
+        c[o..o + 4].copy_from_slice(&w.to_le_bytes());
+        o += 4;
+    }
+    c
+}
+
+/// `q8_rows`: push `{ x, q, s, cols }` at 0x700 / 0x708 / 0x710 / 0x718.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowsArgs {
+    pub x: u64,
+    pub q: u64,
+    pub s: u64,
+    pub rows: u32,
+    pub cols: u32,
+}
+
+impl RowsArgs {
+    /// cols % 4 == 0, x at 16 bytes, q and s at 4 (one 16-byte load and one 32-bit store per 4 values).
+    pub fn fits(&self) -> bool {
+        self.rows != 0
+            && self.cols != 0
+            && self.cols.is_multiple_of(4)
+            && self.x.is_multiple_of(16)
+            && self.q.is_multiple_of(4)
+            && self.s.is_multiple_of(4)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits()
+            .then(|| cb(&[self.x, self.q, self.s], &[self.cols]))
+    }
+    /// One block per row.
+    pub fn grid(&self) -> [u32; 3] {
+        [self.rows, 1, 1]
+    }
+}
+
+/// `q8_colmax`: push `{ x, part, rows, cols }` at 0x700 / 0x708 / 0x710 / 0x714; `part` = [rows / 64, cols] f32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColmaxArgs {
+    pub x: u64,
+    pub part: u64,
+    pub rows: u32,
+    pub cols: u32,
+}
+
+impl ColmaxArgs {
+    pub fn fits(&self) -> bool {
+        self.rows != 0
+            && self.cols != 0
+            && self.rows.is_multiple_of(TILE)
+            && self.x.is_multiple_of(4)
+            && self.part.is_multiple_of(4)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits()
+            .then(|| cb(&[self.x, self.part], &[self.rows, self.cols]))
+    }
+    pub fn grid(&self) -> [u32; 3] {
+        [self.cols.div_ceil(256), self.rows / TILE, 1]
+    }
+}
+
+/// `q8_cols_t`: push `{ x, part, q, s, rows, cols }` at 0x700 … 0x718 / 0x720 / 0x724; q = [cols, rows] int8.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColsTArgs {
+    pub x: u64,
+    pub part: u64,
+    pub q: u64,
+    pub s: u64,
+    pub rows: u32,
+    pub cols: u32,
+}
+
+impl ColsTArgs {
+    pub fn fits(&self) -> bool {
+        self.rows != 0
+            && self.cols != 0
+            && self.rows.is_multiple_of(TILE)
+            && self.cols.is_multiple_of(TILE)
+            && [self.x, self.part, self.q, self.s]
+                .iter()
+                .all(|a| a.is_multiple_of(4))
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits().then(|| {
+            cb(
+                &[self.x, self.part, self.q, self.s],
+                &[self.rows, self.cols],
+            )
+        })
+    }
+    pub fn grid(&self) -> [u32; 3] {
+        [self.cols / TILE, self.rows / TILE, 1]
+    }
+}
+
+/// `q8_rescale`: push `{ p, y, sa, sb, bias, m, n, has_bias }` at 0x700 … 0x720 / 0x728 / 0x72c / 0x730. `p` and `y`
+/// are the same buffer (in place).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RescaleArgs {
+    pub p: u64,
+    pub sa: u64,
+    pub sb: u64,
+    /// 0 = no bias.
+    pub bias: u64,
+    pub m: u32,
+    pub n: u32,
+}
+
+impl RescaleArgs {
+    pub fn fits(&self) -> bool {
+        self.m != 0
+            && self.n != 0
+            && (self.m as u64) * (self.n as u64) <= u32::MAX as u64
+            && [self.p, self.sa, self.sb, self.bias]
+                .iter()
+                .all(|a| a.is_multiple_of(4))
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits().then(|| {
+            cb(
+                &[self.p, self.p, self.sa, self.sb, self.bias],
+                &[self.m, self.n, (self.bias != 0) as u32],
+            )
+        })
+    }
+    pub fn grid(&self) -> [u32; 3] {
+        [(self.m * self.n).div_ceil(256), 1, 1]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sha256::digest as sha256;
+
+    #[test]
+    fn programs_are_the_compiled_ones() {
+        for p in PROGRAMS {
+            assert_eq!(p.code.len() % 16, 0, "{}", p.name);
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+        }
+    }
+
+    #[test]
+    fn constants_grids_and_refusals() {
+        let r = RowsArgs {
+            x: 0x1000,
+            q: 0x2000,
+            s: 0x3000,
+            rows: 3072,
+            cols: 768,
+        };
+        let c = r.cbuf().unwrap();
+        assert_eq!(&c[0x700..0x708], &0x1000u64.to_le_bytes());
+        assert_eq!(&c[0x718..0x71c], &768u32.to_le_bytes());
+        assert_eq!(r.grid(), [3072, 1, 1]);
+        assert_eq!(RowsArgs { cols: 770, ..r }.cbuf(), None);
+        assert_eq!(RowsArgs { x: 0x1004, ..r }.cbuf(), None);
+        let m = ColmaxArgs {
+            x: 0x1000,
+            part: 0x2000,
+            rows: 3072,
+            cols: 2304,
+        };
+        assert_eq!(m.grid(), [9, 48, 1]);
+        assert_eq!(&m.cbuf().unwrap()[0x714..0x718], &2304u32.to_le_bytes());
+        assert_eq!(ColmaxArgs { rows: 3000, ..m }.cbuf(), None);
+        let t = ColsTArgs {
+            x: 0x1000,
+            part: 0x2000,
+            q: 0x3000,
+            s: 0x4000,
+            rows: 3072,
+            cols: 2304,
+        };
+        assert_eq!(t.grid(), [36, 48, 1]);
+        let tc = t.cbuf().unwrap();
+        assert_eq!(&tc[0x718..0x720], &0x4000u64.to_le_bytes());
+        assert_eq!(&tc[0x720..0x728], &[0x00, 0x0c, 0, 0, 0x00, 0x09, 0, 0]);
+        assert_eq!(ColsTArgs { cols: 2300, ..t }.cbuf(), None);
+        let s = RescaleArgs {
+            p: 0x1000,
+            sa: 0x2000,
+            sb: 0x3000,
+            bias: 0x4000,
+            m: 3072,
+            n: 2304,
+        };
+        let sc = s.cbuf().unwrap();
+        assert_eq!(&sc[0x708..0x710], &0x1000u64.to_le_bytes());
+        assert_eq!(&sc[0x730..0x734], &1u32.to_le_bytes());
+        assert_eq!(
+            &RescaleArgs { bias: 0, ..s }.cbuf().unwrap()[0x730..0x734],
+            &[0; 4]
+        );
+        assert_eq!(s.grid(), [27_648, 1, 1]);
+        assert_eq!(RescaleArgs { sb: 0x3002, ..s }.cbuf(), None);
+    }
+}

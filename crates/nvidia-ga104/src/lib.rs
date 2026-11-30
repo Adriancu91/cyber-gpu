@@ -166,6 +166,7 @@ pub mod q8_fused32;
 pub mod q8_matvec;
 pub mod q8_matvec32;
 pub mod q8_race;
+pub mod q8_step;
 pub mod qmd;
 pub mod radix3;
 pub mod ram_vram;
