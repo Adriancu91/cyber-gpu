@@ -3877,6 +3877,113 @@ pub fn mm_tc_v9n_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_tiles_mn_on_cpu(l, 128, 64)
 }
 
+/// C-168 p.3 v10, phase F1 (session 313, `docs/C-168_V10_F16_PROPUNERE.md`): what `tools/nak/out2/mm_tc_v10_nt.sm86.sass`
+/// needs — exactly `mm_tc_v9_nt`'s (the shared stages were already f16): two stages of (128 + 128) rows × 80 B.
+pub const MM_TC_V10_NEEDS: Needs = MM_TC_V9_NEEDS;
+/// C-168 p.3 v10 (session 313): what `tools/nak/out2/mm_tc_v10n_nt.sm86.sass` needs — exactly `mm_tc_v9n_nt`'s.
+pub const MM_TC_V10N_NEEDS: Needs = MM_TC_V9N_NEEDS;
+
+/// The checks of the `mm_tc_v10*_nt` stand-ins: the block size, flags exactly TB (+ BIAS), m % 128, n % `tile_n`,
+/// k % 32 (so every K-major row of A and B is a whole number of 16-byte groups of halves), A and B addresses multiples
+/// of 16, C a multiple of 4, and a grid that covers C exactly. Anything else is REFUSED (no write).
+fn mm_tc_v10_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    if l.block != [threads, 1, 1] || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: mm_tc_v10: dimensiunea blocului nu e a programului",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let m = l.mem.read_u32(base + 0x20)?;
+    let n = l.mem.read_u32(base + 0x24)?;
+    let k = l.mem.read_u32(base + 0x28)?;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    if flags & !4 != 2 {
+        return Err(bad(
+            "SIM: mm_tc_v10: optiunile trebuie sa fie exact TB (+ BIAS): un singur tipar in program",
+        ));
+    }
+    if m == 0 || n == 0 || k == 0 || m % 128 != 0 || n % tile_n != 0 || k % 32 != 0 || c % 4 != 0 {
+        return Err(bad(
+            "SIM: mm_tc_v10: produs nealiniat (m % 128, n % latimea blocului, k % 32)",
+        ));
+    }
+    if a % 16 != 0 || b % 16 != 0 {
+        return Err(bad("SIM: mm_tc_v10: adresele A, B nu sunt multiplu de 16"));
+    }
+    if l.grid[0] != n / tile_n || l.grid[1] != m / 128 {
+        return Err(bad("SIM: mm_tc_v10: grila nu e exact C (nemodelat)"));
+    }
+    Ok(())
+}
+
+/// `n` binary16 values at `va` (little-endian), widened to f32 (exact).
+fn read_f16s_as_f32(l: &Launch<'_>, va: u64, n: usize) -> GpuResult<Vec<f32>> {
+    let mut raw = alloc::vec![0u8; 2 * n];
+    l.mem.read(va, &mut raw)?;
+    Ok(raw
+        .chunks_exact(2)
+        .map(|h| gpu_compute::mma::f16_to_f32(u16::from_le_bytes([h[0], h[1]])))
+        .collect())
+}
+
+/// C-168 p.3 v10, phase F1 (session 313): the CPU stand-in for `mm_tc_v10_nt` (`tile_n` 128, 256 threads) /
+/// `mm_tc_v10n_nt` (64, 128 threads) — `mm_tc_v9*_nt`'s job with A (m × k) and B (n × k) stored as **binary16**.
+/// After [`mm_tc_v10_check`], the halves are widened to f32 (exact) and given to `gpu_compute::mm_tc::model` with
+/// TB: its f16 rounding of an f16 value is the value itself, so every accumulator gets the same f16 products in the
+/// same order as `mm_tc_v9*_nt` on the f32 operands the halves were rounded from. A half that is ∞ / NaN is REFUSED
+/// (the model's range check), as `mm_tc` refuses an f32 outside ±65 504. The same HYPOTHESIS of the adder as
+/// [`mm_tc_v9_nt_on_cpu`] (fitted on the board for mm_tc), not a fact for v10. SIMULARE only.
+fn mm_tc_v10_arith_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::mm_tc;
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let bias_va = l.mem.read_u64(base + 0x18)?;
+    let m = l.mem.read_u32(base + 0x20)? as usize;
+    let n = l.mem.read_u32(base + 0x24)? as usize;
+    let k = l.mem.read_u32(base + 0x28)? as usize;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    let x = read_f16s_as_f32(l, a, m * k)?;
+    let y = read_f16s_as_f32(l, b, n * k)?;
+    let bias = if flags & mm_tc::BIAS != 0 {
+        Some(l.mem.read_f32s(bias_va, n)?)
+    } else {
+        None
+    };
+    let p = mm_tc::Product {
+        a: &x,
+        b: &y,
+        bias: bias.as_deref(),
+        m,
+        n,
+        k,
+        flags,
+    };
+    let out = mm_tc::model(&p)
+        .ok_or_else(|| bad("SIM: mm_tc_v10: intrari invalide (f16 infinit / NaN)"))?;
+    l.mem.write_f32s(c, &out);
+    Ok(())
+}
+/// See [`mm_tc_v10_arith_on_cpu`]: `mm_tc_v10_nt`, 128×128 blocks of 256 threads.
+pub fn mm_tc_v10_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check(l, 256, 128)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+/// See [`mm_tc_v10_arith_on_cpu`]: `mm_tc_v10n_nt`, 128×64 blocks of 128 threads.
+pub fn mm_tc_v10n_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check(l, 128, 64)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+
 /// C-168 p.3 (session 301, `docs/C-168_P3_DIAG_TIMP.md`): what the three diagnostic programs
 /// `tools/nak/out2/mm_tc_d{1_l1,2_nosts,3_noldg}.sm86.sass` need — exactly `mm_tc_v9n_nt`'s.
 pub const MM_TC_DIAG_NEEDS: Needs = MM_TC_V9N_NEEDS;

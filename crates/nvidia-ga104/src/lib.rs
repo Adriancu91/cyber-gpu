@@ -139,6 +139,8 @@ pub mod mm_tc_fast_res;
 pub mod mm_tc_gelu;
 pub mod mm_tc_pf;
 pub mod mm_tc_probe;
+/// C-168 p.3 v10 F1 (session 313): `mm_tc_v9*_nt` with A and B read as f16 (half the bytes), same bits.
+pub mod mm_tc_v10;
 pub mod mm_tc_v4;
 pub mod mm_tc_v5;
 pub mod mm_tc_v6;

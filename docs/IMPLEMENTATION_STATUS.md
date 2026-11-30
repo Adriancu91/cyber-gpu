@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 313 — 30 noiembrie 2026, ~08:12–09:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F0 + F1: inventarul operanzilor `_nt` + `mm_tc_v10_nt` / `mm_tc_v10n_nt` (A și B citiți ca f16) în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (07:50), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clonele locale vechi
+erau divergente: lucrat pe clone noi din `origin`. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud; `mm_tc_v9_nt` / `v9n_nt`
+recompilate întâi = aceleași SHA-256 ca în modul. Planul și predicțiile R1–R9 erau scrise înainte (sesiunea 308,
+`docs/C-168_V10_F16_PROPUNERE.md`); rezultatul în §9 al aceluiași document.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| F0 (T324, CALCUL pe lista reală #513, lot 2 și 6) | 99 de înmulțiri simple: 13 `_nt` (12 qkv + capul), 37 `_nn`, 49 `_tn`; A la `_nt` = `h1` / `hf`, **scris doar de `ln_fwd`, citit doar de înmulțirea lui și de dW**; B = greutăți (scrise de `opt_step`, o singură lansare pe tot bufferul); niciun operand din afara planului; copiile `_nt` = 123 MiB la lot 6 | R1 **CONFIRMAT** pentru `_nt` |
+| `tools/nak/mm_tc_v9.comp` `-DOPF16` | o citire de 128 de biți = 8 jumătăți, scrise neschimbate în memoria comună (prin blocuri suprapuse, `GL_EXT_shared_memory_block`: o scriere de 128 de biți); fără `-DOPF16` același SPIR-V pentru toate cele 9 variante de azi | compilat (CALCUL) |
+| Listarea (R2, R3) | v10n / v10: 6 / 4 citiri `b128` (v9: 12 / 8), 0 conversii (v9: 24 / 16), 6 / 4 scrieri de 128 de biți (v9: 24 / 16 × 32), `mov` +1, registre 136 / 112 (v9: 160 / 128), aceleași blocuri pe SM | R2 **CONFIRMAT** (+1 `mov`), R3 **CONFIRMAT** |
+| `nvidia_ga104::mm_tc_v10` (nou) | `V10_NT`, `V10N_NT`, `PROGRAMS`, `fits`, `pick`, `to_f16` (copia RN pe procesor), SHA-256, registre | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `mm_tc_v10_nt_on_cpu`, `mm_tc_v10n_nt_on_cpu`, `MM_TC_V10_NEEDS`, `MM_TC_V10N_NEEDS` | — |
+| T325 (R4) | prin pushbuffer + QMD: v10 pe copiile f16 = `mm_tc` = v9 `_nt` pe f32, **bit cu bit**, 12 seturi, la 64 și 100 KiB; refuzurile nu scriu nimic | **PASS** (SIMULARE) |
+| Nota pentru OS | `integration/cyber-universe/C-168_V10_F1_mm-tc-f16.md` — rândul scurt F2 (`--mm-tc-f16`), doar cu fereastra centrului | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **@NPASS@ PASS**, 0 FAIL (+9 noi) |
+| R5–R9 (placa) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. La F2 (cu fereastra): 2 programe v10 (citiri / scrieri de 128 de biți pe date f16), copiile
+făcute pe procesor; fără registre, fără firmware, nimic schimbat în pas.
+
+**Următorul pas:** C-169 „8 biți în pas” S3 în SIMULARE (lipirile: rotunjirea pe rând în LayerNorm, scara în capătul lui `mm_s8`); apoi
+v10 F3 (producătorii scriu copia: `ln_fwd` + `opt_step` pe bucățile qkv + tabelul simbolurilor), care așteaptă de fapt poarta G-v10 de
+la F2 — nu se leagă în pas înainte. Comparațiile de pe placă au întâietate când vin.
+
+---
+
 ## Sesiunea 312 — 30 noiembrie 2026, ~05:11–07:45 (ora României), în cloud, FĂRĂ placă — **C-169 piciorul I, „8 biți în pas”: planul + S0 + S1a + S1b în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:40), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (ultima notă a

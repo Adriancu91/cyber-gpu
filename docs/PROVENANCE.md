@@ -772,3 +772,7 @@ niciun octet de firmware NVIDIA.
   Împărțirea corect rotunjită prin reciproc + corecția restului cu FMA = idee publică (P. Markstein, 1990), scrisă de noi; normalizarea
   la [1, 2) cu puteri ale lui 2 = tehnică generală. `tools/nak/spv_fma_exact.py` (al nostru) adaugă decorația `NoContraction` din
   specificația SPIR-V (Khronos, publică). Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.
+- **C-168 v10 F0 + F1 (sesiunea 313):** `-DOPF16` în `tools/nak/mm_tc_v9.comp`, `nvidia_ga104::mm_tc_v10`, `gpu_sim::cmdproc::mm_tc_v10*_nt_on_cpu`,
+  testele T324 / T325 — scrise de noi. Blocurile de memorie comună suprapuse = extensia GLSL publică `GL_EXT_shared_memory_block`
+  (Khronos, specificație publică), folosită ca atare. Conversia f32 → f16 la cel mai apropiat = IEEE 754 (`gpu_compute::mma::f32_to_f16`, a
+  noastră). Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.

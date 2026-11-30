@@ -141,3 +141,63 @@ zbor pe SM; atunci nu v10, ci mai multe trepte de citire înainte (3 trepte în 
 ## 8. Surse
 Doar ale noastre: diagnosticul P3l (os-523), profilul os-526, sursa `tools/nak/mm_tc_v9.comp`. Pentru T1: PTX ISA (documentația
 publică NVIDIA, instrucțiunea `ldmatrix` cu `.trans`) — citită ca specificație, nimic copiat. Niciun cod străin.
+
+## 9. Rezultat F0 + F1 (sesiunea 313, 30 nov 2026, ~08:12–09:30, în cloud, fără placă)
+
+Planul și predicțiile R1–R9 de mai sus au fost scrise înainte (sesiunea 308). Ce a ieșit:
+
+### F0 — inventarul din cod (T324, `crates/nvidia-ga104/tests/calc_c168_v10_f0.rs`, CALCUL)
+
+Lista reală a pasului #513 (P5d, atenția pe circuite, pasul 1), lot 2 și lot 6, citită lansare cu lansare: pentru fiecare
+înmulțire simplă (`MixedLaunch::Tc`) se caută cine mai numește o adresă din A sau din B.
+
+| Ce | Rezultat |
+|---|---|
+| Înmulțiri simple pe pas (lot 6) | **99**: 13 `_nt` (12 × `inainte:qkv` + `inainte:logit`), 37 `_nn` (qkv / out / fc-dX × 12 + `cap-dX`), 49 `_tn` (cele 4 dW × 12 + `cap-dW`); restul (fc, out, proj înainte, proj-dX) au cozi lipite și nu intră în v10 |
+| A la cele 13 `_nt` | `h1` al stratului / `hf` (capul): **scris doar de `ln_fwd`, citit doar de înmulțirea lui și de dW-ul aceluiași Linear** (`qkv-dW` / `cap-dW`); `ln_back` recalculează din x, μ, rstd și nu-l citește |
+| B la cele 13 `_nt` | greutăți din bufferul plat: `W_qkv` al stratului și tabelul simbolurilor (capul legat); bufferul e scris de **`opt_step` — o singură lansare pe tot bufferul**, citit și de `emb_fwd`, `ln_fwd`, `ln_back*` (γ, β) |
+| `h1`, `h2`, `hf` (toate) | citite doar de înmulțiri → tăietura (a) din §4 e posibilă, dar **abia după F4** (azi dW-urile le citesc ca f32) |
+| Operanzi din altă parte (de pildă direct din lot) | niciunul: toți sunt buffere ale planului sau greutăți |
+| Memoria copiilor `_nt` (F3) | lot 6: A 58,5 MiB + B 64,5 MiB = **123 MiB**; lot 2: 84 MiB |
+| Pentru F4 | umbra f16 a tuturor greutăților = 187 MiB (98 032 128 de numere); dY-urile produselor `_nn` ca f16 = 528 MiB la lot 6 |
+
+**R1: CONFIRMAT pentru `_nt`** (CALCUL): producătorii sunt doar `ln_fwd` (A) și `opt_step` (B). Ce rămâne de verificat la F3: că ambii
+pot scrie copia cu aceeași conversie RN (codul lor), și că `opt_step`, fiind o singură lansare pe tot bufferul, primește o listă de
+bucăți (qkv × 12 + tabelul simbolurilor) sau scrie umbra întreagă (+187 MiB scriși pe pas, ~0,4 ms la ~500 GB/s, DEDUS). Notă: la
+primul pas copiile greutăților trebuie să existe înainte de primul „înainte” (o lansare de conversie la pornire).
+
+### F1 — programele (T325, `crates/nvidia-ga104/tests/sim_c168_v10_f1.rs`; modulul `nvidia_ga104::mm_tc_v10`)
+
+`tools/nak/mm_tc_v9.comp` cu `-DOPB_T -DOPF16` (Mesa NAK 26.3.1, unealta refăcută în cloud; v9_nt / v9n_nt refăcute întâi: aceleași
+SHA-256 ca în modul). Fără `-DOPF16` sursa dă **exact același SPIR-V** pentru toate cele 9 variante de azi (cele 6 v9 + 3 de
+diagnostic), verificat octet cu octet.
+
+Prima variantă scria cele 8 jumătăți ale unei citiri ca 4 scrieri de 32 de biți (NAK nu le-a unit). A doua (ținută): aceeași memorie
+comună văzută și ca `uvec4` (`GL_EXT_shared_memory_block`, blocuri care se suprapun) → **o scriere de 128 de biți pe citire**.
+Comparația pe listare (bucla K, aceeași regulă de numărare ca T313):
+
+| | v9_nt | v10_nt (4 × 32) | **v10_nt** | v9n_nt | v10n_nt (4 × 32) | **v10n_nt** |
+|---|---|---|---|---|---|---|
+| `ld.global…b128` | 8 | 4 | **4** | 12 | 6 | **6** |
+| `f2fp` (conversii) | 16 | 0 | **0** | 24 | 0 | **0** |
+| scrieri în memoria comună | 16 × 32 | 16 × 32 | **4 × 128** | 24 × 32 | 24 × 32 | **6 × 128** |
+| întregi + `mov` | 64 | 50 | 55 | 90 | 68 | 75 |
+| rânduri în buclă | — | 161 | **155** | — | 153 | **144** |
+| `mov` | 10 | — | 11 | 18 | — | 19 |
+| registre | 128 | 112 | **112** | 160 | 136 | **136** |
+| `hmma` / barieră / `ldsm` | 32 / 1 / 40 | la fel | la fel | 32 / 1 / 16 | la fel | la fel |
+
+SHA-256: `mm_tc_v10_nt` `e1696f06…f1ae46b2`, `mm_tc_v10n_nt` `7d4d9318…3c577c9bb5`; memoria comună 40 960 / 30 720 B (a lui v9);
+0 scurgeri în memorie.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| R1 | vezi F0 | **CONFIRMAT** pentru `_nt` (CALCUL); conversia RN a producătorilor se verifică la F3 |
+| R2 | 4 / 6 citiri de 128 de biți, 0 conversii, scrierile ca 128 de biți; `mov` 11 / 19 față de 10 / 18 (+1, nu „aceleași”) | **CONFIRMAT**, cu +1 `mov` și +4 / +6 deplasări de adresă (`shf.r`) |
+| R3 | registre 112 (≤ 128) / 136 (≤ 160); aceleași blocuri pe SM ca v9 la 64 și la 100 KiB (test) | **CONFIRMAT** |
+| R4 | prin pushbuffer + QMD, pe modelul plăcii: v10 / v10n pe copiile f16 = `mm_tc` = v9 `_nt` pe f32, **bit cu bit**, 12 seturi (cu și fără BIAS, valori la margini: egalități, subnormale, 1e-8 → 0), la 64 și la 100 KiB; refuzate: A nealiniat, alt bloc, grilă scurtă, alte forme, k % 32, n % lățime, ∞ în copie | **CONFIRMAT** (SIMULARE) |
+| R5–R9 | — | NOT TESTED (placa) |
+
+**Ce e nou pentru placă:** nimic trimis. Pentru F2 (rândul scurt `--mm-tc-f16`, doar cu fereastra centrului): cele 2 programe v10
++ copiile f16 făcute pe procesor (sau de un program de conversie, în afara cronometrului) + martorii v9 / v9n `_nt` în aceeași pornire;
+fără registre noi, fără firmware. Poarta G-v10 rămâne cea din §5.

@@ -23,6 +23,12 @@
 // slice of 32 = the two pieces of 16 one after the other), one f32 add of the bias at the end. No value is ever outside
 // the matrix (fits9), so the "0 outside" of mm_tc never occurs. Same 48 bytes of push constants. Nothing here has run on
 // a board.
+// C-168 p.3 v10 (session 313, docs/C-168_V10_F16_PROPUNERE.md, phase F1): -DOPF16 (only with -DOPB_T, without -DOPA_T)
+// = mm_tc_v10_nt / mm_tc_v10n_nt: A and B are read as f16 (binary16, 2 bytes, written by the producer with the same
+// round-to-nearest conversion as f16vec4(vec4) here), not as f32. A load unit is then ONE 128-bit load of 8 halves
+// (instead of 2 vec4 of floats + 8 conversions); the halves go to shared memory unchanged. The same f16 values reach the
+// same coopMatMulAdd chain in the same order, so C has mm_tc's bits on the f32 operands the copies were made from.
+// Without -DOPF16 the text below compiles to exactly the programs above (their SHA-256 are checked by tests).
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -61,6 +67,14 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #if defined(DIAG_L1) && !defined(V9N)
 #error "the diagnostic programs exist only for v9n"
 #endif
+#if defined(OPF16) && (!defined(OPB_T) || defined(OPA_T) || defined(DIAG_L1))
+#error "OPF16 (v10) exists only for _nt, both operands direct, without the diagnostic variants"
+#endif
+// v10 stores each load unit with one 128-bit shared store (session 313: 4 x 32-bit stores per unit without it; the
+// listing comparison is in docs/C-168_V10_F16_PROPUNERE.md section 9).
+#if defined(OPF16) && !defined(STS128)
+#define STS128
+#endif
 #define BM 128u
 #define BK 32u
 #define BIAS 4u
@@ -86,11 +100,18 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#ifdef OPF16
+// v10: 8 halves per 128-bit element (element 0 in the low 16 bits of .x, as the producer stores them).
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In8h { uvec4 v[]; };
+#define INOP In8h
+#else
+#define INOP In4
+#endif
 
 // The same 48 bytes as mm_tc.
 layout(push_constant) uniform Args {
-    In4 a;
-    In4 b;
+    INOP a;
+    INOP b;
     Out c;
     In bias;
     uint m;
@@ -101,7 +122,15 @@ layout(push_constant) uniform Args {
 
 // Two stages, each: op(A) [r][p] (128 rows of LS halves) then op(B) [c][p] (BN rows of LS halves). After the K loop the
 // first 8 KiB (v9) / 4 KiB (v9n) hold one 16x16 f32 scratch per warp (256 words each).
+#ifdef STS128
+// v10 with 128-bit shared stores: the same bytes seen twice (GL_EXT_shared_memory_block: shared blocks alias), as
+// f16vec2 for the fragments / the scratch and as uvec4 for the stores of the 8 halves of a load unit.
+#extension GL_EXT_shared_memory_block : require
+shared SH2 { f16vec2 sh_[2u * STAGE]; };
+shared SH4 { uvec4 sh4_[(2u * STAGE) / 4u]; };
+#else
 shared f16vec2 sh_[2u * STAGE];
+#endif
 
 // One operand of a slice, seen as X rows of 32 values along p (X = 128 for A, BN for B). A thread has NU slots of 2 vec4:
 //   direct     (vec4 along p): slot s = unit u = tid + s * THREADS: x = u / 4, p0 = 8 * (u % 4);
@@ -119,7 +148,11 @@ uint unit_g0(uint ld, uint xs, uint tid, uint s, uint xq, bool tr) {
         return ((4u * (uu / xq) + 2u * (s % 2u)) * ld + xs + 4u * (uu % xq)) / 4u;
     }
     uint u = tid + s * THREADS;
+#ifdef OPF16
+    return ((xs + u / 4u) * ld + 8u * (u % 4u)) / 8u;   // v10: the uvec4 (8 halves) index
+#else
     return ((xs + u / 4u) * ld + 8u * (u % 4u)) / 4u;
+#endif
 }
 
 uint unit_so(uint tid, uint s, uint xq, bool tr) {
@@ -148,6 +181,21 @@ void store_quad(uint o, vec4 v0, vec4 v1, vec4 v2, vec4 v3) {
         sh_[o + i * (LS / 2u) + 1u] = f16vec2(vec2(v2[i], v3[i]));
     }
 }
+#ifdef OPF16
+// v10, direct slot: the 8 halves of one 128-bit load written unchanged (16 bytes, 16-aligned), no conversion.
+void store_unit16(uint o, uvec4 v) {
+#ifdef STS128
+    sh4_[o / 4u] = v;   // o is a multiple of 4 f16vec2 (16 bytes): one 128-bit store
+    return;
+#endif
+    sh_[o] = unpackFloat2x16(v.x);
+    sh_[o + 1u] = unpackFloat2x16(v.y);
+    sh_[o + 2u] = unpackFloat2x16(v.z);
+    sh_[o + 3u] = unpackFloat2x16(v.w);
+}
+#define STORE_OP16(NU, base, o, r0) \
+    for (uint s = 0u; s < NU; s++) { store_unit16(base + o[s], r0[s]); }
+#endif
 #define STORE_OP(TR, NU, base, o, r0, r1) \
     for (uint s = 0u; s < NU; s++) { \
         if (TR) { if (s % 2u == 0u) { store_quad(base + o[s], r0[s], r1[s], r0[s + 1u], r1[s + 1u]); } } \
@@ -174,8 +222,13 @@ void main() {
     // vec4 steps: to the second vec4 of a unit, and from one slice to the next.
     uint da1 = TRA ? lda / 4u : 1u;
     uint db1 = TRB ? ldb / 4u : 1u;
+#ifdef OPF16
+    uint dak = 4u;   // v10: 32 halves = 4 uvec4 per slice (both operands direct)
+    uint dbk = 4u;
+#else
     uint dak = TRA ? 8u * lda : 8u;
     uint dbk = TRB ? 8u * ldb : 8u;
+#endif
 #ifdef DIAG_L1
     // m / (m + 1) = 0 for every m the program runs (m >= 128), but the compiler cannot fold it: the code keeps its shape.
     uint dz = args.m / (args.m + 1u);
@@ -192,10 +245,26 @@ void main() {
 
     uint ga[NUA];
     uint oa[NUA];
-    vec4 ra0[NUA];
-    vec4 ra1[NUA];
     uint gb[NUB];
     uint ob[NUB];
+#ifdef OPF16
+    uvec4 ra0[NUA];
+    uvec4 rb0[NUB];
+    for (uint s = 0u; s < NUA; s++) {
+        ga[s] = unit_g0(lda, row0, tid, s, BM / 4u, TRA);
+        oa[s] = unit_so(tid, s, BM / 4u, TRA);
+        ra0[s] = args.a.v[ga[s]];
+    }
+    for (uint s = 0u; s < NUB; s++) {
+        gb[s] = unit_g0(ldb, col0, tid, s, BN / 4u, TRB);
+        ob[s] = AST + unit_so(tid, s, BN / 4u, TRB);
+        rb0[s] = args.b.v[gb[s]];
+    }
+    STORE_OP16(NUA, 0u, oa, ra0)
+    STORE_OP16(NUB, 0u, ob, rb0)
+#else
+    vec4 ra0[NUA];
+    vec4 ra1[NUA];
     vec4 rb0[NUB];
     vec4 rb1[NUB];
     for (uint s = 0u; s < NUA; s++) {
@@ -212,6 +281,7 @@ void main() {
     }
     STORE_OP(TRA, NUA, 0u, oa, ra0, ra1)
     STORE_OP(TRB, NUB, 0u, ob, rb0, rb1)
+#endif
 #ifdef DIAG_NOSTS
     // the first slice into BOTH stages: the loop then reads written values on either stage
     STORE_OP(TRA, NUA, STAGE, oa, ra0, ra1)
@@ -234,6 +304,16 @@ void main() {
 #ifdef DIAG_NOLDG
         if (dz != 0u) {
 #endif
+#ifdef OPF16
+        for (uint s = 0u; s < NUA; s++) {
+            ga[s] += sta;
+            ra0[s] = args.a.v[ga[s]];
+        }
+        for (uint s = 0u; s < NUB; s++) {
+            gb[s] += stb;
+            rb0[s] = args.b.v[gb[s]];
+        }
+#else
         for (uint s = 0u; s < NUA; s++) {
             ga[s] += sta;
             ra0[s] = args.a.v[ga[s]];
@@ -244,6 +324,7 @@ void main() {
             rb0[s] = args.b.v[gb[s]];
             rb1[s] = args.b.v[gb[s] + db1];
         }
+#endif
 #ifdef DIAG_NOLDG
         }
 #endif
@@ -289,8 +370,13 @@ void main() {
 #ifdef DIAG_NOSTS
         if (dz != 0u) {
 #endif
+#ifdef OPF16
+        STORE_OP16(NUA, nx, oa, ra0)
+        STORE_OP16(NUB, nx, ob, rb0)
+#else
         STORE_OP(TRA, NUA, nx, oa, ra0, ra1)
         STORE_OP(TRB, NUB, nx, ob, rb0, rb1)
+#endif
 #ifdef DIAG_NOSTS
         }
 #endif
