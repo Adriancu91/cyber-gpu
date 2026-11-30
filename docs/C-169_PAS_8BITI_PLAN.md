@@ -314,3 +314,47 @@ bit cu bit în pasul mixt). Verdictul adevărat rămâne cel de pe placă.
 **Socoteala după S3a + S3b (DEDUS):** costul trecerilor separate ~7,6 → ~4,5 GB pe pas, −48 de lansări (de la +432 la +384); H10
 (cu toate lipirile) rămâne banda −15…−39 ms. Nimic nou trimis la placă. Nota pentru OS: `integration/cyber-universe/C-169_S3b_mm-s8-cozi.md`.
 Următorul pas: **S3c** (rotunjirea ↔ a lui X în `ln_fwd`: LayerNorm scrie direct copia int8 și scara rândului).
+
+## 15. S3c — rotunjirea ↔ a lui X în `ln_fwd` (plan și predicții scrise ÎNAINTE de cod, sesiunea 316, 30 nov ~14:35)
+
+**Ce face S3c.** Azi (lanțul S1), intrarea lui `qkv` și a lui `fc` e ieșirea LayerNorm: `ln_fwd` scrie y (f32), apoi `q8_rows`
+citește y din nou și scrie copia int8 + scara rândului. LayerNorm are deja **rândul întreg într-un grup de 256 de fire**, deci poate
+face și rotunjirea: același fișier `tools/nak/ln_fwd.comp`, cu `-DQ8` → programul `ln_fwd_q8` (unealta a doua, Mesa 26.3.1, cu
+`FMA_EXACT=1` pentru împărțire, ca `q8_rows`):
+
+1. sumele, μ, rstd și y **exact ca azi** (aceeași sursă, aceeași ordine); y se scrie tot (dW are nevoie de X f32 pentru copia ↕ᵀ);
+2. fiecare fir își ține valorile y în registre (`c ≤ 1024` → cel mult 4 pe fir), face max |y| pe fir, apoi pe grup (fluture + `parts[]`,
+   maximul nu depinde de ordine → aceiași biți ca `q8_rows`);
+3. `s = q8_scale(max)`, `q = q8_round(q8_div(y, s))` (aceleași funcții, `q8_div.glsl`); fiecare `q` în memoria comună (`int qv[1024]`),
+   barieră, apoi firul t împachetează 4 octeți consecutivi într-un cuvânt și îl scrie (așezarea lui `q8_rows`: q [rânduri, c] int8);
+4. firul 0 scrie `s[rând]`.
+
+Constante: `x, γ, β, y, μ, rstd, q, s` (8 adrese) la 0x700…0x740, `c` 0x740, `1/c` 0x744, `ε` 0x748 (76 B). Condiții (altfel
+refuz, nimic scris): `c` multiplu de 4 și ≤ 1024; q, s aliniate la 4; q / s nesuprapuse cu x, y, γ, β, μ, rstd. În modelul
+procesorului: `gpu_sim::cmdproc::ln_fwd_q8_on_cpu` = `ln_fwd_gpu256` pe rând, apoi `quantize_rows_gpu_order` pe y. În
+`nvidia_ga104::ln_fwd` doar adăugări (`LN_FWD_Q8`, `Q8Args` cu `fits` / `cbuf` / `grid`).
+
+**Atenție la `precise` (lecția S3b):** y nu trebuie să curgă într-o variabilă `precise` a împărțirii în aceeași funcție, altfel NAK nu
+mai face `FFMA` din `(x − μ)·rstd·γ + β` și y s-ar schimba față de `ln_fwd` de azi. y intră în `q8_div` ca argument (copie), iar
+listarea arată dacă a rămas `FMUL` + `FFMA`.
+
+**Ce câștigă (DEDUS) — corectez §6:** acolo scria „−~0,9 GB”; numărat acum, LayerNorm alimentează doar 2 din cele 4 Linear (`qkv`,
+`fc`), iar copia int8 tot se scrie — dispare doar citirea lui y de către `q8_rows` (4 B pe valoare) și o lansare: 12 straturi × 2 ×
+3 072 × 768 = 56,6 M valori → **−0,23 GB → ~−0,4…−0,5 ms**, **−24 de lansări → ~−0,1 ms** (cu recalcularea pornită, de până la două
+ori). În schimb LayerNorm face împărțirea (~12 operații pe valoare) — e legat de memorie, deci ar trebui să nu se vadă (L7-ul de aici,
+M7). Costul trecerilor separate după S3a + S3b + S3c: ~4,5 → ~4,3 GB pe pas. **S3c e mică**; o fac pentru că era în plan și pentru că
+închide S3 (toate lipirile gata pentru S4).
+
+| # | Ce | Unde | Prezis | Sigur |
+|---|---|---|---|---|
+| M1 | fără `-DQ8`, `ln_fwd.comp` dă același SPIR-V (același glslang) → `ln_fwd` de pe placă neatins; niciun alt program schimbat | CALCUL | da | 95 % |
+| M2 | listarea `ln_fwd_q8` (Mesa 26.3.1): partea LayerNorm are aceleași operații ca `ln_fwd` (Mesa 25.0.7): sume cu `FADD`, μ = un `FMUL`, d = `FADD`, `FFMA` pe pătrate, un `MUFU.RSQ` după un `FFMA`, y = `FMUL` + `FFMA` (nu desfăcut) | CALCUL | da | 70 % |
+| M3 | împărțirea pe valoare = a lui `q8_rows` (1 `MUFU.RCP`, 4 `FFMA`, `FRND`, `F2I`); 0 `ldl` / `stl` | CALCUL | da | 75 % |
+| M4 | registre ≤ 48, memoria comună 4 096 + 32 B; aceleași blocuri pe SM ca `ln_fwd` cât ține de lucrul pe pas (memoria comună nu leagă: 4 KiB × 6 blocuri) | CALCUL | da | 65 % |
+| M5 | prin pushbuffer + QMD: `ln_fwd_q8` = lanțul `ln_fwd` → `q8_rows` **bit cu bit** (y, μ, rstd, q, s), pe 3 forme (c = 768, 256, 1 024; inclusiv un rând constant → y = β), și q / s = `quantize_rows_gpu_order` pe y | SIMULARE | da | 95 % |
+| M6 | refuzurile (c nemultiplu de 4 sau > 1 024, q / s lipsă sau nealiniate, suprapuse cu x / y / μ / rstd) nu scriu nimic | SIMULARE | da | 95 % |
+| M7 | placa (mai târziu, rândul S2): `ln_fwd_q8` ≤ timpul `ln_fwd` + 15 % pe 3 072 × 768, și mai puțin decât `ln_fwd` + `q8_rows` | placa | în bandă | 45 % |
+
+Dacă M2 pică (NAK 26.3.1 face partea LayerNorm altfel decât NAK 25.0.7), y de pe placă ar putea diferi de `ln_fwd` de azi: atunci
+nu schimb modelul ca să se potrivească, scriu diferența și verdictul pe placă devine „`ln_fwd_q8` față de propriul model”, cu
+lanțul `ln_fwd` → `q8_rows` doar ca martor în aceeași pornire.
