@@ -258,3 +258,26 @@ gradienți, greutăți), lot 2 și lot 6. Apoi nota pentru OS și rândul pasulu
 
 Regula de citire (scrisă acum): H6 net mai slab de −0,3 ms → F3 nu intră în pas singur; se trece direct la F3c (umbra din
 `opt_step`) + F4, unde câștigul e de ~6 ori mai mare. H5 peste 0,6 ms → `f16_copy` e frâna, tot F3c.
+
+## 12. Rezultat F3a (sesiunea 317, 30 nov 2026, ~16:15–17:10, în cloud, fără placă)
+
+Planul și predicțiile H1–H7 (§11) au fost urcate înainte de cod (`fe7c111`). Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud;
+`mm_tc_v10n_nt` recompilat = aceeași SHA-256 (`7d4d9318…`), deci unealta e aceeași.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/ln_fwd.comp` `-DH16` → `ln_fwd_h16` | y, μ, rstd ca azi + `yh[r·c + k] = f16(y)` în aceeași buclă; fără `-DH16` (și cu `-DQ8`) SPIR-V identic cu cel de azi, verificat octet cu octet | compilat |
+| `tools/nak/f16_copy.comp` → `f16_copy` | `dst = f16(src)`, 8 numere pe fir, n % 8, adrese la 16 B | compilat |
+| **H1** (listarea `ln_fwd_h16`) | partea LayerNorm = operațiile lui `ln_fwd` de azi (2 `fmul`, 3 `ffma`, un `mufu.rsq`, y = `fadd` + `fmul` + `ffma`); singura diferență: azi −μ se face o dată (`fadd -rZ -μ`, exact) și fiecare buclă adună x + (−μ), NAK 26.3.1 scrie x − μ în fiecare buclă — aceeași operație IEEE, aceiași biți; conversia = **`f2f.f16.f32.re`** (la cel mai apropiat, egalitate la par), o scriere `u16`; **24 registre**, 0 `ldl` / `stl`, 32 B memorie comună | **CONFIRMAT** (CALCUL) |
+| **H2** (listarea `f16_copy`) | 2 `ld.global…b128`, **4 `f2fp.pack_ab`** (exact conversia din v9), 1 `st.global…b128`; **24 registre** (la limita prezisă), fără memorie comună | **CONFIRMAT** (CALCUL) |
+| **H3** (T329, SIMULARE) | prin pushbuffer + QMD: `ln_fwd_h16` = `ln_fwd` de azi + `to_f16(y)` **bit cu bit** (y, μ, rstd, yh), c = 256 / 768 / 1 024 / 1 536, rânduri pe scări foarte diferite, un rând constant, o valoare mare; copia conține și ±∞ și subnormale f16 (verificat); refuzurile (yh lipsă, impar, peste y, peste x) nu scriu nimic | **CONFIRMAT** |
+| **H4** (T330, SIMULARE) | `f16_copy` = `to_f16` **bit cu bit**: egalități la par, 65 504 / 65 519,99 → 65 504, 65 520 → ∞, subnormale, −0, subnormale f32; grila exactă și grila cu ultimul bloc aproape gol; o grilă mai scurtă convertește doar firele lansate (ca pe placă); refuzurile nu scriu nimic | **CONFIRMAT** |
+| T330c (lanțul) | `ln_fwd_h16` + `f16_copy` → `mm_tc_v10n_nt` (ales de `mm_tc_v10::pick`) = `mm_tc` pe originalele f32, **bit cu bit**, forma qkv (128 × 2 304 × 768) | **PASS** (SIMULARE) |
+| H5, H6 (placa) | — | NOT TESTED |
+| H7 (memoria) | 123 MiB la lot 6 (CALCUL F0, neschimbat) | se verifică la F3b |
+
+Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie (`gpu_compute::mma::f32_to_f16`); legătura cu placa e listarea
+(H1, H2: aceeași instrucțiune de conversie ca v9, care pe placă a dat aceiași biți în os-535).
+
+**Ce e nou pentru placă (când va fi, la F3b):** două programe (`ln_fwd_h16` — partea LayerNorm = sursa lui `ln_fwd`, alt compilator;
+`f16_copy` — o conversie). Fără registre ale plăcii, fără firmware, nimic nou în QMD. Nimic din ele n-a rulat pe placă.

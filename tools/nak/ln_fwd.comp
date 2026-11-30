@@ -20,6 +20,9 @@
 // block (order-free, so q8_rows' bits), s = q8_scale(max), q = q8_round(q8_div(y, s)) through shared memory, packed
 // 4 bytes per word as q8_rows writes them (q [rows, c] int8), s[row] by thread 0. y, mean and rstd are written as today.
 // Without -DQ8 the SPIR-V is the one of today's ln_fwd.
+// C-168 v10 F3a (docs/C-168_V10_F16_PROPUNERE.md §11): with -DH16 (program ln_fwd_h16, second NAK tool) y is written as
+// today AND as a binary16 copy yh[row * c + k] in the same pass, converted as mm_tc / v9 convert operands (f32 -> f16 to
+// nearest, ties to even), so mm_tc_v10* on yh gives the bits mm_tc gives on y. Without -DH16 the SPIR-V is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -27,6 +30,10 @@
 #extension GL_KHR_shader_subgroup_shuffle : require
 #ifdef Q8
 #extension GL_GOOGLE_include_directive : require
+#endif
+#ifdef H16
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
 #endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
@@ -36,6 +43,9 @@ layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Ou
 layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; OutW q; Out s; uint c; float inv_c; float eps; } args;
 #include "q8_div.glsl"
 shared int qv[1024];
+#elif defined(H16)
+layout(buffer_reference, std430, buffer_reference_align = 2) writeonly buffer OutH { float16_t v[]; };
+layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; OutH yh; uint c; float inv_c; float eps; } args;
 #else
 layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; uint c; float inv_c; float eps; } args;
 #endif
@@ -124,6 +134,12 @@ void main() {
         uint b2 = uint(qv[4u * i + 2u]) & 0xffu;
         uint b3 = uint(qv[4u * i + 3u]) & 0xffu;
         args.q.v[row * wq + i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+    }
+#elif defined(H16)
+    for (uint k = t; k < c; k += 256u) {
+        float yk = (args.x.v[base + k] - mu) * rs * args.gamma.v[k] + args.beta.v[k];
+        args.y.v[base + k] = yk;
+        args.yh.v[base + k] = float16_t(yk);
     }
 #else
     for (uint k = t; k < c; k += 256u) {

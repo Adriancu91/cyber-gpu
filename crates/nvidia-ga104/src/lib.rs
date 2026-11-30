@@ -94,6 +94,7 @@ pub mod colsum_probe;
 pub mod driver_split;
 pub mod emb_back;
 pub mod emb_fwd;
+pub mod f16_copy;
 pub mod fb_layout;
 pub mod firmware;
 pub mod flr_reset;

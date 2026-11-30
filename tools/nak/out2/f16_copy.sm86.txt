@@ -1,0 +1,59 @@
+NAK IR after calc_instr_deps:
+block.u 0 L1 [] -> {
+      ur0    = s2r sr[0x25]                                   // delay=1 wr:0
+      r0     = s2r sr[0x21]                                   // delay=1 wr:1
+      ur1    = ldc.b32 c[0x0][+0x0]                           // delay=2 wr:2
+      ur0    = iadd3 ur0 ur1 rZ                               // delay=6 wt=000101
+      r1     = mov ur0                                        // delay=4
+      r0     = lea r1 8 r0                                    // delay=4 wt=000010
+      p0     = isetp.lt.u32 r0 c[0x0][0x710]                  // delay=13
+@!p0           exit                                           // delay=1
+} -> [1]
+block 1 L3 [0] -> {
+      r1     = shf.l.w.i32 r0 rZ 0x1                          // delay=4
+      r2     = prmt r1 [0xbbbb] rZ                            // delay=1
+      r4 p0  = lea r1 4 c[0x0][0x700]                         // delay=4
+      r5     = lea.x.hi r1 4 c[0x0][0x704] r2 p0              // delay=5
+      r8..12 = ld.global.a64.constant.b128 [r4..6+rZ], pT     // delay=1 wr:0
+      r1     = iadd3 r0 0x1 r0                                // delay=4
+      r2     = prmt r1 [0xbbbb] rZ                            // delay=1
+      r6 p0  = lea r1 4 c[0x0][0x700]                         // delay=4
+      r7     = lea.x.hi r1 4 c[0x0][0x704] r2 p0              // delay=2
+      r4     = f2fp.pack_ab r9, r8                            // delay=1 wt=000001
+      r5     = f2fp.pack_ab r11, r10                          // delay=2
+      r8..12 = ld.global.a64.constant.b128 [r6..8+rZ], pT     // delay=1 wr:0
+      r1     = prmt r0 [0xbbbb] rZ                            // delay=1
+      r2 p0  = lea r0 4 c[0x0][0x708]                         // delay=2
+      r6     = f2fp.pack_ab r9, r8                            // delay=1 wt=000001
+      r7     = f2fp.pack_ab r11, r10                          // delay=1
+      r3     = lea.x.hi r0 4 c[0x0][0x70c] r1 p0              // delay=5
+               st.global.a64.strong.gpu.b128 [r2..4+rZ] r4..8 // delay=2 rd:0
+               exit                                           // delay=1 wt=000001
+} -> []
+
+Stage: compute
+Instruction count: 27
+Static cycle count: 165
+Max warps/SM: 48
+Spills to mem: 0
+Spills to reg: 0
+Fills from mem: 0
+Fills from reg: 0
+Num GPRs: 24
+SLM size: 0
+Shared size: 0
+Encoded shader:
+  000079c3 00000000 00002500 000e0200 00007919 00000000 00002100 000e4200
+  00017ab9 00000000 00000800 000e8400 00007290 00000001 0fffe03f 005fcc00
+  00017c02 00000000 08000f00 000fc800 01007211 00000000 000e40ff 002fc800
+  00007a0c 0001c400 03f01070 000fda00 0000894d 00000000 03800000 000fc200
+  00017819 00000001 00000cff 000fc800 01027816 0000bbbb 000000ff 000fc200
+  01047a11 0001c000 000020ff 000fc800 01057a11 0001c100 000f2402 000fca00
+  04087981 0000003f 0c1e8d00 000e0200 00017810 00000001 07ffe000 000fc800
+  01027816 0000bbbb 000000ff 000fc200 01067a11 0001c000 000020ff 000fc800
+  01077a11 0001c100 000f2402 000fc400 0904723e 00000008 000000ff 001fc200
+  0b05723e 0000000a 000000ff 000fc400 06087981 0000003f 0c1e8d00 000e0200
+  00017816 0000bbbb 000000ff 000fc200 00027a11 0001c200 000020ff 000fc400
+  0906723e 00000008 000000ff 001fc200 0b07723e 0000000a 000000ff 000fc200
+  00037a11 0001c300 000f2401 000fca00 02007986 00000004 0c10ed3f 0001c400
+  0000794d 00000000 03800000 001fc200

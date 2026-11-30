@@ -1942,6 +1942,131 @@ pub fn ln_fwd_q8_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-168 v10 F3a: what `tools/nak/out2/ln_fwd_h16.sm86.sass` needs — the 8 warp results, one barrier (as `ln_fwd`).
+pub const LN_FWD_H16_NEEDS: Needs = Needs {
+    shared_bytes: 32,
+    barriers: 1,
+};
+
+/// The CPU stand-in for C-168 v10 F3a's `ln_fwd_h16.sm86.sass` (`tools/nak/ln_fwd.comp` with `-DH16`): one block of 256
+/// per row; cbuf0 + 0x700: x/γ/β/y/μ/rstd/yh at 0x700 … 0x730, c at 0x738, 1/c at 0x73c, ε at 0x740 (NAK dump). Every
+/// row is [`ln_fwd_on_cpu`]'s (`gpu_compute::layer::ln_fwd_gpu256`); in addition yh = y converted to binary16 to
+/// nearest, ties to even (`gpu_compute::mma::f32_to_f16`, the conversion `mm_tc` / v9 apply to their operands).
+/// x…rstd at 4 bytes, yh at 2, yh apart from every other buffer; otherwise REFUSED before anything is written.
+pub fn ln_fwd_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: ln_fwd_h16 cere blocuri de 256x1x1, grila = randuri",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let mut va = [0u64; 7];
+    for (i, v) in va.iter_mut().enumerate() {
+        *v = l.mem.read_u64(base + 8 * i as u64)?;
+    }
+    let [x, gm, bt, y, mu, rs, yh] = va;
+    let c = l.mem.read_u32(base + 0x38)? as usize;
+    let inv_c = f32::from_bits(l.mem.read_u32(base + 0x3c)?);
+    let eps = f32::from_bits(l.mem.read_u32(base + 0x40)?);
+    if c == 0 {
+        return Ok(()); // the program returns at once
+    }
+    let rows = l.grid[0] as usize;
+    let (r64, c64) = (rows as u64, c as u64);
+    let others = [
+        (x, 4 * r64 * c64),
+        (gm, 4 * c64),
+        (bt, 4 * c64),
+        (y, 4 * r64 * c64),
+        (mu, 4 * r64),
+        (rs, 4 * r64),
+    ];
+    let hr = (yh, 2 * r64 * c64);
+    if rows == 0
+        || others.iter().any(|o| o.0 == 0 || !o.0.is_multiple_of(4))
+        || yh == 0
+        || !yh.is_multiple_of(2)
+        || others.iter().any(|o| ranges_overlap(hr.0, hr.1, o.0, o.1))
+    {
+        return Err(bad(
+            "SIM: ln_fwd_h16: adrese lipsa, nealiniate sau copia peste alt buffer",
+        ));
+    }
+    let gamma = l.mem.read_f32s(gm, c)?;
+    let beta = l.mem.read_f32s(bt, c)?;
+    let mut ys = Vec::with_capacity(rows * c);
+    let mut stats = Vec::with_capacity(rows);
+    for row in 0..rows {
+        let xr = l.mem.read_f32s(x + 4 * (row * c) as u64, c)?;
+        let (out, m, sd) = gpu_compute::layer::ln_fwd_gpu256(&xr, &gamma, &beta, inv_c, eps);
+        ys.extend_from_slice(&out);
+        stats.push((m, sd));
+    }
+    l.mem.write_f32s(y, &ys);
+    for (row, (m, sd)) in stats.iter().enumerate() {
+        l.mem.write_u32(mu + 4 * row as u64, m.to_bits());
+        l.mem.write_u32(rs + 4 * row as u64, sd.to_bits());
+    }
+    let hb: Vec<u8> = ys
+        .iter()
+        .flat_map(|v| gpu_compute::mma::f32_to_f16(*v).to_le_bytes())
+        .collect();
+    l.mem.write(yh, &hb);
+    Ok(())
+}
+
+/// C-168 v10 F3a: what `tools/nak/out2/f16_copy.sm86.sass` needs — nothing (no shared memory, no barrier).
+pub const F16_COPY_NEEDS: Needs = Needs {
+    shared_bytes: 0,
+    barriers: 0,
+};
+
+/// The CPU stand-in for C-168 v10 F3a's `f16_copy.sm86.sass` (`tools/nak/f16_copy.comp`): blocks of 256, thread i < n8
+/// converts the 8 numbers `src[8i .. 8i+8]` to binary16 (to nearest, ties to even, `gpu_compute::mma::f32_to_f16`) and
+/// writes them at `dst + 16·i`; cbuf0 + 0x700: src 0x700, dst 0x708, n8 0x710 (NAK dump). Only the threads the grid
+/// launches run (min(n8, 256·grid x) groups), as on the board. src and dst at 16 bytes and apart; otherwise REFUSED
+/// before anything is written.
+pub fn f16_copy_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad("SIM: f16_copy cere blocuri de 256x1x1, grila 1D"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let src = l.mem.read_u64(base)?;
+    let dst = l.mem.read_u64(base + 8)?;
+    let n8 = l.mem.read_u32(base + 0x10)? as u64;
+    let groups = n8.min(256 * u64::from(l.grid[0]));
+    if groups == 0 {
+        return Ok(()); // every thread returns
+    }
+    if src == 0
+        || dst == 0
+        || !src.is_multiple_of(16)
+        || !dst.is_multiple_of(16)
+        || ranges_overlap(src, 32 * groups, dst, 16 * groups)
+    {
+        return Err(bad(
+            "SIM: f16_copy: adrese lipsa, nealiniate la 16 sau suprapuse",
+        ));
+    }
+    let v = l.mem.read_f32s(src, 8 * groups as usize)?;
+    let hb: Vec<u8> = v
+        .iter()
+        .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+        .collect();
+    l.mem.write(dst, &hb);
+    Ok(())
+}
+
 /// The CPU stand-in for C-160 point 4's training GELU program (`gelu_tr.sm86.sass`, program 5): blocks of 256, one
 /// element per thread (grid x = ⌈n/256⌉); cbuf0 u/g/y at 0x28/0x30/0x38, n at 0x40, the mode at 0x44 (0 = forward,
 /// anything else = backward, as the program's `isetp.eq`) (NAK dump). Each element is

@@ -185,6 +185,87 @@ impl Q8Args {
     }
 }
 
+// --- C-168 v10 F3a (`docs/C-168_V10_F16_PROPUNERE.md` §11, session 317): LayerNorm forward that also writes y as f16 ---
+
+/// `tools/nak/out2/ln_fwd_h16.sm86.sass`: `tools/nak/ln_fwd.comp` with `-DH16`, second NAK tool (Mesa 26.3.1, SM 8.6).
+/// y, μ and rstd as [`LN_FWD`]; in addition `yh [rows, c]` binary16 = y converted to nearest, ties to even (the
+/// conversion `mm_tc` / v9 apply to their operands, `crate::mm_tc_v10::to_f16`), so `mm_tc_v10*` on yh gives the bits
+/// `mm_tc` gives on y. One launch, +2 bytes written per number. Tested **only in SIMULARE** (T329).
+pub const LN_FWD_H16: &[u8] = include_bytes!("../../../tools/nak/out2/ln_fwd_h16.sm86.sass");
+/// SHA-256 of [`LN_FWD_H16`] (checked by a test; written in the note).
+pub const LN_FWD_H16_SHA256: &str =
+    "13744557c2cfdfde20e464c8489e06c5a942144bf200acf8ce73f8a307c52d3b";
+/// Registers per thread (NAK dump `ln_fwd_h16.sm86.txt`).
+pub const H16_REGISTERS: u32 = 24;
+/// Shared memory: the 8 warp results, one barrier (as [`SHARED`]).
+pub const H16_SHARED: SharedMemory = SHARED;
+/// Bytes of constant buffer 0 (NVK 26.3.1 puts the push constants at 0x700, as `mm_tc`).
+pub const H16_CBUF_BYTES: usize = crate::mm_tc::CBUF_BYTES;
+/// Where the push constants start in constant buffer 0 (NVK 26.3.1).
+pub const H16_PUSH_BASE: usize = crate::mm_tc::PUSH_BASE;
+
+/// One launch of [`LN_FWD_H16`]: today's [`Args`] plus the address of the f16 copy.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct H16Args {
+    pub ln: Args,
+    /// `[rows, c]` binary16, written: y rounded to nearest-even. At 16 bytes (what `mm_tc_v10::fits` asks of A).
+    pub yh: u64,
+}
+
+impl H16Args {
+    /// What the driver sends: today's conditions, x … rstd at 4 bytes, yh at 16 bytes and apart from every other
+    /// buffer (it is written while x, γ, β are read and y, μ, rstd written).
+    pub fn fits(&self) -> bool {
+        let l = &self.ln;
+        if l.rows == 0 || l.c == 0 || !(l.eps > 0.0 && l.eps.is_finite()) {
+            return false;
+        }
+        let rows = u64::from(l.rows);
+        let c = u64::from(l.c);
+        let bufs = [
+            (l.x, 4 * rows * c),
+            (l.gamma, 4 * c),
+            (l.beta, 4 * c),
+            (l.y, 4 * rows * c),
+            (l.mean, 4 * rows),
+            (l.rstd, 4 * rows),
+        ];
+        if bufs.iter().any(|(va, _)| *va == 0 || !va.is_multiple_of(4)) {
+            return false;
+        }
+        if self.yh == 0 || !self.yh.is_multiple_of(16) {
+            return false;
+        }
+        let h = (self.yh, 2 * rows * c);
+        !bufs.iter().any(|b| overlaps(h.0, h.1, b.0, b.1))
+    }
+
+    /// Constant buffer 0 (NAK dump): x/γ/β/y/μ/rstd/yh at 0x700 … 0x730, c at 0x738, 1/c at 0x73c, ε at 0x740.
+    /// `None` when [`Self::fits`] says no.
+    pub fn cbuf(&self) -> Option<[u8; H16_CBUF_BYTES]> {
+        if !self.fits() {
+            return None;
+        }
+        let l = &self.ln;
+        let mut cb = [0u8; H16_CBUF_BYTES];
+        let vas = [l.x, l.gamma, l.beta, l.y, l.mean, l.rstd, self.yh];
+        for (i, va) in vas.iter().enumerate() {
+            let off = H16_PUSH_BASE + 8 * i;
+            cb[off..off + 8].copy_from_slice(&va.to_le_bytes());
+        }
+        let o = H16_PUSH_BASE + 0x38;
+        cb[o..o + 4].copy_from_slice(&l.c.to_le_bytes());
+        cb[o + 4..o + 8].copy_from_slice(&l.inv_c().to_bits().to_le_bytes());
+        cb[o + 8..o + 12].copy_from_slice(&l.eps.to_bits().to_le_bytes());
+        Some(cb)
+    }
+
+    /// The grid: one block per row (as [`Args::grid`]).
+    pub fn grid(&self) -> [u32; 3] {
+        self.ln.grid()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +342,74 @@ mod tests {
             Q8Args {
                 s: 0x5000_0000 + 4 * 768,
                 ..q8(4, 768)
+            }
+            .fits()
+        );
+    }
+
+    fn h16(rows: u32, c: u32) -> H16Args {
+        H16Args {
+            ln: q8(rows, c).ln,
+            yh: 0x5000_0000,
+        }
+    }
+
+    #[test]
+    fn ln_fwd_h16_is_the_compiled_one() {
+        let hex: alloc::string::String = sha256(LN_FWD_H16)
+            .iter()
+            .map(|b| alloc::format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, LN_FWD_H16_SHA256);
+        assert_eq!(LN_FWD_H16.len() % 16, 0);
+        assert_ne!(LN_FWD_H16, LN_FWD);
+        assert_ne!(LN_FWD_H16, LN_FWD_Q8);
+    }
+
+    #[test]
+    fn ln_fwd_h16_constants_and_refusals() {
+        let a = h16(3072, 768);
+        let cb = a.cbuf().unwrap();
+        assert_eq!(&cb[0x700..0x708], &0x1000_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x728..0x730], &0x4100_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x730..0x738], &0x5000_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x738..0x73c], &768u32.to_le_bytes());
+        assert_eq!(&cb[0x73c..0x740], &(1.0f32 / 768.0).to_bits().to_le_bytes());
+        assert_eq!(&cb[0x740..0x744], &1e-5f32.to_bits().to_le_bytes());
+        assert_eq!(a.grid(), [3072, 1, 1]);
+        assert!(h16(1, 4096).fits()); // any c, as ln_fwd
+        for bad in [
+            h16(0, 768),
+            h16(4, 0),
+            H16Args {
+                yh: 0,
+                ..h16(4, 768)
+            },
+            H16Args {
+                yh: 0x5000_0008,
+                ..h16(4, 768)
+            },
+            // yh over y, over rstd, over x
+            H16Args {
+                yh: 0x3000_0000 + 4096,
+                ..h16(4, 768)
+            },
+            H16Args {
+                yh: 0x4100_0000 - 16,
+                ..h16(4, 768)
+            },
+            H16Args {
+                yh: 0x1000_0000,
+                ..h16(4, 768)
+            },
+        ] {
+            assert!(!bad.fits(), "{bad:?}");
+            assert_eq!(bad.cbuf(), None);
+        }
+        assert!(
+            H16Args {
+                yh: 0x4100_0000 + 16,
+                ..h16(4, 768)
             }
             .fits()
         );

@@ -1,0 +1,23 @@
+// C-168 v10 F3a (docs/C-168_V10_F16_PROPUNERE.md §11): the binary16 copy of an f32 buffer, dst[i] = f16(src[i]), with the
+// conversion mm_tc / v9 use on their operands (f16vec4(vec4): to nearest, ties to even), so mm_tc_v10* on dst gives the
+// bits mm_tc gives on src. Used once at start (the weights' copies before the first forward) and after opt_step on the
+// pieces the _nt products read (W_qkv of every layer, the token table).
+// 8 numbers per thread: two 128-bit loads, one 128-bit store; n8 = n / 8 threads (the driver sends n % 8 == 0, src and
+// dst at 16 bytes); blocks of 256, grid x = ceil(n8 / 256), i >= n8 returns. No shared memory, no barrier.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out { uvec4 v[]; };
+layout(push_constant) uniform Args { In src; Out dst; uint n8; } args;
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= args.n8) {
+        return;
+    }
+    f16vec4 a = f16vec4(args.src.v[2u * i]);
+    f16vec4 b = f16vec4(args.src.v[2u * i + 1u]);
+    args.dst.v[i] = uvec4(packFloat2x16(a.xy), packFloat2x16(a.zw), packFloat2x16(b.xy), packFloat2x16(b.zw));
+}

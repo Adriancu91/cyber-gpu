@@ -45,6 +45,8 @@
 #   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
 #   sh tools/nak/build2.sh mm_s8_v9_nt_rs / mm_s8_v9n_nt_rs  # C-169 S3a: -DRESCALE, the scale back (+ f32 bias) in the ending, f32 out (session 314)
 #   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_{res,geluf,gelu}  # C-169 S3b: -DRESCALE + today's tails (residual / GELU forward / GELU') after the scale (session 315)
+#   sh tools/nak/build2.sh ln_fwd_h16  # C-168 v10 F3a: ln_fwd.comp with -DH16, y also written as an f16 copy (RN, as v9) (session 317)
+#   sh tools/nak/build2.sh f16_copy    # C-168 v10 F3a: dst = f16(src), 8 per thread, 128-bit loads / store (session 317)
 #   sh tools/nak/build2.sh ln_fwd_q8   # C-169 S3c: ln_fwd.comp with -DQ8, the LayerNorm row also rounded to 8 bits as q8_rows (session 316)
 #   sh tools/nak/build2.sh q8_rows / q8_colmax / q8_cols_t / q8_rescale # C-169 leg I, "8 bits in the step": rounding per row / per column (transposed), scale back (session 312)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
@@ -220,6 +222,13 @@ mm_tc128_v4)
 q8_rows)
     FMA_EXACT=1; export FMA_EXACT
     exec sh "$0" kernel q8_rows 28
+    ;;
+ln_fwd_h16)
+    GLSL_DEFS=-DH16; KSRC=ln_fwd; export GLSL_DEFS KSRC
+    exec sh "$0" kernel ln_fwd_h16 68
+    ;;
+f16_copy)
+    exec sh "$0" kernel f16_copy 20
     ;;
 ln_fwd_q8)
     FMA_EXACT=1; GLSL_DEFS=-DQ8; KSRC=ln_fwd; export FMA_EXACT GLSL_DEFS KSRC

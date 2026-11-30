@@ -1,5 +1,37 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 317 — 30 noiembrie 2026, ~16:11–18:30 (ora României), în cloud, FĂRĂ placă — **os-535 comparat (poarta G-v10 trecută) + C-168 v10 F3a: cine scrie copiile f16 (`ln_fwd_h16`, `f16_copy`), în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (15:43), l-am pus `ocupat`. Sarcina din `placa/GHID_OPUS.md` §7 pentru `cyber-gpu`, punctul 1:
+compararea os-535 (v10) și v10 mai departe (C-170 G1). Clonele locale erau pe commituri detașate: ramurile vechi păstrate sub alt nume,
+lucrat pe ramuri noi din `origin`. Planul F3 + predicțiile H1–H7 urcate **înainte** de cod (`fe7c111`,
+`docs/C-168_V10_F16_PROPUNERE.md` §10–§11); rezultatul în §12. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud (Rust 1.100 instalat
+înainte); `mm_tc_v10n_nt` recompilat = aceeași SHA-256.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-535 (F2, MĂSURAT de centru, citit din `gpu-jurnal-290`) | v10n 0,684 ms, v10 0,703, martorii v9n 0,894 / v9 0,832, aceiași biți (40 / 40 + qkv-513) → **822 ‰, G-v10 TRECUTĂ** | comparat |
+| R4 pe placă / R6 / R5 | aceiași biți: CONFIRMAT; v10 0,703 în banda 0,66–0,76: CONFIRMAT; v10n 0,684 sub banda 0,70–0,82 cu 2,3 %: **ratat pe partea bună** (regula §6: drumul L2 subestimat, planul nu se schimbă) | — |
+| Lucru nou | la v10 programul îngust bate pe cel lat (la v9 era invers) → în pas qkv pe `v10n_nt` | DEDUS 55 % |
+| `ln_fwd_h16` (`ln_fwd.comp -DH16`) | y, μ, rstd ca azi + copia f16 a lui y; fără `-DH16` SPIR-V identic | compilat |
+| `f16_copy` (`f16_copy.comp`) | `dst = f16(src)`, 8 pe fir | compilat |
+| H1, H2 (listările) | aceleași operații LayerNorm (x − μ în loc de x + (−μ), aceiași biți); conversiile `f2f.f16.f32.re` / `f2fp.pack_ab` (ca v9); 24 / 24 registre; 2 × b128 citire + 1 × b128 scriere; 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104` (doar adăugări) | `ln_fwd::{LN_FWD_H16, LN_FWD_H16_SHA256, H16_REGISTERS, H16_SHARED, H16_CBUF_BYTES, H16_PUSH_BASE, H16Args}`, modulul nou `f16_copy` | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `ln_fwd_h16_on_cpu`, `LN_FWD_H16_NEEDS`, `f16_copy_on_cpu`, `F16_COPY_NEEDS` | — |
+| T329 / T330 (H3, H4) | prin pushbuffer + QMD: `ln_fwd_h16` = `ln_fwd` + `to_f16(y)` bit cu bit (4 forme, cu ∞ și subnormale în copie); `f16_copy` = `to_f16` bit cu bit (marginile, grila parțială); refuzurile nu scriu nimic; T330c: producătorii → `mm_tc_v10n_nt` = `mm_tc` pe f32, bit cu bit; t330d fixează listările | **PASS** (SIMULARE) |
+| Nota pentru OS | `integration/cyber-universe/C-168_V10_F3a_producatori-f16.md` — informare + os-535 citit, nimic de legat încă | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 668 PASS**, 0 FAIL (+11 noi) |
+| H5, H6 (timpul pe placă) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. La F3b: două programe (`ln_fwd_h16`, `f16_copy`), fără registre, fără firmware.
+
+**Următorul pas:** F3b — lista pasului cu copiile (13 × `ln_fwd_h16` la `ln1` × 12 + `lnf`, 13 × `f16_copy` după `opt_step` + conversia
+de la pornire, cele 13 `_nt` pe v10, qkv pe `v10n`), împachetatorul nou (doar adăugare), verdictul în SIMULARE = pasul P3p bit cu bit
+(lot 2 și lot 6), apoi nota cu rândul pasului (martorul P3p în aceeași pornire). După el: C-170 G4 (documentul despre cererea de viteză),
+F4 (operandul transpus: dX / dW pe v10). Comparațiile de pe placă au întâietate.
+
+---
+
 ## Sesiunea 316 — 30 noiembrie 2026, ~14:11–15:45 (ora României), în cloud, FĂRĂ placă — **C-169 S3c: LayerNorm care scrie direct și copia pe 8 biți (`ln_fwd_q8`), în SIMULARE — S3 gata**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:58), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (placa e a

@@ -776,3 +776,7 @@ niciun octet de firmware NVIDIA.
   testele T324 / T325 — scrise de noi. Blocurile de memorie comună suprapuse = extensia GLSL publică `GL_EXT_shared_memory_block`
   (Khronos, specificație publică), folosită ca atare. Conversia f32 → f16 la cel mai apropiat = IEEE 754 (`gpu_compute::mma::f32_to_f16`, a
   noastră). Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.
+- **C-168 v10 F3a (sesiunea 317):** `-DH16` în `tools/nak/ln_fwd.comp`, `tools/nak/f16_copy.comp`, `nvidia_ga104::{ln_fwd::H16Args, f16_copy}`,
+  `gpu_sim::cmdproc::{ln_fwd_h16_on_cpu, f16_copy_on_cpu}`, testele T329 / T330 — scrise de noi. Extensiile GLSL publice
+  `GL_EXT_shader_16bit_storage` și `GL_EXT_shader_explicit_arithmetic_types_float16` (Khronos) folosite ca atare. Conversia f32 → f16 la
+  cel mai apropiat = IEEE 754. Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.
