@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 311 — 30 noiembrie 2026, ~03:10–04:10 (ora României), în cloud, FĂRĂ placă — **C-169 III: documentul „2 din 4 sărite” (`mma.sp`) gata; drumul curat ales = observarea pe placă (D6), dar nu pornește acum**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (02:36), l-am pus `ocupat`. La început, rezultat nou de pe placă necomparat: niciunul (os-531, rândul
+I3, pornit la 03:02, încă fără cifre) → C-169 III; cifrele os-531 au venit la 03:45 și le-am comparat în aceeași sesiune. Clonele locale vechi erau divergente: lucrat pe clone noi din `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Ce cere `mma.sp` | `docs/C-169_III_DOUA_DIN_PATRU.md` §1: la int8 formele `m16n8k32` / `m16n8k64`, doar A „rar” (A pe jumătate: 2 / 4 registre), metadatele = 1 registru, selectorul 0–1 / doar 0; de la `sm_80`, PTX 7.1 | CITIT (LLVM, ca specificație); PTX ISA necitită (acces web refuzat în rularea programată) — de confirmat |
+| Poate NAK? | **NU**: `OpImma` are 3 surse, fără metadate; codificarea `imma` fără câmp „rar”; nicio operație „rară” în NIR / SPIR-V (Mesa 26.3.1, SHA tarball = cel din `build2.sh`) | CITIT |
+| Drumurile | 6 cercetate: D1 (NAK) nu există, D2 (doc. NVIDIA) nu există, D3 / D4 (tabele din dezasamblor, `ptxas` + dezasamblor) respinse de clean-room, D5 (`ptxas` ca unealtă) doar cu decizie nouă; **D6 = observarea pe placa noastră, pornind de la `imma` din NAK — ales** | gata (document) |
+| Câștigul | doar „înainte” sigur (dX doar cu mască transpozabilă, dW deloc); la qkv int8 cu L2 plafon: ~×1,1–1,2 pe înmulțire, procente pe pas | DEDUS (din cifrele I3; de refăcut cu os-531) |
+| Condițiile | R1 (Kronos) învață la fel → P-I trece (os-531) → socoteala refăcută (≥ ~2 % pe pas) → „da” separat al lui Adrian pentru proba D6 (cuvinte de instrucțiune noi pe placă) | scrise |
+| Comparația os-531 (I3, venit 03:45) | `docs/C-169_OS531_I3.md`: J6, J7–J12 CONFIRMATE (36 / 36 aceiași biți, P-I 3 din 3: ×2,61 / ×3,43 / ×5,09); J8n / J9n RATATE în bine (dX 0,242, dW 0,268, sub benzi); qkv − dX = C scris → plafonul la 8 biți = L2 | MĂSURAT (OS) + DEDUS |
+| Propunerea pentru III | cu L2 plafon „rar” dă ~×1,14 pe o înmulțire, ~1–2 % pe pas → **sertar**, până la R1 + alt plafon + „da” separat | DEDUS |
+| Cod | niciunul; nimic nou pentru placă | — |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std) | vezi mai jos |
+
+Următorul pas: planul „8 biți în pas” (cererea centrului 03:45: rotunjirea operanzilor, aranjarea dW, predicțiile înainte, SIMULARE);
+apoi v10 F0 + F1 (C-168).
+
+---
+
 ## Sesiunea 310 — 30 noiembrie 2026, ~01:10–02:00 (ora României), în cloud, FĂRĂ placă — **os-530 comparat: P3p = martorul nou (−0,29 ms propriu, ×3); lot 2 lent = ceasul, nu formele**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (00:50), l-am pus `ocupat`. Rezultate noi de pe placă necomparate: os-530 (P3p sintetic +

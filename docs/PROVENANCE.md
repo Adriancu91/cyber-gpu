@@ -759,3 +759,9 @@ niciun octet de firmware NVIDIA.
   ieșirea Mesa NAK 26.3.1 (MIT, unealtă pe gazdă). Așezarea fragmentelor `mma.m16n8k32` `.s8` și lipsa transpunerii pe 8 biți la
   `ldmatrix` (`.trans` doar `.b16`): PTX ISA (documentația publică NVIDIA). Vârfurile GA104: NVIDIA Ampere GA102 Whitepaper,
   Anexa A. Niciun cod străin, niciun rând copiat.
+- **Sesiunea 311 (30 nov 2026), C-169 III (`docs/C-169_III_DOUA_DIN_PATRU.md`, doar document):** formele, numărul de registre și
+  valorile selectorului `mma.sp` citite ca specificație din LLVM (Apache-2.0 cu excepția LLVM; `llvm/include/llvm/IR/IntrinsicsNVVM.td`,
+  `llvm/test/CodeGen/NVPTX/wmma.py`, ramura `main`); faptul că NAK nu are `imma` „rar” citit în Mesa 26.3.1 (MIT;
+  `src/nouveau/compiler/nak/{ir.rs, sm70_encode.rs, from_nir.rs}`, `src/compiler/nir/nir_intrinsics.py`, gramatica SPIR-V). PTX ISA
+  (documentația publică NVIDIA) necitită în sesiune (acces refuzat) — de confirmat. Niciun cod scris, niciun rând copiat, nimic
+  dezasamblat.
