@@ -1,5 +1,36 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 316 — 30 noiembrie 2026, ~14:11–15:45 (ora României), în cloud, FĂRĂ placă — **C-169 S3c: LayerNorm care scrie direct și copia pe 8 biți (`ln_fwd_q8`), în SIMULARE — S3 gata**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (13:58), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (placa e a
+laboratorului Kronos până la 17:30; os-535 e GATA DE TEST la OS, nerulat). Clonele locale vechi erau divergente: lucrat pe clone noi
+din `origin`. Planul + predicțiile M1–M7 urcate **înainte** de cod (`8965953`, `docs/C-169_PAS_8BITI_PLAN.md` §15); rezultatul în §16.
+Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud; o actualizare Rust (1.97 → 1.100, ca CI-ul) făcută în timpul construirii a
+amestecat versiunile — reluat doar partea Rust a construirii; `q8_rows` recompilat = aceeași SHA-256.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/ln_fwd.comp` `-DQ8` → `ln_fwd_q8` | y ținut în registre (c ≤ 1 024), max \|y\| pe bloc, `q8_scale` / `q8_div` / `q8_round` ca `q8_rows`, copia int8 împachetată prin memoria comună; y, μ, rstd scrise ca azi | compilat (CALCUL) |
+| M1 | fără `-DQ8` SPIR-V identic → `ln_fwd` de pe placă neatins | **CONFIRMAT** |
+| M2 (listarea) | partea LayerNorm = operațiile lui `ln_fwd` (NAK 25.0.7): sume, μ, `RSQ`, y = `FADD` + `FMUL` + `FFMA` nedesfăcut; singura diferență: −μ scris ca semn pe operand (aceeași adunare) | **CONFIRMAT** (CALCUL) |
+| M3, M4 (listarea) | 0 `ldl`/`stl`; un singur `MUFU.RCP` pe fir (reciproca scării scoasă din buclă, aceleași biți ca `q8_rows`); 24 registre, 4 128 B memorie comună | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104::ln_fwd` (doar adăugări) | `LN_FWD_Q8`, `LN_FWD_Q8_SHA256`, `Q8_REGISTERS`, `Q8_SHARED`, `Q8_MAX_C`, `Q8_CBUF_BYTES`, `Q8_PUSH_BASE`, `Q8Args` (`fits` / `cbuf` / `grid`) | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `ln_fwd_q8_on_cpu`, `LN_FWD_Q8_NEEDS` | — |
+| T328 (M5, M6) | prin pushbuffer + QMD: `ln_fwd_q8` = lanțul `ln_fwd` → `q8_rows` **bit cu bit** (y, μ, rstd, q, s), 3 forme; refuzurile nu scriu nimic; `t328d` fixează listarea. Limită: în SIMULARE aceleași funcții de ambele părți — legătura cu placa e listarea | **PASS** (SIMULARE) |
+| Nota pentru OS | `integration/cyber-universe/C-169_S3c_ln-fwd-q8.md` — doar informare, nimic de legat | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 657 PASS**, 0 FAIL (+6 noi) |
+| M7 (timpul pe placă) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. Când va fi (rândul S2 / pasul S4): un program (partea LayerNorm = sursa lui `ln_fwd`, alt
+compilator; partea nouă = rotunjirea lui `q8_rows`); fără registre, fără firmware. Pe pas −24 de lansări și ~−0,23 GB (DEDUS; §6 scria
+−0,9 GB, corectat în §15).
+
+**Următorul pas:** S3 e gata în SIMULARE (S3a + S3b + S3c). Pe pista „8 biți în pas” nu mai e cod de scris fără cifre de pe placă:
+următoarea sesiune pregătește nota rândului scurt S2 (lansările, formele, verdictele, predicțiile de timp, inclusiv piesele S3), ca OS-ul
+să-l poată lega când dă centrul fereastra; v10 F2 (`--mm-tc-f16`, os-535) așteaptă și el placa. Comparațiile de pe placă au întâietate.
+
+---
+
 ## Sesiunea 315 — 30 noiembrie 2026, ~12:10–13:58 (ora României), în cloud, FĂRĂ placă — **C-169 S3b: cozile de azi (rezidual, GELU, GELU') după scară, în capătul lui `mm_s8_v9n_nt_rs`, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (12:05), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (os-534 a fost

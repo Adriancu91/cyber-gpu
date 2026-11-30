@@ -15,15 +15,30 @@
 // MUFU: one RSQ per row (inversesqrt) — approximate on the board, so the CPU model (gpu_compute::layer::
 // ln_fwd_gpu256) takes 1/√ correctly rounded and both are judged against the f64 training oracle
 // (gpu_compute::train::layernorm_rows / layernorm_stats) within a margin written before the measurement.
+// C-169 S3c (docs/C-169_PAS_8BITI_PLAN.md §15): with -DQ8 (program ln_fwd_q8, second NAK tool, FMA_EXACT=1) the row is
+// also rounded to 8 bits as q8_rows.comp does it: y kept in registers (c <= 1024, at most 4 per thread), max|y| over the
+// block (order-free, so q8_rows' bits), s = q8_scale(max), q = q8_round(q8_div(y, s)) through shared memory, packed
+// 4 bytes per word as q8_rows writes them (q [rows, c] int8), s[row] by thread 0. y, mean and rstd are written as today.
+// Without -DQ8 the SPIR-V is the one of today's ln_fwd.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
+#ifdef Q8
+#extension GL_GOOGLE_include_directive : require
+#endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#ifdef Q8
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; OutW q; Out s; uint c; float inv_c; float eps; } args;
+#include "q8_div.glsl"
+shared int qv[1024];
+#else
 layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; uint c; float inv_c; float eps; } args;
+#endif
 shared float parts[8];
 
 float block_sum(float v, uint t) {
@@ -67,7 +82,52 @@ void main() {
         args.mean.v[row] = mu;
         args.rstd.v[row] = rs;
     }
+#ifdef Q8
+    float yv[4];
+    float m = 0.0;
+    for (uint j = 0u; j < 4u; j++) {
+        uint k = t + 256u * j;
+        if (k < c) {
+            yv[j] = (args.x.v[base + k] - mu) * rs * args.gamma.v[k] + args.beta.v[k];
+            args.y.v[base + k] = yv[j];
+            m = max(m, abs(yv[j]));
+        }
+    }
+    m = max(m, subgroupShuffleXor(m, 16u));
+    m = max(m, subgroupShuffleXor(m, 8u));
+    m = max(m, subgroupShuffleXor(m, 4u));
+    m = max(m, subgroupShuffleXor(m, 2u));
+    m = max(m, subgroupShuffleXor(m, 1u));
+    if ((t & 31u) == 0u) {
+        parts[t >> 5u] = m;
+    }
+    barrier();
+    m = parts[0];
+    for (uint w = 1u; w < 8u; w++) {
+        m = max(m, parts[w]);
+    }
+    float sc = q8_scale(m);
+    if (t == 0u) {
+        args.s.v[row] = sc;
+    }
+    for (uint j = 0u; j < 4u; j++) {
+        uint k = t + 256u * j;
+        if (k < c) {
+            qv[k] = q8_round(q8_div(yv[j], sc));
+        }
+    }
+    barrier();
+    uint wq = c >> 2u;
+    for (uint i = t; i < wq; i += 256u) {
+        uint b0 = uint(qv[4u * i]) & 0xffu;
+        uint b1 = uint(qv[4u * i + 1u]) & 0xffu;
+        uint b2 = uint(qv[4u * i + 2u]) & 0xffu;
+        uint b3 = uint(qv[4u * i + 3u]) & 0xffu;
+        args.q.v[row * wq + i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+    }
+#else
     for (uint k = t; k < c; k += 256u) {
         args.y.v[base + k] = (args.x.v[base + k] - mu) * rs * args.gamma.v[k] + args.beta.v[k];
     }
+#endif
 }

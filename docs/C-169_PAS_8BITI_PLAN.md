@@ -358,3 +358,33 @@ M7). Costul trecerilor separate după S3a + S3b + S3c: ~4,5 → ~4,3 GB pe pas. 
 Dacă M2 pică (NAK 26.3.1 face partea LayerNorm altfel decât NAK 25.0.7), y de pe placă ar putea diferi de `ln_fwd` de azi: atunci
 nu schimb modelul ca să se potrivească, scriu diferența și verdictul pe placă devine „`ln_fwd_q8` față de propriul model”, cu
 lanțul `ln_fwd` → `q8_rows` doar ca martor în aceeași pornire.
+
+## 16. Rezultat S3c (sesiunea 316: CALCUL pe listări + SIMULARE); S2, S4 așteaptă
+
+Unealta NAK a doua refăcută în cloud (Mesa 26.3.1, aceeași sumă a arhivei); `q8_rows` recompilat întâi = aceeași SHA-256 ca în modul.
+
+| Program | SHA-256 | Registre | Memoria comună |
+|---|---|---|---|
+| `ln_fwd_q8` (`ln_fwd.comp -DQ8`, `FMA_EXACT=1`, 76 B constante) | `048d65d5…e4ff8680` | 24 (`ln_fwd`: 19) | 4 128 B |
+
+| # | Rezultat | Stare |
+|---|---|---|
+| M1 | fără `-DQ8` SPIR-V identic (același glslang, sumă `db591dbd…` înainte și după) → `ln_fwd` de pe placă neatins; niciun alt program schimbat | **CONFIRMAT** (CALCUL) |
+| M2 | partea LayerNorm: sumele și μ operație cu operație ca NAK 25.0.7; un `MUFU.RSQ` după un `FFMA`; y = `FADD` (x − μ), `FMUL` (· rstd), `FFMA` (· γ + β) pe fiecare din cele 4 valori — nedesfăcut. Singura diferență de scriere: NAK 25 face −μ o dată (`fadd −0, −μ`, exact −μ) și apoi îl adună, NAK 26 pune semnul pe operand — aceeași adunare x + (−μ), aceiași biți | **CONFIRMAT** (CALCUL; testul `t328d`) |
+| M3 | 0 `ldl`/`stl` ✓; 4 `FRND.RE` + 4 `F2I` ✓; dar **un singur `MUFU.RCP` pe fir**, nu unul pe valoare: împărțitorul (scara rândului) e același pentru tot rândul, NAK a scos reciproca și rafinarea ei din buclă (pe valoare rămân 4 `FMUL` + 2 `FFMA`). Aceleași operații pe aceleași intrări ca `q8_rows` → aceiași biți, mai puțin de lucru. Scara (m / 127) ca la `q8_rows`: reciproca lui 127 normalizat e constantă, făcută de compilator (și acolo) | **CONFIRMAT**, mai bine decât prezis (CALCUL) |
+| M4 | 24 de registre (≤ 48), 4 128 B memorie comună | **CONFIRMAT** (CALCUL) |
+| M5 | T328a/b: prin pushbuffer + QMD, `ln_fwd_q8` = lanțul `ln_fwd` → `q8_rows`, **bit cu bit** (y, μ, rstd, q, s), pe 64 × 768, 32 × 256, 16 × 1 024 (cu un rând constant → y = β și o valoare mare izolată), și q / s = `quantize_rows_gpu_order` pe y; o lansare în loc de două | **PASS** (SIMULARE) |
+| M6 | T328c: refuzurile (c = 1 028, c = 766, q lipsă, s nealiniat, q peste y, s peste μ, q peste x) nu scriu nimic; `Q8Args` le refuză înainte de constante | **PASS** (SIMULARE) |
+| M7 | timpul pe placă | NOT TESTED (la rândul S2) |
+
+**Limită cinstită (ca la S3b):** în SIMULARE programul lipit și lanțul folosesc aceleași funcții (`ln_fwd_gpu256`,
+`quantize_rows_gpu_order`), deci egalitatea lor e în parte prin construcție; ce o leagă de placă e listarea (M2, M3: aceleași operații
+ca `ln_fwd` de azi, trecut pe placă în pas, și ca `q8_rows`). Plus o diferență reală față de `ln_fwd` de azi: alt compilator (NAK 26.3.1
+în loc de 25.0.7) — listarea arată aceleași operații, dar verdictul adevărat rămâne cel de pe placă, cu lanțul ca martor.
+
+**Socoteala după S3 întreg (DEDUS):** costul trecerilor separate ~4,5 → ~4,3 GB pe pas, −24 de lansări (de la +384 la +360); H10 rămâne
+banda −15…−39 ms. **S3 e gata în SIMULARE** (S3a scara, S3b cozile, S3c LayerNorm). Nimic nou trimis la placă. Nota pentru OS:
+`integration/cyber-universe/C-169_S3c_ln-fwd-q8.md`. Următorul pas pe pista asta: **S2** (rândul scurt pe placă: rotunjire + `mm_s8` +
+scara, bit cu bit, și timpii fiecărei bucăți) — doar cu fereastra centrului; **S4** doar după P-II. Fără placă, pe pista asta nu mai e
+cod de scris până la cifrele S2; propun ca următoarea sesiune să pregătească nota rândului S2 (lista exactă de lansări, formele,
+verdictele, predicțiile de timp ale pieselor S3) ca OS-ul să-l poată lega când vine fereastra.

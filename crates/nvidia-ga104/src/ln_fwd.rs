@@ -82,3 +82,187 @@ impl Args {
         [self.rows, 1, 1]
     }
 }
+
+// --- C-169 S3c (`docs/C-169_PAS_8BITI_PLAN.md` §15, session 316): LayerNorm forward that also rounds its row to 8 bits ---
+
+/// `tools/nak/out2/ln_fwd_q8.sm86.sass`: `tools/nak/ln_fwd.comp` with `-DQ8`, second NAK tool (Mesa 26.3.1, SM 8.6),
+/// `FMA_EXACT=1` (the division of `q8_div.glsl`). y, μ and rstd as [`LN_FWD`]; in addition the row of y rounded to 8 bits
+/// exactly as `q8_rows` does it (`gpu_compute::q8_step::quantize_rows_gpu_order`): q `[rows, c]` int8 and s `[rows]`.
+/// One launch instead of `ln_fwd` + `q8_rows`. Tested **only in SIMULARE** (T328).
+pub const LN_FWD_Q8: &[u8] = include_bytes!("../../../tools/nak/out2/ln_fwd_q8.sm86.sass");
+/// SHA-256 of [`LN_FWD_Q8`] (checked by a test; written in the note).
+pub const LN_FWD_Q8_SHA256: &str =
+    "048d65d5593ece980f8acfca08d91b095ef29129418f8863246d4067e4ff8680";
+/// Registers per thread (NAK dump `ln_fwd_q8.sm86.txt`).
+pub const Q8_REGISTERS: u32 = 24;
+/// Shared memory: `int qv[1024]` (the rounded row, packed 4 per word on the way out) + `parts[8]`; one barrier.
+pub const Q8_SHARED: SharedMemory = SharedMemory {
+    bytes: 4096 + 8 * 4,
+    max_bytes: MAX_SHARED_BYTES,
+    barriers: 1,
+};
+/// The longest row [`LN_FWD_Q8`] takes: y is kept in registers, at most 4 values per thread.
+pub const Q8_MAX_C: u32 = 1024;
+/// Bytes of constant buffer 0 (NVK 26.3.1 puts the push constants at 0x700, as `mm_tc`).
+pub const Q8_CBUF_BYTES: usize = crate::mm_tc::CBUF_BYTES;
+/// Where the push constants start in constant buffer 0 (NVK 26.3.1).
+pub const Q8_PUSH_BASE: usize = crate::mm_tc::PUSH_BASE;
+
+/// One launch of [`LN_FWD_Q8`]: today's [`Args`] plus the int8 copy and the row scales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Q8Args {
+    pub ln: Args,
+    /// `[rows, c]` int8, written: y rounded per row (as `q8_rows` writes it).
+    pub q: u64,
+    /// `[rows]` f32, written: the scale of every row.
+    pub s: u64,
+}
+
+fn overlaps(a: u64, la: u64, b: u64, lb: u64) -> bool {
+    a < b.saturating_add(lb) && b < a.saturating_add(la)
+}
+
+impl Q8Args {
+    /// What the program takes: today's conditions, `c` a multiple of 4 and ≤ [`Q8_MAX_C`], every address at 4 bytes,
+    /// q and s apart from each other and from every other buffer (they are written while x, γ, β are read and y, μ,
+    /// rstd written).
+    pub fn fits(&self) -> bool {
+        let l = &self.ln;
+        if l.rows == 0
+            || l.c == 0
+            || !l.c.is_multiple_of(4)
+            || l.c > Q8_MAX_C
+            || !(l.eps > 0.0 && l.eps.is_finite())
+        {
+            return false;
+        }
+        let rows = u64::from(l.rows);
+        let c = u64::from(l.c);
+        let bufs = [
+            (l.x, 4 * rows * c),
+            (l.gamma, 4 * c),
+            (l.beta, 4 * c),
+            (l.y, 4 * rows * c),
+            (l.mean, 4 * rows),
+            (l.rstd, 4 * rows),
+        ];
+        let (q, s) = ((self.q, rows * c), (self.s, 4 * rows));
+        let all = [bufs[0], bufs[1], bufs[2], bufs[3], bufs[4], bufs[5], q, s];
+        if all.iter().any(|(va, _)| *va == 0 || !va.is_multiple_of(4)) {
+            return false;
+        }
+        if overlaps(q.0, q.1, s.0, s.1) {
+            return false;
+        }
+        !bufs
+            .iter()
+            .any(|b| overlaps(q.0, q.1, b.0, b.1) || overlaps(s.0, s.1, b.0, b.1))
+    }
+
+    /// Constant buffer 0 (NAK dump): x/γ/β/y/μ/rstd/q/s at 0x700 … 0x738, c at 0x740, 1/c at 0x744, ε at 0x748.
+    /// `None` when [`Self::fits`] says no.
+    pub fn cbuf(&self) -> Option<[u8; Q8_CBUF_BYTES]> {
+        if !self.fits() {
+            return None;
+        }
+        let l = &self.ln;
+        let mut cb = [0u8; Q8_CBUF_BYTES];
+        let vas = [l.x, l.gamma, l.beta, l.y, l.mean, l.rstd, self.q, self.s];
+        for (i, va) in vas.iter().enumerate() {
+            let off = Q8_PUSH_BASE + 8 * i;
+            cb[off..off + 8].copy_from_slice(&va.to_le_bytes());
+        }
+        let o = Q8_PUSH_BASE + 0x40;
+        cb[o..o + 4].copy_from_slice(&l.c.to_le_bytes());
+        cb[o + 4..o + 8].copy_from_slice(&l.inv_c().to_bits().to_le_bytes());
+        cb[o + 8..o + 12].copy_from_slice(&l.eps.to_bits().to_le_bytes());
+        Some(cb)
+    }
+
+    /// The grid: one block per row (as [`Args::grid`]).
+    pub fn grid(&self) -> [u32; 3] {
+        self.ln.grid()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sha256::digest as sha256;
+
+    fn q8(rows: u32, c: u32) -> Q8Args {
+        Q8Args {
+            ln: Args {
+                x: 0x1000_0000,
+                gamma: 0x2000_0000,
+                beta: 0x2100_0000,
+                y: 0x3000_0000,
+                mean: 0x4000_0000,
+                rstd: 0x4100_0000,
+                rows,
+                c,
+                eps: 1e-5,
+            },
+            q: 0x5000_0000,
+            s: 0x6000_0000,
+        }
+    }
+
+    #[test]
+    fn ln_fwd_q8_is_the_compiled_one() {
+        let hex: alloc::string::String = sha256(LN_FWD_Q8)
+            .iter()
+            .map(|b| alloc::format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, LN_FWD_Q8_SHA256);
+        assert_eq!(LN_FWD_Q8.len() % 16, 0);
+    }
+
+    #[test]
+    fn ln_fwd_q8_constants_and_refusals() {
+        let a = q8(3072, 768);
+        let cb = a.cbuf().unwrap();
+        assert_eq!(&cb[0x700..0x708], &0x1000_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x730..0x738], &0x5000_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x738..0x740], &0x6000_0000u64.to_le_bytes());
+        assert_eq!(&cb[0x740..0x744], &768u32.to_le_bytes());
+        assert_eq!(&cb[0x744..0x748], &(1.0f32 / 768.0).to_bits().to_le_bytes());
+        assert_eq!(&cb[0x748..0x74c], &1e-5f32.to_bits().to_le_bytes());
+        assert_eq!(a.grid(), [3072, 1, 1]);
+        assert!(q8(1, 1024).fits());
+        for bad in [
+            q8(4, 1028),
+            q8(4, 766),
+            q8(0, 768),
+            Q8Args { q: 0, ..q8(4, 768) },
+            Q8Args {
+                s: 0x6000_0002,
+                ..q8(4, 768)
+            },
+            // q over y, s over μ, q over s
+            Q8Args {
+                q: 0x3000_0000 + 64,
+                ..q8(4, 768)
+            },
+            Q8Args {
+                s: 0x4000_0008,
+                ..q8(4, 768)
+            },
+            Q8Args {
+                s: 0x5000_0000 + 3000,
+                ..q8(4, 768)
+            },
+        ] {
+            assert!(!bad.fits(), "{bad:?}");
+            assert_eq!(bad.cbuf(), None);
+        }
+        // just touching (no overlap) is fine: q ends where s starts
+        assert!(
+            Q8Args {
+                s: 0x5000_0000 + 4 * 768,
+                ..q8(4, 768)
+            }
+            .fits()
+        );
+    }
+}

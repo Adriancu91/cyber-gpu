@@ -862,3 +862,285 @@ fn t327d_tail_refusals_write_nothing() {
         sim.put(RES, &[0.5; 128 * 64]);
     }
 }
+
+// ---- T328 (C-169 S3c, `docs/C-169_PAS_8BITI_PLAN.md` §15, M5 / M6), SIMULARE -----------------------------------------
+
+const P_LN: u64 = 0x1c_0000; // today's ln_fwd (Mesa 25.0.7)
+const P_LN_Q8: u64 = 0x1d_0000; // ln_fwd_q8 (Mesa 26.3.1)
+const LN_G: u64 = 0xd00_0000;
+const LN_B: u64 = 0xd10_0000;
+const LN_Y: u64 = 0xd20_0000;
+const LN_MU: u64 = 0xd30_0000;
+const LN_RS: u64 = 0xd40_0000;
+const LN_Y2: u64 = 0xe00_0000;
+const LN_MU2: u64 = 0xe10_0000;
+const LN_RS2: u64 = 0xe20_0000;
+const LN_Q2: u64 = 0xe30_0000;
+const LN_S2: u64 = 0xe40_0000;
+
+fn sim_with_ln() -> Sim {
+    use gpu_sim::cmdproc::{LN_FWD_NEEDS, LN_FWD_Q8_NEEDS, ln_fwd_on_cpu, ln_fwd_q8_on_cpu};
+    use nvidia_ga104::ln_fwd as lf;
+    let mut sim = Sim::new();
+    sim.cp
+        .register_program_with_needs(lf::LN_FWD, ln_fwd_on_cpu, LN_FWD_NEEDS);
+    sim.cp
+        .register_program_with_needs(lf::LN_FWD_Q8, ln_fwd_q8_on_cpu, LN_FWD_Q8_NEEDS);
+    sim.cp.mem.write(P_LN, lf::LN_FWD);
+    sim.cp.mem.write(P_LN_Q8, lf::LN_FWD_Q8);
+    sim
+}
+
+fn ln_args(x: u64, y: u64, mean: u64, rstd: u64, rows: u32, c: u32) -> nvidia_ga104::ln_fwd::Args {
+    nvidia_ga104::ln_fwd::Args {
+        x,
+        gamma: LN_G,
+        beta: LN_B,
+        y,
+        mean,
+        rstd,
+        rows,
+        c,
+        eps: 1e-5,
+    }
+}
+
+impl Sim {
+    fn bytes(&self, va: u64, n: usize) -> Vec<u8> {
+        let mut raw = vec![0u8; n];
+        self.cp.mem.read(va, &mut raw).unwrap();
+        raw
+    }
+
+    /// Today's chain: `ln_fwd` (y, μ, rstd) then `q8_rows` on y (q → QA, s → SA).
+    fn ln_then_rows(&mut self, rows: u32, c: u32) {
+        use nvidia_ga104::ln_fwd as lf;
+        let a = ln_args(X, LN_Y, LN_MU, LN_RS, rows, c);
+        self.launch(
+            P_LN,
+            lf::REGISTERS,
+            &lf::SHARED,
+            &a.cbuf().unwrap(),
+            a.grid(),
+            lf::BLOCK,
+        )
+        .unwrap();
+        self.rows(LN_Y, QA, SA, rows, c);
+    }
+
+    fn ln_q8(&mut self, cb: &[u8], rows: u32) -> Result<(), gpu_core::error::GpuError> {
+        use nvidia_ga104::ln_fwd as lf;
+        self.launch(
+            P_LN_Q8,
+            lf::Q8_REGISTERS,
+            &lf::Q8_SHARED,
+            cb,
+            [rows, 1, 1],
+            lf::BLOCK,
+        )
+    }
+}
+
+fn ln_case(rows: usize, c: usize, seed: u64) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
+    let mut st = seed;
+    let mut r = move || {
+        st = st
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((st >> 40) as f32 / (1u64 << 24) as f32) * 2.0 - 1.0
+    };
+    let mut x: Vec<f32> = (0..rows * c)
+        .map(|i| {
+            let row = i / c;
+            // rows on very different scales (as residual streams grow), plus offsets
+            r() * (0.01 * (1 + row % 7) as f32).powi(1 + (row % 3) as i32) * 1e3
+                + 0.5 * (row % 5) as f32
+        })
+        .collect();
+    // row 1: a constant row (var = 0 → y = β exactly); row 2: one big value
+    x[c..2 * c].iter_mut().for_each(|v| *v = 3.25);
+    x[2 * c + 7] = 4.0e4;
+    let g = (0..c).map(|_| 1.0 + 0.3 * r()).collect();
+    let b = (0..c).map(|_| 0.05 * r()).collect();
+    (x, g, b)
+}
+
+/// M5: `ln_fwd_q8` = today's chain `ln_fwd` → `q8_rows`, bit for bit (y, μ, rstd, q, s), and q / s = the rounding of
+/// `q8_step` applied to y.
+fn ln_fused(rows: usize, c: usize, seed: u64) {
+    use nvidia_ga104::ln_fwd as lf;
+    let (x, g, b) = ln_case(rows, c, seed);
+    let mut sim = sim_with_ln();
+    sim.put(X, &x);
+    sim.put(LN_G, &g);
+    sim.put(LN_B, &b);
+    sim.ln_then_rows(rows as u32, c as u32);
+    let launches = sim.launches;
+    let a = lf::Q8Args {
+        ln: ln_args(X, LN_Y2, LN_MU2, LN_RS2, rows as u32, c as u32),
+        q: LN_Q2,
+        s: LN_S2,
+    };
+    sim.ln_q8(&a.cbuf().unwrap(), rows as u32).unwrap();
+    assert_eq!(sim.launches - launches, 1, "one launch instead of two");
+    let n = rows * c;
+    let y = sim.get(LN_Y, n);
+    assert_eq!(bits(&sim.get(LN_Y2, n)), bits(&y), "y");
+    assert_eq!(
+        bits(&sim.get(LN_MU2, rows)),
+        bits(&sim.get(LN_MU, rows)),
+        "mu"
+    );
+    assert_eq!(
+        bits(&sim.get(LN_RS2, rows)),
+        bits(&sim.get(LN_RS, rows)),
+        "rstd"
+    );
+    let q = sim.bytes(LN_Q2, n);
+    assert_eq!(q, sim.bytes(QA, n), "q");
+    let s = sim.get(LN_S2, rows);
+    assert_eq!(bits(&s), bits(&sim.get(SA, rows)), "s");
+    let o = q8::quantize_rows_gpu_order(&y, rows, c, 0).unwrap();
+    assert_eq!(q, o.q.iter().map(|v| *v as u8).collect::<Vec<u8>>());
+    assert_eq!(bits(&s), bits(&o.s));
+    // the constant row: y = β, and ±127 is reached on every row that is not all zero
+    assert_eq!(bits(&y[c..2 * c]), bits(&b_of(&sim, c)));
+    for row in 0..rows {
+        let r = &q[row * c..(row + 1) * c];
+        assert!(
+            r.iter().any(|v| *v == 127 || *v == 0x81),
+            "row {row} never reaches ±127"
+        );
+    }
+    eprintln!("T328 {rows}x{c}: ln_fwd_q8 = ln_fwd -> q8_rows, bit for bit (SIMULARE)");
+}
+
+fn b_of(sim: &Sim, c: usize) -> Vec<f32> {
+    sim.get(LN_B, c)
+}
+
+#[test]
+fn t328a_ln_fwd_q8_model_width() {
+    ln_fused(64, 768, 0x5eed_0328);
+}
+
+#[test]
+fn t328b_ln_fwd_q8_narrow_and_widest() {
+    ln_fused(32, 256, 0x5eed_0329);
+    ln_fused(16, 1024, 0x5eed_032a);
+}
+
+/// M6: `ln_fwd_q8` refuses (nothing written) c > 1024 or not a multiple of 4, a missing or misaligned q / s, and
+/// q / s over another buffer; `Q8Args` refuses the same before any cbuf is made.
+#[test]
+fn t328c_ln_fwd_q8_refusals_write_nothing() {
+    use nvidia_ga104::ln_fwd as lf;
+    let (rows, c) = (8usize, 768usize);
+    let (x, g, b) = ln_case(rows, c, 7);
+    let mut sim = sim_with_ln();
+    sim.put(X, &x);
+    sim.put(LN_G, &g);
+    sim.put(LN_B, &b);
+    let good = lf::Q8Args {
+        ln: ln_args(X, LN_Y2, LN_MU2, LN_RS2, rows as u32, c as u32),
+        q: LN_Q2,
+        s: LN_S2,
+    };
+    let base = good.cbuf().unwrap();
+    let put64 = |cb: &mut [u8], at: usize, v: u64| cb[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    let put32 = |cb: &mut [u8], at: usize, v: u32| cb[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let mut cases: Vec<(&str, Vec<u8>)> = Vec::new();
+    let mut cb = base.to_vec();
+    put32(&mut cb, 0x740, 1028);
+    cases.push(("c > 1024", cb));
+    let mut cb = base.to_vec();
+    put32(&mut cb, 0x740, 766);
+    cases.push(("c % 4", cb));
+    let mut cb = base.to_vec();
+    put64(&mut cb, 0x730, 0);
+    cases.push(("q missing", cb));
+    let mut cb = base.to_vec();
+    put64(&mut cb, 0x738, LN_S2 + 2);
+    cases.push(("s misaligned", cb));
+    let mut cb = base.to_vec();
+    put64(&mut cb, 0x730, LN_Y2 + 256);
+    cases.push(("q over y", cb));
+    let mut cb = base.to_vec();
+    put64(&mut cb, 0x738, LN_MU2);
+    cases.push(("s over mu", cb));
+    let mut cb = base.to_vec();
+    put64(&mut cb, 0x730, X);
+    cases.push(("q over x", cb));
+    let n = rows * c;
+    let sentinel = vec![0xa5u8; 4 * n];
+    for (what, cb) in cases {
+        for va in [LN_Y2, LN_MU2, LN_RS2, LN_Q2, LN_S2] {
+            sim.cp.mem.write(va, &sentinel);
+        }
+        let xs = sim.bytes(X, 4 * n);
+        assert!(sim.ln_q8(&cb, rows as u32).is_err(), "{what}: accepted");
+        for va in [LN_Y2, LN_MU2, LN_RS2, LN_Q2, LN_S2] {
+            assert_eq!(sim.bytes(va, 4 * n), sentinel, "{what}: wrote at {va:#x}");
+        }
+        assert_eq!(sim.bytes(X, 4 * n), xs, "{what}: x changed");
+    }
+    for bad in [
+        lf::Q8Args {
+            ln: ln_args(X, LN_Y2, LN_MU2, LN_RS2, 8, 1028),
+            ..good
+        },
+        lf::Q8Args {
+            q: LN_Y2 + 256,
+            ..good
+        },
+        lf::Q8Args { s: LN_MU2, ..good },
+    ] {
+        assert_eq!(bad.cbuf(), None, "{bad:?}");
+    }
+}
+
+/// M2 / M3 / M4 on the listing (CALCUL): the LayerNorm part has today's operations (one RSQ, y = FMUL then FFMA), the
+/// rounding is q8_rows' (one RCP per thread: the scale's reciprocal is shared by the row, 4 FRND + 4 F2I), no local
+/// memory, 24 registers and 4 128 bytes of shared memory.
+#[test]
+fn t328d_ln_fwd_q8_listing() {
+    use nvidia_ga104::ln_fwd as lf;
+    let txt = include_str!("../../../tools/nak/out2/ln_fwd_q8.sm86.txt");
+    let today = include_str!("../../../tools/nak/out/ln_fwd.sm86.txt");
+    let count = |t: &str, op: &str| t.lines().filter(|l| l.contains(op)).count();
+    assert_eq!(count(txt, "mufu.rsq"), 1);
+    assert_eq!(count(txt, "mufu.rcp"), 1);
+    assert_eq!(count(txt, "frnd.f32.f32.re.ftz"), 4);
+    assert_eq!(count(txt, "f2i.i32.f32.rz.ftz"), 4);
+    assert_eq!(count(txt, "ldl") + count(txt, "stl"), 0);
+    assert!(txt.contains("Num GPRs: 24") && txt.contains("Shared size: 4128"));
+    assert_eq!(lf::Q8_REGISTERS, 24);
+    assert_eq!(lf::Q8_SHARED.bytes, 4128);
+    // y: the same `fadd.ftz` (x − μ), `fmul.ftz` (· rstd), `ffma.ftz` (· γ + β) as today, once per value (4 unrolled)
+    let ops = |t: &str| -> Vec<String> {
+        // NAK 25.0.7 makes −μ once as `fadd.ftz -rZ -rμ` (= −μ exactly) and then adds it; NAK 26.3.1 puts the minus
+        // on the operand (`fadd.ftz x -rμ`): the same x + (−μ), so that one negation is left out of the comparison
+        t.lines()
+            .filter(|l| !l.contains("fadd.ftz -rZ"))
+            .filter_map(|l| l.split(" = ").nth(1))
+            .filter_map(|r| r.split_whitespace().next())
+            .filter(|o| {
+                o.starts_with("fadd")
+                    || o.starts_with("fmul")
+                    || o.starts_with("ffma")
+                    || o.starts_with("mufu")
+            })
+            .map(str::to_string)
+            .collect()
+    };
+    let (q, t) = (ops(txt), ops(today));
+    let rsq = |v: &[String]| v.iter().position(|o| o.starts_with("mufu.rsq")).unwrap();
+    // before RSQ: the two sums and μ, operation for operation
+    assert_eq!(&q[..rsq(&q)], &t[..rsq(&t)]);
+    assert_eq!(&t[rsq(&t) + 1..], ["fadd.ftz", "fmul.ftz", "ffma.ftz"]);
+    let y: Vec<&String> = q[rsq(&q) + 1..].iter().take(12).collect();
+    assert_eq!(
+        y.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        ["fadd.ftz", "fmul.ftz", "ffma.ftz"].repeat(4)
+    );
+}

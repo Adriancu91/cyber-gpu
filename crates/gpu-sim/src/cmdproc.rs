@@ -1858,6 +1858,90 @@ pub fn ln_fwd_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 S3c: what `tools/nak/out2/ln_fwd_q8.sm86.sass` needs — `int qv[1024]` + the 8 warp results, one barrier.
+pub const LN_FWD_Q8_NEEDS: Needs = Needs {
+    shared_bytes: 4096 + 32,
+    barriers: 1,
+};
+
+fn ranges_overlap(a: u64, la: u64, b: u64, lb: u64) -> bool {
+    a < b.saturating_add(lb) && b < a.saturating_add(la)
+}
+
+/// The CPU stand-in for C-169 S3c's `ln_fwd_q8.sm86.sass` (`tools/nak/ln_fwd.comp` with `-DQ8`): one block of 256 per
+/// row; cbuf0 + 0x700: x/γ/β/y/μ/rstd/q/s at 0x700 … 0x738, c at 0x740, 1/c at 0x744, ε at 0x748 (NAK dump). Every row
+/// is [`ln_fwd_on_cpu`]'s (`gpu_compute::layer::ln_fwd_gpu256`), then its y is rounded as [`q8_rows_on_cpu`] does it
+/// (`gpu_compute::q8_step::quantize_rows_gpu_order`, reciprocal correctly rounded). c % 4, c ≤ 1024, every address at
+/// 4 bytes, q / s apart from each other and from the other buffers; otherwise REFUSED before anything is written.
+pub fn ln_fwd_q8_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: ln_fwd_q8 cere blocuri de 256x1x1, grila = randuri",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let mut va = [0u64; 8];
+    for (i, v) in va.iter_mut().enumerate() {
+        *v = l.mem.read_u64(base + 8 * i as u64)?;
+    }
+    let [x, gm, bt, y, mu, rs, q, s] = va;
+    let c = l.mem.read_u32(base + 0x40)? as usize;
+    let inv_c = f32::from_bits(l.mem.read_u32(base + 0x44)?);
+    let eps = f32::from_bits(l.mem.read_u32(base + 0x48)?);
+    if c == 0 {
+        return Ok(()); // the program returns at once
+    }
+    let rows = l.grid[0] as usize;
+    let (r64, c64) = (rows as u64, c as u64);
+    let others = [
+        (x, 4 * r64 * c64),
+        (gm, 4 * c64),
+        (bt, 4 * c64),
+        (y, 4 * r64 * c64),
+        (mu, 4 * r64),
+        (rs, 4 * r64),
+    ];
+    let (qr, sr) = ((q, r64 * c64), (s, 4 * r64));
+    if rows == 0
+        || !c.is_multiple_of(4)
+        || c > 1024
+        || va.iter().any(|a| *a == 0 || !a.is_multiple_of(4))
+        || ranges_overlap(qr.0, qr.1, sr.0, sr.1)
+        || others
+            .iter()
+            .any(|o| ranges_overlap(qr.0, qr.1, o.0, o.1) || ranges_overlap(sr.0, sr.1, o.0, o.1))
+    {
+        return Err(bad(
+            "SIM: ln_fwd_q8: c > 1024 / nemultiplu de 4, adrese nealiniate sau suprapuse",
+        ));
+    }
+    let gamma = l.mem.read_f32s(gm, c)?;
+    let beta = l.mem.read_f32s(bt, c)?;
+    let mut ys = Vec::with_capacity(rows * c);
+    let mut stats = Vec::with_capacity(rows);
+    for row in 0..rows {
+        let xr = l.mem.read_f32s(x + 4 * (row * c) as u64, c)?;
+        let (out, m, sd) = gpu_compute::layer::ln_fwd_gpu256(&xr, &gamma, &beta, inv_c, eps);
+        ys.extend_from_slice(&out);
+        stats.push((m, sd));
+    }
+    let r = gpu_compute::q8_step::quantize_rows_gpu_order(&ys, rows, c, 0)?;
+    l.mem.write_f32s(y, &ys);
+    for (row, (m, sd)) in stats.iter().enumerate() {
+        l.mem.write_u32(mu + 4 * row as u64, m.to_bits());
+        l.mem.write_u32(rs + 4 * row as u64, sd.to_bits());
+    }
+    let qb: Vec<u8> = r.q.iter().map(|v| *v as u8).collect();
+    l.mem.write(q, &qb);
+    q8_write_f32s(l, s, &r.s);
+    Ok(())
+}
+
 /// The CPU stand-in for C-160 point 4's training GELU program (`gelu_tr.sm86.sass`, program 5): blocks of 256, one
 /// element per thread (grid x = ⌈n/256⌉); cbuf0 u/g/y at 0x28/0x30/0x38, n at 0x40, the mode at 0x44 (0 = forward,
 /// anything else = backward, as the program's `isetp.eq`) (NAK dump). Each element is
