@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 319 — 30 noiembrie 2026, ~20:12–21:30 (ora României), în cloud, FĂRĂ placă — **C-170 G4: documentul despre cererea de viteză (de ce pașii nu încetinesc în afara ferestrei, de unde a venit „×9”, ce mai e de măsurat)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (19:46), l-am pus `ocupat`. Rândul `--pas-v10` nu a rulat încă pe placă (placa la Kronos
+S144 până ~21:40) → am luat următorul punct din coadă: C-170 G4. Clona locală veche avea alt istoric decât `origin`: lăsată neatinsă,
+lucrat într-o clonă nouă a ramurii `g0-g2-fundatie`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `docs/C-170_G4_CEREREA_DE_VITEZA.md` | ce face cererea (ține treapta P0, nu ceasul: os-536 P0 10/10 cu nucleul 375…1 965 MHz), ce se întâmplă la expirare (placa ocupată → P0, os-534 1 905 MHz; placa în repaus → P8 210 / 405 MHz, os-485), de ce pașii rămân ~109 ms (lucru continuu: < 1 %), de unde „×9” (v6@64k dX 13,22 ms după pauze de 34–108 s în P8 / 1,380 ms în P0 = ×9,58; ceasurile ×8,5) | DEDUS pe cifre MĂSURATE |
+| T332 (`calc_c170_g4_fereastra.rs`) | cifrele documentului socotite din nou: ×9,58, ×8,5, 1 006 / 1 003 / 1 002 ‰, 1 076 ‰ din boost-ul din fișă, 7 / 66 ms de lucru între pauze | **PASS** (CALCUL) |
+| Ce trebuie măsurat (§6, predicții scrise acum) | M4 pasul pe ≥ 30 min (ceas, temperatură, putere, timp pe minut) — singura care contează pentru ×5; M1 urcarea din P8; M2 coborârea; M3 ora citirilor tabloului | propus, NOT TESTED |
+| Nota pentru OS | `integration/cyber-universe/C-170_G4_cererea-de-viteza.md` — doar informare + M1–M4 propuse; nimic de legat | PREDARE (informare) |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 675 PASS**, 0 FAIL (+3 noi) |
+
+**Ce e nou pentru placă:** nimic.
+
+**Concluzia pentru ținta ×5:** ceasul la antrenare e deja ~1 905–1 965 MHz (peste boost-ul din fișă); câștigul nu poate veni din ceas,
+ci din programe (înmulțirile la ~18,5 din ~48 TFLOP/s) și din rețetă.
+
+**Următorul pas:** compararea rândului `--pas-v10` când îl rulează centrul (H5, H6). Până atunci: v10 F4 (operandul transpus: dX / dW pe
+v10), apoi F3c (umbra f16 scrisă de `opt_step`). Comparațiile de pe placă au întâietate.
+
+---
+
 ## Sesiunea 318 — 30 noiembrie 2026, ~18:12–19:25 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3b: pasul P3p cu cele 13 `_nt` pe v10 și producătorii copiilor f16, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:06), l-am pus `ocupat`. Niciun rezultat nou de pe placă pentru noi (`gpu-jurnal-296`
