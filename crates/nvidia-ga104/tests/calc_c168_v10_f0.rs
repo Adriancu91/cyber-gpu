@@ -38,8 +38,10 @@ fn list_513(bsz: usize) -> (Plan, Vec<MixedLaunch>) {
 /// Every 64-bit word of a constant buffer from `from` on (the arguments; 8-aligned).
 fn words(cb: &[u8], from: usize) -> Vec<u64> {
     cb[from..]
-        .chunks_exact(8)
-        .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect()
 }
 

@@ -3924,8 +3924,10 @@ fn read_f16s_as_f32(l: &Launch<'_>, va: u64, n: usize) -> GpuResult<Vec<f32>> {
     let mut raw = alloc::vec![0u8; 2 * n];
     l.mem.read(va, &mut raw)?;
     Ok(raw
-        .chunks_exact(2)
-        .map(|h| gpu_compute::mma::f16_to_f32(u16::from_le_bytes([h[0], h[1]])))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|h| gpu_compute::mma::f16_to_f32(u16::from_le_bytes(*h)))
         .collect())
 }
 

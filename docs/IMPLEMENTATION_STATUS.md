@@ -16,7 +16,7 @@ recompilate întâi = aceleași SHA-256 ca în modul. Planul și predicțiile R1
 | `gpu_sim::cmdproc` (doar adăugări) | `mm_tc_v10_nt_on_cpu`, `mm_tc_v10n_nt_on_cpu`, `MM_TC_V10_NEEDS`, `MM_TC_V10N_NEEDS` | — |
 | T325 (R4) | prin pushbuffer + QMD: v10 pe copiile f16 = `mm_tc` = v9 `_nt` pe f32, **bit cu bit**, 12 seturi, la 64 și 100 KiB; refuzurile nu scriu nimic | **PASS** (SIMULARE) |
 | Nota pentru OS | `integration/cyber-universe/C-168_V10_F1_mm-tc-f16.md` — rândul scurt F2 (`--mm-tc-f16`), doar cu fereastra centrului | PREDARE |
-| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 638 PASS**, 0 FAIL (+9 noi) |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 638 PASS**, 0 FAIL (+9 noi); CI-ul (Rust 1.100) a cerut `as_chunks` în loc de `chunks_exact` în 3 locuri noi → reparat, clippy curat pe 1.100, testele atinse rerulate PASS |
 | R5–R9 (placa) | — | NOT TESTED |
 
 **Ce e nou pentru placă:** nimic trimis. La F2 (cu fereastra): 2 programe v10 (citiri / scrieri de 128 de biți pe date f16), copiile
