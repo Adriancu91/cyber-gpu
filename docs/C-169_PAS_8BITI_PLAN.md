@@ -194,3 +194,32 @@ pornită, `qkv` / `out` / `fc` „înainte” se refac la întoarcere (`recalcul
 |---|---|---|
 | H5 | toate m multiplu de 128, n și k multiplu de 64, la lot 2 (n = 1 024), lot 6 (3 072) și lot 12 (6 144); K cel mai mare = 6 144 (dW la lot 12) < 133 144 (`MAX_K`) → fără depășire int32 | **CONFIRMAT** (CALCUL) |
 | — | **lansările în plus:** pe Linear 15 în loc de 3 (greutățile: `ROWS` + `COLMAX` + `COLS_T`; X, dY: la fel; 3 × `RESCALE`) → +12 × 48 = **+576 pe pas** (+ recalcularea), nu ~340 cum scria §6 → ~+2,5 ms (la ~4,3 µs pe lansare) în loc de +1,3–1,6 | corectat (CALCUL); H9 coboară cu ~1 ms: **net −1…−26 ms** |
+
+## 11. S3a — scara + deplasarea în capătul lui `mm_s8` (plan și predicții scrise ÎNAINTE de cod, sesiunea 314, 30 nov ~10:30)
+
+S3 are trei lipiri; le fac pe rând, câte una pe sesiune: **S3a** scara + deplasarea în capătul înmulțirii (cea mai mare: §6, −4,3 GB),
+S3b cozile de azi (rezidualul, GELU înainte, GELU') după scară, S3c rotunjirea ↔ a lui X în `ln_fwd`.
+
+**Ce face S3a.** Același fișier `tools/nak/mm_s8_v9.comp`, cu `-DRESCALE`: bucla K neschimbată (aceleași `imma`, aceiași biți întregi);
+doar capătul se schimbă. Azi, după `coopMatStore`, fiecare fir ia 4 sume întregi `p` (un rând `gr`, coloanele `4·gq … +3`) și le scrie ca
+int32. Cu `RESCALE`: `y = (f32(p) · s_A[gr]) · s_B[c]`, apoi `+ bias[c]` (f32) dacă e pus `BIAS`, scris ca f32 — exact `q8_rescale`
+(`precise`: `I2F` rotunjit la cel mai apropiat, `FMUL`, `FMUL`, `FADD`, niciun `FFMA`). Citiri noi: `s_A[gr]` (4 B), `s_B` și bias ca
+`vec4` (16 B). Constantele: ale lui `mm_s8` (48 B la 0x700) + `sa` la 0x730 + `sb` la 0x738 = 64 B. Programe: `mm_s8_v9n_nt_rs`
+(propus) și `mm_s8_v9_nt_rs` (lat, pentru comparație), în `nvidia_ga104::mm_s8_v9` doar prin adăugare (`V9N_NT_RS`, `V9_NT_RS`,
+`RsArgs` cu `fits` / `cbuf` / `grid`); în `gpu-sim` `mm_s8_v9n_nt_rs_on_cpu` / `mm_s8_v9_nt_rs_on_cpu`.
+
+**Ce câștigă (DEDUS, socoteala din §6):** pe fiecare din cele 3 × 4 × 12 = 144 de produse pe pas dispar o scriere int32 + o citire int32 +
+o lansare: −8 B pe valoare × 538 M = **−4,3 GB → −8…−10 ms**, **−144 de lansări → −0,6 ms**; în schimb capătul citește `s_A`, `s_B`,
+bias (din L1/L2, ~0). H10 rămâne banda, dar cu S3a singur: costul trecerilor separate ~11,9 → ~7,6 GB.
+
+| # | Ce | Unde | Prezis | Sigur |
+|---|---|---|---|---|
+| K1 | fără `-DRESCALE`, SPIR-V-ul și binarul lui `mm_s8_v9_nt` / `mm_s8_v9n_nt` = aceleași SHA-256 ca azi (nimic schimbat pe placă) | CALCUL | da | 95 % |
+| K2 | `mm_s8_v9n_nt_rs` = lanțul de azi (`mm_s8_v9n_nt` fără BIAS → `q8_rescale` cu bias f32) **bit cu bit**, prin pushbuffer + QMD, pe 3 forme (cu și fără bias), și = oracolul `Order::Gpu(0)` din `q8_step` | SIMULARE | da | 95 % |
+| K3 | listarea: bucla K identică cu `_nt` (aceleași 32 `imma`, 16 `ldsm`, mutări ±2); capătul fără `FFMA`; 16 `I2F` + 32 `FMUL` + 16 `FADD` pe acumulator-pereche de fir… adică pe fir: 64 `I2F`, 128 `FMUL`, 64 `FADD` (cu BIAS); 0 `ldl`/`stl` | CALCUL | da | 70 % |
+| K4 | registrele: `_rs` ≤ `_nt` + 8 (v9n: ≤ 136) → aceleași blocuri pe SM (memoria comună leagă: 3 la 100 KiB) | CALCUL | da | 65 % |
+| K5 | refuzurile (`sb`/bias nealiniate la 16, `sa` la 4, `sa`/`sb` = 0, alte opțiuni decât TB (+BIAS)) nu scriu nimic | SIMULARE | da | 95 % |
+| K6 | placa (rândul S2, mai târziu): timpul `_rs` ≤ timpul `_nt` + 5 % pe qkv / dX / dW #513, adică scara costă aproape 0 în capăt | placa | în bandă | 55 % |
+
+Dacă K4 pică (registre peste prag → mai puține blocuri), scriu cifra și varianta (citirile scărilor mutate după `coopMatStore`), nu schimb
+bucla K.
