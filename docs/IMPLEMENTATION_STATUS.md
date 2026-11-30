@@ -1,5 +1,35 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 312 — 30 noiembrie 2026, ~05:11–07:45 (ora României), în cloud, FĂRĂ placă — **C-169 piciorul I, „8 biți în pas”: planul + S0 + S1a + S1b în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (04:40), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat (ultima notă a
+centrului, 04:35, era deja comparată). Clona locală veche era divergentă (sesiunea 196): mutată deoparte, lucrat pe o clonă nouă din
+`origin`. Planul + predicțiile H1–H11 urcate **înainte** de cod (`c13e704`, `docs/C-169_PAS_8BITI_PLAN.md`). Unealta NAK a doua
+(Mesa 26.3.1) refăcută în cloud.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Specificația | Kronos A (F32): scara pe rândul dimensiunii neadunate, `round_half_even`, ±127, rândul zero → 1, `(p·s_A)·s_B + b`; aranjarea `TB` (ambii operanzi cu K pe rând): dX cere W↕ᵀ, dW cere dY↕ᵀ și X↕ᵀ, scrise de cine rotunjește | gata (document) |
+| `gpu_compute::q8_step` (nou) | oracolul (`quantize_rows`, `quantize_cols_t`, `rescale`, `linear_fwd/dx/dw`) + modelul plăcii (`*_gpu_order`, `div_gpu`, `rcp_model`) | H1, H3, H4 **PASS** (SIMULARE) |
+| Împărțirea pe placă | prima variantă (rcp + Newton + o corecție) greșită cu 1 ulp la câturi mici (restul subnormal, FTZ); remediu: normalizarea la [1, 2) cu puteri ale lui 2 → o corecție ajunge; > 1,6 M câturi + fiecare al 61-lea împărțitor × erori ±2 ulp ale `rcp` = IEEE | H2 **PASS** (SIMULARE), după schimbare |
+| Programele GLSL (4) | `tools/nak/q8_{rows,colmax,cols_t,rescale}.comp` + `q8_div.glsl`; **`precise` nu ajunge** (glslang nu marchează `fma`, NAK a desfăcut 2 din 4 `FFMA`) → `tools/nak/spv_fma_exact.py` + `FMA_EXACT=1` în `build2.sh` | compilate (CALCUL) |
+| H6 (listarea) | 0 `ldl`/`stl`; împărțirea 1 `MUFU.RCP` + 4 `FFMA` + 5 `FMUL`; scara fără `FFMA`; 24 de registre; memoria comună 32 / 256 B | **PARȚIAL** (5 `FMUL`, nu 1; doar cu `FMA_EXACT`) |
+| `nvidia_ga104::q8_step` (nou) | programele, SHA-256, `RowsArgs` / `ColmaxArgs` / `ColsTArgs` / `RescaleArgs` (`fits`, `cbuf`, `grid`) | PASS (teste) |
+| `gpu_sim::cmdproc` (doar adăugări) | `q8_rows_on_cpu`, `q8_colmax_on_cpu`, `q8_cols_t_on_cpu`, `q8_rescale_on_cpu`, `Q8_ROWS_NEEDS`, `Q8_COLS_T_NEEDS` | — |
+| T323 | lanțul întreg pe un Linear (15 lansări prin pushbuffer + QMD: rotunjiri → `mm_s8_v9n_nt` → scara) = oracolul **bit cu bit** pe înainte / dX / dW (128×128×256, 256×768×128); refuzurile nu scriu nimic | **PASS** (SIMULARE) |
+| S0 (inventarul, H5) | cele 4 Linear × 3 produse: toate formele aliniate la lot 2 / 6 / 12, K ≤ 6 144 (fără depășire); **+576 lansări pe pas**, nu ~340 (corectat în plan) | **CONFIRMAT** (CALCUL) |
+| Nota pentru OS | `integration/cyber-universe/C-169_PAS_8BITI_q8.md` — doar informare, nimic de legat încă | — |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 629 PASS**, 0 FAIL (+13 noi) |
+| H7–H10 (placa) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** nimic trimis. Când va fi (rândul S2, cu fereastra centrului): 4 programe mici, fără registre, fără firmware.
+
+**Următorul pas:** rândul scurt S2 (qkv / dX / dW #513 pe 8 biți, bit cu bit + timpii bucăților) — se cere centrului doar după ce
+socoteala pe pas o merită și cu fereastră; între timp C-168 v10 F0 + F1 (operanzii f16), apoi S3 (lipirile: rotunjirea în LayerNorm,
+scara în capătul lui `mm_s8`).
+
+---
+
 ## Sesiunea 311 — 30 noiembrie 2026, ~03:10–04:10 (ora României), în cloud, FĂRĂ placă — **C-169 III: documentul „2 din 4 sărite” (`mma.sp`) gata; drumul curat ales = observarea pe placă (D6), dar nu pornește acum**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (02:36), l-am pus `ocupat`. La început, rezultat nou de pe placă necomparat: niciunul (os-531, rândul
