@@ -246,3 +246,43 @@ Unealta NAK a doua refăcută în cloud (Mesa 26.3.1, aceeași sumă a arhivei c
 net ~−10…−36 ms (doar socoteală, până la cifrele S2). Ce e nou pentru placă: nimic trimis. Nota pentru OS:
 `integration/cyber-universe/C-169_S3a_mm-s8-cu-scara.md`. Următorul pas: **S3b** (cozile de azi după scară: rezidualul, GELU înainte,
 GELU' — același capăt, `-DRESCALE` cu `-DRES` / `-DGELU_FWD` / `-DGELU`), apoi S3c (rotunjirea ↔ a lui X în `ln_fwd`).
+
+## 13. S3b — cozile de azi după scară, în capătul lui `mm_s8_v9n_nt_rs` (plan și predicții scrise ÎNAINTE de cod, sesiunea 315, 30 nov ~12:40)
+
+**Ce face S3b.** Azi, pe f16, trei Linear din fiecare strat au o „coadă” lipită în înmulțire (C-168 p.5): `out` și `proj` înainte →
+`+ rezidual` (`v8n_res`); `fc` înainte → GELU (`v8n_geluf`: scrie u și act = GELU(u)); `proj` dX → GELU' (`v8n_gelu`: dH = v · GELU'(u)).
+La 8 biți ordinea e: întâi scara (S3a), apoi coada — exact aritmetica programelor de azi, literă cu literă, pe valoarea scalată.
+Același fișier `tools/nak/mm_s8_v9.comp`, cu `-DRESCALE` și unul din:
+
+| Program (doar îngust, 128×64) | Opțiunea | Constante | Ce scrie |
+|---|---|---|---|
+| `mm_s8_v9n_nt_rs_res` | `-DRES` | 64 B + `res` la 0x740 = 72 B | C = ((f32(p)·s_A)·s_B + bias) + res (un `FADD` în plus, ca `vadd`) |
+| `mm_s8_v9n_nt_rs_geluf` | `-DGELU_FWD` | 64 B + `act` la 0x740 = 72 B | C = u = scara (+ bias); act = `gelu_tr` mod 0 (u), ca `v8n_geluf` |
+| `mm_s8_v9n_nt_rs_gelu` | `-DGELU` | 64 B (u în locul deplasării, la 0x718, fără BIAS) | C = v · fma(u, φ(u), Φ(u)), v = scara fără deplasare, ca `v8n_gelu` |
+
+Cele late (128×128) nu le fac: la I3 îngustul a câștigat peste tot, iar S3a a păstrat latul doar pentru comparație. `res` / `act` / u
+citite și scrise ca `vec4` (16 B, aceeași așezare ca C). **Atenție la `precise`:** în GLSL `precise` se propagă înapoi pe tot ce intră
+în variabilă; dacă GELU ar curge în variabila `precise` a scării, NAK n-ar mai contracta polinomul în `FFMA` și biții s-ar schimba față
+de `v8n_gelu`. Deci factorul GELU se calculează în variabile obișnuite, iar doar scara rămâne `precise`.
+
+Modelele procesorului (`gpu-sim`): `mm_s8_v9n_nt_rs_{res,geluf,gelu}_on_cpu` = modelul S3a, apoi aritmetica cozilor de azi
+(`math::add_f32_ftz`, `layer::gelu_tr_gpu(u, None)`, `layer::gelu_tr_gpu_back(u, v)`). În `nvidia_ga104::mm_s8_v9` doar adăugări
+(`V9N_NT_RS_RES` / `_GELUF` / `_GELU`, `Tail`, `fits_tail`, `cbuf_tail`).
+
+**Ce câștigă (DEDUS):** pe pas, 12 straturi × (2 `res` + 1 `geluf` + 1 `gelu`) = 48 de produse pe care lanțul S3a le-ar face ca
+`_rs` + program separat: −48 de lansări (~−0,2 ms) și −8…−12 B pe valoare pe ~12 × 3 072 × (768 + 768 + 3 072 + 3 072) = 283 M valori
+→ **−2,5…−3,4 GB → −5…−7 ms**. Costul trecerilor separate după S3a + S3b: ~7,6 → ~4,5 GB.
+
+| # | Ce | Unde | Prezis | Sigur |
+|---|---|---|---|---|
+| L1 | fără opțiunile noi, `mm_s8_v9_nt`, `mm_s8_v9n_nt`, `mm_s8_v9_nt_rs`, `mm_s8_v9n_nt_rs` = aceleași SHA-256 ca azi | CALCUL | da | 95 % |
+| L2 | bucla K a celor 3 programe noi = a lui `mm_s8_v9n_nt_rs` (aceleași 32 `imma`, 16 `ldsm` pe felie; mutări ±4) | CALCUL | da | 80 % |
+| L3 | capătul, față de `_rs`, pe fir: `res` +64 `FADD`; `geluf` +128 `FADD`, +384 `FFMA`, +384 `FMUL`, +64 `FSETP`, +64 `MUFU.EX2`, +64 `MUFU.RCP` (= ce adaugă `v8n_geluf` la `v8n`); `gelu` +448 `FFMA`, +448 `FMUL`, +64 `FADD` net (−64 deplasarea, +128 GELU'), +64 `FSETP` / `EX2` / `RCP` (= ce adaugă `v8n_gelu`); scara rămâne fără `FFMA` (64 `I2F` + 128 `FMUL`); 0 `ldl` / `stl` | CALCUL | da | 60 % |
+| L4 | registre ≤ 168 → tot 3 blocuri pe SM la 100 KiB (memoria comună leagă) | CALCUL | da | 70 % |
+| L5 | prin pushbuffer + QMD: fiecare program nou = lanțul `mm_s8_v9n_nt_rs` → programul de azi (`vadd` / `gelu_tr` mod 0 / înmulțirea cu GELU'), **bit cu bit**, pe 3 forme, și = oracolul `q8_step` urmat de aritmetica de azi | SIMULARE | da | 90 % |
+| L6 | refuzurile (`res` / `act` / u lipsă, nealiniate la 16, suprapuse cu A, B, C, scările sau deplasarea; BIAS cu `gelu`) nu scriu nimic | SIMULARE | da | 95 % |
+| L7 | placa (mai târziu, rândul S2): fiecare program nou ≤ timpul `_rs` + timpul de citire / scriere al cozii (~+15 % pe qkv-513, 0 conversii în plus) | placa | în bandă | 40 % |
+
+Dacă L3 pică pe GELU (NAK contractă altfel decât în `v8n_gelu`), nu schimb modelul ca să se potrivească: scriu diferența, schimb sursa
+(variabile obișnuite / ordinea) până când listarea are aceleași operații ca `v8n_gelu`, iar dacă nu se poate, modelul urmează listarea și
+scriu de ce (verdictul pe placă rămâne bit cu bit față de modelul scris înainte de rândul S2).
