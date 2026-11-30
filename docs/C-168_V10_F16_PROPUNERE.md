@@ -281,3 +281,29 @@ Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie (`gpu_comput
 
 **Ce e nou pentru placă (când va fi, la F3b):** două programe (`ln_fwd_h16` — partea LayerNorm = sursa lui `ln_fwd`, alt compilator;
 `f16_copy` — o conversie). Fără registre ale plăcii, fără firmware, nimic nou în QMD. Nimic din ele n-a rulat pe placă.
+
+## 13. F3b — lista pasului cu copiile: cum se leagă + predicțiile (scrise ÎNAINTE de cod, sesiunea 318)
+
+**Cum (doar adăugări, un modul nou `nvidia_ga104::v10_step`; împachetatorii P3p rămân neatinși):**
+1. `v10_step::plan(list, greutăți, baza_f16, îngust)` citește lista pasului: fiecare înmulțire simplă `_nt` (`MixedLaunch::Tc`, TB)
+   al cărei A e ieșirea `y` a ultimei `ln_fwd` dinaintea ei și al cărei B stă în bufferul greutăților → o lucrare v10. Copiile:
+   `yh` (o dată pe bufferul y) și `Bh` (o dată pe bucata de greutăți), așezate la `baza_f16`, aliniate la 256 B. Ce nu se potrivește
+   rămâne pe v9 (se numără, nu e eroare).
+2. `v10_step::finish(zona P3p gata împachetată, …)` schimbă **pe loc**: la cele 13 `_nt` — A / B în cbuf (adresele copiilor) și
+   QMD-ul (programul v10 / v10n, registrele, bloc / grilă / memorie = ale lui v9 / v9n); la cele 13 `ln_fwd` — QMD-ul spre
+   `ln_fwd_h16` cu cbuf-ul nou (0x800) pus într-o zonă adăugată la capătul zonei de control; plus 13 `f16_copy` (cbuf + QMD tot în
+   zona adăugată) puse **la începutul pasului** (după copiile lotului pe drumul prin RAM). Treptele SM ale QMD-urilor vechi se
+   păstrează exact (17 sau 26); cele noi iau treapta primei lansări a listei.
+3. **Abatere de la §11 (scrisă acum):** copiile greutăților la începutul pasului, nu după `opt_step`: aceeași ordine față de
+   `opt_step`-ul pasului trecut, același cost pe pas, și primul pas își face singur conversia de la pornire (fără program separat).
+4. qkv pe `v10n` (§10: îngustul bate pe cel lat la v10), capul pe `v10` (lat); regula e un parametru.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| J1 | CALCUL, #513 lot 6 și lot 2 | `plan` găsește exact 13 `_nt` (12 qkv + capul), 13 `ln_fwd` (12 `ln1` + `lnf`), 13 bucăți de greutăți (12 `W_qkv` + tabelul), 0 rămase pe v9; memoria copiilor lot 6 = **123 MiB** (= H7 / F0), lot 2 = 84 MiB | 90 % |
+| J2 | CALCUL, #513 | zona după `finish` = zona P3p, cu excepția exactă a celor 13 cbuf-uri `_nt` (doar A, B), a 13 + 13 QMD-uri rescrise și a zonei adăugate; lista de QMD-uri = cea P3p cu 13 în plus la început; câmpurile de treaptă ale tuturor QMD-urilor vechi neschimbate | 90 % |
+| J3 | SIMULARE, modelul mic, 5 pași rapizi | pierderile, gradientul pasului 1 și greutățile finale = P3p **bit cu bit**; modelul plăcii a rulat într-adevăr `ln_fwd_h16`, `f16_copy` și v10 / v10n (numărate) | 90 % |
+| J4 | refuzuri | `_nt` cu alegere care nu e v9 → eroare, zona neatinsă; copiile peste greutăți / peste zonă → eroare; o listă fără `_nt` → nimic schimbat | 85 % |
+| J5 | CALCUL | lansări pe pas = P3p + 13 | 95 % |
+
+Ce rămâne pentru placă după F3b: H5, H6 (timpul), în rândul pasului cu martorul P3p în aceeași pornire (nota pentru OS).
