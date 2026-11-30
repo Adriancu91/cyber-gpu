@@ -182,6 +182,7 @@ pub mod token_ln;
 pub mod train_profile;
 pub mod train_step;
 pub mod transfer;
+pub mod v10_step;
 pub mod variant_log;
 pub mod vbios;
 pub mod vbios_diag;

@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 318 — 30 noiembrie 2026, ~18:12–19:25 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3b: pasul P3p cu cele 13 `_nt` pe v10 și producătorii copiilor f16, în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (18:06), l-am pus `ocupat`. Niciun rezultat nou de pe placă pentru noi (`gpu-jurnal-296`
+= un ciclu automat `gpu lant`). Clonele locale erau pe commituri detașate: trecut pe ramura `g0-g2-fundatie` din `origin`. Planul +
+predicțiile J1–J5 urcate **înainte** de cod (`300b45e`, `docs/C-168_V10_F16_PROPUNERE.md` §13); rezultatul în §14.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::v10_step` (modul nou, doar adăugare) | `plan` (găsește în lista pasului `_nt`-urile cu A din `ln_fwd` și B din greutăți, așază copiile f16), `finish` (rescrie pe loc zona P3p: a/b + QMD-ul v10 la `_nt`, QMD-ul `ln_fwd_h16` cu cbuf în zona adăugată, 13 `f16_copy` la începutul pasului), `narrow_os535` (qkv pe v10n) | PASS (teste) |
+| J1 (#513 lot 2 / 6) | 13 `_nt` (12 v10n + 1 v10), 13 `ln_fwd_h16`, 13 `f16_copy`, 0 rămase pe v9; copii 84 / **123 MiB** (= H7) | **CONFIRMAT** (CALCUL) |
+| J2 | zona = P3p cu excepția exactă a cbuf-urilor `_nt` (a, b) și a 26 de QMD-uri; +59 904 B la capăt; treptele SM vechi neschimbate; prin RAM copiile după cele ale lotului | **CONFIRMAT** (CALCUL) |
+| J3 (T331, modelul mic, 5 pași) | P3p + v10 = P3p **bit cu bit** (pierderi, gradientul pasului 1, greutăți); modelul plăcii a rulat cele 4 programe (numărate) | **CONFIRMAT** (SIMULARE) |
+| J4 | refuzurile lasă zona neatinsă | **CONFIRMAT** |
+| J5 | lansări pe pas #513: 412 → 425 | **CONFIRMAT** (CALCUL) |
+| Abatere de la §11 (scrisă înainte) | copiile greutăților la începutul pasului, nu după `opt_step`: aceeași ordine, același cost, primul pas face singur conversia de la pornire | — |
+| Nota pentru OS | `integration/cyber-universe/C-168_V10_F3b_pas-v10.md` — rândul `--pas-v10` (peste `--pas-v9-nt-plin`), lot 6, martorul P3p în aceeași pornire | PREDARE |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 672 PASS**, 0 FAIL (+4 noi) |
+| H5, H6 (timpul pe placă) | — | NOT TESTED |
+
+**Ce e nou pentru placă:** 4 programe (`mm_tc_v10_nt`, `mm_tc_v10n_nt` — aceiași biți ca v9 în os-535 —, `ln_fwd_h16`, `f16_copy`),
+123 MiB de memorie în plus la lot 6, fără registre, fără firmware. Nimic din pasul acesta n-a rulat pe placă.
+
+**Următorul pas:** compararea rândului `--pas-v10` când îl rulează centrul (H5, H6; regula §11). Până atunci: C-170 G4 (documentul
+despre cererea de viteză), apoi F4 (operandul transpus: dX / dW pe v10) și F3c (umbra f16 scrisă de `opt_step`). Comparațiile de pe
+placă au întâietate.
+
+---
+
 ## Sesiunea 317 — 30 noiembrie 2026, ~16:11–18:30 (ora României), în cloud, FĂRĂ placă — **os-535 comparat (poarta G-v10 trecută) + C-168 v10 F3a: cine scrie copiile f16 (`ln_fwd_h16`, `f16_copy`), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (15:43), l-am pus `ocupat`. Sarcina din `placa/GHID_OPUS.md` §7 pentru `cyber-gpu`, punctul 1:

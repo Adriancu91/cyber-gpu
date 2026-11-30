@@ -307,3 +307,21 @@ Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie (`gpu_comput
 | J5 | CALCUL | lansări pe pas = P3p + 13 | 95 % |
 
 Ce rămâne pentru placă după F3b: H5, H6 (timpul), în rândul pasului cu martorul P3p în aceeași pornire (nota pentru OS).
+
+## 14. Rezultat F3b (sesiunea 318, 30 nov 2026, ~18:12–19:20, în cloud, fără placă)
+
+Planul și J1–J5 (§13) urcate înainte de cod (`300b45e`). Modulul `nvidia_ga104::v10_step` (`plan`, `finish`, `narrow_os535`,
+`V10Programs`, `V10Plan`, `V10Kind`; doar adăugare). Testele: T331 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **J1** | #513 lot 2 și lot 6: 13 `_nt` (12 qkv pe v10n + capul pe v10), 13 `ln_fwd` (12 `inainte:ln1` + `inainte:ln-final`), 13 bucăți de greutăți, 0 rămase pe v9; copiile **84 MiB / 123 MiB** (exact F0 / H7) | **CONFIRMAT** (CALCUL) |
+| **J2** | zona după `finish` = zona P3p, cu excepția exactă a cbuf-urilor `_nt` (doar a, b) și a celor 26 de QMD-uri rescrise (lot 2: 228 octeți schimbați, lot 6: 250) + 59 904 B adăugați la capăt; lista de QMD-uri = P3p cu 13 `f16_copy` la început; câmpurile de treaptă ale tuturor QMD-urilor vechi neschimbate; pe drumul prin RAM copiile vin după cele 5 copii ale lotului, la 17 | **CONFIRMAT** (CALCUL) |
+| **J3** | modelul mic, 5 pași rapizi, prin pushbuffer + QMD: P3p + v10 = P3p **bit cu bit** (pierderile pe rânduri, gradientul pasului 1, greutățile finale); modelul plăcii a rulat pe pas 1 × `mm_tc_v10_nt`, 2 × `mm_tc_v10n_nt`, 3 × `ln_fwd_h16`, 3 × `f16_copy` (numărate în model; copiile pornesc din zero, deci un producător lipsă sau târziu ar fi schimbat biții) | **CONFIRMAT** (SIMULARE) |
+| **J4** | refuzuri cu zona neatinsă: `_nt` pe alt program decât v9, program lipsă, QMD în afara zonei; copii peste greutăți / nealiniate refuzate; listă fără `ln_fwd` → nimic schimbat (cele 3 `_nt` rămân pe v9) | **CONFIRMAT** |
+| **J5** | lansări pe pas: #513 412 → **425** (+13), modelul mic 82 → 85 (+3) | **CONFIRMAT** (CALCUL) |
+| H5, H6 | timpul pe placă | NOT TESTED |
+
+Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie f16; legătura cu placa: v10 a dat pe placă aceiași biți ca v9 în
+os-535, iar conversia producătorilor e aceeași instrucțiune (listările H1 / H2). **Ce e nou pentru placă:** 4 programe, fără registre,
+fără firmware; nota pentru OS: `integration/cyber-universe/C-168_V10_F3b_pas-v10.md` (rândul `--pas-v10` cu martorul P3p).
