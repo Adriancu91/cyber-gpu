@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 310 — 30 noiembrie 2026, ~01:10–02:00 (ora României), în cloud, FĂRĂ placă — **os-530 comparat: P3p = martorul nou (−0,29 ms propriu, ×3); lot 2 lent = ceasul, nu formele**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (00:50), l-am pus `ocupat`. Rezultate noi de pe placă necomparate: os-530 (P3p sintetic +
+date reale) → au întâietate (C-157 p.2). Clona locală veche era divergentă (commit-uri din sesiunea 196, deja pe server pe alt drum):
+păstrată ca ramura locală `rezerva-locala-s196`, lucrat pe o ramură nouă din `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Comparația os-530 | `docs/C-157_OS530_P3P.md`: lot 6 P3p 109,04 / 109,10 (sintetic) și **108,99 ms** (date reale, aceleași numere ca PyTorch S141) = −0,60 / −0,54 / −0,48 față de martorul P3n din aceeași pornire; partea `_nt` singură **−0,29 ms** de fiecare dată (±4 µs) | MĂSURAT (OS) + CALCUL |
+| Lot 2 +2,3 ms (întrebarea centrului) | rândul 49,19 ms a fost lent în întregime: programele de calcul ×1,04–1,09 (`mm_tc_v7` ×1,089 ≈ 1 950 / 1 785 MHz), cele de memorie ×1,000; același P3p pe date reale: **46,36 ms** (cel mai rapid lot 2); `_nt` lat la lot 2 −0,15 ms → **nicio regulă pe lot** | DEDUS (cauza rândului lent: NECUNOSCUT) |
+| V1, V4 | 13 + 1 late; oracolul / PyTorch aceleași numere | **CONFIRMAT** (placa) |
+| V5 | partea `_nt` −0,29 (prezis −0,1…−0,4); pasul absolut 108,99–109,10 față de 108,6–108,9 prezis | CONFIRMAT pe `_nt`; pasul absolut RATAT ușor |
+| Unealta | `tools/buget-antrenare/profil_pas.py`: profilul pe programe din jurnalele OS + raportul calcul / memorie (semn indirect al ceasului sub sarcină) | gata (rulată pe 10 jurnale) |
+| Nota pentru OS | `integration/cyber-universe/C-157_OS530_ceasul-sub-sarcina.md`: P3p martor; propunere: o citire a tabloului în timpul pasului; nimic nou pentru placă | gata |
+| Testele | `tools/check.sh` (format, clippy, teste pe gazdă, no_std; ținta no_std reinstalată în cloud) | **1 616 PASS**, 0 FAIL |
+
+Următorul pas: rândul I3 pe placă (`mm_s8_v9n_nt`, verdictul P-I) când rulează; altfel C-169 III (documentul „2 din 4 sărite”,
+`mma.sp`), apoi v10 F0 + F1.
+
+---
+
 ## Sesiunea 309 — 29 noiembrie 2026, ~23:12 (29 nov) – 00:45 (30 nov) (ora României), în cloud, FĂRĂ placă — **C-169 I3: `mm_s8` pe scheletul v9 (`mm_s8_v9n_nt`), socoteala + predicțiile înainte de cod, gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (22:28), l-am pus `ocupat`. Rezultat nou de pe placă necomparat: niciunul (P3p încă
