@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 314 — 30 noiembrie 2026, ~10:11–11:55 (ora României), în cloud, FĂRĂ placă — **C-169 S3a: scara + deplasarea în capătul lui `mm_s8` (`mm_s8_v9n_nt_rs`) în SIMULARE**
+## Sesiunea 314 — 30 noiembrie 2026, ~10:11–12:05 (ora României), în cloud, FĂRĂ placă — **C-169 S3a: scara + deplasarea în capătul lui `mm_s8` (`mm_s8_v9n_nt_rs`) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:55), l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Clona locală veche
 era divergentă (sesiunea 196): lucrat pe o clonă nouă din `origin`. Planul + predicțiile K1–K6 urcate **înainte** de cod (`94cb9fd`,
