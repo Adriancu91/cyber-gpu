@@ -29,6 +29,15 @@
 // (instead of 2 vec4 of floats + 8 conversions); the halves go to shared memory unchanged. The same f16 values reach the
 // same coopMatMulAdd chain in the same order, so C has mm_tc's bits on the f32 operands the copies were made from.
 // Without -DOPF16 the text below compiles to exactly the programs above (their SHA-256 are checked by tests).
+// C-168 p.3 v10 F4a (session 320, docs/C-168_V10_F16_PROPUNERE.md section 15): -DOPF16 also on the transposed operands
+// = mm_tc_v10{,n}_nn (dX: B stored k x n) and mm_tc_v10{,n}_tn (dW: A stored k x m, B stored k x n). A 128-bit load of
+// a transposed operand holds 8 halves along x (a row / column of C) at one p. Two ways, both compiled, the listings
+// decide (section 15): T1 (default) = the slice is stored in shared memory as it was read, 32 rows p of X + 8 halves
+// (one 128-bit store per load, as the direct operand), and the fragments are read with coopMatLoad on the opposite
+// layout (A column-major, B row-major); -DT2 = the shared layout of today (rows x of 32 + 8 halves) and the transpose
+// done in registers: a unit is 2 rows p, p+1 (2 loads) whose halves are paired into 8 words, 8 32-bit stores. -DT2A /
+// -DT2B = T2 on A / on B only (T1 on the other). Either way the same f16 values reach the same coopMatMulAdd chain in
+// the same order: C keeps mm_tc's bits.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -67,8 +76,26 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #if defined(DIAG_L1) && !defined(V9N)
 #error "the diagnostic programs exist only for v9n"
 #endif
-#if defined(OPF16) && (!defined(OPB_T) || defined(OPA_T) || defined(DIAG_L1))
-#error "OPF16 (v10) exists only for _nt, both operands direct, without the diagnostic variants"
+#if defined(OPF16) && defined(DIAG_L1)
+#error "OPF16 (v10) exists without the diagnostic variants only"
+#endif
+#if (defined(T2) || defined(T2A) || defined(T2B)) && !defined(OPF16)
+#error "T2 is a way of OPF16 (v10)"
+#endif
+// v10 F4a: which operand is transposed, and how: T1 ([p][x] in shared memory) or T2 (the transpose in registers).
+#if defined(OPF16) && defined(OPA_T)
+#if defined(T2) || defined(T2A)
+#define A_T2
+#else
+#define A_T1
+#endif
+#endif
+#if defined(OPF16) && !defined(OPB_T)
+#if defined(T2) || defined(T2B)
+#define B_T2
+#else
+#define B_T1
+#endif
 #endif
 // v10 stores each load unit with one 128-bit shared store (session 313: 4 x 32-bit stores per unit without it; the
 // listing comparison is in docs/C-168_V10_F16_PROPUNERE.md section 9).
@@ -84,6 +111,12 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #define AST ((BM * LS) / 2u)   // f16vec2 per A stage: 2560 (10 240 B)
 #define BST ((BN * LS) / 2u)   // f16vec2 per B stage: 2560 / 1280
 #define STAGE (AST + BST)      // f16vec2 per stage
+// v10 F4a, T1: a transposed operand is 32 rows p of X + 8 halves (272 / 144 bytes: the 8 rows of an 8x8 matrix start
+// at 16-byte groups 0, 1, 2, ... of the 128-byte line, no conflict); 32 x 136 / 2 = 2176 <= AST, 32 x 72 / 2 = 1152 <=
+// BST (v9n): the stages keep their size. Strides in f16vec2 units as literals for the stride lint:
+#define SSAT 68u        // op(A) stored [p][r]: (128 + 8) / 2
+#define SSBT 68u        // op(B) stored [p][c], v10: (128 + 8) / 2
+#define SSBTN 36u       // op(B) stored [p][c], v10n: (64 + 8) / 2
 
 // A: direct (vec4 along K) unless OPA_T; B: direct only with OPB_T, else transposed (vec4 along the columns).
 #ifdef OPA_T
@@ -182,6 +215,38 @@ void store_quad(uint o, vec4 v0, vec4 v1, vec4 v2, vec4 v3) {
     }
 }
 #ifdef OPF16
+// v10 F4a, a transposed operand (X rows x of the slice, ld halves per stored row, xs = the block's first x). The uvec4
+// index of slot s at slice 0. T1: unit u = tid + s * THREADS = 8 halves of row p = u / (X / 8) at x0 = 8 * (u % (X / 8)).
+// T2: unit uu = tid + (s / 2) * THREADS = rows p, p + 1 (p = 2 * (uu / (X / 8)), slot s reads row p + s % 2) at the
+// same x0.
+uint unit_g0_t16(uint ld, uint xs, uint tid, uint s, uint x8, bool t2) {
+    if (t2) {
+        uint uu = tid + (s / 2u) * THREADS;
+        uint p = 2u * (uu / x8) + s % 2u;
+        return (p * ld + xs + 8u * (uu % x8)) / 8u;
+    }
+    uint u = tid + s * THREADS;
+    return ((u / x8) * ld + xs + 8u * (u % x8)) / 8u;
+}
+// Its shared offset (f16vec2) inside the operand area. T1: row p of lt halves, column x0. T2: today's layout, the
+// pair's word (p, p + 1) of row x0 (p even).
+uint unit_so_t16(uint tid, uint s, uint x8, uint lt, bool t2) {
+    if (t2) {
+        uint uu = tid + (s / 2u) * THREADS;
+        return ((8u * (uu % x8)) * LS + 2u * (uu / x8)) / 2u;
+    }
+    uint u = tid + s * THREADS;
+    return ((u / x8) * lt + 8u * (u % x8)) / 2u;
+}
+#if defined(A_T2) || defined(B_T2)
+// T2: rows p (v0) and p + 1 (v1) at x0..x0+7 -> row x0 + i of the shared area gets the word (v0[i], v1[i]).
+void store_pair16(uint o, uvec4 v0, uvec4 v1) {
+    for (uint i = 0u; i < 4u; i++) {
+        sh_[o + (2u * i) * (LS / 2u)] = unpackFloat2x16((v0[i] & 0xffffu) | (v1[i] << 16));
+        sh_[o + (2u * i + 1u) * (LS / 2u)] = unpackFloat2x16((v0[i] >> 16) | (v1[i] & 0xffff0000u));
+    }
+}
+#endif
 // v10, direct slot: the 8 halves of one 128-bit load written unchanged (16 bytes, 16-aligned), no conversion.
 void store_unit16(uint o, uvec4 v) {
 #ifdef STS128
@@ -195,6 +260,19 @@ void store_unit16(uint o, uvec4 v) {
 }
 #define STORE_OP16(NU, base, o, r0) \
     for (uint s = 0u; s < NU; s++) { store_unit16(base + o[s], r0[s]); }
+// The store of an operand: T1 / direct = one 128-bit store per load; T2 = a pair of loads per 8 words.
+#define STORE_OP16T2(NU, base, o, r0) \
+    for (uint s = 0u; s < NU; s += 2u) { store_pair16(base + o[s], r0[s], r0[s + 1u]); }
+#ifdef A_T2
+#define STORE_A16(base) STORE_OP16T2(NUA, base, oa, ra0)
+#else
+#define STORE_A16(base) STORE_OP16(NUA, base, oa, ra0)
+#endif
+#ifdef B_T2
+#define STORE_B16(base) STORE_OP16T2(NUB, base, ob, rb0)
+#else
+#define STORE_B16(base) STORE_OP16(NUB, base, ob, rb0)
+#endif
 #endif
 #define STORE_OP(TR, NU, base, o, r0, r1) \
     for (uint s = 0u; s < NU; s++) { \
@@ -223,8 +301,17 @@ void main() {
     uint da1 = TRA ? lda / 4u : 1u;
     uint db1 = TRB ? ldb / 4u : 1u;
 #ifdef OPF16
-    uint dak = 4u;   // v10: 32 halves = 4 uvec4 per slice (both operands direct)
+    // v10: direct = 32 halves = 4 uvec4 per slice; transposed = 32 stored rows = 4 * ld uvec4 (ld % 8 == 0: fits).
+#ifdef OPA_T
+    uint dak = 4u * lda;
+#else
+    uint dak = 4u;
+#endif
+#ifdef OPB_T
     uint dbk = 4u;
+#else
+    uint dbk = 4u * ldb;
+#endif
 #else
     uint dak = TRA ? 8u * lda : 8u;
     uint dbk = TRB ? 8u * ldb : 8u;
@@ -251,17 +338,37 @@ void main() {
     uvec4 ra0[NUA];
     uvec4 rb0[NUB];
     for (uint s = 0u; s < NUA; s++) {
+#ifdef OPA_T
+#ifdef A_T2
+        ga[s] = unit_g0_t16(lda, row0, tid, s, BM / 8u, true);
+        oa[s] = unit_so_t16(tid, s, BM / 8u, BM + 8u, true);
+#else
+        ga[s] = unit_g0_t16(lda, row0, tid, s, BM / 8u, false);
+        oa[s] = unit_so_t16(tid, s, BM / 8u, BM + 8u, false);
+#endif
+#else
         ga[s] = unit_g0(lda, row0, tid, s, BM / 4u, TRA);
         oa[s] = unit_so(tid, s, BM / 4u, TRA);
+#endif
         ra0[s] = args.a.v[ga[s]];
     }
     for (uint s = 0u; s < NUB; s++) {
+#ifdef OPB_T
         gb[s] = unit_g0(ldb, col0, tid, s, BN / 4u, TRB);
         ob[s] = AST + unit_so(tid, s, BN / 4u, TRB);
+#else
+#ifdef B_T2
+        gb[s] = unit_g0_t16(ldb, col0, tid, s, BN / 8u, true);
+        ob[s] = AST + unit_so_t16(tid, s, BN / 8u, BN + 8u, true);
+#else
+        gb[s] = unit_g0_t16(ldb, col0, tid, s, BN / 8u, false);
+        ob[s] = AST + unit_so_t16(tid, s, BN / 8u, BN + 8u, false);
+#endif
+#endif
         rb0[s] = args.b.v[gb[s]];
     }
-    STORE_OP16(NUA, 0u, oa, ra0)
-    STORE_OP16(NUB, 0u, ob, rb0)
+    STORE_A16(0u)
+    STORE_B16(0u)
 #else
     vec4 ra0[NUA];
     vec4 ra1[NUA];
@@ -291,8 +398,16 @@ void main() {
 
     uint nk = args.k / BK;
     // Shared offsets of this warp's fragments inside a stage (constant across slices); sa = the current stage.
+#ifdef B_T1
+    uint fbo = AST + wc / 2u;   // T1: column wc of row p = 0
+#else
     uint fbo = AST + ((wc * LS) / 2u);
+#endif
+#ifdef A_T1
+    uint fao = wr / 2u;         // T1: column wr of row p = 0
+#else
     uint fao = (wr * LS) / 2u;
+#endif
     uint sa = 0u;
     for (uint it = 0u; it < nk; it++) {
         // The next slice's loads go out now and land while the tensor cores work on this one. No branch: after the
@@ -334,13 +449,25 @@ void main() {
         for (uint i = 0u; i < 4u; i++) {
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa0;
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa1;
+#ifdef A_T1
+            // T1: rows wr + 16 i.. of op(A) = columns of the [p][r] area; K piece 1 = 16 rows p further.
+            coopMatLoad(fa0, sh_, sa + fao + 8u * i, SSAT, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 8u * i + 16u * SSAT, SSAT, gl_CooperativeMatrixLayoutColumnMajor);
+#else
             coopMatLoad(fa0, sh_, sa + fao + 8u * LS * i, SS, gl_CooperativeMatrixLayoutRowMajor);
             coopMatLoad(fa1, sh_, sa + fao + 8u * LS * i + 8u, SS, gl_CooperativeMatrixLayoutRowMajor);
+#endif
             for (uint j = 0u; j < 4u; j++) {
                 coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb0;
                 coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb1;
+#ifdef B_T1
+                // T1: op(B) rows p, columns wc + 8 j.. of the [p][c] area (row-major); K piece 1 = 16 rows p further.
+                coopMatLoad(fb0, sh_, sa + fbo + 4u * j, SSBT, gl_CooperativeMatrixLayoutRowMajor);
+                coopMatLoad(fb1, sh_, sa + fbo + 4u * j + 16u * SSBT, SSBT, gl_CooperativeMatrixLayoutRowMajor);
+#else
                 coopMatLoad(fb0, sh_, sa + fbo + 4u * LS * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
                 coopMatLoad(fb1, sh_, sa + fbo + 4u * LS * j + 8u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+#endif
                 acc[i][j] = coopMatMulAdd(fa0, fb0, acc[i][j]);
                 acc[i][j] = coopMatMulAdd(fa1, fb1, acc[i][j]);
             }
@@ -351,14 +478,25 @@ void main() {
         coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb0[4];
         coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fb1[4];
         for (uint j = 0u; j < 4u; j++) {
+#ifdef B_T1
+            coopMatLoad(fb0[j], sh_, sa + fbo + 4u * j, SSBTN, gl_CooperativeMatrixLayoutRowMajor);
+            coopMatLoad(fb1[j], sh_, sa + fbo + 4u * j + 16u * SSBTN, SSBTN, gl_CooperativeMatrixLayoutRowMajor);
+#else
             coopMatLoad(fb0[j], sh_, sa + fbo + 4u * LS * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
             coopMatLoad(fb1[j], sh_, sa + fbo + 4u * LS * j + 8u, SS, gl_CooperativeMatrixLayoutColumnMajor);
+#endif
         }
         for (uint i = 0u; i < 4u; i++) {
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa0;
             coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa1;
+#ifdef A_T1
+            // T1: rows wr + 16 i.. of op(A) = columns of the [p][r] area; K piece 1 = 16 rows p further.
+            coopMatLoad(fa0, sh_, sa + fao + 8u * i, SSAT, gl_CooperativeMatrixLayoutColumnMajor);
+            coopMatLoad(fa1, sh_, sa + fao + 8u * i + 16u * SSAT, SSAT, gl_CooperativeMatrixLayoutColumnMajor);
+#else
             coopMatLoad(fa0, sh_, sa + fao + 8u * LS * i, SS, gl_CooperativeMatrixLayoutRowMajor);
             coopMatLoad(fa1, sh_, sa + fao + 8u * LS * i + 8u, SS, gl_CooperativeMatrixLayoutRowMajor);
+#endif
             for (uint j = 0u; j < 4u; j++) {
                 acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
                 acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
@@ -371,8 +509,8 @@ void main() {
         if (dz != 0u) {
 #endif
 #ifdef OPF16
-        STORE_OP16(NUA, nx, oa, ra0)
-        STORE_OP16(NUB, nx, ob, rb0)
+        STORE_A16(nx)
+        STORE_B16(nx)
 #else
         STORE_OP(TRA, NUA, nx, oa, ra0, ra1)
         STORE_OP(TRB, NUB, nx, ob, rb0, rb1)

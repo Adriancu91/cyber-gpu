@@ -4096,6 +4096,13 @@ pub const MM_TC_V10N_NEEDS: Needs = MM_TC_V9N_NEEDS;
 /// k % 32 (so every K-major row of A and B is a whole number of 16-byte groups of halves), A and B addresses multiples
 /// of 16, C a multiple of 4, and a grid that covers C exactly. Anything else is REFUSED (no write).
 fn mm_tc_v10_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    mm_tc_v10_check_as(l, threads, tile_n, 2)
+}
+
+/// C-168 v10 F4a (session 320): [`mm_tc_v10_check`] for the program whose transposes are `layout` (TB = `_nt`, 0 =
+/// `_nn`, TA = `_tn`): the flags must be exactly `layout` (+ BIAS). Every other check is the same (m % 128 and
+/// n % `tile_n` also make every stored row of a transposed operand whole 16-byte groups of halves).
+fn mm_tc_v10_check_as(l: &Launch<'_>, threads: u32, tile_n: u32, layout: u32) -> GpuResult<()> {
     if l.block != [threads, 1, 1] || l.grid[2] != 1 {
         return Err(bad(
             "SIM: mm_tc_v10: dimensiunea blocului nu e a programului",
@@ -4109,9 +4116,9 @@ fn mm_tc_v10_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
     let n = l.mem.read_u32(base + 0x24)?;
     let k = l.mem.read_u32(base + 0x28)?;
     let flags = l.mem.read_u32(base + 0x2c)?;
-    if flags & !4 != 2 {
+    if flags & !4 != layout {
         return Err(bad(
-            "SIM: mm_tc_v10: optiunile trebuie sa fie exact TB (+ BIAS): un singur tipar in program",
+            "SIM: mm_tc_v10: optiunile trebuie sa fie exact ale programului (+ BIAS): un singur tipar in program",
         ));
     }
     if m == 0 || n == 0 || k == 0 || m % 128 != 0 || n % tile_n != 0 || k % 32 != 0 || c % 4 != 0 {
@@ -4192,6 +4199,34 @@ pub fn mm_tc_v10_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 /// See [`mm_tc_v10_arith_on_cpu`]: `mm_tc_v10n_nt`, 128×64 blocks of 128 threads.
 pub fn mm_tc_v10n_nt_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_v10_check(l, 128, 64)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+
+/// C-168 p.3 v10 F4a (session 320): what `tools/nak/out2/mm_tc_v10{,n}_{nn,tn}.sm86.sass` need — exactly the v9
+/// programs' (the transposed slices sit in the same two stages, `docs/C-168_V10_F16_PROPUNERE.md` §15).
+pub const MM_TC_V10_DXDW_NEEDS: Needs = MM_TC_V9_NEEDS;
+/// See [`MM_TC_V10_DXDW_NEEDS`]: the 128×64 programs.
+pub const MM_TC_V10N_DXDW_NEEDS: Needs = MM_TC_V9N_NEEDS;
+/// C-168 p.3 v10 F4a (session 320): the CPU stand-in for `mm_tc_v10_nn` (dX: A m × k, B stored k × n, both
+/// **binary16**), 128×128 blocks of 256 threads. The same widening + `gpu_compute::mm_tc::model` as
+/// [`mm_tc_v10_arith_on_cpu`] (the model reads the operands by the flags); the same HYPOTHESIS of the adder. SIMULARE.
+pub fn mm_tc_v10_nn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check_as(l, 256, 128, 0)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+/// See [`mm_tc_v10_nn_on_cpu`]: `mm_tc_v10n_nn`, 128×64 blocks of 128 threads.
+pub fn mm_tc_v10n_nn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check_as(l, 128, 64, 0)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+/// See [`mm_tc_v10_nn_on_cpu`]: `mm_tc_v10_tn` (dW: A stored k × m, B stored k × n, op(A) = Aᵀ), 128×128.
+pub fn mm_tc_v10_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check_as(l, 256, 128, 1)?;
+    mm_tc_v10_arith_on_cpu(l)
+}
+/// See [`mm_tc_v10_tn_on_cpu`]: `mm_tc_v10n_tn`, 128×64 blocks of 128 threads.
+pub fn mm_tc_v10n_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_v10_check_as(l, 128, 64, 1)?;
     mm_tc_v10_arith_on_cpu(l)
 }
 

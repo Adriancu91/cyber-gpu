@@ -59,6 +59,98 @@ pub const PROGRAMS: [Program; 2] = [V10_NT, V10N_NT];
 /// Bytes of constant buffer 0: as `mm_tc` (push constants at 0x700).
 pub const CBUF_BYTES: usize = tc::CBUF_BYTES;
 
+// C-168 p.3 v10 F4a (session 320, `docs/C-168_V10_F16_PROPUNERE.md` §15–§16): dX (`_nn`, B stored k × n) and dW
+// (`_tn`, A stored k × m, B stored k × n) with every operand read as **binary16**. The same source with `-DOPF16`; of
+// the two ways of the transposed operand (T1 = the opposite layout in shared memory, T2 = the transpose in registers)
+// each program is the one with the better NAK listing (§16, test T333a): T1 on the wide ones, T2 on the narrow ones.
+
+/// `tools/nak/out2/mm_tc_v10_nn.sm86.sass` (T1): 128×128, op(A) = A, op(B) = B (stored k × n), A and B f16.
+pub const MM_TC_V10_NN: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_v10_nn.sm86.sass");
+/// `tools/nak/out2/mm_tc_v10n_nn_t2.sm86.sass` (T2): 128×64, as [`MM_TC_V10_NN`].
+pub const MM_TC_V10N_NN: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_tc_v10n_nn_t2.sm86.sass");
+/// `tools/nak/out2/mm_tc_v10_tn.sm86.sass` (T1): 128×128, op(A) = Aᵀ (A stored k × m), B stored k × n, f16.
+pub const MM_TC_V10_TN: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_v10_tn.sm86.sass");
+/// `tools/nak/out2/mm_tc_v10n_tn_t2.sm86.sass` (T2): 128×64, as [`MM_TC_V10_TN`].
+pub const MM_TC_V10N_TN: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_tc_v10n_tn_t2.sm86.sass");
+
+pub const V10_NN: Program = Program {
+    name: "mm_tc_v10_nn",
+    code: MM_TC_V10_NN,
+    sha256: "ddf24862fc2e81135037ae62f804b38814279cdce843b7b89c38d179ab21f394",
+    registers: 120,
+    narrow: false,
+};
+pub const V10N_NN: Program = Program {
+    name: "mm_tc_v10n_nn_t2",
+    code: MM_TC_V10N_NN,
+    sha256: "f02fe140bd0fc88271c462b5116cfda378e72cdadf6cefda8c7b0daa765986c3",
+    registers: 144,
+    narrow: true,
+};
+pub const V10_TN: Program = Program {
+    name: "mm_tc_v10_tn",
+    code: MM_TC_V10_TN,
+    sha256: "73e5d19420cddb5b899aa606d8a8ccc93a20911653d893fc02512d471ee7ac56",
+    registers: 112,
+    narrow: false,
+};
+pub const V10N_TN: Program = Program {
+    name: "mm_tc_v10n_tn_t2",
+    code: MM_TC_V10N_TN,
+    sha256: "e98b99572258c001a72c68ce79bca25a9bcad9e1b94eb440e47142b0e930e507",
+    registers: 136,
+    narrow: true,
+};
+/// The four F4a programs (dX wide / narrow, dW wide / narrow), in a fixed order.
+pub const PROGRAMS_DX_DW: [Program; 4] = [V10_NN, V10N_NN, V10_TN, V10N_TN];
+/// All six v10 programs: [`PROGRAMS`] then [`PROGRAMS_DX_DW`].
+pub const PROGRAMS_ALL: [Program; 6] = [V10_NT, V10N_NT, V10_NN, V10N_NN, V10_TN, V10N_TN];
+
+/// The transposes a v10 program is built for, as `mm_tc` flags: TB (`_nt`), 0 (`_nn`), TA (`_tn`). `None` for a
+/// program that is not one of [`PROGRAMS_ALL`].
+pub fn layout(p: &Program) -> Option<u32> {
+    if !PROGRAMS_ALL.contains(p) {
+        return None;
+    }
+    Some(if p.name.contains("_nt") {
+        tc::TB
+    } else if p.name.contains("_tn") {
+        tc::TA
+    } else {
+        0
+    })
+}
+
+/// [`fits`] for any of the six programs: flags exactly [`layout`] (+ BIAS), the same alignment rules (m % 128,
+/// n % block width, k % 32, A / B addresses multiples of 16, C a multiple of 4). m % 128 and n % 64 also make every
+/// stored row of a transposed operand (m or n halves) whole 16-byte groups.
+pub fn fits_layout(p: &Program, args: &tc::Args) -> bool {
+    let Some(l) = layout(p) else {
+        return false;
+    };
+    args.flags & !tc::BIAS == l
+        && args.m != 0
+        && args.n != 0
+        && args.k != 0
+        && args.m.is_multiple_of(BLOCK_M)
+        && args.n.is_multiple_of(p.block_ncols())
+        && args.k.is_multiple_of(BLOCK_K)
+        && args.a.is_multiple_of(16)
+        && args.b.is_multiple_of(16)
+        && args.c.is_multiple_of(4)
+}
+
+/// The v10 program (any of the six) for this product and block width, if one fits. `None` → stay on v9 / v8.
+/// [`pick`] stays as it was (`_nt` only).
+pub fn pick_layout(args: &tc::Args, narrow: bool) -> Option<Program> {
+    PROGRAMS_ALL
+        .iter()
+        .find(|p| p.narrow == narrow && fits_layout(p, args))
+        .copied()
+}
+
 impl Program {
     /// Columns of C per block.
     pub const fn block_ncols(&self) -> u32 {
@@ -211,6 +303,105 @@ mod tests {
             .is_some()
         );
         assert_eq!(pick(&a(0, 2304, 768, tc::TB), true), None);
+    }
+
+    /// F4a: the four dX / dW programs are the compiled ones, at least the blocks per SM of their v9 counterparts (K3).
+    #[test]
+    fn dx_dw_programs_and_occupancy_k3() {
+        for p in PROGRAMS_DX_DW {
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            for q in PROGRAMS_ALL {
+                assert!(q == p || q.code != p.code, "{} {}", p.name, q.name);
+            }
+            let q = match (p.narrow, layout(&p)) {
+                (false, Some(0)) => crate::mm_tc_v9::V9_NN,
+                (true, Some(0)) => crate::mm_tc_v9::V9N_NN,
+                (false, Some(tc::TA)) => crate::mm_tc_v9::V9_TN,
+                (true, Some(tc::TA)) => crate::mm_tc_v9::V9N_TN,
+                _ => unreachable!(),
+            };
+            assert!(p.registers <= q.registers, "{}", p.name);
+            let k = |name, registers| Kernel {
+                name,
+                threads: p.block()[0],
+                registers,
+                shared_bytes: p.shared().bytes,
+            };
+            for step in [64 << 10, crate::qmd::SM_CONFIG_STEP_100K] {
+                for r in [Reserve::None, Reserve::OneKib] {
+                    let a = blocks_per_sm(&SM86, &k(p.name, p.registers), step, r)
+                        .unwrap()
+                        .blocks;
+                    let b = blocks_per_sm(&SM86, &k(q.name, q.registers), step, r)
+                        .unwrap()
+                        .blocks;
+                    // never fewer blocks than v9; v10_nn (120 registers against 136) gets 2 at 100 KiB where
+                    // v9_nn gets 1 (256 threads × 136 > 32 768 registers) — the only difference (§16)
+                    assert!(a >= b, "{} {step} {r:?}", p.name);
+                    let more = p.name == "mm_tc_v10_nn" && step == crate::qmd::SM_CONFIG_STEP_100K;
+                    assert_eq!(a > b, more, "{} {step} {r:?}: {a} / {b}", p.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fits_and_pick_layout() {
+        let a = |m, n, k, flags| tc::Args {
+            a: 0x1000,
+            b: 0x2000,
+            c: 0x3000,
+            bias: 0,
+            m,
+            n,
+            k,
+            flags,
+        };
+        // #513 lot 6: qkv forward, qkv dX, qkv dW
+        let fwd = a(3072, 2304, 768, tc::TB);
+        let dx = a(3072, 768, 2304, 0);
+        let dw = a(2304, 768, 3072, tc::TA);
+        assert_eq!(pick_layout(&fwd, true), Some(V10N_NT));
+        assert_eq!(pick_layout(&fwd, false), Some(V10_NT));
+        assert_eq!(pick_layout(&dx, true), Some(V10N_NN));
+        assert_eq!(pick_layout(&dx, false), Some(V10_NN));
+        assert_eq!(pick_layout(&dw, true), Some(V10N_TN));
+        assert_eq!(pick_layout(&dw, false), Some(V10_TN));
+        // pick (F1) unchanged: _nt only
+        assert_eq!(pick(&dx, true), None);
+        assert_eq!(pick(&dw, false), None);
+        assert_eq!(layout(&crate::mm_tc_v10::V10_NT), Some(tc::TB));
+        let other = Program {
+            name: "mm_tc_v10_nn",
+            code: MM_TC_V10_NT,
+            ..V10_NN
+        };
+        assert_eq!(layout(&other), None);
+        assert!(!fits_layout(&other, &dx));
+        // both transposed: no program
+        assert_eq!(pick_layout(&a(768, 768, 768, tc::TA | tc::TB), true), None);
+        assert_eq!(pick_layout(&a(3072, 768, 2320, 0), true), None); // k % 32
+        assert_eq!(pick_layout(&a(2304, 800, 3072, tc::TA), true), None); // n % 64
+        assert_eq!(pick_layout(&a(2240, 768, 3072, tc::TA), true), None); // m % 128
+        assert_eq!(pick_layout(&a(3072, 832, 2304, 0), false), None); // n % 128
+        assert_eq!(pick_layout(&tc::Args { a: 0x1008, ..dx }, true), None);
+        assert_eq!(pick_layout(&tc::Args { b: 0x2008, ..dw }, true), None);
+        assert_eq!(pick_layout(&tc::Args { c: 0x3002, ..dw }, false), None);
+        assert!(
+            pick_layout(
+                &tc::Args {
+                    flags: tc::BIAS,
+                    bias: 0x4000,
+                    ..dx
+                },
+                true
+            )
+            .is_some()
+        );
     }
 
     #[test]

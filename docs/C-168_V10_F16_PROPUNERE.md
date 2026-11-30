@@ -356,3 +356,57 @@ k × m → transpus, B = X stocat k × n → transpus). Transpus înseamnă: în
 
 Regula de citire (scrisă acum): dacă T1 iese cu `ldsm .trans` și fără `mov`-uri în plus, T1 rămâne (mai puține scrieri decât T2).
 Dacă niciuna nu iese curat (K2 pică pe ambele), dX / dW rămân pe v9 și scriem de ce; F4b nu începe. K6 / K7 se citesc doar pe placă.
+
+## 16. Rezultat F4a (sesiunea 320, 30 nov 2026, ~22:20–23:50, în cloud, fără placă)
+
+Planul și K1–K7 (§15) urcate înainte de cod (`315648f`). Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud: `mm_tc_v10n_nt` și
+`mm_tc_v9_tn` recompilate = aceleași SHA-256. Sursa `tools/nak/mm_tc_v9.comp` primește `-DOPF16` și pe operanzii transpuși
+(T1 implicit, `-DT2` = T2 pe ambii, `-DT2A` = T2 doar pe A); fără ele, toate cele 11 programe de azi (6 v9, 2 v10 `_nt`, 3 de
+diagnostic) dau **exact același SPIR-V**, verificat octet cu octet. Zece variante compilate (`build2.sh mm_tc_v10{,n}_{nn,tn}[_t2|_t2a]`).
+
+**Listările (bucla K, regula T313; T333a, CALCUL):**
+
+| | linii | `ld.b128` | `f2fp` | scrieri comune | citiri comune | `mov` | registre |
+|---|---|---|---|---|---|---|---|
+| v9_nn (martor) | 318 | 8 | 16 | 16 × 32 | 40 `ldsm` | 130 | 136 |
+| **v10_nn (T1)** | **272** | 4 | 0 | 4 × 128 | 8 `ldsm` + **32 `ldsm.trans`** | 131 | **120** |
+| v10_nn_t2 | 432 | 4 | 0 | 2 × 128 + 8 × 32 | 40 `ldsm` | 250 | 112 |
+| v9n_nn (martor) | 320 | 12 | 24 | 24 × 32 | 16 `ldsm` | 130 | 168 |
+| v10n_nn (T1) | 454 | 6 | 0 | 6 × 128 | 8 + 8 `ldsm.trans` | 323 | 144 |
+| **v10n_nn_t2** | **278** | 6 | 0 | 4 × 128 + 8 × 32 | 16 `ldsm` | 130 | **144** |
+| v9_tn (martor) | 196 | 8 | 16 | 16 × 32 | 40 `ldsm` | 10 | 128 |
+| **v10_tn (T1)** | **219** | 4 | 0 | 4 × 128 | 32 `ldsm.trans` + **32 `lds.b32` + 32 `movm.trans`** | 21 | **112** |
+| v10_tn_t2 / _t2a | 463 / 438 | 4 | 0 | — | — | 258 / 261 | 112 |
+| v9n_tn (martor) | 198 | 12 | 24 | 24 × 32 | 16 `ldsm` | 10 | 160 |
+| v10n_tn (T1) / _t2a | 517 / 298 | 6 | 0 | — | — | 331 / 131 | 144 |
+| **v10n_tn_t2** | **204** | 6 | 0 | 24 × 32 | 16 `ldsm` | 10 | **136** |
+
+Regula de alegere (scrisă în test): pe fiecare formă și lățime, varianta cu cele mai puține instrucțiuni în buclă. Ținute (modulul
+`nvidia_ga104::mm_tc_v10`, doar adăugări: `V10_NN`, `V10N_NN`, `V10_TN`, `V10N_TN`, `PROGRAMS_DX_DW`, `PROGRAMS_ALL`, `layout`,
+`fits_layout`, `pick_layout`; `pick` și `fits` de la F1 neschimbate): **T1 pe cele late, T2 pe cele înguste.** Pe cele înguste, T1
+face NAK să mute acumulatorii în jurul fiecărui `hmma` (323 / 331 `mov`), aceeași boală ca la v9 cu 2 rânduri pe transpus.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **K1** (= R7) | jumătate greșită: pe B (așezat pe rânduri, 16 biți) NAK 26.3.1 **scoate `ldsm.16.m8n8.trans`**; pe A (pe coloane) nu — scoate citiri de 32 de biți + `movm.16.m8n8.trans` (cum făcea și la v6). T2 iese curat pe cele înguste, prost pe cele late | **PARȚIAL** (B: ratat, A: confirmat) |
+| **K2** | citiri 4 / 6 (jumătate din v9), 0 `f2fp`, 32 `hmma`, o barieră pe toate patru; `mov` = ale lui v9 (+1 / +11 la v10_tn). Pragul meu „≤ 24 `mov`, ca v9 `_nn`” era greșit scris: v9_nn are deja 130 — comparația corectă e cu v9 pe aceeași formă | **CONFIRMAT** (cu pragul corectat) |
+| **K3** | registre ≤ v9 pe toate patru (120 / 144 / 112 / 136 față de 136 / 168 / 128 / 160); blocuri pe SM ≥ v9 la 64 și 100 KiB — **v10_nn are 2 blocuri pe SM la 100 KiB, v9_nn 1** (256 × 136 registre nu încăpeau de două ori); restul la fel | **CONFIRMAT**, cu un plus neprezis |
+| **K4** | T333b: prin pushbuffer + QMD, cele patru pe copiile f16 = `mm_tc` = v9 pe f32, **bit cu bit**, 24 de seturi (3 forme × cu / fără BIAS × 4 programe, valori la margini), la 64 și la 100 KiB | **CONFIRMAT** (SIMULARE) |
+| **K5** | refuzate fără nicio scriere în C: A nealiniat, alt bloc, grilă scurtă, celelalte transpuneri, k % 32, n % lățime, ∞ în A sau în B | **CONFIRMAT** (SIMULARE) |
+| K6, K7 | timpul pe placă | NOT TESTED |
+
+Ce spun listările despre placă (DEDUS, nu măsurat): `_nn` pierde ~45 de instrucțiuni pe felie față de v9 (14 %) și citește jumătate
+din octeți — cel mai probabil câștig. `_tn` are **mai multe** instrucțiuni decât v9 (+23 / +6): conversiile au plecat, dar transpunerea
+lui A costă (T1: 32 `lds` + 32 `movm`; T2: 24 scrieri de 32 de biți + 30 `prmt`). La `_tn` câștigul vine doar din octeți — dacă frâna
+nu e citirea (ca la qkv în P3l), `_tn` poate ieși sub poarta G-v10b; de aceea K6 are banda `_tn` mai largă.
+
+Limita SIMULĂRII: același model ca la F1 (lățirea f16 → f32 exactă + `gpu_compute::mm_tc::model`); legătura cu placa e listarea
+(aceleași `hmma` în aceeași ordine). Instrucțiunile noi pentru placă (`ldsm … .trans`, `movm … .trans`, `prmt` pe perechi) **n-au
+rulat niciodată pe placă** în programele noastre de antrenare — rândul scurt F4 le verifică biții înainte de orice pas.
+
+**Ce e nou pentru placă (când va fi):** patru programe (`mm_tc_v10_nn`, `mm_tc_v10n_nn_t2`, `mm_tc_v10_tn`, `mm_tc_v10n_tn_t2`),
+același cbuf ca `mm_tc` (0x700), aceeași memorie comună ca v9; fără registre ale plăcii, fără firmware. Nimic nu le folosește încă.
+
+**Pasul următor (F4b):** rândul scurt dX / dW pe placă (`--mm-tc-f16-dxdw`: qkv-dX 3 072 × 768 × 2 304 și qkv-dW 2 304 × 768 × 3 072
+la 100 KiB, cu martorii v9 în aceeași pornire, copiile f16 făcute de `f16_copy` în afara cronometrului) — nota pentru OS e
+`integration/cyber-universe/C-168_V10_F4a_dxdw.md`; abia după poarta G-v10b, producătorii dY în f16 și legarea în pas.

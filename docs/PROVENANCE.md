@@ -780,3 +780,9 @@ niciun octet de firmware NVIDIA.
   `gpu_sim::cmdproc::{ln_fwd_h16_on_cpu, f16_copy_on_cpu}`, testele T329 / T330 — scrise de noi. Extensiile GLSL publice
   `GL_EXT_shader_16bit_storage` și `GL_EXT_shader_explicit_arithmetic_types_float16` (Khronos) folosite ca atare. Conversia f32 → f16 la
   cel mai apropiat = IEEE 754. Mesa 26.3.1 (MIT) doar ca unealtă pe gazdă. Niciun cod străin, nimic dezasamblat.
+- **C-168 v10 F4a (sesiunea 320):** `-DOPF16` pe operanzii transpuși (`-DT2`, `-DT2A`) în `tools/nak/mm_tc_v9.comp`, adăugările din
+  `nvidia_ga104::mm_tc_v10` (`V10_NN`, `V10N_NN`, `V10_TN`, `V10N_TN`, `layout`, `fits_layout`, `pick_layout`),
+  `gpu_sim::cmdproc::mm_tc_v10{,n}_{nn,tn}_on_cpu`, testul T333 — scrise de noi. Ideea „citirea fragmentului cu transpunere din memoria
+  comună” = instrucțiunea `ldmatrix … .trans` din PTX ISA (documentația publică NVIDIA), citită ca specificație; în GLSL e doar
+  `coopMatLoad` pe așezarea opusă (`GL_KHR_cooperative_matrix`, Khronos). Ce instrucțiuni ies (`ldsm … .trans`, `movm … .trans`) se vede
+  în listarea Mesa 26.3.1 (MIT, unealtă pe gazdă). Niciun cod străin, nimic dezasamblat.

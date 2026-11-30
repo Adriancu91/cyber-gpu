@@ -39,6 +39,7 @@
 #   sh tools/nak/build2.sh mm_tc_v8r    # C-168 p.3 follow-up: mm_tc_v8 with B fragments first, A one at a time (fewer register copies), same bits (session 286)
 #   sh tools/nak/build2.sh mm_tc_v9_{nn,nt,tn} / mm_tc_v9n_{nn,nt,tn} # C-168 p.3: transposes fixed, K slices of 32, no bound checks, same bits (session 296)
 #   sh tools/nak/build2.sh mm_tc_v10_nt / mm_tc_v10n_nt # C-168 p.3 v10 F1: v9 _nt with -DOPF16 (A, B read as f16, 8 halves per 128-bit load), same bits (session 313)
+#   sh tools/nak/build2.sh mm_tc_v10{,n}_{nn,tn}[_t2|_t2a] # C-168 p.3 v10 F4a: dX / dW with the transposed operands on f16 (T1 default, _t2 = T2, _t2a = T2 on A) (session 320)
 #   sh tools/nak/build2.sh mm_tc_d1_l1 / mm_tc_d2_nosts / mm_tc_d3_noldg # C-168 p.3 diagnostic: v9n_nt with loads from L1 only / no stores / no loads, TIME ONLY (session 301)
 #   sh tools/nak/build2.sh mm_tc128_v4  # C-157 p.2: mm_tc128 with mm_tc_v4's cure (loads ahead, 128 bits), same bits (session 231)
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
@@ -206,6 +207,16 @@ mm_tc_v10_nt|mm_tc_v10n_nt)
     # C-168 p.3 v10 F1 (session 313, docs/C-168_V10_F16_PROPUNERE.md): mm_tc_v9.comp _nt with -DOPF16, A and B read as f16
     D="-DOPB_T -DOPF16"
     case "$1" in mm_tc_v10n_*) D="-DV9N $D";; esac
+    GLSL_DEFS=$D; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel "$1" 48
+    ;;
+mm_tc_v10_nn|mm_tc_v10n_nn|mm_tc_v10_tn|mm_tc_v10n_tn|mm_tc_v10_nn_t2|mm_tc_v10n_nn_t2|mm_tc_v10_tn_t2|mm_tc_v10n_tn_t2|mm_tc_v10_tn_t2a|mm_tc_v10n_tn_t2a)
+    # C-168 p.3 v10 F4a (session 320, docs/C-168_V10_F16_PROPUNERE.md section 15): the transposed operands on f16 (dX = _nn,
+    # dW = _tn); default T1 (the opposite layout in shared memory), _t2 = T2 (the transpose in registers), _t2a = T2 on A only
+    D="-DOPF16"
+    case "$1" in *_tn*) D="-DOPA_T $D";; esac
+    case "$1" in mm_tc_v10n_*) D="-DV9N $D";; esac
+    case "$1" in *_t2) D="$D -DT2";; *_t2a) D="$D -DT2A";; esac
     GLSL_DEFS=$D; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel "$1" 48
     ;;

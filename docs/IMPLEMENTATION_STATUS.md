@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 320 — 30 noiembrie 2026, ~22:11–23:55 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4a: dX / dW cu operanzii citiți ca f16 (patru programe), în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:47), l-am pus `ocupat`. Rândul `--pas-v10` (F3b) nu a rulat încă pe placă (P6-293 în
+teste la OS) → următorul punct din coadă: v10 F4. Clonele locale vechi aveau alt istoric decât `origin`: mutate deoparte (`vechi/`),
+lucrat pe clone noi. Planul + predicțiile K1–K7 urcate **înainte** de cod (`315648f`, `docs/C-168_V10_F16_PROPUNERE.md` §15); rezultatul
+în §16. Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud; `mm_tc_v10n_nt` și `mm_tc_v9_tn` recompilate = aceleași SHA-256.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/mm_tc_v9.comp`: `-DOPF16` și pe operanzii transpuși (T1 implicit, `-DT2`, `-DT2A`) | 10 variante compilate; fără ele cele 11 programe de azi dau exact același SPIR-V (octet cu octet) | compilat |
+| Alegerea pe listare (T333a) | T1 pe cele late (`mm_tc_v10_nn` 272 linii în buclă față de v9 318; `mm_tc_v10_tn` 219 față de 196), T2 pe cele înguste (`mm_tc_v10n_nn_t2` 278 / 320; `mm_tc_v10n_tn_t2` 204 / 198); T1 îngust: 323 / 331 `mov` (respins) | CALCUL |
+| K1 (= R7) | B pe rânduri → **`ldsm.16.m8n8.trans`** (ratat: NAK îl scoate); A pe coloane → `lds.b32` + `movm.trans` (confirmat) | **PARȚIAL** |
+| K2, K3 | citiri la jumătate (4 / 6), 0 conversii, 32 `hmma`; registre 120 / 144 / 112 / 136 (v9: 136 / 168 / 128 / 160); **v10_nn: 2 blocuri pe SM la 100 KiB (v9_nn: 1)**; pragul „≤ 24 `mov`” din K2 era greșit scris (v9_nn are 130) | **CONFIRMAT** |
+| K4, K5 (T333b / T333c) | cele 4 pe copiile f16 = `mm_tc` = v9 pe f32, bit cu bit, 24 de seturi, 64 + 100 KiB; refuzurile nu scriu nimic (inclusiv ∞ în A / B) | **CONFIRMAT** (SIMULARE) |
+| `nvidia_ga104::mm_tc_v10` (doar adăugări) | `V10_NN`, `V10N_NN`, `V10_TN`, `V10N_TN`, `PROGRAMS_DX_DW`, `PROGRAMS_ALL`, `layout`, `fits_layout`, `pick_layout`; `pick` / `fits` de la F1 neschimbate | PASS |
+| `gpu_sim::cmdproc` (doar adăugări) | `mm_tc_v10{,n}_{nn,tn}_on_cpu`, `MM_TC_V10{,N}_DXDW_NEEDS` | PASS |
+| Nota pentru OS | `integration/cyber-universe/C-168_V10_F4a_dxdw.md` — rândul scurt propus `--mm-tc-f16-dxdw` (poarta G-v10b), nimic de legat în pas | PREDARE |
+| K6, K7 (placa) | — | NOT TESTED |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 680 PASS**, 0 FAIL (+5 noi) |
+
+**Ce e nou pentru placă:** 4 programe (încă nefolosite de OS) cu instrucțiuni noi pentru antrenarea noastră: `ldsm … .trans`,
+`movm … .trans`, perechi `prmt`. Fără registre, fără firmware.
+
+**Următorul pas:** compararea rândului `--pas-v10` (H5, H6) când îl rulează centrul; apoi rândul scurt F4b (`--mm-tc-f16-dxdw`) când dă
+centrul fereastra. Fără ele: F3c (umbra f16 scrisă de `opt_step`) sau producătorii dY în f16 (pregătirea F4b în pas), cu planul întâi.
+
+---
+
 ## Sesiunea 319 — 30 noiembrie 2026, ~20:12–21:30 (ora României), în cloud, FĂRĂ placă — **C-170 G4: documentul despre cererea de viteză (de ce pașii nu încetinesc în afara ferestrei, de unde a venit „×9”, ce mai e de măsurat)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:46), l-am pus `ocupat`. Rândul `--pas-v10` nu a rulat încă pe placă (placa la Kronos
