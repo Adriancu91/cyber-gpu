@@ -325,3 +325,34 @@ Planul și J1–J5 (§13) urcate înainte de cod (`300b45e`). Modulul `nvidia_ga
 Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie f16; legătura cu placa: v10 a dat pe placă aceiași biți ca v9 în
 os-535, iar conversia producătorilor e aceeași instrucțiune (listările H1 / H2). **Ce e nou pentru placă:** 4 programe, fără registre,
 fără firmware; nota pentru OS: `integration/cyber-universe/C-168_V10_F3b_pas-v10.md` (rândul `--pas-v10` cu martorul P3p).
+
+## 15. F4a — operandul transpus pe f16: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 320, 30 nov 2026, ~22:20)
+
+Comparația `--pas-v10` (H5, H6) n-a venit încă (rândul e la OS, P6-293 în teste). Fără ea, pasul următor din §5: **F4**. În
+sesiunea asta doar **F4a**: programele dX / dW pe f16 + listarea + SIMULARE, nimic legat în pas, nimic nou trimis plăcii.
+
+**Ce se transpune (CALCUL din sursă și F0):** dX = `_nn` (A = dY direct, B = W stocat k × n → transpus), dW = `_tn` (A = dY stocat
+k × m → transpus, B = X stocat k × n → transpus). Transpus înseamnă: în memoria plăcii 8 jumătăți vecine stau de-a lungul lui x
+(rândul / coloana lui C), nu de-a lungul lui p (K). O citire de 128 de biți = 8 valori pe același p.
+
+**Două drumuri, ambele compilate, ținem pe cel cu listarea mai bună:**
+- **T1 (așezarea opusă în memoria comună):** felia transpusă se scrie în memoria comună **neschimbată** (o scriere de 128 de biți
+  pe citire, ca la operandul direct), ca 32 de rânduri p × (X + 8) jumătăți (X = 128 sau 64; +8 = 16 octeți de umplutură: rândurile
+  la 272 / 144 B → grupurile de 16 B 0, 1, 2, … pe linia de 128 B, fără conflicte). Fragmentele se citesc cu `coopMatLoad` pe
+  așezarea opusă (A pe coloane, B pe rânduri). Încap în aceleași trepte de memorie comună ca v9 (A 8 704 ≤ 10 240 B, B 9 216 /
+  4 608 ≤ 10 240 / 5 120) → aceeași ocupare. Aceleași NUA / NUB citiri ca la direct.
+- **T2 (transpunerea în registre):** memoria comună rămâne ca azi (rânduri x × 40 jumătăți); o unitate = 2 rânduri p, p+1 (2 citiri
+  de 128 de biți) → 8 perechi (p, p+1) lipite în registre → 8 scrieri de 32 de biți pe rândurile x0…x0+7.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| K1 (= R7) | listare NAK | T1: NAK 26.3.1 **nu** scoate `ldsm … .trans` (`.mt88`) din `coopMatLoad` pe așezarea opusă la 16 biți — citește fragmentele cu `lds` mici; T2 iese curat | 60 % |
+| K2 | listare NAK, varianta ținută | citiri de 128 de biți pe felie = cele de la `_nt` (v10n 6, v10 4), **0 `f2fp`**, nicio mutare în plus a acumulatoarelor (≤ 24 `mov` în buclă, ca v9 `_nn` / `_tn`) | 60 % |
+| K3 | listare NAK | registre ≤ cele v9 (v9_nn 136 / v9_tn 128 / v9n_nn 168 / v9n_tn 160) și aceleași blocuri pe SM la 64 și 100 KiB | 75 % |
+| K4 | SIMULARE | `mm_tc_v10*_nn` / `_tn` pe copiile f16 = `mm_tc` pe f32 (NN / TA), **bit cu bit**, cu și fără BIAS, formele dX / dW ale #513 micșorate, la 64 și 100 KiB | 95 % |
+| K5 | refuzuri | alte opțiuni decât ale programului, m / n / k nealiniate, adrese nealiniate la 16, grilă greșită, ∞ în copie → eroare, C neatins | 90 % |
+| K6 | placa, rândul scurt (DEDUS) | v10 / v9 pe aceeași formă: dX (`_nn`) **780–900 ‰**, dW (`_tn`) **780–900 ‰** cu T1, **850–950 ‰** cu T2; poarta G-v10b (≤ 950 ‰) trece pe ambele | 40 % |
+| K7 | placa, pasul lot 6 (DEDUS) | după F4b (legarea în pas): dX + dW pe v9 (~38,7 ms din os-526: `_tn` 26,4 + `_nn` 12,4) × 0,80–0,90 = brut **−3,9…−7,7 ms**; copiile noi (dY ×  f16 ≈ 528 MiB + intrările dW `h2`, ieșirea atenției, GELU ≈ 0,4 GB scriși) **+1,5…+2,2 ms** → net **−1,7…−5,5 ms** | 25 % |
+
+Regula de citire (scrisă acum): dacă T1 iese cu `ldsm .trans` și fără `mov`-uri în plus, T1 rămâne (mai puține scrieri decât T2).
+Dacă niciuna nu iese curat (K2 pică pe ambele), dX / dW rămân pe v9 și scriem de ce; F4b nu începe. K6 / K7 se citesc doar pe placă.
