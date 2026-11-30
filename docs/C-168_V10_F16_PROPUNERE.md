@@ -201,3 +201,60 @@ SHA-256: `mm_tc_v10_nt` `e1696f06…f1ae46b2`, `mm_tc_v10n_nt` `7d4d9318…3c577
 **Ce e nou pentru placă:** nimic trimis. Pentru F2 (rândul scurt `--mm-tc-f16`, doar cu fereastra centrului): cele 2 programe v10
 + copiile f16 făcute pe procesor (sau de un program de conversie, în afara cronometrului) + martorii v9 / v9n `_nt` în aceeași pornire;
 fără registre noi, fără firmware. Poarta G-v10 rămâne cea din §5.
+
+## 10. Comparația os-535 — F2 pe placă (sesiunea 317, 30 nov 2026, ~16:15, în cloud; cifrele sunt MĂSURATE de centru)
+
+Sursa: `Cyber-hub/rezultate/2026-11-30-workstation-os535-v10/REZULTAT.md` și `rezultate/os-automat/2026-11-30/gpu-jurnal-290.txt`
+(rândul `test-placa --tablou-viteza --mm-tc --mm-tc-f16`, nucleul os-535, 17 / 17 pași, 0 „NU TRECE”; fără `--viteza-1800`, proba
+scurtă a încăput în fereastra de 600 s). Valorile din jurnal (hex → zecimal, citite de noi):
+
+| qkv-513 @100k (aceeași pornire) | median ns (jurnal) | ms | TFLOP/s | prezis (§6) | verdict |
+|---|---|---|---|---|---|
+| `mm_tc_v9n_nt` (martor) | `0x000da2e0` = 893 664 | 0,894 | 24,3 | — | (v9n azi: 0,897–0,902) |
+| `mm_tc_v9_nt` (martor) | `0x000cb0e0` = 831 712 | 0,832 | 26,1 | — | (v9 azi: 0,834) |
+| **`mm_tc_v10n_nt`** | `0x000a7060` = 684 128 | **0,684** | 31,8 | R5: 0,70–0,82 | **sub bandă cu 2,3 %** (mai rapid) |
+| `mm_tc_v10_nt` | `0x000abb60` = 703 328 | 0,703 | 30,9 | R6: 0,66–0,76 | **CONFIRMAT** |
+
+- Corectitudinea: 40 / 40 seturi mici aceiași biți (`0x28`); pe qkv-513 ambele v10 = aceiași biți ca v9 (R4 pe placă: **CONFIRMAT**).
+- **Poarta G-v10 (≤ 950 ‰): TRECUTĂ** — cel mai bun v10 / cel mai bun v9 = `0x336` = **822 ‰** (0,684 / 0,832).
+- R5, citit după regula scrisă în §6: „peste banda de jos (mai rapid de 0,70) → bucata «drum L2» era subestimată; nu schimbă
+  planul”. O scriem ca **ratată pe partea bună**, nu ca reușită: modelul (0,712 centrul) a greșit cu 4 %.
+- **Lucru nou, neprezis:** la v9 programul lat era mai rapid (0,832 față de 0,894), la v10 **cel îngust câștigă** (0,684 față de
+  0,703). Explicația (DEDUS, 55 %): la v9n citirile (12 pe felie) erau frâna și blocul lat le împărțea pe mai multe ieșiri; cu
+  jumătate din citiri, v10n are 3 blocuri pe SM față de 2 la v10 (aceeași ocupare ca v9, R3) și ascunde mai bine așteptările.
+  Consecință pentru pas: **în F3 qkv merge pe `v10n_nt`**, nu pe programul lat ales de regula „după umplere” a lui v9; capul
+  (forma 3 072 × 16 384 × 768) se alege la fel ca azi, dar pe v10 (îngust dacă umple valul).
+- Ce nu s-a măsurat: dX / dW pe v10 (F4, programele nu există încă) și v10 în pas (F3). Asta urmează, în ordinea din §5.
+
+## 11. F3 — producătorii scriu copia f16: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 317)
+
+Inventarul F0 (§9) spune exact ce trebuie: A la cele 13 `_nt` = ieșirea `ln_fwd` (`h1` × 12 + `hf`), B = `W_qkv` × 12 + tabelul
+simbolurilor, toate scrise de `opt_step` (o lansare pe tot bufferul plat). Formele (#513, lot 6): rânduri 3 072, C = 768.
+
+**F3a (sesiunea asta, doar programe + SIMULARE, nimic legat în pas):**
+1. **`ln_fwd_h16`** — `tools/nak/ln_fwd.comp` cu `-DH16` (unealta a doua): LayerNorm de azi (y, μ, rstd scrise ca azi) + copia
+   f16 a lui y scrisă în aceeași trecere, cu conversia din `mm_tc` (la cel mai apropiat, egalitate la par). Fără `-DH16` sursa dă
+   exact SPIR-V-ul de azi. Copia: `yh[r·c + k]`, 2 octeți pe număr, adresa multiplu de 16 (cum cere `mm_tc_v10::fits`).
+2. **`f16_copy`** — program nou, mic: `dst[i] = f16(src[i])` pe n numere (n % 8 = 0), 8 numere pe fir (2 citiri de 128 de biți,
+   o scriere de 128 de biți). Folosit (a) **o dată la pornire** (copiile greutăților înainte de primul „înainte”, F0) și (b) **după
+   `opt_step`, în fiecare pas**, pe cele 13 bucăți B (12 × `W_qkv` + tabelul). Varianta (b) e cea simplă; mai ieftină ar fi
+   `opt_step` care scrie el umbra (fără recitirea a 135 MB), dar acolo compilatorul e altul (`opt_step` de azi e din unealta întâi,
+   Mesa 25.0.7) și împărțirile / √ trebuie verificate pe listare — rămâne F3c, după ce F3b arată cât costă (b) pe placă.
+
+**F3b (sesiunea următoare):** lista pasului cu copiile: `ln_fwd` → `ln_fwd_h16` la cele 13 LayerNorm care hrănesc `_nt` (12 × `ln1`
++ `lnf`; `ln2` hrănește `fc`, care nu e v10), 13 × `f16_copy` după `opt_step`, conversia de la pornire, cele 13 `_nt` pe
+`mm_tc_v10*` (qkv pe `v10n`, vezi §10); un împachetator nou (doar adăugare) + SIMULARE: pasul = pasul P3p bit cu bit (pierderi,
+gradienți, greutăți), lot 2 și lot 6. Apoi nota pentru OS și rândul pasului cu martorul P3p în aceeași pornire.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| H1 | listare NAK (F3a) | `ln_fwd_h16`: partea LayerNorm = operațiile lui `ln_fwd` de azi (y = `FADD` + `FMUL` + `FFMA`, un `RSQ` pe rând); o conversie f32 → f16 pe element (`F2F.F16.F32` sau `F2FP`, la cel mai apropiat), scrieri de 16 biți; ≤ 32 registre, 0 `ldl` / `stl` | 75 % |
+| H2 | listare NAK (F3a) | `f16_copy`: 2 `LDG.128`, 4 conversii pe perechi (`F2FP.PACK_AB`), 1 `STG.128` pe fir; ≤ 24 registre, fără memorie comună | 65 % |
+| H3 | SIMULARE (F3a) | `ln_fwd_h16` = lanțul `ln_fwd` + `to_f16(y)`, **bit cu bit** (y, μ, rstd, yh), 3 forme (c = 256 / 768 / 1024, rânduri pe scări foarte diferite, un rând constant, o valoare mare); refuzurile nu scriu nimic | 95 % |
+| H4 | SIMULARE (F3a) | `f16_copy` = `to_f16` bit cu bit, inclusiv marginile (egalități la par, subnormale f16, ≥ 65 520 → ∞, −0); refuzurile (n % 8, adrese nealiniate la 16, suprapuneri) nu scriu nimic | 95 % |
+| H5 | placa (DEDUS) | `f16_copy` pe bucățile pasului (21,2 M + 12,6 M numere, 203 MB trafic): **0,36–0,48 ms** pe pas (420–560 GB/s, ca `opt_step` 573) | 45 % |
+| H6 | placa, pasul lot 6 (DEDUS) | F3 întreg: înmulțirile `_nt` 7 815 → ~6 300–6 800 µs (brut **−1,0…−1,5 ms**; capul la 822 ‰ ca qkv), copiile **+0,45…+0,65 ms** (ln 61 MB scriși + `f16_copy` + 13 lansări) → **net −0,4…−1,0 ms** față de P3p în aceeași pornire (strânge R8) | 35 % |
+| H7 | memoria plăcii (CALCUL, F3b) | în plus la lot 6: copiile A 58,5 MiB + B 64,5 MiB = **123 MiB** (F0); nimic altceva | 90 % |
+
+Regula de citire (scrisă acum): H6 net mai slab de −0,3 ms → F3 nu intră în pas singur; se trece direct la F3c (umbra din
+`opt_step`) + F4, unde câștigul e de ~6 ori mai mare. H5 peste 0,6 ms → `f16_copy` e frâna, tot F3c.
