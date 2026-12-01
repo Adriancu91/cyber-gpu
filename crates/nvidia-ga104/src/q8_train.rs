@@ -1,0 +1,649 @@
+//! C-169 **S4a** (`docs/C-169_PAS_8BITI_PLAN.md` §18, session 324): where the 8-bit work of a whole training step goes.
+//!
+//! [`plan`] reads the mixed list of one P3p step ([`crate::train_step::MixedLaunch`]) and finds the 4 Linear × 3 products
+//! of every layer — Kronos Q3 (`cyberspace/module/model_q8.py`, `_LiniarQ8`) rounds exactly these to int8:
+//!
+//! | Linear | forward | dX | dW |
+//! |---|---|---|---|
+//! | qkv | `inainte:qkv` (`Tc`, TB + bias) | `inapoi:qkv-dX` | `inapoi:qkv-dW` (TA) |
+//! | out | `inainte:out+rez` (`TcRes`) | `inapoi:out-dX` | `inapoi:out-dW` |
+//! | fc | `inainte:fc+gelu` (`TcGeluFwd`) | `inapoi:fc-dX` | `inapoi:fc-dW` |
+//! | proj | `inainte:proj+rez` (`TcRes`) | `inapoi:proj-dX+gelu` (`TcGelu`) | `inapoi:proj-dW` |
+//!
+//! and lays out the memory they need from one base address:
+//! - per Linear, **kept for the whole step** and remade once at its start: W↔ (`q8_rows`, [n, k] int8 + n scales) read
+//!   by the forward product, W↕ᵀ (`q8_colmax` + `q8_cols_t`, [k, n] int8 + k scales) read by dX — [`Plan::weight_launches`];
+//! - one **scratch** area reused by every product in order: `qa` + `sa` (A of the product), `qb` + `sb` (B of dW),
+//!   `part` (the partial column maxima).
+//!
+//! The LayerNorm right before qkv / fc becomes `ln_fwd_q8` (S3c): it writes y as today and the int8 copy of y into
+//! `qa` / `sa`, which that product then reads. The products end in the S3a / S3b programs (`mm_s8_v9n_nt_rs` and its
+//! tails), so the tails of today's P3p list stay fused. The head, the attention, the norms and the optimiser are not
+//! touched (as in Q3).
+//!
+//! S4a only plans and builds the launches (CALCUL, T337); rewriting the control zone is S4b, running the step in the
+//! command-processor model is S4c. Only additions to the crate; nothing here has run on a board.
+
+use alloc::vec::Vec;
+
+use gpu_core::error::{GpuError, GpuResult};
+
+use crate::ln_fwd as lf;
+use crate::mm_s8_v9::{self as s9, RsArgs, Tail, TailArgs, V9N_NT_RS};
+use crate::mm_tc as tc;
+use crate::q8_linear::{Launch, Product};
+use crate::q8_step::{self as p8, COLMAX, COLS_T, ColmaxArgs, ColsTArgs, ROWS, RowsArgs, TILE};
+use crate::train_step::MixedLaunch;
+use crate::v10_step::ln_args;
+
+fn bad(why: &'static str) -> GpuError {
+    GpuError::InvalidArgument(why)
+}
+
+/// Which Linear of a layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Linear {
+    Qkv,
+    Out,
+    Fc,
+    Proj,
+}
+
+impl Linear {
+    pub const ALL: [Linear; 4] = [Linear::Qkv, Linear::Out, Linear::Fc, Linear::Proj];
+
+    fn of_tag(tag: &str) -> Option<(Linear, Product)> {
+        Some(match tag {
+            "inainte:qkv" => (Linear::Qkv, Product::Fwd),
+            "inainte:out+rez" => (Linear::Out, Product::Fwd),
+            "inainte:fc+gelu" => (Linear::Fc, Product::Fwd),
+            "inainte:proj+rez" => (Linear::Proj, Product::Fwd),
+            "inapoi:qkv-dX" => (Linear::Qkv, Product::Dx),
+            "inapoi:out-dX" => (Linear::Out, Product::Dx),
+            "inapoi:fc-dX" => (Linear::Fc, Product::Dx),
+            "inapoi:proj-dX+gelu" => (Linear::Proj, Product::Dx),
+            "inapoi:qkv-dW" => (Linear::Qkv, Product::Dw),
+            "inapoi:out-dW" => (Linear::Out, Product::Dw),
+            "inapoi:fc-dW" => (Linear::Fc, Product::Dw),
+            "inapoi:proj-dW" => (Linear::Proj, Product::Dw),
+            _ => return None,
+        })
+    }
+}
+
+/// One product of the list, read back: `y = x·Wᵀ + b` with x [t, k], W [n, k], dY [t, n].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub index: usize,
+    pub layer: u16,
+    pub linear: Linear,
+    pub product: Product,
+    pub t: u32,
+    pub k: u32,
+    pub n: u32,
+    /// Forward / dW: x. dX: 0.
+    pub x: u64,
+    /// Forward / dX: W. dW: 0.
+    pub w: u64,
+    /// dX / dW: dY. Forward: 0.
+    pub dy: u64,
+    /// Forward only (0 otherwise).
+    pub bias: u64,
+    /// Where the product's result goes (today's C).
+    pub out: u64,
+    /// Today's fused tail and its matrix (res / act / u).
+    pub tail: Option<(Tail, u64)>,
+}
+
+/// One Linear's weights and where their int8 copies are kept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WeightCopy {
+    pub layer: u16,
+    pub linear: Linear,
+    /// W f32 [n, k] (in the weights).
+    pub w: u64,
+    pub n: u32,
+    pub k: u32,
+    /// W↔ [n, k] int8 and its n scales (forward).
+    pub q_rows: u64,
+    pub s_rows: u64,
+    /// W↕ᵀ [k, n] int8 and its k scales (dX).
+    pub q_cols: u64,
+    pub s_cols: u64,
+}
+
+/// The shared scratch area (addresses and bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Scratch {
+    pub qa: u64,
+    pub sa: u64,
+    pub qb: u64,
+    pub sb: u64,
+    pub part: u64,
+    pub qa_bytes: u64,
+    pub sa_bytes: u64,
+    pub qb_bytes: u64,
+    pub sb_bytes: u64,
+    pub part_bytes: u64,
+}
+
+/// One `ln_fwd` that becomes `ln_fwd_q8` (the A of the qkv / fc right after it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LnJob {
+    pub index: usize,
+    /// Index of the product that reads its int8 copy.
+    pub product: usize,
+    pub args: lf::Q8Args,
+}
+
+/// What [`plan`] found and laid out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    /// The products taken, in list order.
+    pub jobs: Vec<Found>,
+    /// The `ln_fwd` launches that become `ln_fwd_q8`.
+    pub lns: Vec<LnJob>,
+    /// The kept int8 copies of the weights, one per Linear, in the order their forward product appears.
+    pub weights: Vec<WeightCopy>,
+    pub scratch: Scratch,
+    /// Products of the four Linear left as they are (a shape or an address the int8 programs refuse).
+    pub left: usize,
+    /// dX whose B is the W of the same Linear's forward, and dW whose C sits in the gradient where W sits in the
+    /// weights (R3).
+    pub tied_dx: usize,
+    pub tied_dw: usize,
+    pub base: u64,
+    /// Bytes from `base`: the kept weight copies, then the scratch.
+    pub bytes: u64,
+    pub weight_bytes: u64,
+}
+
+fn up(x: u64, a: u64) -> u64 {
+    x.div_ceil(a) * a
+}
+
+fn overlaps(a: u64, al: u64, b: u64, bl: u64) -> bool {
+    a < b.saturating_add(bl) && b < a.saturating_add(al)
+}
+
+fn inside(a: u64, al: u64, r: (u64, u64)) -> bool {
+    a >= r.0 && a.saturating_add(al) <= r.0.saturating_add(r.1)
+}
+
+/// The product launch, read back into [`Found`] (`None`: not one of the 12 tags, or not the shape the tag says).
+fn read(i: usize, l: &MixedLaunch) -> Option<Found> {
+    let (linear, product) = Linear::of_tag(l.tag())?;
+    let (a, tail, layer) = match l {
+        MixedLaunch::Tc { args, layer, .. } => (*args, None, *layer),
+        MixedLaunch::TcRes { args, layer, .. } => (args.tc, Some((Tail::Res, args.res)), *layer),
+        MixedLaunch::TcGeluFwd { args, layer, .. } => {
+            (args.tc, Some((Tail::GeluFwd, args.act)), *layer)
+        }
+        MixedLaunch::TcGelu { args, layer, .. } => (
+            tc::Args {
+                a: args.a,
+                b: args.b,
+                c: args.c,
+                bias: 0,
+                m: args.m,
+                n: args.n,
+                k: args.k,
+                flags: args.flags,
+            },
+            Some((Tail::GeluBack, args.u)),
+            *layer,
+        ),
+        _ => return None,
+    };
+    let layer = layer?;
+    let f = Found {
+        index: i,
+        layer,
+        linear,
+        product,
+        t: 0,
+        k: 0,
+        n: 0,
+        x: 0,
+        w: 0,
+        dy: 0,
+        bias: 0,
+        out: a.c,
+        tail,
+    };
+    match product {
+        // C [t, n] = X [t, k] · W [n, k]ᵀ + b
+        Product::Fwd if a.flags == tc::TB | tc::BIAS => Some(Found {
+            t: a.m,
+            k: a.k,
+            n: a.n,
+            x: a.a,
+            w: a.b,
+            bias: a.bias,
+            ..f
+        }),
+        // dX [t, k] = dY [t, n] · W [n, k]
+        Product::Dx if a.flags == 0 => Some(Found {
+            t: a.m,
+            k: a.n,
+            n: a.k,
+            dy: a.a,
+            w: a.b,
+            ..f
+        }),
+        // dW [n, k] = dY [t, n]ᵀ · X [t, k]
+        Product::Dw if a.flags == tc::TA && tail.is_none() => Some(Found {
+            t: a.k,
+            k: a.n,
+            n: a.m,
+            dy: a.a,
+            x: a.b,
+            ..f
+        }),
+        _ => None,
+    }
+}
+
+fn small(p: &p8::Program, cbuf: Option<[u8; p8::CBUF_BYTES]>, grid: [u32; 3]) -> Option<Launch> {
+    Some(Launch {
+        name: p.name,
+        code: p.code,
+        sha256: p.sha256,
+        registers: p.registers,
+        shared: p.shared,
+        step_100k: false,
+        cbuf: cbuf?,
+        grid,
+        block: p8::BLOCK,
+    })
+}
+
+fn rows_launch(x: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<Launch> {
+    let a = RowsArgs {
+        x,
+        q,
+        s,
+        rows,
+        cols,
+    };
+    small(&ROWS, a.cbuf(), a.grid())
+}
+
+/// `q8_colmax` then `q8_cols_t`: x [rows, cols] f32 → q [cols, rows] int8 + s [cols].
+fn cols_launches(x: u64, part: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<[Launch; 2]> {
+    let m = ColmaxArgs {
+        x,
+        part,
+        rows,
+        cols,
+    };
+    let t = ColsTArgs {
+        x,
+        part,
+        q,
+        s,
+        rows,
+        cols,
+    };
+    Some([
+        small(&COLMAX, m.cbuf(), m.grid())?,
+        small(&COLS_T, t.cbuf(), t.grid())?,
+    ])
+}
+
+/// The int8 product with the scale (and today's tail) in its ending.
+fn product_launch(f: &Found, a: u64, sa: u64, b: u64, sb: u64) -> Option<Launch> {
+    let (m, nn, kk) = match f.product {
+        Product::Fwd => (f.t, f.n, f.k),
+        Product::Dx => (f.t, f.k, f.n),
+        Product::Dw => (f.n, f.k, f.t),
+    };
+    let rs = RsArgs {
+        mm: tc::Args {
+            a,
+            b,
+            c: f.out,
+            bias: f.bias,
+            m,
+            n: nn,
+            k: kk,
+            flags: if f.bias != 0 {
+                tc::TB | tc::BIAS
+            } else {
+                tc::TB
+            },
+        },
+        sa,
+        sb,
+    };
+    let (p, cbuf) = match f.tail {
+        None => (V9N_NT_RS, s9::cbuf_rs(&V9N_NT_RS, &rs)?),
+        Some((tail, mat)) => (tail.program(), s9::cbuf_tail(&TailArgs { rs, tail, mat })?),
+    };
+    Some(Launch {
+        name: p.name,
+        code: p.code,
+        sha256: p.sha256,
+        registers: p.registers,
+        shared: p.shared(),
+        step_100k: true,
+        cbuf,
+        grid: p.grid(&rs.mm),
+        block: p.block(),
+    })
+}
+
+fn ln_launch(a: &lf::Q8Args) -> Option<Launch> {
+    Some(Launch {
+        name: "ln_fwd_q8",
+        code: lf::LN_FWD_Q8,
+        sha256: lf::LN_FWD_Q8_SHA256,
+        registers: lf::Q8_REGISTERS,
+        shared: lf::Q8_SHARED,
+        step_100k: false,
+        cbuf: a.cbuf()?,
+        grid: a.grid(),
+        block: lf::BLOCK,
+    })
+}
+
+/// Scratch bytes one product needs: (qa, sa, qb, sb, part).
+fn need(f: &Found) -> [u64; 5] {
+    let (t, k, n) = (u64::from(f.t), u64::from(f.k), u64::from(f.n));
+    let tile = u64::from(TILE);
+    match f.product {
+        Product::Fwd => [t * k, 4 * t, 0, 0, 0],
+        Product::Dx => [t * n, 4 * t, 0, 0, 0],
+        Product::Dw => [n * t, 4 * n, k * t, 4 * k, 4 * (t / tile) * n.max(k)],
+    }
+}
+
+impl Plan {
+    /// The copy of one Linear's weights.
+    pub fn weight(&self, layer: u16, linear: Linear) -> Option<&WeightCopy> {
+        self.weights
+            .iter()
+            .find(|w| w.layer == layer && w.linear == linear)
+    }
+
+    /// The launches that remake the kept weight copies, in order (3 per Linear: `q8_rows`, `q8_colmax`, `q8_cols_t`);
+    /// sent at the start of the step, after the previous step's `opt_step`.
+    pub fn weight_launches(&self) -> Option<Vec<Launch>> {
+        let mut v = Vec::with_capacity(3 * self.weights.len());
+        for w in &self.weights {
+            v.push(rows_launch(w.w, w.q_rows, w.s_rows, w.n, w.k)?);
+            v.extend(cols_launches(
+                w.w,
+                self.scratch.part,
+                w.q_cols,
+                w.s_cols,
+                w.n,
+                w.k,
+            )?);
+        }
+        Some(v)
+    }
+
+    /// The launches that take the place of product `j` of [`Plan::jobs`], in order: the rounding of its activations,
+    /// then the product (a forward fed by an `ln_fwd_q8` has only the product).
+    pub fn job_launches(&self, j: usize) -> Option<Vec<Launch>> {
+        let f = self.jobs.get(j)?;
+        let s = &self.scratch;
+        let mut v = Vec::with_capacity(5);
+        match f.product {
+            Product::Fwd => {
+                let w = self.weight(f.layer, f.linear)?;
+                if !self.lns.iter().any(|l| l.product == f.index) {
+                    v.push(rows_launch(f.x, s.qa, s.sa, f.t, f.k)?);
+                }
+                v.push(product_launch(f, s.qa, s.sa, w.q_rows, w.s_rows)?);
+            }
+            Product::Dx => {
+                let w = self.weight(f.layer, f.linear)?;
+                v.push(rows_launch(f.dy, s.qa, s.sa, f.t, f.n)?);
+                v.push(product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?);
+            }
+            Product::Dw => {
+                v.extend(cols_launches(f.dy, s.part, s.qa, s.sa, f.t, f.n)?);
+                v.extend(cols_launches(f.x, s.part, s.qb, s.sb, f.t, f.k)?);
+                v.push(product_launch(f, s.qa, s.sa, s.qb, s.sb)?);
+            }
+        }
+        Some(v)
+    }
+
+    /// The `ln_fwd_q8` launch of [`Plan::lns`] `i`.
+    pub fn ln_launch(&self, i: usize) -> Option<Launch> {
+        ln_launch(&self.lns.get(i)?.args)
+    }
+
+    /// Launches added to the step (CALCUL): the weight copies, plus every rounding of an activation (the
+    /// `ln_fwd_q8` launches take the place of `ln_fwd` 1:1, each product of an int8 product 1:1).
+    pub fn added_launches(&self) -> usize {
+        let fed = |f: &Found| self.lns.iter().any(|l| l.product == f.index);
+        3 * self.weights.len()
+            + self
+                .jobs
+                .iter()
+                .map(|f| match f.product {
+                    Product::Fwd if fed(f) => 0,
+                    Product::Fwd | Product::Dx => 1,
+                    Product::Dw => 4,
+                })
+                .sum::<usize>()
+    }
+}
+
+/// Finds the 8-bit work of one step's mixed list and lays its memory out from `base`. `weights` / `grads` = (address,
+/// bytes) of the flat weight and gradient buffers; `base` must be 256-byte aligned and the area it starts must
+/// overlap neither of them nor any buffer a product reads or writes. A product the int8 programs refuse (shape,
+/// alignment) is left as it is and counted in [`Plan::left`]; it is not an error.
+pub fn plan(
+    list: &[MixedLaunch],
+    weights: (u64, u64),
+    grads: (u64, u64),
+    base: u64,
+) -> GpuResult<Plan> {
+    if base == 0 || !base.is_multiple_of(256) {
+        return Err(bad("q8: baza nealiniata"));
+    }
+    // 1. The products, read back.
+    let mut found = Vec::new();
+    let mut left = 0usize;
+    for (i, l) in list.iter().enumerate() {
+        if Linear::of_tag(l.tag()).is_none() {
+            continue;
+        }
+        match read(i, l) {
+            Some(f) => found.push(f),
+            None => left += 1,
+        }
+    }
+    // 2. The weights of every Linear, from its forward product (W inside the weights), in list order.
+    let mut copies: Vec<WeightCopy> = Vec::new();
+    let mut at = base;
+    for f in found.iter().filter(|f| f.product == Product::Fwd) {
+        let (n, k) = (u64::from(f.n), u64::from(f.k));
+        if !inside(f.w, 4 * n * k, weights)
+            || copies
+                .iter()
+                .any(|c| c.layer == f.layer && c.linear == f.linear)
+        {
+            continue;
+        }
+        let q_rows = at;
+        let s_rows = up(q_rows + n * k, 256);
+        let q_cols = up(s_rows + 4 * n, 256);
+        let s_cols = up(q_cols + k * n, 256);
+        at = up(s_cols + 4 * k, 256);
+        copies.push(WeightCopy {
+            layer: f.layer,
+            linear: f.linear,
+            w: f.w,
+            n: f.n,
+            k: f.k,
+            q_rows,
+            s_rows,
+            q_cols,
+            s_cols,
+        });
+    }
+    let weight_bytes = at - base;
+    // 3. Keep a product only if its Linear has a copy of the same shape (dX: same W; dW: C at W's place in the
+    //    gradient) — anything else stays as it is.
+    let mut jobs = Vec::new();
+    let (mut tied_dx, mut tied_dw) = (0usize, 0usize);
+    for f in found {
+        let c = copies
+            .iter()
+            .find(|c| c.layer == f.layer && c.linear == f.linear && c.n == f.n && c.k == f.k);
+        let ok = match (f.product, c) {
+            (Product::Fwd, Some(c)) => c.w == f.w,
+            (Product::Dx, Some(c)) => {
+                let t = c.w == f.w;
+                tied_dx += usize::from(t);
+                t
+            }
+            (Product::Dw, Some(c)) => {
+                let t = f.out >= grads.0 && f.out - grads.0 == c.w - weights.0;
+                tied_dw += usize::from(t);
+                t
+            }
+            _ => false,
+        };
+        if ok {
+            jobs.push(f);
+        } else {
+            left += 1;
+        }
+    }
+    // 4. The scratch, sized for the largest product.
+    let mut size = [0u64; 5];
+    for f in &jobs {
+        for (s, n) in size.iter_mut().zip(need(f)) {
+            *s = (*s).max(n);
+        }
+    }
+    for c in &copies {
+        // the weights' own column maxima
+        let p = 4 * (u64::from(c.n) / u64::from(TILE)) * u64::from(c.k);
+        size[4] = size[4].max(p);
+    }
+    let mut addr = [0u64; 5];
+    for (a, s) in addr.iter_mut().zip(size) {
+        *a = at;
+        at = up(at + s.max(16), 256);
+    }
+    let scratch = Scratch {
+        qa: addr[0],
+        sa: addr[1],
+        qb: addr[2],
+        sb: addr[3],
+        part: addr[4],
+        qa_bytes: size[0],
+        sa_bytes: size[1],
+        qb_bytes: size[2],
+        sb_bytes: size[3],
+        part_bytes: size[4],
+    };
+    let bytes = at - base;
+    // 5. The area must stay clear of the weights, the gradient and every buffer a product touches.
+    if overlaps(base, bytes, weights.0, weights.1) || overlaps(base, bytes, grads.0, grads.1) {
+        return Err(bad("q8: zona de 8 biti peste greutati / gradient"));
+    }
+    for f in &jobs {
+        let (t, k, n) = (u64::from(f.t), u64::from(f.k), u64::from(f.n));
+        let out_len = match f.product {
+            Product::Fwd => 4 * t * n,
+            Product::Dx => 4 * t * k,
+            Product::Dw => 4 * n * k,
+        };
+        let touched = [
+            (f.x, 4 * t * k),
+            (f.dy, 4 * t * n),
+            (f.bias, 4 * n),
+            (f.out, out_len),
+            (f.tail.map_or(0, |t| t.1), out_len),
+        ];
+        if touched
+            .iter()
+            .any(|&(a, l)| a != 0 && overlaps(base, bytes, a, l))
+        {
+            return Err(bad("q8: zona de 8 biti peste un buffer al pasului"));
+        }
+    }
+    // 6. The LayerNorm before qkv / fc: its y is the forward product's x.
+    let mut lns = Vec::new();
+    for f in jobs
+        .iter()
+        .filter(|f| f.product == Product::Fwd && matches!(f.linear, Linear::Qkv | Linear::Fc))
+    {
+        let Some((li, la)) = list[..f.index]
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, l)| match l {
+                MixedLaunch::Std(s) => ln_args(s).map(|a| (i, a)),
+                _ => None,
+            })
+        else {
+            continue;
+        };
+        if la.y != f.x || la.rows != f.t || la.c != f.k {
+            continue;
+        }
+        let args = lf::Q8Args {
+            ln: la,
+            q: scratch.qa,
+            s: scratch.sa,
+        };
+        if args.fits() {
+            lns.push(LnJob {
+                index: li,
+                product: f.index,
+                args,
+            });
+        }
+    }
+    let p = Plan {
+        jobs,
+        lns,
+        weights: copies,
+        scratch,
+        left,
+        tied_dx,
+        tied_dw,
+        base,
+        bytes,
+        weight_bytes,
+    };
+    // 7. Every launch must come out (an address or a shape a program refuses → that product stays as it is).
+    let mut keep = Vec::with_capacity(p.jobs.len());
+    for j in 0..p.jobs.len() {
+        keep.push(p.job_launches(j).is_some());
+    }
+    if keep.iter().all(|k| *k) && p.weight_launches().is_some() {
+        return Ok(p);
+    }
+    let Plan { jobs, lns, .. } = p.clone();
+    let refused = keep.iter().filter(|k| !**k).count();
+    let jobs: Vec<Found> = jobs
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(f, k)| k.then_some(f))
+        .collect();
+    let lns = lns
+        .into_iter()
+        .filter(|l| jobs.iter().any(|f| f.index == l.product))
+        .collect();
+    let p = Plan {
+        jobs,
+        lns,
+        left: p.left + refused,
+        ..p
+    };
+    if p.weight_launches().is_none() {
+        return Err(bad("q8: copiile greutatilor refuzate"));
+    }
+    Ok(p)
+}

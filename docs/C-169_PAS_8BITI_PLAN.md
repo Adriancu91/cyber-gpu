@@ -467,3 +467,35 @@ plus 144 pentru greutăți = **+408 pe pas** (P3p 412 → 820). (S0 număra +576
 
 Codul: un modul nou `nvidia_ga104::q8_train` (doar adăugare: nimic schimbat în `train_step`, `q8_linear`, `v10_step`); testul
 T337 în `crates/nvidia-ga104/tests/`. Nimic nou pentru placă.
+
+## 19. Rezultat S4a (sesiunea 324: CALCUL); S4b, S4c așteaptă
+
+Codul: modulul nou `nvidia_ga104::q8_train` (`plan`, `Plan::weight_launches`, `Plan::job_launches`, `Plan::ln_launch`,
+`Plan::added_launches`; doar adăugare — `train_step`, `q8_linear`, `v10_step` neatinse); testul T337
+(`crates/nvidia-ga104/tests/sim_c169_s4_pas_8biti.rs`).
+
+| Listă | Produse (înainte / dX / dW) | `ln_fwd_q8` | Lăsate | Cozi Res / GeluFwd / GeluBack | Lansări | Copiile W | Zona de lucru | Total |
+|---|---|---|---|---|---|---|---|---|
+| #513 lot 2 | 144 (48 / 48 / 48) | 24 | 0 | 24 / 12 / 12 | 412 + 408 = 820 | 170,46 MB | 6,51 MB | 177,0 MB |
+| #513 lot 6 | 144 (48 / 48 / 48) | 24 | 0 | 24 / 12 / 12 | 412 + 408 = 820 | 170,46 MB | 19,49 MB | 189,9 MB |
+| #513 lot 12 | 144 (48 / 48 / 48) | 24 | 0 | 24 / 12 / 12 | 412 + 408 = 820 | 170,46 MB | 38,97 MB | 209,4 MB |
+| modelul mic | 24 (8 / 8 / 8) | 4 | 0 | 4 / 2 / 2 | 82 + 68 = 150 | 0,8 MB | 0,14 MB | 0,9 MB |
+
+Programele produselor la #513: `mm_s8_v9n_nt_rs` 96 (12 qkv înainte + 36 dX + 48 dW), `_rs_res` 24, `_rs_geluf` 12, `_rs_gelu` 12.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| R1 | 144 / 24 / 0 lăsate, cozile 24 / 12 / 12, la toate cele trei loturi și pe modelul mic (proporțional); fiecare `ln_fwd_q8` e chiar înaintea produsului lui | **CONFIRMAT** (CALCUL) |
+| R2 | toate lansările ies (cbuf + grilă) la lot 2, 6, 12 și pe modelul mic: 144 copii de greutăți, 24 `ln_fwd_q8`, toate rotunjirile și produsele | **CONFIRMAT** (CALCUL) |
+| R3 | 48 / 48 dX au B = W-ul înaintelui; 48 / 48 dW au C în gradient la locul lui W | **CONFIRMAT** (CALCUL) |
+| R4 | +408 pe pas la orice lot (+34 pe strat: 22 + 12 copii de greutăți) | **CONFIRMAT** (CALCUL) |
+| R5 | copiile = 2 × 84 934 656 B + scările **589 824 B** = 170,46 MB (preziceam scările ~0,2 MB: **greșit de 3 ori**, eu număram o singură scară pe Linear, sunt două: n pentru W↔ și k pentru W↕ᵀ); zona de lucru la lot 6 19,49 MB (în bandă); total 189,9 MB < 200 MB | **PARȚIAL** (CALCUL) |
+| R6 | baza 0 / nealiniată / peste greutăți / peste gradient / peste un buffer al pasului = eroare; un dX cu C nealiniat = lăsat (143 + 1); un qkv cu W în afara greutăților = Linear-ul întreg lăsat (141 + 3, 47 copii, 23 `ln_fwd_q8`) | **CONFIRMAT** (CALCUL) |
+
+**Limită cinstită.** S4a doar găsește și numără: nicio lansare nu a rulat, nici în modelul procesorului de comenzi. Cifrele de
+memorie sunt CALCUL. La lot 12 totalul trece de 200 MB (209 MB, zona de lucru crește cu lotul); H11 (< 250 MB) ține la toate.
+
+**Următorul pas: S4b** — rescrierea zonei de control a pasului P3p (ca `v10_step::finish`: cbuf + QMD pe loc pentru cele 144 de
+produse și 24 de LayerNorm-uri, cele 264 de rotunjiri și 144 de copii de greutăți adăugate la sfârșitul zonei, ordinea de trimitere)
++ profilul (`StepProfile`, câte un nume pe QMD). Apoi **S4c**: modelul mic, 5 pași prin procesorul de comenzi, față de un pas Q3 pe
+procesor (de scris în `gpu_compute`, după rețeta oracolului Kronos `ORACOL_Q8`). Nimic nou pentru placă până la cifrele S2.
