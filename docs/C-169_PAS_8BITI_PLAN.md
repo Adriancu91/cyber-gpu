@@ -388,3 +388,40 @@ banda −15…−39 ms. **S3 e gata în SIMULARE** (S3a scara, S3b cozile, S3c L
 scara, bit cu bit, și timpii fiecărei bucăți) — doar cu fereastra centrului; **S4** doar după P-II. Fără placă, pe pista asta nu mai e
 cod de scris până la cifrele S2; propun ca următoarea sesiune să pregătească nota rândului S2 (lista exactă de lansări, formele,
 verdictele, predicțiile de timp ale pieselor S3) ca OS-ul să-l poată lega când vine fereastra.
+
+## 17. S2 — rândul scurt pe placă: lista de lansări pentru OS și predicțiile (scrise ÎNAINTE de placă, sesiunea 323, 1 dec ~05:40)
+
+**De ce acum.** Poarta P-II a trecut (centrul, 1 dec 04:20: S144 Q3 română 1,5314 ≤ 1,5443, `examen_bpb` 0,5400 ≤ 0,5494) → pasul pe
+8 biți e prioritatea 1 pe placă; centrul cere „predarea S2 / S3 către OS”. Ordinea rămâne cea din §5 și din regula de oprire (§7):
+întâi **S2** (rândul scurt: piesele, bit cu bit, și timpul fiecăreia), abia apoi **S4** (pasul întreg, lot 2 față de oracolul Q3 al
+lui Kronos, lot 6 față de martorul P3p + v10 în aceeași pornire). Fără cifrele S2 nu pot judeca regula de oprire.
+
+**Ce e nou în cod (doar adăugări).** `nvidia_ga104::q8_linear`: pentru un Linear (`Shape { t, k, n }`) și bufferele lui (`Bufs`),
+`launches(Product::{Fwd, Dx, Dw}, Ending::{Chain, Fused}, ..)` dă **lista exactă, în ordine** (program, constante, grilă, bloc,
+memoria comună, treapta 100 KiB pentru înmulțire) — 15 lansări pe Linear cu lanțul (`mm_s8_v9n_nt` + `q8_rescale`), 12 cu capătul
+lipit (`mm_s8_v9n_nt_rs`, S3a). `Sizes::of` = octeții bufferelor de lucru; `S2_SHAPES` = qkv / fc / proj la lot 6 (t = 3 072).
+Refuză (`None`, nimic de lansat) la aliniere greșită, formă nepotrivită sau buffere suprapuse.
+
+**Socoteala timpilor (DEDUS, calibrată pe os-531).** I3 la 6 144: citirile din L2 ~1,27 TB/s efectiv, scrierea lui C ~0,48 TB/s
+(qkv − dX = 37,7 MB în 0,078 ms); dW a ieșit cu ~25 % peste modelul ăsta (K lung) → ×1,25 pe dW. Programele mici: legate de memorie,
+~0,5 TB/s (os-526) + ~4 µs pe lansare.
+
+| # | Ce (lot 6, t = 3 072) | Prezis | Sigur |
+|---|---|---|---|
+| N1 | seturile mici (T336: 128×128×256, 256×768×128, 128×512×128, 256×768×2 304): fwd / dX / dW, ambele capete = `gpu_compute::q8_step::linear_*` (Oracle), **bit cu bit**, C umplut înainte cu `0x7fff_fff7` | da | 85 % |
+| N2 | formele întregi (qkv, fc, proj × fwd / dX / dW): capătul lipit = lanțul, **bit cu bit** | da | 90 % |
+| N3 | înmulțirea (`_nt` sau `_rs`), qkv: fwd 0,14–0,20 ms, dX 0,10–0,15, dW 0,12–0,18 | în bandă | 45 % |
+| N4 | înmulțirea, fc: fwd 0,18–0,26, dX 0,13–0,19, dW 0,15–0,23; proj: fwd 0,13–0,19, dX 0,18–0,26, dW 0,15–0,23 | în bandă | 35 % |
+| N5 | `q8_rows` X 3 072 × 768: 25–45 µs; W qkv 2 304 × 768: 18–35 µs (= H8 pentru X) | în bandă | 40 % |
+| N6 | `q8_colmax` + `q8_cols_t` pe dY qkv 3 072 × 2 304: 0,12–0,20 ms (= H8) | în bandă | 35 % |
+| N7 | `q8_rescale` pe 3 072 × 2 304: 0,10–0,15 ms (= H8) | în bandă | 40 % |
+| N8 | `_rs` ≤ `_nt` + 5 % pe fiecare din cele 9 forme (= K6): scara costă ~0 în capăt | da | 55 % |
+| N9 | un Linear qkv întreg (fwd + dX + dW): lanțul 0,80–1,15 ms, lipit 0,62–0,95 ms; lipit/lanț ≤ 0,85 | în bandă | 35 % |
+| N10 | (opțional, partea 3 a rândului) `ln_fwd_q8` pe 3 072 × 768 ≤ `ln_fwd` + 15 % și < `ln_fwd` + `q8_rows` (= M7); aceiași biți ca lanțul | da | 45 % |
+
+**Ce scriu după cifre:** fiecare N cu CONFIRMAT / RATAT; apoi regula de oprire din §7 pe cifre (costul rotunjirilor + scării, adunat pe
+pas, față de câștigul brut al înmulțirilor, cu v10 ca referință, nu v9) → S4 pornește lipit (12 lansări pe Linear) sau se oprește.
+
+**Limită cinstită.** În SIMULARE lista dă aceiași biți ca oracolul (T336), dar programele rulează pe procesor (modelul plăcii); ce
+leagă de placă: `mm_s8_v9n_nt` a trecut pe placă bit cu bit (os-531); `q8_rows` / `q8_colmax` / `q8_cols_t` / `q8_rescale` /
+`mm_s8_v9n_nt_rs` **n-au rulat niciodată pe placă** — N1 e primul lor verdict adevărat.
