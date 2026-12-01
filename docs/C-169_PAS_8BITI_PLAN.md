@@ -732,3 +732,46 @@ aceeași sumă `cefc5361…`, deci unealta e aceeași). Codul (doar adăugări):
 Pentru OS: v2 intră în rândul `--pas-q8` ca a doua variantă, **după** rândul cu v1 (martorul): aceeași legare, cu
 `q8_train::finish_cols_t_v2` în loc de `finish` și `COLS_T_V2.code` încărcat la adresa `Q8Programs::cols_t`
 (nota `integration/cyber-universe/C-169_S4d_pas-q8.md` §5).
+
+## 30. S4e — pasul pe 8 biți **peste v10**: capul pe `mm_tc_v10_nt` lângă cele 144 de produse pe 8 biți (plan și predicții scrise ÎNAINTE de cod, sesiunea 329, 1 dec ~18:15)
+
+**De ce acum.** Rândul `--pas-q8` (§26) încă nu a rulat (OS-ul îl leagă, P6-301). Nota S4d spune că `v10_step` și `q8_train` nu
+se pun împreună (amândouă rescriu qkv). Dar din cele 13 `_nt` ale lui v10 doar **12 sunt qkv** (luate de pasul pe 8 biți); al
+13-lea e **capul legat** (`inainte:logit`, A = y-ul lui `lnf`, B = tabelul simbolurilor), pe care pasul pe 8 biți îl lasă pe
+`mm_tc_v9_nt`. S4e îl mută pe v10, ca în `--pas-v10`: `lnf` → `ln_fwd_h16`, o lansare `f16_copy` a tabelului la începutul
+pasului, capul pe `mm_tc_v10_nt` (lat, regula `narrow_os535`). Același rezultat bit cu bit (v10 pe copii f16 = v9 pe f32,
+confirmat în T331 și pe placă în os-538).
+
+**Ce face codul (doar adăugări):**
+1. `v10_step::plan_where(list, weights, f16_base, narrow, take)` — `plan` cu un filtru pe indexul produsului `_nt`
+   (`take(i) = false` → sărit, nenumărat în `left`); `plan` = `plan_where(…, |_| true)`, aceiași biți.
+2. `q8_train::plan_v10_head(list, q8, weights, f16_base)` — `plan_where` cu `take(i)` = „i nu e un produs al planului pe 8
+   biți”; refuză dacă un `ln_fwd` ales de v10 e și în `q8.lns` sau dacă zona copiilor f16 se suprapune peste zona pe 8 biți
+   (`q8.base … q8.base + q8.bytes`).
+3. Legarea (fără funcție nouă de rescriere): **întâi** `v10_step::finish` cu planul de mai sus (rescrie pe loc capul și `lnf`,
+   pune `f16_copy` după cele `n_in` copii ale lotului), **apoi** `q8_train::finish` pe lista de QMD-uri întoarsă de v10, cu
+   `n_in + 1` (copia f16 trece neatinsă ca o „copie a lotului”). Profilul: `from_mixed` + `with_copies` + `with_v10` + `with_q8`.
+
+| # | Ce (CALCUL pe #513 lot 2 și 6; SIMULARE pe modelul mic) | Prezis | Sigur |
+|---|---|---|---|
+| V1 | `plan_v10_head` pe #513 lot 2 și 6: **1** produs (capul, lat), **1** `ln_fwd` (`lnf`), **1** copie (tabelul, 16 384 × 768), 0 lăsate; copiile f16 = 25,17 MB + y-ul lui `lnf` în f16 (lot 2: 1,57 MB; lot 6: 4,72 MB) → **26,7 / 29,9 MB** | da | 85 % |
+| V2 | după cele două `finish`: QMD-uri = **821** (820 + 1) la lot 2 și 6; ordinea: copiile lotului, `f16_copy`, cele 144 de copii de greutăți, lista; zona crește cu 995 328 + 2 × 0x900 B (+ alinieri la 256) | da | 85 % |
+| V3 | profilul `with_v10` + `with_q8` = 821 de nume = QMD-urile; `mm_tc_v10_nt` 1, `ln_fwd_h16` 1, `ln_fwd_q8` 24, `f16_copy` 1, niciun `mm_tc_v9_nt` | da | 85 % |
+| V4 | refuzuri: copiile f16 peste zona pe 8 biți / peste greutăți → eroare; un `ln_fwd` cerut de amândouă → eroare | da | 90 % |
+| V5 | SIMULARE, modelul mic, **5 pași**: pasul pe 8 biți + capul pe v10 = pasul pe 8 biți (T339 / T340) **bit cu bit** (pierderile, gradientul pasului 1, greutățile); `mm_tc_v10_nt`, `ln_fwd_h16`, `f16_copy` rulează câte o dată pe pas; același lucru prin RAM | da | 80 % |
+
+**Predicții pentru placă (rândul `--pas-q8-v10`, DEDUS; judecate când îl rulează OS-ul).** Din profilul P3p os-541
+(`ciclu-auto-20261201-1433`, MĂSURAT): `mm_tc_v9_nt` = 7 569 µs pe 13 lansări (12 qkv + capul). Împărțit după operații (capul
+3 072 × 16 384 × 768 = 37 % din ele), capul ≈ **2,8 ms** pe v9 (DEDUS). Pe v10 la 843 ‰ (qkv-513 în os-535: 0,703 / 0,834) →
+≈ 2,37 ms (−0,44). Copia tabelului: 50 MB citiți + 25 MB scriși ≈ 0,19–0,25 ms; `ln_fwd_h16` în plus ≈ 0,01 ms.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| W1 | aceleași pierderi și norme ca `--pas-q8` din aceeași pornire (aceiași biți) | da | 85 % |
+| W2 | lot 6: net **−0,1…−0,4 ms** față de `--pas-q8` în aceeași pornire (sub zgomotul de ~0,5 ms → cel puțin 2 citiri din fiecare) | în bandă | 45 % |
+| W3 | profilul: capul (`inainte:logit`) 2,2–2,6 ms pe v10; `f16_copy` 0,15–0,30 ms | în bandă | 45 % |
+
+**Regula de citire (scrisă înainte).** W1 ratat → oprire, căutarea (ar fi o greșeală de legare, nu de program). W2 mai bun de
+−0,1 ms pe medie din 2 citiri → capul pe v10 intră în pasul pe 8 biți; altfel rămâne pe v9 și câștigul se ia mai târziu prin
+F3c (umbra f16 a tabelului scrisă de `opt_step_h16`, fără lansarea `f16_copy`: încă ~−0,2 ms). Nimic nou ca program pentru
+placă: toate cele 11 programe au rulat deja (os-538, os-542, os-543).
