@@ -921,6 +921,79 @@ fn lin_back(
     dx
 }
 
+/// How the step rounds the inputs of its matmuls: `mix` = the f16 rounding of the mixed step with the gradients scaled by
+/// S (`None` = F32); `q8` = C-169 S4c, the four Linear of every layer (qkv, out, fc, proj — forward, dX, dW) on the
+/// 8-bit oracle instead ([`crate::q8_step`], Kronos A F32), the tied head staying as `mix` says.
+#[derive(Clone, Copy)]
+struct Mode {
+    mix: Option<f32>,
+    q8: bool,
+}
+
+impl Mode {
+    const F32: Mode = Mode {
+        mix: None,
+        q8: false,
+    };
+}
+
+/// A layer's Linear forward in the step: [`lin`], or the 8-bit product (`q8_step::linear_fwd`, bias added after the
+/// scales, as `mm_s8_v9n_nt_rs`).
+fn lin_l(
+    m: Mode,
+    x: &[f32],
+    rows: usize,
+    k_in: usize,
+    w: &[f32],
+    out: usize,
+    b: Option<&[f32]>,
+) -> GpuResult<Vec<f32>> {
+    if !m.q8 {
+        return Ok(lin(m.mix, x, rows, k_in, w, out, b));
+    }
+    crate::q8_step::linear_fwd(crate::q8_step::Order::Oracle, x, w, b, rows, k_in, out)
+}
+
+/// A layer's Linear backward in the step: [`lin_back`], or, in the 8-bit step, dX = `linear_dx` and dW = `linear_dw`
+/// on the **scaled** gradient dY·S (exact: S is a power of two), divided by S at the end — as the board, which carries
+/// the error scaled; db (the board's F32 `colsum`) from the unscaled dY in f64.
+#[allow(clippy::too_many_arguments)]
+fn lin_back_l(
+    m: Mode,
+    dy: &[f32],
+    x: &[f32],
+    rows: usize,
+    k_in: usize,
+    w: &[f32],
+    out: usize,
+    dw: &mut [f32],
+    db: Option<&mut [f32]>,
+) -> GpuResult<Vec<f32>> {
+    if !m.q8 {
+        return Ok(lin_back(m.mix, dy, x, rows, k_in, w, out, dw, db));
+    }
+    use crate::q8_step::{Order, linear_dw, linear_dx};
+    let s = m.mix.unwrap_or(1.0);
+    let inv = 1.0 / s;
+    let dys: Vec<f32> = dy.iter().map(|&g| g * s).collect();
+    let dx = linear_dx(Order::Oracle, &dys, w, rows, k_in, out)?;
+    let g = linear_dw(Order::Oracle, &dys, x, rows, k_in, out)?;
+    need(dw.len() == g.len(), "pasul pe 8 biti: marimea lui dW")?;
+    for (d, v) in dw.iter_mut().zip(&g) {
+        *d = *v * inv;
+    }
+    if let Some(db) = db {
+        for (o, d) in db.iter_mut().enumerate() {
+            let mut acc = 0.0f64;
+            for r in 0..rows {
+                acc += dy[r * out + o] as f64;
+            }
+            *d = acc as f32;
+        }
+    }
+    Ok(dx.iter().map(|v| v * inv).collect())
+}
+
 // ---------------------------------------------------------------- the step
 
 /// What the forward pass keeps for the backward pass.
@@ -931,7 +1004,7 @@ struct Forward {
     logits: Vec<f32>,
 }
 
-fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Option<f32>) -> GpuResult<Forward> {
+fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Mode) -> GpuResult<Forward> {
     a.check_params(params)?;
     let (bsz, t) = (batch.batch, batch.len);
     need(bsz > 0 && t > 0 && t <= a.ctx, "train: forma lotului")?;
@@ -959,19 +1032,19 @@ fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Option<f32>) -> Gp
     for l in 0..a.layers {
         let w = |off: usize| &params[a.at(l, off)][..];
         let (h1, ln1) = layernorm(&x, n, c, w(LN1_W), w(LN1_B));
-        let qkv = lin(mix, &h1, n, c, w(IN_W), 3 * c, Some(w(IN_B)));
+        let qkv = lin_l(mix, &h1, n, c, w(IN_W), 3 * c, Some(w(IN_B)))?;
         let (att, p) = attention(a, &qkv, bsz, t);
-        let y = lin(mix, &att, n, c, w(OUT_W), c, Some(w(OUT_B)));
+        let y = lin_l(mix, &att, n, c, w(OUT_W), c, Some(w(OUT_B)))?;
         for (xi, yi) in x.iter_mut().zip(&y) {
             *xi += *yi;
         }
         let (h2, ln2) = layernorm(&x, n, c, w(LN2_W), w(LN2_B));
-        let u = lin(mix, &h2, n, c, w(FC_W), f, Some(w(FC_B)));
+        let u = lin_l(mix, &h2, n, c, w(FC_W), f, Some(w(FC_B)))?;
         let act: Vec<f32> = u
             .iter()
             .map(|&ui| gelu_and_grad(ui as f64).0 as f32)
             .collect();
-        let z = lin(mix, &act, n, f, w(PROJ_W), c, Some(w(PROJ_B)));
+        let z = lin_l(mix, &act, n, f, w(PROJ_W), c, Some(w(PROJ_B)))?;
         for (xi, zi) in x.iter_mut().zip(&z) {
             *xi += *zi;
         }
@@ -989,7 +1062,7 @@ fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Option<f32>) -> Gp
     }
     let (lnf_w, lnf_b) = a.final_ln();
     let (hf, lnf) = layernorm(&x, n, c, &params[lnf_w], &params[lnf_b]);
-    let logits = lin(mix, &hf, n, c, emb, v, None);
+    let logits = lin(mix.mix, &hf, n, c, emb, v, None);
     Ok(Forward {
         caches,
         hf,
@@ -1001,7 +1074,7 @@ fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Option<f32>) -> Gp
 /// The logits `[batch·len, vocab]` of the forward pass (the tied head's output), for checking the loss program of
 /// the board (C-160 point 4, program 7) on the real model.
 pub fn logits(a: &Arch, params: &[Vec<f32>], batch: &Batch) -> GpuResult<Vec<f32>> {
-    Ok(forward(a, params, batch, None)?.logits)
+    Ok(forward(a, params, batch, Mode::F32)?.logits)
 }
 
 /// Softmax + cross-entropy over `rows = targets.len()` rows of `v` logits, in f64: the loss of every row
@@ -1042,7 +1115,7 @@ pub fn loss_and_grad(
     params: &[Vec<f32>],
     batch: &Batch,
 ) -> GpuResult<(f32, Vec<Vec<f32>>)> {
-    loss_and_grad_with(a, params, batch, None)
+    loss_and_grad_with(a, params, batch, Mode::F32)
 }
 
 /// C-157 p.2 after os-445: the CPU oracle of the board's **mixed step** (`Plan::step_mixed` + `pack_mixed_fast`) — the
@@ -1067,10 +1140,54 @@ pub fn loss_and_grad_mixed(
         loss_scale.is_finite() && loss_scale > 0.0 && loss_scale.to_bits() & 0x007f_ffff == 0,
         "pasul mixt: scara erorii trebuie sa fie o putere a lui 2",
     )?;
-    let (loss, grads) = loss_and_grad_with(a, params, batch, Some(loss_scale))?;
+    let (loss, grads) = loss_and_grad_with(
+        a,
+        params,
+        batch,
+        Mode {
+            mix: Some(loss_scale),
+            q8: false,
+        },
+    )?;
     need(
         loss.is_finite() && grads.iter().flatten().all(|g| g.is_finite()),
         "pasul mixt: o valoare iese din domeniul f16 (scara prea mare)",
+    )?;
+    Ok((loss, grads))
+}
+
+/// C-169 S4c: the CPU oracle of the board's **8-bit step** (the P3p list rewritten by `nvidia_ga104::q8_train::finish`)
+/// — [`loss_and_grad_mixed`], but the four Linear of every layer (qkv, out, fc, proj: forward, dX and dW) through the
+/// Kronos A F32 oracle of [`crate::q8_step`] (`Order::Oracle`): one scale per row of the dimension that is not summed,
+/// round-half-even to [−127, 127], the exact integer product, the scales applied after it, then the bias. The gradients
+/// enter dX / dW **scaled** by `loss_scale` (as on the board; exact, a power of two) and are divided at the end; the bias
+/// gradients are the F32 sums of the unscaled dY (the board's `colsum`). The tied head stays on f16 as in the mixed
+/// step; LayerNorm, GELU, attention, softmax and the embeddings are unchanged (sums in f64).
+///
+/// What it is **not**: the board's f32 order outside the products (LayerNorm, attention, sums) — an input that differs
+/// by one ulp can move one rounded value across a rounding edge, so the board is compared with tolerances, not bits.
+pub fn loss_and_grad_q8(
+    a: &Arch,
+    params: &[Vec<f32>],
+    batch: &Batch,
+    loss_scale: f32,
+) -> GpuResult<(f32, Vec<Vec<f32>>)> {
+    need(
+        loss_scale.is_finite() && loss_scale > 0.0 && loss_scale.to_bits() & 0x007f_ffff == 0,
+        "pasul pe 8 biti: scara erorii trebuie sa fie o putere a lui 2",
+    )?;
+    let (loss, grads) = loss_and_grad_with(
+        a,
+        params,
+        batch,
+        Mode {
+            mix: Some(loss_scale),
+            q8: true,
+        },
+    )?;
+    need(
+        loss.is_finite() && grads.iter().flatten().all(|g| g.is_finite()),
+        "pasul pe 8 biti: o valoare iese din domeniu (scara prea mare)",
     )?;
     Ok((loss, grads))
 }
@@ -1079,7 +1196,7 @@ fn loss_and_grad_with(
     a: &Arch,
     params: &[Vec<f32>],
     batch: &Batch,
-    mix: Option<f32>,
+    mix: Mode,
 ) -> GpuResult<(f32, Vec<Vec<f32>>)> {
     let (loss, mut grads, dx, d_emb_head) = backward(a, params, batch, mix)?;
     // Embeddings: scatter-add of dx (f64 sums), then the tied head's part.
@@ -1105,7 +1222,7 @@ pub fn embed_grad_inputs(
     params: &[Vec<f32>],
     batch: &Batch,
 ) -> GpuResult<(Vec<f32>, Vec<f32>)> {
-    let (_, _, dx, d_emb_head) = backward(a, params, batch, None)?;
+    let (_, _, dx, d_emb_head) = backward(a, params, batch, Mode::F32)?;
     Ok((dx, d_emb_head))
 }
 
@@ -1115,7 +1232,7 @@ fn backward(
     a: &Arch,
     params: &[Vec<f32>],
     batch: &Batch,
-    mix: Option<f32>,
+    mix: Mode,
 ) -> GpuResult<(f32, Vec<Vec<f32>>, Vec<f32>, Vec<f32>)> {
     let Forward {
         caches,
@@ -1141,7 +1258,7 @@ fn backward(
     // Backward.
     let mut grads: Vec<Vec<f32>> = params.iter().map(|p| vec![0.0f32; p.len()]).collect();
     let mut d_emb_head = vec![0.0f32; v * c];
-    let dhf = lin_back(mix, &dlogits, &hf, n, c, emb, v, &mut d_emb_head, None);
+    let dhf = lin_back(mix.mix, &dlogits, &hf, n, c, emb, v, &mut d_emb_head, None);
     let mut dx = {
         let (gw, gb) = grads.split_at_mut(lnf_b);
         layernorm_back(&dhf, &lnf, n, c, &params[lnf_w], &mut gw[lnf_w], &mut gb[0])
@@ -1152,7 +1269,7 @@ fn backward(
         // x = x_mid + proj(gelu(fc(LN2(x_mid))))
         let mut d_proj_w = vec![0.0f32; c * f];
         let mut d_proj_b = vec![0.0f32; c];
-        let dact = lin_back(
+        let dact = lin_back_l(
             mix,
             &dx,
             &cache.act,
@@ -1162,7 +1279,7 @@ fn backward(
             c,
             &mut d_proj_w,
             Some(&mut d_proj_b),
-        );
+        )?;
         let du: Vec<f32> = dact
             .iter()
             .zip(&cache.u)
@@ -1170,7 +1287,7 @@ fn backward(
             .collect();
         let mut d_fc_w = vec![0.0f32; f * c];
         let mut d_fc_b = vec![0.0f32; f];
-        let dh2 = lin_back(
+        let dh2 = lin_back_l(
             mix,
             &du,
             &cache.h2,
@@ -1180,7 +1297,7 @@ fn backward(
             f,
             &mut d_fc_w,
             Some(&mut d_fc_b),
-        );
+        )?;
         let mut d_ln2_w = vec![0.0f32; c];
         let mut d_ln2_b = vec![0.0f32; c];
         let dxm = layernorm_back(&dh2, &cache.ln2, n, c, w(LN2_W), &mut d_ln2_w, &mut d_ln2_b);
@@ -1190,7 +1307,7 @@ fn backward(
         // x_mid = x_in + out(attn(in(LN1(x_in))))
         let mut d_out_w = vec![0.0f32; c * c];
         let mut d_out_b = vec![0.0f32; c];
-        let datt = lin_back(
+        let datt = lin_back_l(
             mix,
             &dx,
             &cache.att,
@@ -1200,11 +1317,11 @@ fn backward(
             c,
             &mut d_out_w,
             Some(&mut d_out_b),
-        );
+        )?;
         let dqkv = attention_back(a, &datt, &cache.qkv, &cache.p, bsz, t);
         let mut d_in_w = vec![0.0f32; 3 * c * c];
         let mut d_in_b = vec![0.0f32; 3 * c];
-        let dh1 = lin_back(
+        let dh1 = lin_back_l(
             mix,
             &dqkv,
             &cache.h1,
@@ -1214,7 +1331,7 @@ fn backward(
             3 * c,
             &mut d_in_w,
             Some(&mut d_in_b),
-        );
+        )?;
         let mut d_ln1_w = vec![0.0f32; c];
         let mut d_ln1_b = vec![0.0f32; c];
         let dxi = layernorm_back(&dh1, &cache.ln1, n, c, w(LN1_W), &mut d_ln1_w, &mut d_ln1_b);

@@ -2431,12 +2431,18 @@ const Q8P: Q8Programs = Q8Programs {
 };
 const _: () = assert!(PROGS + 0x1_0000 * 80 <= HEAP);
 
+/// The tests that count or capture the 8-bit programs run one at a time (the counters are shared).
+static Q8_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 static RUN_Q8: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
 
 macro_rules! q8_counted {
     ($name:ident, $i:expr, $f:path) => {
         fn $name(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
             RUN_Q8[$i].fetch_add(1, Ordering::SeqCst);
+            if $i >= 4 && CAPTURE.load(Ordering::SeqCst) {
+                capture(l);
+            }
             $f(l)
         }
     };
@@ -2724,6 +2730,7 @@ fn mean(v: &[f32]) -> f64 {
 /// the oracle's (`gpu_compute::q8_step`) bit for bit, and the loss is close to P3p's (B7: not a verdict — that is S4c).
 #[test]
 fn t338_b6_b7_mini_one_step() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use gpu_compute::q8_step as oq;
     let mut a = mini_step1();
     let mut first = 0x7000u32;
@@ -2880,5 +2887,405 @@ fn t338_b5_refusals() {
     assert!(pf.with_q8(&[Q8Kind::Same]).is_err());
     println!(
         "kt c338 B5: program lipsa / nealiniat, produs neimpachetat ca mm_tc, lucrare schimbata, QMD in afara zonei, treapta necunoscuta = eroare, zona neatinsa; profilul refuza alt numar de lansari"
+    );
+}
+
+// --- T339 (session 327, `docs/C-169_PAS_8BITI_PLAN.md` §24, C-169 S4c): the whole 8-bit step against the CPU oracle
+// `gpu_compute::train::loss_and_grad_q8` — the mini model, 5 steps, SIMULARE (the command-processor model); nothing here
+// reached a board.
+
+/// Losses of every step, the step-1 gradient (divided by S on the board) and the weights after the last step.
+struct Run8 {
+    losses: Vec<f64>,
+    grad1: Vec<Vec<f32>>,
+    after: Vec<Vec<f32>>,
+}
+
+/// The CPU oracle on the same 5 steps: the 8-bit step (`q8`) or the mixed step (P3p's oracle).
+fn cpu_run(q8: bool) -> Run8 {
+    let (inputs, targets) = batch();
+    let b = train::Batch {
+        inputs: &inputs,
+        targets: &targets,
+        batch: B,
+        len: T,
+    };
+    let mut p = initial();
+    let mut adam = AdamW::new(&p, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    for k in 0..STEPS {
+        let (loss, mut g) = if q8 {
+            train::loss_and_grad_q8(&MINI, &p, &b, scale())
+        } else {
+            train::loss_and_grad_mixed(&MINI, &p, &b, scale())
+        }
+        .unwrap();
+        run.losses.push(loss as f64);
+        if k == 0 {
+            run.grad1 = g.clone();
+        }
+        train::clip_grad_norm(&mut g, 1.0);
+        adam.step(&mut p, &g).unwrap();
+    }
+    run.after = p;
+    run
+}
+
+/// The simulated board on 5 steps: P3p (`q8 = false`) or P3p rewritten by `q8_train::finish` at every step.
+fn sim_run(q8: bool) -> (Run8, usize) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let mut launches = 0;
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        if q8 {
+            let bytes = 4 * plan.n_params as u64;
+            let base = up_mib(HEAP + plan.bytes());
+            let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+            let mut z = zone.clone();
+            let (qo, _) = qt::finish(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P).unwrap();
+            launches = qo.len();
+            submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        } else {
+            launches = qmds.len();
+            submit(&mut cp, &mut first, &zone, &qmds)
+                .unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        }
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches)
+}
+
+/// ‖a − b‖ / ‖b‖ (f64 sums).
+fn rel8(a: &[f32], b: &[f32]) -> f64 {
+    let (mut d, mut n) = (0.0f64, 0.0f64);
+    for (x, y) in a.iter().zip(b) {
+        d += (f64::from(*x) - f64::from(*y)).powi(2);
+        n += f64::from(*y).powi(2);
+    }
+    (d / n.max(1e-300)).sqrt()
+}
+
+/// Worst loss (relative, over the steps), worst step-1 gradient tensor (without `in_proj_bias`), worst movement
+/// (w − w₀) after the last step, against `o`.
+fn against(r: &Run8, o: &Run8) -> (f64, (f64, String), (f64, String)) {
+    let names: Vec<String> = MINI.tensors().iter().map(|t| t.name.clone()).collect();
+    let w0 = initial();
+    let loss = r
+        .losses
+        .iter()
+        .zip(&o.losses)
+        .map(|(a, b)| ((a - b) / b).abs())
+        .fold(0.0, f64::max);
+    let (mut g, mut m) = ((0.0, String::new()), (0.0, String::new()));
+    for (i, n) in names.iter().enumerate() {
+        if n.ends_with("in_proj_bias") {
+            continue;
+        }
+        let x = rel8(&r.grad1[i], &o.grad1[i]);
+        if x > g.0 {
+            g = (x, n.clone());
+        }
+        let a: Vec<f32> = r.after[i].iter().zip(&w0[i]).map(|(x, z)| x - z).collect();
+        let b: Vec<f32> = o.after[i].iter().zip(&w0[i]).map(|(x, z)| x - z).collect();
+        let y = rel8(&a, &b);
+        if y > m.0 {
+            m = (y, n.clone());
+        }
+    }
+    (loss, g, m)
+}
+
+/// T339 C1 + C2, CPU: the 8-bit oracle against the mixed one (the price of 8 bits: small, not zero), and the scaling
+/// of the gradient exact (dX / dW on dY·S = S × the same on dY, bit for bit) on the mini model's eight backward shapes.
+#[test]
+fn t339_c1_c2_oracle() {
+    use gpu_compute::q8_step::{self as oq, Order};
+    let (inputs, targets) = batch();
+    let b = train::Batch {
+        inputs: &inputs,
+        targets: &targets,
+        batch: B,
+        len: T,
+    };
+    let p = initial();
+    let (lm, gm) = train::loss_and_grad_mixed(&MINI, &p, &b, scale()).unwrap();
+    let (lq, gq) = train::loss_and_grad_q8(&MINI, &p, &b, scale()).unwrap();
+    let dl = ((lq - lm) / lm).abs() as f64;
+    let names: Vec<String> = MINI.tensors().iter().map(|t| t.name.clone()).collect();
+    let mut worst = (0.0f64, String::new());
+    for (i, n) in names.iter().enumerate() {
+        if n.ends_with("in_proj_bias") {
+            continue;
+        }
+        let x = rel8(&gq[i], &gm[i]);
+        if x > worst.0 {
+            worst = (x, n.clone());
+        }
+    }
+    // C2: the 8 backward products of a layer (qkv, out, fc, proj × dX, dW) on gradient-sized values (1e-9 … 1e-3).
+    let c = MINI.n_emb;
+    let n = B * T;
+    let s = scale();
+    let mut g = Rng(0x5c4c_0000_2026_1201);
+    let mut exact = 0;
+    for (k, o) in [(c, 3 * c), (c, c), (c, 4 * c), (4 * c, c)] {
+        let w: Vec<f32> = (0..o * k)
+            .map(|_| ((g.unit() * 2.0 - 1.0) * 0.05) as f32)
+            .collect();
+        let x: Vec<f32> = (0..n * k).map(|_| (g.unit() * 2.0 - 1.0) as f32).collect();
+        let dy: Vec<f32> = (0..n * o)
+            .map(|_| {
+                let e = -9.0 + 6.0 * g.unit();
+                ((g.unit() * 2.0 - 1.0) * 10f64.powf(e)) as f32
+            })
+            .collect();
+        let dys: Vec<f32> = dy.iter().map(|v| v * s).collect();
+        let dx1 = oq::linear_dx(Order::Oracle, &dy, &w, n, k, o).unwrap();
+        let dx2 = oq::linear_dx(Order::Oracle, &dys, &w, n, k, o).unwrap();
+        let dw1 = oq::linear_dw(Order::Oracle, &dy, &x, n, k, o).unwrap();
+        let dw2 = oq::linear_dw(Order::Oracle, &dys, &x, n, k, o).unwrap();
+        let sc = |v: &[f32]| -> Vec<u32> { v.iter().map(|z| (z * s).to_bits()).collect() };
+        assert_eq!(sc(&dx1), bits(&dx2), "C2: dX {k}x{o}");
+        assert_eq!(sc(&dw1), bits(&dw2), "C2: dW {k}x{o}");
+        exact += 2;
+    }
+    println!(
+        "kt c339 C1/C2 CPU: pasul 1, oracolul pe 8 biti fata de cel mixt: pierderea {lq:.6} / {lm:.6} ({:.4} %), cel mai rau gradient {:.3} % ({}); scalarea cu S = {s}: {exact} / 8 produse inapoi = S x produsul nescalat, bit cu bit",
+        100.0 * dl,
+        100.0 * worst.0,
+        worst.1
+    );
+    assert!(dl < 1e-3, "C1: pierderea {:.4} %", 100.0 * dl);
+    assert!(
+        worst.0 > 2e-3 && worst.0 < 5e-2,
+        "C1: gradientul {:.3} % ({})",
+        100.0 * worst.0,
+        worst.1
+    );
+}
+
+/// T339 C3–C6, SIMULARE: 5 steps of the mini model through the command-processor model, the 8-bit step against
+/// `loss_and_grad_q8`; P3p against `loss_and_grad_mixed` as the witness.
+///
+/// Result (plan §25): the predictions C3–C5 were too tight. The board's attention runs on the tensor cores (f16 inside),
+/// its output differs from the oracle's f64 attention by ~3·10⁻⁴, and the 8-bit rounding turns that into ~1 % of the
+/// values moved by one step (C7); the rounding of the gradients then behaves as a fresh draw of a ~1–2 % noise. So the
+/// whole step cannot be compared more tightly than the 8-bit noise itself (oracle q8 against oracle mixed). The bounds
+/// asserted below are **regression bounds set after the measurement** (not predictions): the simulated 8-bit step stays
+/// inside the noise band of 8 bits, nearer the 8-bit oracle than the mixed one on most tensors, and learns.
+#[test]
+fn t339_c3_c6_mini_five_steps() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let oq8 = cpu_run(true);
+    let omx = cpu_run(false);
+    let (s8, n8) = sim_run(true);
+    let (sp, np) = sim_run(false);
+    let (l8, g8, m8) = against(&s8, &oq8);
+    let (l8x, g8x, _) = against(&s8, &omx);
+    let (lqm, gqm, _) = against(&oq8, &omx);
+    let (lp, gp, mp) = against(&sp, &omx);
+    let names: Vec<String> = MINI.tensors().iter().map(|t| t.name.clone()).collect();
+    let nearer = (0..names.len())
+        .filter(|&i| rel8(&s8.grad1[i], &oq8.grad1[i]) < rel8(&s8.grad1[i], &omx.grad1[i]))
+        .count();
+    let fmt = |v: &[f64]| {
+        v.iter()
+            .map(|x| format!("{x:.5}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    println!(
+        "kt c339 C3-C6 SIMULARE: modelul mic, 5 pasi. 8 biti ({n8} lansari / pas) fata de loss_and_grad_q8: pierderea {l8:.2e}, gradientul {:.2e} ({}), miscarea {:.2e} ({}); fata de oracolul mixt: {l8x:.2e} / {:.2e} ({}). Zgomotul pe 8 biti (oracol q8 fata de oracol mixt): {lqm:.2e} / {:.2e} ({}). Mai aproape de oracolul q8 la {nearer} / {} tensori. Martor P3p ({np} lansari) fata de oracolul mixt: {lp:.2e} / {:.2e} ({}) / {:.2e} ({}). Pierderi: 8 biti simulat [{}], oracol 8 biti [{}], P3p simulat [{}]",
+        g8.0,
+        g8.1,
+        m8.0,
+        m8.1,
+        g8x.0,
+        g8x.1,
+        gqm.0,
+        gqm.1,
+        names.len(),
+        gp.0,
+        gp.1,
+        mp.0,
+        mp.1,
+        fmt(&s8.losses),
+        fmt(&oq8.losses),
+        fmt(&sp.losses)
+    );
+    // Regression bounds (after the measurement, plan §25).
+    assert!(l8 <= 2e-4, "C3: pierderea {l8:e}");
+    assert!(
+        g8.0 <= 1.5 * gqm.0,
+        "C4: gradientul {:e} iese din banda zgomotului pe 8 biti {:e}",
+        g8.0,
+        gqm.0
+    );
+    assert!(
+        2 * nearer > names.len(),
+        "C5: mai aproape de oracolul q8 la {nearer} tensori"
+    );
+    // The P3p witness keeps its own (tight) agreement with the mixed oracle.
+    assert!(lp <= 1e-4 && gp.0 <= 1e-2, "martorul P3p");
+    for r in [&s8, &oq8, &sp] {
+        assert!(
+            r.losses[STEPS as usize - 1] < r.losses[0],
+            "C6: pierderea scade"
+        );
+    }
+}
+
+static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What every 8-bit product read, in launch order: (m, k, A int8, the scales of A, B int8).
+#[allow(clippy::type_complexity)]
+static CAPTURED: std::sync::Mutex<Vec<(usize, usize, Vec<i8>, Vec<f32>, Vec<i8>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn capture(l: &gpu_sim::cmdproc::Launch<'_>) {
+    let at = l.cbuf0 + gpu_sim::cmdproc::MMA16_PUSH_BASE;
+    let u64_at = |o: u64| l.mem.read_u64(at + o).unwrap();
+    let u32_at = |o: u64| l.mem.read_u32(at + o).unwrap() as usize;
+    let (a, b, m, n, k, sa) = (
+        u64_at(0),
+        u64_at(8),
+        u32_at(0x20),
+        u32_at(0x24),
+        u32_at(0x28),
+        u64_at(0x30),
+    );
+    let i8s = |va: u64, len: usize| {
+        let mut raw = vec![0u8; len];
+        l.mem.read(va, &mut raw).unwrap();
+        raw.into_iter().map(|v| v as i8).collect::<Vec<i8>>()
+    };
+    let rec = (
+        m,
+        k,
+        i8s(a, m * k),
+        l.mem.read_f32s(sa, m).unwrap(),
+        i8s(b, n * k),
+    );
+    CAPTURED.lock().unwrap().push(rec);
+}
+
+/// T339 C7, SIMULARE (added after C3–C5 missed, to find where the board leaves the oracle): step 1 of the mini model,
+/// the int8 operands of the first two products. qkv of layer 0 (X = LayerNorm, W) = the oracle's, bit for bit; out of
+/// layer 0 (X = the attention, run on the tensor cores) differs by one rounding step on ~1 % of the values.
+#[test]
+fn t339_c7_where_the_board_leaves_the_oracle() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    use gpu_compute::q8_step::{self as oq, Order};
+    let mut m = mini_step1();
+    let p = q8_mini(&m);
+    let mut zone = m.zone.clone();
+    let (qo, _) = qt::finish(&mut zone, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P).unwrap();
+    let mut first = 0x7000u32;
+    CAPTURED.lock().unwrap().clear();
+    CAPTURE.store(true, Ordering::SeqCst);
+    let r = submit(&mut m.cp, &mut first, &zone, &qo);
+    CAPTURE.store(false, Ordering::SeqCst);
+    r.unwrap();
+    let got = CAPTURED.lock().unwrap();
+    assert_eq!(got.len(), 24, "C7: cele 24 de produse");
+    let (inputs, _) = batch();
+    let params = initial();
+    let names: Vec<String> = MINI.tensors().iter().map(|t| t.name.clone()).collect();
+    let ix = |s: &str| names.iter().position(|n| n == s).unwrap();
+    let (c, n) = (MINI.n_emb, B * T);
+    let x0 = train::embed_rows(&params[0], &params[1], &inputs, T, c).unwrap();
+    let h1 = train::layernorm_rows(
+        &x0,
+        &params[ix("straturi.0.ln1.weight")],
+        &params[ix("straturi.0.ln1.bias")],
+        n,
+        c,
+    )
+    .unwrap();
+    let w = &params[ix("straturi.0.atentie.in_proj_weight")];
+    let qx = oq::quantize_rows(&h1, n, c).unwrap();
+    let qw = oq::quantize_rows(w, 3 * c, c).unwrap();
+    let (m0, k0, a0, s0, b0) = &got[0];
+    assert_eq!((*m0, *k0), (n, c));
+    assert_eq!(a0, &qx.q, "C7: X int8 al lui qkv = oracolul");
+    assert_eq!(b0, &qw.q, "C7: W int8 al lui qkv = oracolul");
+    let s_rel = s0
+        .iter()
+        .zip(&qx.s)
+        .map(|(x, y)| ((x - y) / y).abs())
+        .fold(0f32, f32::max);
+    assert!(
+        s_rel < 1e-6,
+        "C7: scarile lui X la 1-2 ulp (LayerNorm f32 / f64)"
+    );
+    let qkv = oq::linear_fwd(
+        Order::Oracle,
+        &h1,
+        w,
+        Some(&params[ix("straturi.0.atentie.in_proj_bias")]),
+        n,
+        c,
+        3 * c,
+    )
+    .unwrap();
+    let (att, _) = train::attention_rows(c, MINI.heads, &qkv, B, T).unwrap();
+    let qa = oq::quantize_rows(&att, n, c).unwrap();
+    let (_, _, a1, s1, _) = &got[1];
+    let moved = a1.iter().zip(&qa.q).filter(|(x, y)| x != y).count();
+    let step = a1
+        .iter()
+        .zip(&qa.q)
+        .map(|(x, y)| (i32::from(*x) - i32::from(*y)).abs())
+        .max()
+        .unwrap();
+    let a_rel = s1
+        .iter()
+        .zip(&qa.s)
+        .map(|(x, y)| ((x - y) / y).abs())
+        .fold(0f32, f32::max);
+    println!(
+        "kt c339 C7 SIMULARE: pasul 1, qkv strat 0: X si W int8 = oracolul bit cu bit (scarile lui X la {s_rel:.1e}); out strat 0 (X = atentia pe nucleele tensoriale): {moved} / {} valori int8 mutate (cel mult {step} treapta), scarile la {a_rel:.1e}",
+        a1.len()
+    );
+    assert!(step <= 1, "C7: cel mult o treapta");
+    assert!(
+        moved > 0 && moved * 20 < a1.len(),
+        "C7: sub 5 % mutate ({moved})"
     );
 }

@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 327 — 1 decembrie 2026, ~13:11–15:20 (ora României), în cloud, FĂRĂ placă — **os-543 comparat + C-169 S4c (pasul întreg pe 8 biți față de oracolul de procesor)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Rezultatul os-543 (centrul, 12:47) nu fusese comparat → întâi el;
+centrul a pus prioritatea 1 pe pasul întreg pe 8 biți → S4c înaintea lui S2b. Planul + predicțiile C1–C6 urcate **înainte** de cod
+(`8590259`, plan §23–§24); rezultatul în plan §25.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-543 (`--q8-s2-viteza`): fc / proj la viteză | fc **1,231 ms**, proj **1,217 ms** (dedus de sesiunea 326: 1,26) → 974 / 963 ‰; 36 / 36 aceiași biți | **CONFIRMAT** (placă) |
+| `q8_cols_t` pe 3 072 × 3 072 | 237–238 µs ≈ 198 GB/s (`q8_rows` pe aceeași mărime 409 GB/s) | singurul program lent, S2b rămâne |
+| Regula de oprire pe cifre MĂSURATE | net −8,1 ms pe pas azi (758 ‰, limita 800), −15,7 ms cu S2b → pasul pe 8 biți ~99 / ~92 ms față de 107,9 (DEDUS); estimarea centrului 55–75 ms nu reiese din cifre | DEDUS |
+| `gpu_compute::train::loss_and_grad_q8` (nou, doar adăugare) | oracolul de procesor al pasului pe 8 biți (4 Linear pe Kronos A F32, gradientul scalat, capul pe f16) | PASS |
+| C1, C2 (CPU) | 8 biți față de mixt: pierderea 0,0035 %, gradientul ≤ 2,0 %; scalarea cu S exactă bit cu bit (8 / 8) | **CONFIRMAT** |
+| C3 / C4 / C5 (SIMULARE, modelul mic, 5 pași) | pierderea 1,12·10⁻⁴ (prezis ≤ 10⁻⁴), gradientul 2,1 % (prezis ≤ 1 %), nu de 3× mai aproape de oracolul q8 | **RATAT** (lecția: zgomotul pe 8 biți) |
+| C6 | pierderea scade la toate trei (8 biți simulat 9,732 → 8,074) | **CONFIRMAT** |
+| C7 (adăugat, locul abaterii) | qkv strat 0: operanzii int8 = oracolul bit cu bit; `out` strat 0: atenția pe nucleele tensoriale diferă cu 3·10⁻⁴ → 176 / 16 384 valori int8 mutate cu o treaptă | MĂSURAT (SIMULARE) |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 704 PASS**, 0 FAIL (+3 noi: T339) |
+
+**Lecția C3–C5:** pe pasul întreg pe 8 biți nu se poate compara mai strâns decât zgomotul rotunjirii (~1–2 % pe gradient); placa
+simulată și oracolul sunt două extrageri ale aceluiași zgomot. Exactitatea se verifică pe fiecare Linear (os-542 / os-543: 36 / 36
+aceiași biți), pe pas se judecă învățarea. T339 asertează praguri de regresie puse după măsurare, scrise ca atare.
+
+**Ce e nou pentru placă:** nimic.
+
+**Pasul următor:** nota pentru OS cu rândul pasului întreg pe 8 biți (`--pas-q8`, cu martorul `--pas-v10` și cererea de viteză
+înaintea grupurilor lungi; predicțiile întâi), apoi S2b (`q8_cols_t` v2).
+
 ## Sesiunea 326 — 1 decembrie 2026, ~11:14–13:25 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: comparația os-542 (`--q8-s2`, C-169 S2 pe placă)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:12), l-am pus `ocupat`. Rezultatul os-542 (hub, 09:41) nu fusese comparat (sesiunea

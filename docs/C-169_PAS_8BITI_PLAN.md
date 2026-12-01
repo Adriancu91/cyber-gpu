@@ -610,3 +610,37 @@ De ce nu „bit cu bit” la C3–C4: oracolul adună în f64 (LayerNorm, atenț
 muta un `q` peste o margine de rotunjire (±1 din 127), deci abaterile sunt mici dar nu zero. Dacă C3–C4 pică, întâi se caută locul
 (pe Linear, pe pas), nu se lărgesc pragurile. Nimic nou pentru placă; S4c e ultima piesă din simulare înaintea notei cu rândul pasului
 (`--pas-q8`, cu martorul `--pas-v10` și cererea de viteză înaintea grupurilor lungi — cererea centrului din 12:47).
+
+## 25. Rezultat S4c (sesiunea 327: CPU + SIMULARE pe modelul mic, 5 pași)
+
+Codul (doar adăugări în interfața publică): `gpu_compute::train::loss_and_grad_q8` (intern, `forward` / `backward` primesc un `Mode`
+privat în loc de `Option<f32>`; `loss_and_grad` și `loss_and_grad_mixed` dau aceiași biți ca înainte — testele lor vechi trec
+neschimbate). Testul T339 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` (C1–C7).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| C1 | pasul 1: pierderea 9,732377 (8 biți) față de 9,732717 (mixt) = 0,0035 %; cel mai rău gradient 2,0 % (`straturi.0.ln1.weight`) — în banda 0,2–5 % | **CONFIRMAT** (CPU) |
+| C2 | scalarea exactă: dX / dW pe dY·S = S × produsul pe dY, **bit cu bit**, 8 / 8 produse înapoi (S = 2 048 la modelul mic). Abatere de la plan: pe tensori sintetici cu mărimile unui gradient (10⁻⁹…10⁻³), nu pe tensorii pasului (oracolul nu-i scoate afară) | **CONFIRMAT** (CPU) |
+| C3 | pierderea pe 5 pași, 8 biți simulat față de oracolul pe 8 biți: **1,12·10⁻⁴** (prezis ≤ 1·10⁻⁴) | **RATAT** la limită |
+| C4 | gradientul pasului 1, cel mai rău tensor: **2,1·10⁻²** (prezis ≤ 1·10⁻²); mișcarea după 5 pași 1,2·10⁻¹ (prezis ≤ 2·10⁻²; și martorul P3p are 7,9·10⁻² pe un bias, măsura e prea sensibilă la bias-urile mici) | **RATAT** |
+| C5 | față de oracolul pe 8 biți 2,13·10⁻² față de 1,97·10⁻² față de cel mixt — nu de 3 ori mai mic; mai aproape de oracolul pe 8 biți la 19 / 28 tensori | **RATAT** |
+| C6 | pierderea scade în 5 pași: 8 biți simulat 9,7321 → 8,0738, oracolul pe 8 biți 9,7324 → 8,0729, P3p simulat 9,7327 → 8,0737 | **CONFIRMAT** |
+| C7 (adăugat după C3–C5, ca să găsesc locul) | pasul 1: X și W int8 ale lui qkv strat 0 = oracolul **bit cu bit** (scările lui X la 1–2 ulp: LayerNorm f32 față de f64); la `out` strat 0, X = ieșirea atenției, care pe placă rulează pe nucleele tensoriale (f16 înăuntru) și diferă de atenția f64 a oracolului cu ~3·10⁻⁴: **176 / 16 384** valori int8 mutate cu o treaptă | **MĂSURAT** (SIMULARE) |
+
+**De ce au picat C3–C5 (lecția, nu o greșeală în pas).** Rotunjirea pe 8 biți a gradientului (o scară pe rând, majoritatea valorilor
+cad pe 0, ±1, ±2) se poartă ca un zgomot de ~1–2 % pe gradient. O diferență mică la intrare (atenția pe nucleele tensoriale, 3·10⁻⁴)
+mută câteva valori peste o margine de rotunjire și zgomotul se „trage din nou la sorți”: placa simulată și oracolul pe 8 biți sunt
+două extrageri ale aceluiași zgomot, la fel de departe una de alta (2,1 %) ca oracolul pe 8 biți de cel mixt (2,0 %). Pasul P3p pe f16
+nu are problema (martorul: 6,7·10⁻⁶ / 6,3·10⁻⁴), pentru că rotunjirea la f16 e de 250 de ori mai fină. Deci **pe pasul întreg
+comparația nu poate fi mai strânsă decât zgomotul pe 8 biți**; verificarea exactă rămâne pe fiecare Linear (T336 în SIMULARE, os-542 /
+os-543 pe placă: 36 / 36 aceiași biți), iar pe pas se judecă învățarea (pierderea, oracolul Q3 al lui Kronos pe 10 pași, poarta P-II).
+
+Ce asertează acum T339 (praguri de regresie puse **după** măsurare, scrise ca atare): pierderea ≤ 2·10⁻⁴; gradientul simulat în banda
+zgomotului (≤ 1,5 × oracol q8 față de oracol mixt); mai aproape de oracolul q8 la majoritatea tensorilor; martorul P3p strâns; pierderea
+scade. Nimic n-a rulat pe placă.
+
+**Ce înseamnă pentru rândul de pas pe placă.** Comparația cu oracolul Q3 al lui Kronos (`integrare/kronos/ORACOL_Q8/`, 10 pași
+PyTorch) trebuie judecată cu banda zgomotului, nu cu toleranțele pasului f16: pierderea pe pas aproape (≲ 10⁻³ relativ), nu biți.
+**Următorul pas: nota pentru OS cu rândul pasului pe 8 biți** (`--pas-q8`: cele 8 programe încărcate, zona de lucru și copiile
+greutăților, `q8_train::plan` + `finish` la fiecare pas, cererea de viteză înaintea grupurilor lungi, martorul `--pas-v10` în aceeași
+pornire, predicțiile scrise înainte); apoi S2b (`q8_cols_t` v2).
