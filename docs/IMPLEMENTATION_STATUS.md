@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 324 — 1 decembrie 2026, ~07:10–08:45 (ora României), în cloud, FĂRĂ placă — **C-169 S4a: cele 144 de produse ale pasului găsite, memoria pe 8 biți așezată (CALCUL)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (06:16), l-am pus `ocupat`. Niciun rezultat nou de placă de comparat (ultimul, os-538, comparat
+de sesiunea 321; rândul `--q8-s2` n-a rulat). Fără cifrele S2, pasul întreg nu poate merge pe placă (regula de oprire, plan §7), dar
+drumul de la lista P3p la lista pe 8 biți se poate pregăti. L-am împărțit în trei: **S4a** (azi, CALCUL), S4b (rescrierea zonei de
+control), S4c (modelul mic, 5 pași, SIMULARE). Planul + predicțiile R1–R6 urcate **înainte** de cod (`08a2a7f`, plan §18); rezultatul în §19.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::q8_train` (nou, doar adăugare) | `plan(list, greutăți, gradient, bază)` găsește produsele celor 4 Linear (înainte / dX / dW, cu cozile P3p), cele 24 de `ln_fwd` → `ln_fwd_q8`, așază copiile int8 permanente ale greutăților (W↔ + W↕ᵀ, refăcute o dată pe pas) și zona de lucru comună; `weight_launches`, `job_launches`, `ln_launch` dau lansările gata (cbuf, grilă, bloc) | PASS |
+| R1 (T337) | #513 lot 2 / 6 / 12: 144 produse (48 / 48 / 48), 24 `ln_fwd_q8`, 0 lăsate, cozi 24 Res / 12 GeluFwd / 12 GeluBack; modelul mic 24 / 4 / 0 | **CONFIRMAT** (CALCUL) |
+| R2 | toate lansările ies (144 copii de greutăți, 264 rotunjiri, 144 produse: `_rs` 96, `_rs_res` 24, `_rs_geluf` 12, `_rs_gelu` 12) | **CONFIRMAT** (CALCUL) |
+| R3 | 48/48 dX cu B = W-ul înaintelui; 48/48 dW cu C la locul lui W în gradient | **CONFIRMAT** (CALCUL) |
+| R4 | +408 lansări pe pas (412 → 820) la orice lot | **CONFIRMAT** (CALCUL) |
+| R5 | copiile 170,46 MB (scările 0,59 MB, preziceam ~0,2: greșit), zona de lucru 19,49 MB la lot 6, total 189,9 MB (lot 12: 209,4) | **PARȚIAL** (CALCUL) |
+| R6 | 5 refuzuri = eroare fără nimic planificat; un produs refuzat de program = lăsat, nu eroare | **CONFIRMAT** |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 698 PASS**, 0 FAIL (+2 noi) |
+
+**Ce e nou pentru placă:** nimic (nicio lansare nu a rulat, nici în modelul procesorului de comenzi). Nicio notă nouă pentru OS: nu e
+nimic de legat până la S4b.
+
+**Pasul următor:** comparația rândului `--q8-s2` când rulează (are întâietate). Fără el: **S4b** — rescrierea zonei de control P3p
+(cele 144 de produse și 24 de LayerNorm-uri pe loc, rotunjirile și copiile greutăților adăugate, ordinea QMD-urilor) + profilul, cu
+planul + predicțiile întâi; apoi S4c (modelul mic, 5 pași, față de un pas Q3 pe procesor).
+
 ## Sesiunea 323 — 1 decembrie 2026, ~05:11–06:30 (ora României), în cloud, FĂRĂ placă — **C-169 S2: rândul scurt pe 8 biți, gata de legat (SIMULARE)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:46), l-am pus `ocupat`. Niciun rezultat nou de comparat (`--pas-v10` cu profil și
