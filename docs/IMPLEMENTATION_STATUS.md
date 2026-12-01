@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 325 — 1 decembrie 2026, ~09:11–11:10 (ora României), în cloud, FĂRĂ placă — **C-169 S4b: zona de control a pasului P3p rescrisă pe 8 biți (CALCUL + SIMULARE pe un pas al modelului mic)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (08:45), l-am pus `ocupat`. Niciun rezultat nou de placă de comparat (`--q8-s2` / os-542 și
+os-541 încă netestate; placa e la Kronos). Planul + predicțiile B1–B7 urcate **înainte** de cod (`255376a`, plan §20); cod `3e9d664`; rezultatul în §21.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `q8_train::finish` + `Q8Programs` + `Q8Kind` (noi, doar adăugare) | rescrie pe loc zona P3p: 144 de produse (cbuf + QMD pe loc), 24 `ln_fwd` → `ln_fwd_q8` (QMD pe loc, cbuf în zona adăugată), 144 copii de greutăți + 264 rotunjiri în zona adăugată; ordinea: copiile greutăților la început, rotunjirile chiar înaintea produsului lor | PASS |
+| `StepProfile::with_q8` + `Q8_COPY_TAG` (noi) | un nume pe QMD; etapa nouă `q8`; rotunjirile intră la eticheta produsului lor | PASS |
+| B1–B4 (T338, #513 lot 2 și 6) | 820 QMD-uri (412 + 408); se schimbă doar ce trebuie (3 026 / 3 015 octeți), +995 328 B; program, cbuf, treaptă corecte la toate; profilul are 820 de nume | **CONFIRMAT** (CALCUL) |
+| B5 | 6 feluri de refuz → eroare, zona neatinsă | **CONFIRMAT** |
+| B6 (modelul mic, 1 pas, 150 de lansări) | rulează prin procesorul de comenzi; cele 8 programe pe 8 biți de exact câte ori trebuie; copiile int8 ale greutăților = oracolul **bit cu bit** | **CONFIRMAT** (SIMULARE) |
+| B7 | pierderea pasului: 9,732715 (P3p) vs 9,732143 (8 biți), diferență 0,0059 % (< 1 % prezis) | **CONFIRMAT** (SIMULARE, probă) |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 701 PASS**, 0 FAIL (+3 noi) |
+
+**Ce e nou pentru placă:** nimic (pasul întreg pe 8 biți nu merge pe placă înaintea cifrelor S2, regula din plan §7). Nicio notă nouă
+pentru OS încă: legarea pasului vine după S4c și după cifrele S2.
+
+**Pasul următor:** comparația rândului `--q8-s2` când rulează (are întâietate). Fără el: **S4c** — un pas Q3 pe procesor în
+`gpu_compute` (rețeta oracolului Kronos), apoi modelul mic 5 pași prin procesorul de comenzi față de el (pierderi, gradient, greutăți),
+cu planul + predicțiile întâi.
+
 ## Sesiunea 324 — 1 decembrie 2026, ~07:10–08:45 (ora României), în cloud, FĂRĂ placă — **C-169 S4a: cele 144 de produse ale pasului găsite, memoria pe 8 biți așezată (CALCUL)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:16), l-am pus `ocupat`. Niciun rezultat nou de placă de comparat (ultimul, os-538, comparat
