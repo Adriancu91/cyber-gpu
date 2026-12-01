@@ -11,17 +11,48 @@
 // PyTorch rounds it. MUFU: the √ and the two divisions of AdamW (approximate on the board) — the CPU model rounds
 // them correctly and is judged in a written margin; SGD and the m, v updates are plain f32 operations (bit for bit,
 // with FTZ). 256 threads per block, i < n; no shared memory, no barrier. m and v are not touched in mode 0.
+// C-168 v10 F3c (docs/C-168_V10_F16_PROPUNERE.md §18): with -DH16 (program opt_step_h16, FIRST NAK tool, the same
+// compiler as opt_step) the new w is also written as a binary16 copy on the pieces a table names: entries
+// {lo, hi, dst_lo, dst_hi}, sorted, apart; thread i stops at the first entry with i < lo and, when lo <= i < hi,
+// writes f16(w) (to nearest, ties to even) at dst + 2*(i - lo). nr = 0 is opt_step. Without -DH16 the SPIR-V is
+// unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#ifdef H16
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_16bit_storage : require
+#endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Rw { float v[]; };
+#ifdef H16
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tab { uvec4 e[]; };
+layout(buffer_reference, std430, buffer_reference_align = 2) writeonly buffer Half { float16_t v[]; };
+#endif
 layout(push_constant) uniform Args {
     In g; In coef; Rw w; Rw m; Rw v;
     uint n; uint mode;
     float neg_lr; float decay; float w1; float b2; float omb2; float bc2_sqrt; float neg_step; float eps;
+#ifdef H16
+    Tab tab; uint nr;
+#endif
 } args;
+#ifdef H16
+void shadow(uint i, float x) {
+    for (uint k = 0u; k < args.nr; k++) {
+        uvec4 e = args.tab.e[k];
+        if (i < e.x) {
+            return;
+        }
+        if (i < e.y) {
+            Half h = Half(uint64_t(e.z) | (uint64_t(e.w) << 32));
+            h.v[i - e.x] = float16_t(x);
+            return;
+        }
+    }
+}
+#endif
 void main() {
     uint i = gl_GlobalInvocationID.x;
     if (i >= args.n) {
@@ -30,7 +61,13 @@ void main() {
     precise float gi = args.g.v[i] * args.coef.v[0];
     if (args.mode == 0u) {
         precise float d = args.neg_lr * gi;
+#ifdef H16
+        precise float wn = args.w.v[i] + d;
+        args.w.v[i] = wn;
+        shadow(i, wn);
+#else
         args.w.v[i] = args.w.v[i] + d;
+#endif
     } else {
         precise float wi = args.w.v[i] * args.decay;
         float m0 = args.m.v[i];
@@ -41,5 +78,8 @@ void main() {
         args.m.v[i] = mi;
         args.v.v[i] = vi;
         args.w.v[i] = wn;
+#ifdef H16
+        shadow(i, wn);
+#endif
     }
 }

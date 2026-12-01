@@ -31,6 +31,7 @@
 #   sh tools/nak/build.sh emb_back       # C-160 point 4, program 8 (backward): embedding gradients by segments, no atomics (session 150)
 #   sh tools/nak/build.sh gnorm          # C-160 point 4, program 9: total gradient norm + clipping factor, no atomics (session 152)
 #   sh tools/nak/build.sh opt_step       # C-160 point 4, program 10: SGD / AdamW step over all parameters (session 152)
+#   sh tools/nak/build.sh opt_step_h16   # C-168 v10 F3c: opt_step.comp with -DH16, w also written as f16 on a table's pieces (session 322)
 #   sh tools/nak/build.sh attn_fwd128    # C-160 point 7: attn_fwd with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_back128   # C-160 point 7: attn_back with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_fwd_tile  # C-160 point 7: attention forward on 64-row tiles, 4x4 per thread (session 163)
@@ -235,11 +236,17 @@ gnorm)
 opt_step)
     exec sh "$0" kernel opt_step 80
     ;;
+opt_step_h16)
+    GLSL_DEFS=-DH16; KSRC=opt_step; export GLSL_DEFS KSRC
+    exec sh "$0" kernel opt_step_h16 96
+    ;;
 kernel)
     NAME=${2:?nume}; PUSH=${3:?octeti push constants}
     OUT=$HERE/out; TMP=$(mktemp -d); mkdir -p "$OUT"
     LIB=$(dirname "$(find -L "$INST" -name libnouveau_noop_drm_shim.so | head -1)")
-    glslangValidator -V --target-env vulkan1.3 "$HERE/$NAME.comp" -o "$TMP/$NAME.spv"
+    # KSRC / GLSL_DEFS (C-168 v10 F3c): one source compiled into two programs (opt_step_h16 = opt_step.comp with -DH16);
+    # both empty = the command of every program before.
+    glslangValidator -V --target-env vulkan1.3 ${GLSL_DEFS:-} "$HERE/${KSRC:-$NAME}.comp" -o "$TMP/$NAME.spv"
     spirv-val --target-env vulkan1.3 "$TMP/$NAME.spv"
     cc -O1 -Wall -o "$TMP/nak_dump" "$HERE/nak_dump.c" -lvulkan
     VK_ICD_FILENAMES="$INST/share/vulkan/icd.d/nouveau_icd.x86_64.json" \

@@ -3178,6 +3178,79 @@ pub fn opt_step_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// The CPU stand-in for C-168 v10 F3c's `opt_step_h16.sm86.sass` (`tools/nak/opt_step.comp` with `-DH16`, first NAK
+/// tool): [`opt_step_on_cpu`] on the same constants (up to 0x78), then the table at cbuf0 0x78 (`nr` entries at 0x80,
+/// 16 bytes each: lo, hi as u32, dst as u64): thread i < n (launched) with lo ≤ i < hi writes
+/// `gpu_compute::mma::f32_to_f16(w_new[i])` at `dst + 2·(i − lo)`. The program stops at the first entry with i < lo;
+/// the model takes only sorted, apart entries (lo < hi), dst even, at most 64, and no copy over g / coef / w / m, v
+/// (AdamW) / the table / another copy — otherwise REFUSED before anything is written.
+pub fn opt_step_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad("SIM: opt_step_h16 cere blocuri de 256x1x1, grila 1D"));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (g, coef, w, m, v) = (
+        r(l, 0x28)?,
+        r(l, 0x30)?,
+        r(l, 0x38)?,
+        r(l, 0x40)?,
+        r(l, 0x48)?,
+    );
+    let n = (l.mem.read_u32(l.cbuf0 + 0x50)? as u64).min(l.grid[0] as u64 * 256);
+    let adam = l.mem.read_u32(l.cbuf0 + 0x54)? != 0;
+    let tab = r(l, 0x78)?;
+    let nr = l.mem.read_u32(l.cbuf0 + 0x80)? as u64;
+    let mut entries = alloc::vec::Vec::new();
+    if n > 0 && nr > 0 {
+        if nr > 64 || tab == 0 || !tab.is_multiple_of(16) {
+            return Err(bad(
+                "SIM: opt_step_h16: tabelul lipsa, nealiniat sau prea lung",
+            ));
+        }
+        let n4 = 4 * n;
+        let mut busy = alloc::vec![(g, n4), (coef, 4), (w, n4), (tab, 16 * nr)];
+        if adam {
+            busy.push((m, n4));
+            busy.push((v, n4));
+        }
+        let mut prev_hi = 0u64;
+        for k in 0..nr {
+            let lo = l.mem.read_u32(tab + 16 * k)? as u64;
+            let hi = l.mem.read_u32(tab + 16 * k + 4)? as u64;
+            let dst = l.mem.read_u64(tab + 16 * k + 8)?;
+            if lo >= hi || lo < prev_hi || dst == 0 || !dst.is_multiple_of(2) {
+                return Err(bad(
+                    "SIM: opt_step_h16: tabel nesortat, suprapus sau dst impar",
+                ));
+            }
+            prev_hi = hi;
+            // only the threads the grid launches write
+            let end = hi.min(n);
+            if end <= lo {
+                continue;
+            }
+            let len = 2 * (end - lo);
+            if busy.iter().any(|&(a, al)| ranges_overlap(a, al, dst, len)) {
+                return Err(bad(
+                    "SIM: opt_step_h16: copia peste g / w / m / v / tabel / alta copie",
+                ));
+            }
+            busy.push((dst, len));
+            entries.push((lo, end, dst));
+        }
+    }
+    opt_step_on_cpu(l)?;
+    for (lo, end, dst) in entries {
+        let ws = l.mem.read_f32s(w + 4 * lo, (end - lo) as usize)?;
+        let hb: alloc::vec::Vec<u8> = ws
+            .iter()
+            .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+            .collect();
+        l.mem.write(dst, &hb);
+    }
+    Ok(())
+}
+
 /// The CPU stand-in for C-160 point 4's column-sum program (`colsum.sm86.sass`): blocks of 256 (one thread per
 /// column, grid x = ⌈c/256⌉); cbuf0 dy/x/μ/rstd/s0/s1 at 0x28/0x30/0x38/0x40/0x48/0x50, rows at 0x58, c at 0x5c, the
 /// mode at 0x60 (0 = bias, else LayerNorm: dγ in s0, dβ in s1) (NAK dump). The columns are

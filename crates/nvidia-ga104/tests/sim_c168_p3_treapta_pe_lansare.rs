@@ -2354,3 +2354,61 @@ fn t331_j2_via_ram() {
         v.mms.len()
     );
 }
+
+/// T335e (C-168 v10 F3c, §18, L5), CALCUL: the table of `opt_step_h16` from F3b's plan on #513 lot 6 — 13 entries (the
+/// token table + 12 `W_qkv`), 33 816 576 numbers, every border a multiple of 256 (one branch per block), the same `bh`
+/// addresses F3b's `f16_copy` writes; the launch over the whole flat buffer passes `opt_step_h16::Args::fits` with the
+/// table right after the copies (208 bytes, the only new memory).
+#[test]
+fn t335e_l5_513_table() {
+    use nvidia_ga104::opt_step as os;
+    use nvidia_ga104::opt_step_h16 as oh;
+    let (plan, l) = list_513(6, true);
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(VA + (1 << 30) + plan.bytes());
+    let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+    let n = plan.n_params as u32;
+    let es = oh::entries_from_copies(plan.w, n, &v.copies).unwrap();
+    assert_eq!(es.len(), 13);
+    let total: u64 = es.iter().map(|e| u64::from(e.hi - e.lo)).sum();
+    assert_eq!(total, 16_384 * 768 + 12 * 768 * 2304);
+    assert!(
+        es.iter()
+            .all(|e| e.lo.is_multiple_of(256) && e.hi.is_multiple_of(256))
+    );
+    assert_eq!(
+        es[0],
+        oh::Entry {
+            lo: 0,
+            hi: 16_384 * 768,
+            dst: es[0].dst
+        }
+    );
+    for c in &v.copies {
+        assert!(
+            es.iter()
+                .any(|e| e.dst == c.dst && u64::from(e.lo) == (c.src - plan.w) / 4)
+        );
+    }
+    let tab = base + v.f16_bytes;
+    let a = oh::Args {
+        step: os::Args {
+            g: plan.g,
+            coef: plan.res + 20,
+            w: plan.w,
+            m: plan.m,
+            v: plan.v,
+            n,
+            mode: os::Mode::AdamW,
+            scalars: [0.0, 0.99997, 0.1, 0.95, 0.05, 0.3, -1e-3, 1e-8],
+        },
+        tab,
+        entries: es.clone(),
+    };
+    assert!(a.fits());
+    assert_eq!(a.grid(), [n.div_ceil(256), 1, 1]);
+    assert_eq!(oh::table_bytes(&es).len(), 208);
+    println!(
+        "kt c335 L5 CALCUL: #513 lot 6: 13 intrari, {total} numere, margini la 256, tabel 208 B, n {n}"
+    );
+}

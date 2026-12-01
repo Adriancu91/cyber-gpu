@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 322 — 1 decembrie 2026, ~02:12–03:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3c-a: `opt_step_h16` (pasul optimizatorului care scrie și umbra f16), în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (01:39), l-am pus `ocupat`. Rezultatele noi de pe placă (01:42) sunt ciclul obișnuit (P8 +
+int8 + 16 simboluri, toate trec, nimic de comparat). Rândurile `--pas-v10` cu profil și `--mm-tc-f16-dxdw` n-au rulat încă → F3c.
+Planul + predicțiile L1–L7 urcate **înainte** de cod (`78f2fbb`, `docs/C-168_V10_F16_PROPUNERE.md` §18); rezultatul în §19.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK întâi (Mesa 25.0.7) refăcută în cloud | `opt_step` recompilat = aceeași SHA-256 `8e15a8b6…` | CALCUL |
+| `tools/nak/opt_step.comp` `-DH16` → `opt_step_h16` (`build.sh` primește `KSRC` / `GLSL_DEFS`) | fără `-DH16`: SPIR-V identic octet cu octet; SHA-256 `8783091a…` | compilat |
+| L1, L2 (listarea) | aritmetica AdamW = cele 20 de operații ale lui `opt_step`, aceeași ordine; conversia `f2f.f16.f32.re`, scriere `u16`, tabelul citit pe 128 de biți; 19 registre, 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| L3 (T335a–c) | w, m, v = `opt_step` bit cu bit (AdamW, SGD); umbra = `opt_step` + `f16_copy` bit cu bit; în afara bucăților nimic scris; tabel gol = `opt_step`; grilă scurtă corectă | **CONFIRMAT** (SIMULARE) |
+| L4 (T335d) | 9 refuzuri, nimic scris | **CONFIRMAT** |
+| L5 (T335e) | #513 lot 6: 13 intrări, 33 816 576 numere, margini la 256, aceleași adrese ca F3b; memorie nouă 208 B | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104::opt_step_h16`, `gpu_sim::cmdproc::opt_step_h16_on_cpu` | doar adăugări | PASS |
+| L6, L7 (timpul pe placă) | — | NOT TESTED |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **REZ_CHECK** |
+
+**Ce e nou pentru placă:** nimic încă (programul nu e legat în pas; nicio notă pentru OS în sesiunea asta).
+
+**Pasul următor:** F3d — legarea în pas (`opt:pas` → `opt_step_h16`, cele 13 `f16_copy` doar o dată la pornire, 425 → 412 lansări),
+SIMULARE bit cu bit față de P3p + v10, apoi nota pentru OS. Comparațiile de pe placă (`--pas-v10` cu profil, `--mm-tc-f16-dxdw`) au
+întâietate când vin.
+
 ## Sesiunea 321 — 1 decembrie 2026, ~00:10–01:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-538 (`--pas-v10`) comparat + profilul pasului cu v10**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (23:49), l-am pus `ocupat`. A venit un rezultat nou pe placă (os-538, 30 nov 23:58,

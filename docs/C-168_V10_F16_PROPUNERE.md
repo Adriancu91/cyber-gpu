@@ -452,3 +452,30 @@ aceeași ramură pe tot blocul (fără divergență). Căutarea e liniară (≤ 
 
 Regula de citire (scrisă acum): dacă L1 pică (alt compilator ar schimba aritmetica), F3c se oprește până se compară biții pe placă;
 dacă L6 iese peste 0,3 ms pe placă, căutarea nu e ascunsă → tabel pe blocuri (un index pe bloc de 256) sau F3c renunțat.
+
+## 19. Rezultat F3c-a (sesiunea 322, 1 dec 2026, ~02:12–03:20, în cloud, fără placă)
+
+Planul și L1–L7 (§18) urcate înainte de cod (`78f2fbb`). Unealta NAK întâi (Mesa 25.0.7) refăcută în cloud: `opt_step` recompilat =
+aceeași SHA-256 (`8e15a8b6…`), deci unealta e aceeași cu cea a programului de pe placă. `tools/nak/build.sh` primește `KSRC` /
+`GLSL_DEFS` (goale = comanda de până acum); `sh tools/nak/build.sh opt_step_h16` → SHA-256 `8783091a…fca176d3`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| SPIR-V fără `-DH16` | identic octet cu octet cu `opt_step` de azi (verificat); `opt_step.sm86.sass` neschimbat | CALCUL |
+| **L1** | partea `opt_step` a lui `opt_step_h16` = cele 20 de operații ale lui `opt_step.sm86` (`fmul` / `fadd` cu FTZ, `mufu.sqrt`, 2 × `mufu.rcp`), în aceeași ordine, cu aceleași constante; nicio fuziune nouă | **CONFIRMAT** (CALCUL) |
+| **L2** | conversia = **`f2f.f16.f32.re`** (la cel mai apropiat, egalitate la par — aceeași ca `ln_fwd_h16`), o scriere `u16`; intrarea tabelului = o citire `ld.global.constant.b128`; **19 registre** (= `opt_step`), 0 `ldl` / `stl`; 167 instrucțiuni (bucla e copiată în ambele ramuri SGD / AdamW; `opt_step`: 61) | **CONFIRMAT** (CALCUL) |
+| **L3** (T335a–c) | prin pushbuffer + QMD: w, m, v = `opt_step` **bit cu bit** (AdamW și SGD); umbra = `to_f16(w_nou)` = `opt_step` + `f16_copy` (drumul F3b) **bit cu bit**, inclusiv 65 504 / 65 519 / ∞ / −0 / subnormale; golurile de aliniere dintre copii neatinse; tabel gol = `opt_step`; grilă scurtă = doar firele lansate | **CONFIRMAT** (SIMULARE) |
+| **L4** (T335d) | 9 refuzuri fără nicio scriere (nesortat, suprapus, dst impar, peste w / m / tabel / altă copie, 65 de intrări, tabel nealiniat); `Args::fits` refuză aceleași | **CONFIRMAT** |
+| **L5** (T335e) | #513 lot 6: 13 intrări din `V10Plan::copies` (tabelul + 12 `W_qkv`), 33 816 576 numere, toate marginile la multipli de 256, aceleași adrese `bh`; lansarea pe tot bufferul (98 032 128) trece `fits`; memorie nouă: tabelul, 208 B | **CONFIRMAT** (CALCUL) |
+| L6, L7 (placa) | — | NOT TESTED |
+
+Modulul `nvidia_ga104::opt_step_h16` (doar adăugare: `OPT_STEP_H16`, `Entry`, `Args`, `table_bytes`, `entries_from_copies`), modelul
+`gpu_sim::cmdproc::opt_step_h16_on_cpu` (doar adăugare). Limita SIMULĂRII: modelul și oracolul folosesc aceeași conversie f16; legătura
+cu placa e listarea (aceeași aritmetică AdamW ca programul de pe placă din os-538, aceeași instrucțiune de conversie ca `ln_fwd_h16`).
+
+**Ce e nou pentru placă (când va fi, la F3d):** un program (`opt_step_h16` — `opt_step` + bucla tabelului + scrieri de 16 biți), un
+tabel de 208 B. Fără registre, fără firmware. Nimic nu-l folosește încă; nimic nu a rulat pe placă.
+
+**Pasul următor (F3d):** legarea în pas — `opt:pas` → `opt_step_h16` cu tabelul în zona adăugată, cele 13 `f16_copy` scoase din pas
+și trimise o singură dată la pornire; SIMULARE: pasul = P3p + v10 bit cu bit (5 pași), lansări pe pas 425 → 412; apoi nota pentru OS
+(rândul `--pas-v10` cu `--opt-h16`, martorul F3b în aceeași pornire).

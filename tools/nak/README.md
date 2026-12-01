@@ -380,3 +380,8 @@ Oracolul: `gpu_compute::train::{embed_rows, embed_back_rows}`. Testul T161. Nota
 | Ieșire | 7 438 de instrucțiuni, **119 008 octeți**, **92 de registre**, 0 memorie locală, 2 176 B partajată |
 | SHA-256 `token32.sm86.sass` | `40d9749cc8074f639ca0eb3fafae9686b2ca4d2491e868b3b2544ec7faa1ad5f` |
 | Listarea | G din `c[0x0][0xc]`; activările `ld.global.strong.sys` (b32 și b128), greutățile `.constant`; `layernorm256` și sferturile cu aceleași contopiri ca programele separate (`docs/C-157_TOKEN32.md` §4) |
+
+## C-168 v10 F3c: `opt_step_h16` — pasul optimizatorului care scrie și umbra f16 (1 dec 2026, sesiunea 322, cloud) — COMPILAT, NU RULAT
+`sh tools/nak/build.sh opt_step_h16` (Mesa 25.0.7 reconstruit în cloud; `opt_step` a ieșit **identic**, `8e15a8b6…`). `opt_step.comp`
+cu `-DH16`: după w, un tabel de bucăți → `f2f.f16.f32.re` + scriere de 16 biți; aritmetica AdamW = a lui `opt_step`; 19 registre.
+SHA-256 `8783091a77c8462286a8dcbbe68ae5697597486d338b7272063e5c02fca176d3`. Detalii: `docs/C-168_V10_F16_PROPUNERE.md` §18–19.

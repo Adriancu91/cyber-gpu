@@ -159,6 +159,7 @@ pub mod mma16_probe;
 pub mod mmu;
 pub mod occupancy;
 pub mod opt_step;
+pub mod opt_step_h16;
 pub mod packs;
 pub mod persistent_study;
 pub mod probe;
