@@ -776,3 +776,15 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   aceiași peste tot; v5@64k dX 1,617 ms (os-485 1,620). Modelul orarului: 8–14 s mai devreme decât placa.
 - **Tai:** reluările `--mm-tc-dxdw` la 600 s (niciun rând cu un însoțitor nu încape: rândul scurt `mm_tc` + v6 ~747 s, dW v6@64k
   afară). Singura cale: P2zzm cu `--viteza-1800` (~1 140 s), după „da”-ul lui Adrian. PREDARE P2zzp.
+
+## os-542 `--q8-s2` (1 dec 2026, ciclul 09:31) — sesiunea 326 (C-169 S2)
+- **Biții:** 24 / 24 seturi mici = oracolul, 9 / 9 lipit = lanțul (N1, N2 CONFIRMATE); cinci programe noi corecte prima dată pe placă.
+- **qkv, în fereastră:** înmulțirile în bandă (N3), `q8_rows` / `q8_rescale` în bandă (N5, N7); **`q8_cols_t` ~196 GB/s** (N6 RATAT,
+  dY 0,244 ms față de 0,12–0,20); `_rs` pe înainte +11,5 % (N8 RATAT doar acolo); Linear întreg lipit 0,993 ms (N9 RATAT cu 4,5 %).
+- **fc dX / dW și proj: în afara ferestrei de 600 s** (jurnalul: fc 492,6–822,0 s, proj 836,8–1 164,6 s). Același `q8_rows` pe 2,36 M
+  numere: 35,3 µs în fereastră, 857,7 µs în afară; `mm_tc qkv-513` 91,09 ms față de 21,15 obișnuit → ceasurile de repaus, nu programele.
+  „fc / proj de 6–7 ori mai lente” din `REZULTAT.md` **nu se sprijină**; la viteză (DEDUS) ≈ 1,26 ms pe Linear.
+- **„×2,3 față de v10” compară t = 3 072 cu qkv-513 (t = 6 144):** cinstit ×1,15; ajutătoarele mănâncă 79 % din câștig.
+- **Regula de oprire (DEDUS):** net pe pas −7,2 ms azi, −14,8 ms cu `q8_cols_t` reparat + S3c → pista continuă.
+- **Tai:** `q8_cols_t` (scrierea transpusă) → S2b; rândul reluat doar pentru fc / proj, în fereastră. Nimic nou pe placă.
+  Nota întreagă: `docs/C-169_OS542_S2.md`; pentru OS: `integration/cyber-universe/C-169_S2b_os-542.md`.

@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 326 — 1 decembrie 2026, ~11:14–13:25 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: comparația os-542 (`--q8-s2`, C-169 S2 pe placă)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (11:12), l-am pus `ocupat`. Rezultatul os-542 (hub, 09:41) nu fusese comparat (sesiunea
+325 pornise cu hub-ul de dinainte) → are întâietate. Comparația: `docs/C-169_OS542_S2.md`; socoteala: `tools/buget-antrenare/q8_s2_os542.py`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| N1, N2 (biții) | 24 / 24 seturi mici = oracolul, 9 / 9 lipit = lanțul; 5 programe noi corecte prima dată pe placă | **CONFIRMAT** (placă) |
+| N3, N5, N7 (qkv, în fereastră) | înmulțirile 0,124–0,173 ms, `q8_rows` 28–35 µs, `q8_rescale` 0,116 ms — în bandă | **CONFIRMAT** |
+| N6 | `q8_colmax` + `q8_cols_t` pe dY qkv 0,244 ms (bandă 0,12–0,20): `q8_cols_t` ~196 GB/s, scrierea transpusă | **RATAT** |
+| N8 / N9 | `_rs` +11,5 % doar pe înainte; qkv întreg lipit 0,993 ms (bandă 0,62–0,95) | **RATAT** (la limită) |
+| N4 (fc / proj) | doar fc înainte în fereastră (0,211 / 0,230 ms, în bandă); fc dX / dW și proj au rulat după cei 600 s de viteză | parțial / **NEJUDECABIL** |
+| N10 | n-a rulat | **NOT TESTED** |
+| Corecție la verdictul centrului | „fc / proj lente, ajutătoarele pe 3 072” = ceasurile de repaus (același `q8_rows`: 35,3 µs în fereastră, 857,7 în afară; `mm_tc` 91 ms față de 21); „×2,3 față de v10” = t 3 072 față de 6 144 → cinstit ×1,15 | DEDUS |
+| Regula de oprire (plan §7) | net pe pas −7,2 ms (786 ‰, limita 800); cu S3c + `q8_cols_t` reparat −14,8 ms → pista continuă | DEDUS |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 701 PASS**, 0 FAIL (cod Rust neschimbat) |
+
+**Ce e nou pentru placă:** nimic. Nota pentru OS / centru: `integration/cyber-universe/C-169_S2b_os-542.md` (corecția + reluarea doar
+pentru fc / proj, în fereastră, cu benzile scrise înainte).
+
+**Pasul următor:** **S2b — `q8_cols_t` v2** (scrierea copiei pe rânduri, 64 de octeți continui pe coloană; scara luată o dată), doar
+adăugare, cu planul + predicțiile întâi, SIMULARE bit cu bit față de programul de azi; apoi S4c. Comparația reluării fc / proj are
+întâietate când vine.
+
 ## Sesiunea 325 — 1 decembrie 2026, ~09:11–11:10 (ora României), în cloud, FĂRĂ placă — **C-169 S4b: zona de control a pasului P3p rescrisă pe 8 biți (CALCUL + SIMULARE pe un pas al modelului mic)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:45), l-am pus `ocupat`. Niciun rezultat nou de placă de comparat (`--q8-s2` / os-542 și

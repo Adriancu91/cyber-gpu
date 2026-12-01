@@ -558,3 +558,11 @@ pasul întreg pe 8 biți nu merge pe placă înaintea cifrelor S2 (`--q8-s2`, os
 
 **Următorul pas: S4c** — un pas Q3 pe procesor în `gpu_compute` (rețeta oracolului Kronos), apoi modelul mic 5 pași prin procesorul de
 comenzi față de el (pierderi, gradient, greutăți). Comparația rândului `--q8-s2` are întâietate când rulează.
+
+## 22. Rezultat S2 pe placă (os-542, sesiunea 326: comparația)
+
+N1, N2, N3, N5, N7 **CONFIRMATE**; N6 **RATAT** (`q8_cols_t` ~196 GB/s, scrierea transpusă); N8 **RATAT** doar pe înainte (+9…+12 %);
+N9 **RATAT la limită** (+4,5 %); N4 confirmat doar pe fc înainte, restul **NEJUDECABIL** (fc dX / dW și proj au rulat după fereastra
+de viteză de 600 s); N10 **NETESTAT**. Regula de oprire (§7), DEDUS pe cifrele qkv + fc înainte: net −7,2 ms pe pas (786 ‰ din
+câștigul brut mâncat de ajutătoare, limita 800 ‰); cu S3c + `q8_cols_t` reparat: −14,8 ms (558 ‰) → pista continuă, **S2b
+(`q8_cols_t` v2) înaintea lui S4c**. Detalii: `docs/C-169_OS542_S2.md`.
