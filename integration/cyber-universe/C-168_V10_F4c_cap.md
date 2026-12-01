@@ -10,7 +10,7 @@ Nimic de aici n-a rulat pe placă. **Nu are întâietate**: comparațiile `--pas
   `ln-final`, pe care `ln_fwd_h16` îl scrie deja în F3b);
 - `inapoi:cap-dX` (`_nn`, n × 768 × 16 384): `mm_tc_v7` → **`mm_tc_v10n_nn_t2`** (A = copia `dlogits`, B = copia f16 a tabelului
   simbolurilor, pe care `f16_copy` o face deja la începutul pasului). Opțional (`dx = false` îl lasă pe v7).
-- **o lansare nouă:** `f16_copy` pe `dlogits` (n · 16 384 numere), pusă imediat după `eroarea` (xent), înainte de `cap-dW`.
+- **o lansare nouă:** `f16_copy` pe `dlogits` (n · 16 384 numere), pusă imediat după `eroarea` (xent), înainte de `cap-dW` (+12 cuvinte în bufferul de comenzi pe pas: 426 QMD prin RAM = 433 → 5 204 cuvinte).
 Aceiași biți ca pasul F3b (SIMULARE, T343). Programele: cele două din F4a (`C-168_V10_F4a_dxdw.md`, SHA-256 în `mm_tc_v10.rs`).
 
 ## Cum se leagă (după `v10_step::finish`, pe aceeași zonă)

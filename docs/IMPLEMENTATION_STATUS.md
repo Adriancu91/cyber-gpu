@@ -15,6 +15,7 @@ Kronos, S147) → nimic de comparat; am luat pasul următor scris de sesiunea 33
 | T343 N4 / N5 | 14 refuzuri, zona neatinsă; profilul `with_v10_head` = 426 QMD-uri | **CONFIRMAT** |
 | N6 / N7 (timpul și biții pe placă) | — | **NETESTAT** |
 | Cursă veche în teste | T331 J3 și T342 V5 numărau același contor `f16_copy` în paralel (T342 a picat o dată în `check.sh` când a rulat lângă T343) → T331 J3 și T343 N3 iau acum lacătul `Q8_SERIAL` | reparat |
+| os-547 (venit la 22:58, citit la final) | `--pas-q8` n-a rulat: bufferul de comenzi al OS-ului (827 QMD = 39 728 B pe pas față de 20 768 la v10, CALCUL); Q1–Q8 rămân NETESTATE; nota S4d nu dăduse cuvintele bufferului → regulă nouă (`docs/C-169_PAS_8BITI_PLAN.md` §32) | OBSERVAT (placă) / CALCUL |
 | Nota pentru OS `integration/cyber-universe/C-168_V10_F4c_cap.md` | legarea după `v10_step::finish`, rândul `--pas-v10-cap` cu setul mic F4b întâi, predicția net −1,5…+0,5 ms (25 %) | gata |
 | `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 712 PASS**, 0 FAIL (+3 noi: T343) |
 

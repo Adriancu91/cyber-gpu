@@ -797,3 +797,16 @@ aceeași, predicțiile nu se schimbă.
 
 **Limită cinstită.** Câștigul prezis (−0,1…−0,4 ms) e sub zgomotul de la un rând la altul (~0,5 ms): pe placă se judecă doar
 din cel puțin 2 citiri. Nota pentru OS: `integration/cyber-universe/C-169_S4e_pas-q8-v10.md` (opțional, după `--pas-q8`).
+
+## 32. os-547 (sesiunea 331, 2 dec 2026, ~00:35): `--pas-q8` n-a rulat — bufferul de comenzi, nu calculul
+
+Centrul (`rezultate/2026-12-01-workstation-os547-pas-q8/REZULTAT.md`): planul pe 8 biți s-a construit (144 produse int8, 24
+`ln_fwd_q8`, copiile int8 162 MiB în VRAM), dar OS-ul a refuzat trimiterea: „bufferul de comenzi nu are loc pentru o parte a pasului”;
+martorul `--pas-v10` 108,12 ms (normal). **Q1–Q8, E3–E6, W1–W3 rămân NETESTATE**; nimic de schimbat la noi în cod.
+- CALCUL (`transfer::sequence_words_fresh(n) = 8 + 12·n` cuvinte): pasul v10 prin RAM 432 QMD → 5 192 cuvinte = **20 768 B**; pasul pe
+  8 biți 827 QMD → 9 932 cuvinte = **39 728 B** (×1,91). Cu pasul următor pregătit în celălalt loc (P6-217: cel mult un pas în zbor
+  + părțile lui), OS-ul cere loc pentru ~2 pași → ~79 KiB față de ~41 KiB la v10. DEDUS: inelul OS-ului încape pe v10, nu pe q8.
+- Greșeala noastră: nota `C-169_S4d_pas-q8.md` a dat numărul de QMD-uri (827), dar **nu și cuvintele bufferului de comenzi**; de acum
+  orice notă care crește numărul de lansări pe pas scrie și `sequence_words_fresh` (pentru F4c: +1 QMD = +12 cuvinte, neglijabil).
+- Remediul e la OS (bufferul mai mare sau pasul în două trimiteri, cum cere centrul); de la noi nu trebuie nimic nou. Când rulează,
+  regula de citire din §26 rămâne neschimbată.
