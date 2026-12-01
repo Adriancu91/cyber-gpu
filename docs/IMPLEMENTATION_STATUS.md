@@ -1,9 +1,10 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 328 — 1 decembrie 2026, ~15:12–17:50 (ora României), în cloud, FĂRĂ placă — **C-169 S4d (nota pentru OS: rândul `--pas-q8`) + S2b (`q8_cols_t` v2)**
+## Sesiunea 328 — 1 decembrie 2026, ~15:12–17:35 (ora României), în cloud, FĂRĂ placă — **C-169 S4d (nota pentru OS: rândul `--pas-q8`) + S2b (`q8_cols_t` v2)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Planul + predicțiile
-(D1–D3, Q1–Q8, apoi E1–E6) urcate **înainte** de cod (`243e0ce`, plan §26 și §28); rezultatele în plan §27 și §29.
+D1–D3 și Q1–Q8 urcate **înainte** de cod (`243e0ce`, plan §26); E1–E6 (plan §28) scrise înainte de sursa v2, dar urcate
+în același commit cu codul (`7a61c9e`) — se vede în istoria fișierului doar ca text, nu ca commit separat. Rezultatele în plan §27 și §29.
 
 | Ce | Rezultat | Stare |
 |---|---|---|
