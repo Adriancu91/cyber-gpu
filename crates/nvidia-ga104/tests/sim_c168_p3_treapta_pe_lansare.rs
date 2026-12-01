@@ -2145,6 +2145,8 @@ fn run_p3p(v10: bool) -> (Out, Vec<V10Kind>) {
 /// missing or late producer would change the bits.
 #[test]
 fn t331_j3_mini_same_bits() {
+    // The counters are shared with T342 V5 / T343 N3 (session 331): one at a time.
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (a, _) = run_p3p(false);
     let before = [&RUN_V10, &RUN_V10N, &RUN_LNH, &RUN_FC].map(|c| c.load(Ordering::SeqCst));
     let (c, kinds) = run_p3p(true);
@@ -3876,4 +3878,332 @@ fn t342_v5_mini_q8_over_v10() {
         qo.len(),
         mean(&rows_ram)
     );
+}
+
+// --- T343 (session 331, `docs/C-168_V10_F16_PROPUNERE.md` §20, C-168 v10 F4c-a): the tied head's backward
+// (`inapoi:cap-dW` / `cap-dX`) on `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2` over the F3b step, `dlogits` copied to f16 by
+// one `f16_copy` after xent — `nvidia_ga104::v10_head`. CALCUL + SIMULARE; nothing here reached a board.
+
+use nvidia_ga104::v10_head::{self as vh, HeadKind, HeadPrograms};
+
+const PTN: u64 = PROGS + 0x1_0000 * 130;
+const PNN: u64 = PROGS + 0x1_0000 * 131;
+const _: () = assert!(PNN + 0x1_0000 <= HEAP);
+const HP: HeadPrograms = HeadPrograms {
+    v10_tn: PTN,
+    v10n_nn: PNN,
+    f16_copy: PFC,
+};
+
+static RUN_TN: AtomicUsize = AtomicUsize::new(0);
+static RUN_NN: AtomicUsize = AtomicUsize::new(0);
+
+fn c_tn(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_TN.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::mm_tc_v10_tn_on_cpu(l)
+}
+fn c_nn(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_NN.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::mm_tc_v10n_nn_on_cpu(l)
+}
+
+/// [`board_v10`] + the two F4a programs of the head at [`HP`].
+fn board_head() -> CommandProcessor {
+    use gpu_sim::cmdproc::{MM_TC_V10_DXDW_NEEDS, MM_TC_V10N_DXDW_NEEDS};
+    use nvidia_ga104::mm_tc_v10 as v10;
+    let mut cp = board_v10();
+    cp.register_program_with_needs(v10::V10_TN.code, c_tn, MM_TC_V10_DXDW_NEEDS);
+    cp.register_program_with_needs(v10::V10N_NN.code, c_nn, MM_TC_V10N_DXDW_NEEDS);
+    cp.mem.write(PTN, v10::V10_TN.code);
+    cp.mem.write(PNN, v10::V10N_NN.code);
+    cp
+}
+
+/// T343 N1 + N2 + N5, CALCUL: #513 lot 2 / 6 over the F3b zone: 2 jobs (cap-dW on v10_tn, cap-dX on v10n_nn) and one
+/// copy of `dlogits` (32 / 96 MiB), B from the v10 plan's copies; only the 2 cbufs (a, b) and 2 QMDs change, the copy is
+/// inserted right after xent, the step fields are kept; the profile has as many names as QMDs. `dx = false`: 1 job.
+#[test]
+fn t343_n1_n2_n5_513() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for (bsz, mib) in [(2usize, 32u64), (6, 96)] {
+        let (plan, l) = list_513(bsz, true);
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+        let hbase = base + v.f16_bytes;
+        let h = vh::plan(&l, &v, hbase, true).unwrap();
+        assert_eq!(h.jobs.len(), 2, "N1 lot {bsz}");
+        assert_eq!(l[h.xent].tag(), "eroarea");
+        assert_eq!(l[h.jobs[0].index].tag(), vh::TAG_DW);
+        assert_eq!(l[h.jobs[1].index].tag(), vh::TAG_DX);
+        assert_eq!(h.f16_bytes, mib << 20, "N1 lot {bsz}: memoria copiei dY");
+        assert_eq!(u64::from(h.copy.n) * 2, mib << 20);
+        let lnf = v
+            .lns
+            .iter()
+            .find(|j| l[j.index].tag() == "inainte:ln-final")
+            .unwrap();
+        assert_eq!(h.jobs[0].args.b, lnf.args.yh, "N1: B al lui cap-dW = yh");
+        assert!(
+            v.copies.iter().any(|c| c.dst == h.jobs[1].args.b),
+            "N1: B al lui cap-dX = copia tabelului"
+        );
+        let h1 = vh::plan(&l, &v, hbase, false).unwrap();
+        assert_eq!(h1.jobs.len(), 1, "N1: doar dW");
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let (pw, px) = (picks[h.jobs[0].index], picks[h.jobs[1].index]);
+        let mut z = zone.clone();
+        let (qv, kv) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+        let first = qv.len() - l.len();
+        let mut zh = z.clone();
+        let (qh, kh) = vh::finish(&mut zh, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+        assert_eq!(qh.len(), qv.len() + 1, "N2: o lansare in plus");
+        let cut = first + h.xent + 1;
+        assert_eq!(&qh[..cut], &qv[..cut]);
+        assert_eq!(&qh[cut + 1..], &qv[cut..], "N2: copia dupa xent");
+        assert_eq!(kh[cut], HeadKind::Copy);
+        assert_eq!(kh.iter().filter(|k| **k == HeadKind::Dw).count(), 1);
+        assert_eq!(kh.iter().filter(|k| **k == HeadKind::Dx).count(), 1);
+        assert_eq!(zh.len(), z.len().div_ceil(256) * 256 + h.aux_bytes());
+        let mut may = vec![false; z.len()];
+        for j in &h.jobs {
+            let at = (qv[first + j.index] - ZONE) as usize;
+            for b in &mut may[at - 0x800 + 0x700..at - 0x800 + 0x710] {
+                *b = true;
+            }
+            for b in &mut may[at..at + 0x100] {
+                *b = true;
+            }
+        }
+        let changed = (0..z.len()).filter(|i| zh[*i] != z[*i]).count();
+        for i in 0..z.len() {
+            assert!(
+                may[i] || zh[i] == z[i],
+                "N2 lot {bsz}: octetul {i:#x} schimbat"
+            );
+        }
+        for va in &qv {
+            assert_eq!(
+                step_fields(&zh, (va - ZONE) as usize),
+                step_fields(&z, (va - ZONE) as usize),
+                "N2: treapta pastrata"
+            );
+        }
+        let cq = &zh[(qh[cut] - ZONE) as usize..][..0x100];
+        assert_eq!(
+            qmd_field(cq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+            PFC & 0xffff_ffff
+        );
+        for (j, p) in h.jobs.iter().zip([PTN, PNN]) {
+            let qq = &zh[(qv[first + j.index] - ZONE) as usize..][..0x100];
+            assert_eq!(
+                qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+                p & 0xffff_ffff
+            );
+        }
+        // N5: the profile.
+        let pv = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&kv)
+            .unwrap()
+            .with_v10_head(&kh)
+            .unwrap();
+        assert_eq!(
+            pv.launches(),
+            qh.len(),
+            "N5 lot {bsz}: profilul = QMD-urile"
+        );
+        lines.push(format!(
+            "lot {bsz}: cap-dW {pw:?} -> v10_tn, cap-dX {px:?} -> v10n_nn, copia dY {} MiB, {} lansari / pas (F3b {}), {changed} octeti schimbati in zona F3b + {} adaugati",
+            h.f16_bytes >> 20,
+            qh.len(),
+            qv.len(),
+            zh.len() - z.len()
+        ));
+    }
+    println!("kt c343 N1/N2/N5 CALCUL: {}", lines.join("; "));
+}
+
+/// The mini model, 5 fast mixed steps packed as P3p, finished by `v10_step`, then (with `head = Some(dx)`) by
+/// `v10_head`.
+fn run_p3p_head(head: Option<bool>) -> (Out, Vec<HeadKind>) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_head();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let mut first = 0x7000u32;
+    let mut out = Out {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        weights: Vec::new(),
+        picks: Vec::new(),
+        launches: 0,
+    };
+    let mut kinds = Vec::new();
+    for step_no in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step_no, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (mut zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+        let (mut q, _) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        if let Some(dx) = head {
+            let h = vh::plan(&list, &v, up_mib(base + v.f16_bytes), dx).unwrap();
+            let first_i = q.len() - list.len();
+            let (q2, k) = vh::finish(&mut zone, ZONE, &list, &q, first_i, &picks, &h, HP).unwrap();
+            q = q2;
+            kinds = k;
+        }
+        out.picks = picks;
+        out.launches = q.len();
+        submit(&mut cp, &mut first, &zone, &q).unwrap();
+        out.losses
+            .push(cp.mem.read_f32s(plan.loss_rows, B * T).unwrap());
+        if step_no == 1 {
+            out.grad1 = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+        }
+    }
+    out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
+    (out, kinds)
+}
+
+/// T343 N3, SIMULARE: the mini model, 5 steps: F3b + the head on v10 (with and without cap-dX) = F3b **bit for bit**
+/// (losses, step-1 gradients, final weights); the simulated board ran v10_tn / v10n_nn once per step each. The dY
+/// copy starts as zeros, so a copy sent late (or not at all) would change the bits.
+#[test]
+fn t343_n3_mini_same_bits() {
+    // The f16_copy counter (`RUN_FC`) is shared with T331 J3 / T342 V5: one at a time.
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, _) = run_p3p_head(None);
+    let mut lines = Vec::new();
+    for dx in [true, false] {
+        let before = [&RUN_TN, &RUN_NN, &RUN_FC].map(|c| c.load(Ordering::SeqCst));
+        let (c, kinds) = run_p3p_head(Some(dx));
+        let after = [&RUN_TN, &RUN_NN, &RUN_FC].map(|c| c.load(Ordering::SeqCst));
+        same(
+            &a,
+            &c,
+            if dx {
+                "F3b + cap (dW, dX)"
+            } else {
+                "F3b + cap (dW)"
+            },
+        );
+        let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+        let n = |k: HeadKind| kinds.iter().filter(|x| **x == k).count();
+        assert_eq!(
+            (n(HeadKind::Dw), n(HeadKind::Dx), n(HeadKind::Copy)),
+            (1, usize::from(dx), 1)
+        );
+        assert_eq!(ran[0], STEPS as usize, "N3: v10_tn o data pe pas");
+        assert_eq!(ran[1], if dx { STEPS as usize } else { 0 }, "N3: v10n_nn");
+        assert_eq!(c.launches, a.launches + 1, "N3: o lansare in plus pe pas");
+        lines.push(format!(
+            "dx={dx}: {} lansari / pas (F3b {}), v10_tn {} + v10n_nn {} rulate, f16_copy {} in 5 pasi",
+            c.launches, a.launches, ran[0], ran[1], ran[2]
+        ));
+    }
+    println!(
+        "kt c343 N3 SIMULARE: modelul mic, 5 pasi F3b + capul pe v10 = F3b bit cu bit (pierderi, gradientul pasului 1, greutatile); {}",
+        lines.join("; ")
+    );
+}
+
+/// T343 N4: refusals leave the zone as it was; plans without xent / with B not in the v10 plan are refused.
+#[test]
+fn t343_n4_refusals() {
+    let (inputs, _) = batch();
+    let plan = plan_mini(&inputs, true);
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let l = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let l = ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+    let hb = up_mib(base + v.f16_bytes);
+    let h = vh::plan(&l, &v, hb, true).unwrap();
+    let mut refused = 0;
+    // plan: unaligned base, base over a v10 copy, a v10 plan without lnf / the table's copy, no xent.
+    assert!(vh::plan(&l, &v, hb + 16, true).is_err());
+    assert!(vh::plan(&l, &v, base, true).is_err());
+    let mut v_no_ln = v.clone();
+    v_no_ln
+        .lns
+        .retain(|j| l[j.index].tag() != "inainte:ln-final");
+    assert!(vh::plan(&l, &v_no_ln, hb, true).is_err());
+    let mut v_no_tab = v.clone();
+    let tab = h.jobs[1].args.b;
+    v_no_tab.copies.retain(|c| c.dst != tab);
+    assert!(vh::plan(&l, &v_no_tab, hb, true).is_err());
+    assert!(
+        vh::plan(&l, &v_no_tab, hb, false).is_ok(),
+        "doar dW nu cere tabelul"
+    );
+    let no_xent: Vec<MixedLaunch> = l.iter().filter(|x| x.tag() != "eroarea").cloned().collect();
+    assert!(vh::plan(&no_xent, &v, hb, true).is_err());
+    refused += 6;
+    // finish: refused before the zone is touched.
+    let (zone0, qmds, picks) =
+        pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let mut zone = zone0.clone();
+    let (qv, _) = vs::finish(&mut zone, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+    let first = qv.len() - l.len();
+    let try_finish =
+        |picks: &[Option<TcPick>], qv: &[u64], h: &vh::HeadPlan, p: HeadPrograms, first: usize| {
+            let mut z = zone.clone();
+            let r = vh::finish(&mut z, ZONE, &l, qv, first, picks, h, p);
+            assert_eq!(z, zone, "N4: zona neatinsa");
+            r.is_err()
+        };
+    let mut bad = picks.clone();
+    bad[h.jobs[0].index] = Some(TcPick::V8n);
+    assert!(
+        try_finish(&bad, &qv, &h, HP, first),
+        "cap-dW pe alt program"
+    );
+    let mut bad = picks.clone();
+    bad[h.jobs[1].index] = Some(TcPick::V9Tn);
+    assert!(
+        try_finish(&bad, &qv, &h, HP, first),
+        "cap-dX pe alt program"
+    );
+    let mut p0 = HP;
+    p0.v10n_nn = 0;
+    assert!(try_finish(&picks, &qv, &h, p0, first), "program lipsa");
+    let mut p1 = HP;
+    p1.v10_tn += 16;
+    assert!(try_finish(&picks, &qv, &h, p1, first), "program nealiniat");
+    let mut hx = h.clone();
+    hx.xent += 1;
+    assert!(try_finish(&picks, &qv, &hx, HP, first), "xent mutat");
+    let mut hj = h.clone();
+    hj.jobs[0].args.m += 128;
+    assert!(try_finish(&picks, &qv, &hj, HP, first), "alta forma");
+    let mut q_out = qv.clone();
+    q_out[first + h.jobs[0].index] = ZONE + 0x10_0000_0000;
+    assert!(
+        try_finish(&picks, &q_out, &h, HP, first),
+        "QMD in afara zonei"
+    );
+    assert!(
+        try_finish(&picks, &qv, &h, HP, first + 1),
+        "alt inceput al listei"
+    );
+    refused += 8;
+    println!("kt c343 N4: {refused} refuzuri, zona neatinsa la fiecare");
 }

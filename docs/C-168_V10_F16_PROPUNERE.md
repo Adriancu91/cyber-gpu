@@ -513,3 +513,29 @@ Pasul pe 8 biți (S4e) **nu** în sesiunea asta (inserția mută indicii lui `q8
 Regula de citire (scrisă acum): rândul pe placă începe cu setul mic bit cu bit F4b (instrucțiunile `ldsm.trans` / `movm.trans` n-au
 rulat pe placă); dacă N7 pică → capul rămâne pe f32 și căutăm conversia; dacă net (N6) > −0,3 ms → copia dY e prea scumpă: următorul
 e `xent_h16` (xent scrie și f16, fără lansarea în plus) sau F4c renunțat; dacă doar dW câștigă, rămâne `dx = false`.
+
+## 21. Rezultat F4c-a (sesiunea 331, 1–2 dec 2026, ~22:40–00:25, în cloud, fără placă)
+
+Planul și N1–N7 (§20) urcate înainte de cod (`a7b9cc0`). Modulul nou `nvidia_ga104::v10_head` (doar adăugare: `plan`, `finish`,
+`HeadPlan`, `Job`, `HeadKind`, `HeadPrograms`, `TAG_DW` / `TAG_DX` / `TAG_XENT`), `StepProfile::with_v10_head` și
+`train_profile::HEAD_COPY_TAG` (`inapoi:cap-dY-f16`). Nimic schimbat în `v10_step`, în programe sau în modelele `gpu-sim`. Testele
+T343 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **N1** (T343, CALCUL) | lot 2 / 6: 2 lucrări (cap-dW `V9Tn` → `mm_tc_v10_tn`, cap-dX **`V7`** → `mm_tc_v10n_nn_t2`) + 1 copie; B = `yh` al lui `ln-final` și copia tabelului din planul v10 (0 copii noi pentru B); copia dY **32 / 96 MiB**; `dx = false` → 1 lucrare | **CONFIRMAT** |
+| **N2** (T343, CALCUL) | zona F3b: doar 17 / 18 octeți schimbați (adresele a / b din 2 cbuf-uri + câmpurile din 2 QMD-uri) + 2 304 B adăugați; lista = F3b cu o lansare inserată după xent (425 → 426); treptele SM păstrate pe toate QMD-urile vechi | **CONFIRMAT** |
+| **N3** (T343, SIMULARE) | modelul mic, 5 pași: F3b + capul = F3b **bit cu bit** (pierderi, gradientul pasului 1, greutățile finale), cu `dx` și fără; `v10_tn` și `v10n_nn` rulate o dată pe pas (5 / 5; 0 pentru `v10n_nn` fără `dx`), o lansare în plus pe pas | **CONFIRMAT** |
+| **N4** (T343) | 14 refuzuri (6 la `plan`, 8 la `finish`), zona neatinsă la fiecare | **CONFIRMAT** |
+| **N5** (T343, CALCUL) | profilul `with_v10` → `with_v10_head`: 426 nume = 426 QMD-uri la lot 2 și 6 | **CONFIRMAT** |
+| N6, N7 (placa) | timpul și biții pe placă | NOT TESTED |
+
+Ce a ieșit altfel decât credeam: nimic din N1–N5; am verificat doar că cap-dX e pe v7 înainte să scriu predicțiile (CALCUL pe lista
+P3p), deci asta nu e o predicție confirmată. Limita SIMULĂRII: modelul `f16_copy` și modelul `mm_tc` folosesc aceeași conversie
+(`to_f16`), deci N3 nu poate vedea o diferență de rotunjire a subnormalelor pe placă (N7) — o vede doar rândul de pe placă.
+
+**Ce e nou pentru placă (când va fi):** `mm_tc_v10_tn`, `mm_tc_v10n_nn_t2` (nerulate pe placă), o lansare `f16_copy` pe dY.
+Nota pentru OS: `integration/cyber-universe/C-168_V10_F4c_cap.md` (rândul `--pas-v10-cap`, cu setul mic F4b întâi).
+
+**Pasul următor:** comparația `--pas-q8` (os-547) când vine; apoi, dacă `--pas-v10-cap` câștigă pe placă, același cap peste pasul pe
+8 biți (inserția cu indicii lui `q8_train::finish`) și `xent_h16` (fără lansarea copiei).

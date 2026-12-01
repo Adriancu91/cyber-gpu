@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 331 — 1 decembrie 2026, ~22:11–00:30 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4c-a: capul legat înapoi pe f16, în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:38), l-am pus `ocupat`. Rândul `--pas-q8` (os-547) e pe stick, încă nerulat (placa la
+Kronos, S147) → nimic de comparat; am luat pasul următor scris de sesiunea 330. Planul + predicțiile N1–N7 urcate **înainte** de cod
+(`a7b9cc0`, `docs/C-168_V10_F16_PROPUNERE.md` §20); rezultatul în §21.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::v10_head` (nou, doar adăugare) | `plan` / `finish` peste zona F3b: cap-dW `mm_tc_v9_tn` → `mm_tc_v10_tn`, cap-dX `mm_tc_v7` → `mm_tc_v10n_nn_t2` (opțional), `f16_copy` pe `dlogits` inserat după xent | PASS |
+| T343 N1 (CALCUL, #513 lot 2 / 6) | 2 lucrări + 1 copie; B din copiile v10 existente; copia dY 32 / 96 MiB | **CONFIRMAT** |
+| T343 N2 (CALCUL) | doar 17 / 18 octeți schimbați în zona F3b + 2 304 B adăugați; 425 → 426 QMD, copia după xent; treptele păstrate | **CONFIRMAT** |
+| T343 N3 (SIMULARE, modelul mic, 5 pași) | F3b + capul = F3b **bit cu bit**, cu și fără cap-dX; programele rulate o dată pe pas | **CONFIRMAT** |
+| T343 N4 / N5 | 14 refuzuri, zona neatinsă; profilul `with_v10_head` = 426 QMD-uri | **CONFIRMAT** |
+| N6 / N7 (timpul și biții pe placă) | — | **NETESTAT** |
+| Cursă veche în teste | T331 J3 și T342 V5 numărau același contor `f16_copy` în paralel (T342 a picat o dată în `check.sh` când a rulat lângă T343) → T331 J3 și T343 N3 iau acum lacătul `Q8_SERIAL` | reparat |
+| Nota pentru OS `integration/cyber-universe/C-168_V10_F4c_cap.md` | legarea după `v10_step::finish`, rândul `--pas-v10-cap` cu setul mic F4b întâi, predicția net −1,5…+0,5 ms (25 %) | gata |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 712 PASS**, 0 FAIL (+3 noi: T343) |
+
+**Ce e nou pentru placă:** nimic trimis acum. Când OS-ul leagă rândul: `mm_tc_v10_tn` și `mm_tc_v10n_nn_t2` (nerulate pe placă) + o
+lansare `f16_copy` pe 32 / 96 MiB. Fără registre ale plăcii, fără firmware. Interfața publică doar crește.
+
+**Pasul următor:** comparația rândului `--pas-q8` (os-547) când îl rulează centrul (Q1–Q8, are întâietate). Fără el: F3d (legarea
+`opt_step_h16` în pas, fără cele 13 `f16_copy`) sau `xent_h16` (xent scrie și copia f16 a lui dY), cu planul + predicțiile întâi.
+
 ## Sesiunea 330 — 1 decembrie 2026, ~20:11–21:15 (ora României), în cloud, FĂRĂ placă — **os-545 comparat (C-157 p.2)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:40), l-am pus `ocupat`. Rândul `--pas-q8` încă nu a rulat (placa e la Kronos, blocul B

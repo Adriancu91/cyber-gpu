@@ -46,6 +46,8 @@ pub const COPY_PROG: &str = "copy_b128";
 pub const F16_COPY_TAG: &str = "f16:copie-greutati";
 /// Their program name (`f16_copy::F16_COPY`).
 pub const F16_COPY_PROG: &str = "f16_copy";
+/// C-168 v10 F4c-a: the tag of the `f16_copy` of `dlogits` (after xent, before `cap-dW`).
+pub const HEAD_COPY_TAG: &str = "inapoi:cap-dY-f16";
 
 /// C-169 S4b (`docs/C-169_PAS_8BITI_PLAN.md` §20): the tag of the launches `q8_train::finish` puts at the start of the
 /// step to remake the kept int8 copies of the weights (own stage `q8`).
@@ -173,6 +175,53 @@ impl StepProfile {
                 _ => {
                     return Err(bad(
                         "profil: v10 schimba alt program decat ln_fwd / mm_tc_v9*_nt",
+                    ));
+                }
+            };
+            names.push((tag, prog));
+        }
+        self.names = names;
+        Ok(self)
+    }
+
+    /// C-168 v10 F4c-a (`docs/C-168_V10_F16_PROPUNERE.md` §20): the same profile after `v10_head::finish` rewrote the
+    /// step (`kinds` = what it returned, one per QMD sent). A [`HeadKind::Copy`] becomes a launch ([`HEAD_COPY_TAG`],
+    /// `f16_copy`); [`HeadKind::Dw`] renames `mm_tc_v9_tn` to `mm_tc_v10_tn`, [`HeadKind::Dx`] renames `mm_tc_v7` /
+    /// `mm_tc_v9*_nn` to `mm_tc_v10n_nn_t2`. Refused when the counts differ or a rename falls on another program.
+    ///
+    /// [`HeadKind::Copy`]: crate::v10_head::HeadKind::Copy
+    /// [`HeadKind::Dw`]: crate::v10_head::HeadKind::Dw
+    /// [`HeadKind::Dx`]: crate::v10_head::HeadKind::Dx
+    pub fn with_v10_head(mut self, kinds: &[crate::v10_head::HeadKind]) -> GpuResult<Self> {
+        use crate::v10_head::HeadKind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: capul v10 se adauga inaintea pasilor"));
+        }
+        let copies = kinds.iter().filter(|k| **k == K::Copy).count();
+        if kinds.len() != self.names.len() + copies {
+            return Err(bad(
+                "profil: capul v10 cu alt numar de lansari decat profilul",
+            ));
+        }
+        let mut old = self.names.iter();
+        let mut names = Vec::with_capacity(kinds.len());
+        for k in kinds {
+            if *k == K::Copy {
+                names.push((HEAD_COPY_TAG, F16_COPY_PROG));
+                continue;
+            }
+            let (tag, prog) = *old.next().ok_or(bad(
+                "profil: capul v10 cu alt numar de lansari decat profilul",
+            ))?;
+            let prog = match k {
+                K::Same => prog,
+                K::Dw if prog == "mm_tc_v9_tn" => crate::mm_tc_v10::V10_TN.name,
+                K::Dx if matches!(prog, "mm_tc_v7" | "mm_tc_v9_nn" | "mm_tc_v9n_nn") => {
+                    crate::mm_tc_v10::V10N_NN.name
+                }
+                _ => {
+                    return Err(bad(
+                        "profil: capul v10 schimba alt program decat cel asteptat",
                     ));
                 }
             };
