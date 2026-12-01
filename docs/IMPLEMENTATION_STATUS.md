@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 330 — 1 decembrie 2026, ~20:11–21:15 (ora României), în cloud, FĂRĂ placă — **os-545 comparat (C-157 p.2)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (19:40), l-am pus `ocupat`. Rândul `--pas-q8` încă nu a rulat (placa e la Kronos, blocul B
+C-171); os-545 (v10 / martor / v10 cu temperatura, gata 18:48) nu fusese comparat → punctul 2 al cozii, cu întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-545 viteza | 107,695 / 108,975 / 108,285 ms; v10 −0,84 ms (media a 6 perechi din aceeași pornire, abaterea 0,21); record 28 525 simb/s | **CONFIRMAT** H6 (placă) |
+| os-545 numerele | aceleași pierderi și norme în toate trei rândurile (și ca pașii 8–9 din os-543) | **CONFIRMAT** (placă) |
+| tabloul pe fiecare pas | nu costă nimic; pagina se reînnoiește ~0,5 s (17 / 23 citiri neschimbate); valorile rămân în urmă (300 MHz arătat la pași de 108 ms) | OBSERVAT (placă) |
+| căldura | 32..53 °C, ≤ 232 W din 290; motive 0x1 / 0x4 (0x4 fără frână) | MĂSURAT |
+| 0x20 din os-543 | nu se potrivește cu ≤ 53 °C; fără temperatură în os-543 → neexplicat; regula de oprire neschimbată | DEDUS / deschis |
+| Nota pentru OS `integration/cyber-universe/C-157_OS545_tablou-pe-pas.md` | vârsta valorii pe rândul pe pas, tot tabloul la o oprire, regula 0x20 neschimbată | gata |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std; doar documente schimbate | **1 709 PASS**, 0 FAIL |
+
+**Ce e nou pentru placă:** nimic. Fără registre, fără firmware, fără cod.
+
+**Pasul următor:** comparația rândului `--pas-q8` când îl rulează OS-ul (Q1–Q8, are întâietate). Fără el: v10 F4 pe capul legat
+(`inapoi:cap-dW` / `cap-dX` pe f16) sau F3c, cu planul + predicțiile întâi.
+
 ## Sesiunea 329 — 1 decembrie 2026, ~18:11–19:40 (ora României), în cloud, FĂRĂ placă — **C-169 S4e: pasul pe 8 biți peste v10 (capul pe `mm_tc_v10_nt`)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:34), l-am pus `ocupat`. Rândul `--pas-q8` încă nu a rulat (OS-ul îl leagă, P6-301)

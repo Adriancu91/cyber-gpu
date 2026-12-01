@@ -788,3 +788,13 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
 - **Regula de oprire (DEDUS):** net pe pas −7,2 ms azi, −14,8 ms cu `q8_cols_t` reparat + S3c → pista continuă.
 - **Tai:** `q8_cols_t` (scrierea transpusă) → S2b; rândul reluat doar pentru fc / proj, în fereastră. Nimic nou pe placă.
   Nota întreagă: `docs/C-169_OS542_S2.md`; pentru OS: `integration/cyber-universe/C-169_S2b_os-542.md`.
+
+## os-545 v10 / martor / v10 cu tabloul pe fiecare pas (1 dec 2026, ciclurile 18:18–18:48) — sesiunea 330
+- **Viteza:** 107,695 / 108,975 / 108,285 ms → v10 **−0,84 ms** în media celor 6 perechi din aceeași pornire (abaterea 0,21); H6 se
+  ține a șasea oară; record 28 525 simb/s; aceleași pierderi și norme în toate trei (și ca os-543).
+- **Căldura:** 32..53 °C, puterea ≤ 232 W din 290; motive doar 0x1 și 0x4 (plafonul de putere, fără frână: pașii 8–10 la fel de rapizi).
+  **0x20 din os-543 rămâne neexplicat** (nu se potrivește cu ≤ 53 °C; os-543 n-a scris temperatura); regula de oprire neschimbată.
+- **Tabloul pe pas:** nu costă nimic; pagina se reînnoiește ~0,5 s (17 / 23 citiri neschimbate), valorile rămân în urmă (300 MHz arătat
+  la pașii 3–4 care au durat 108 ms) → citirea pe pas = „ultima valoare a paginii”, nu pasul.
+- **Tai:** legarea ceasului / puterii de un pas anume. Nimic nou pentru placă. Nota întreagă: `docs/C-157_OS545.md`; pentru OS:
+  `integration/cyber-universe/C-157_OS545_tablou-pe-pas.md`.
