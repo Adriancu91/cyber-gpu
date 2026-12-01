@@ -425,3 +425,45 @@ pas, față de câștigul brut al înmulțirilor, cu v10 ca referință, nu v9) 
 **Limită cinstită.** În SIMULARE lista dă aceiași biți ca oracolul (T336), dar programele rulează pe procesor (modelul plăcii); ce
 leagă de placă: `mm_s8_v9n_nt` a trecut pe placă bit cu bit (os-531); `q8_rows` / `q8_colmax` / `q8_cols_t` / `q8_rescale` /
 `mm_s8_v9n_nt_rs` **n-au rulat niciodată pe placă** — N1 e primul lor verdict adevărat.
+
+## 18. S4a — găsirea celor 144 de produse în pasul P3p și așezarea memoriei (plan și predicții scrise ÎNAINTE de cod, sesiunea 324, 1 dec ~07:35)
+
+**De ce acum, fără cifrele S2.** Regula de oprire (§7) cere cifrele S2 înainte ca pasul întreg să meargă **pe placă**. Ce se poate
+pregăti fără ele, în SIMULARE / CALCUL, e drumul de la lista de azi (P3p + v10, martorul din os-538) la lista pe 8 biți, ca atunci
+când vin cifrele S2 pasul să fie gata de legat sau oprit într-o singură sesiune. S4 se împarte în trei bucăți mici, câte una pe
+sesiune: **S4a** (azi) = găsirea produselor și așezarea memoriei, doar CALCUL; **S4b** = rescrierea zonei de control (cbuf + QMD, ca
+`v10_step::finish`) și profilul; **S4c** = modelul mic (2 straturi, c = 128, 128 de simboluri; toate formele încap în `mm_s8`) 5 pași
+prin procesorul de comenzi față de un pas Q3 pe procesor (`gpu_compute`), apoi #513 lot 2 față de oracolul Q3 al lui Kronos — acesta
+din urmă doar pe placă (greutățile #513 nu sunt în cloud).
+
+**Ce găsește S4a în lista P3p (inventarul S0 pe numele de azi, după lipirile P5):** pe strat 12 produse —
+înainte: `inainte:qkv` (`Tc`, TB + bias), `inainte:out+rez` (`TcRes`), `inainte:fc+gelu` (`TcGeluFwd`), `inainte:proj+rez` (`TcRes`);
+dX: `inapoi:qkv-dX`, `inapoi:out-dX`, `inapoi:fc-dX` (`Tc`, fără opțiuni), `inapoi:proj-dX+gelu` (`TcGelu`);
+dW: `inapoi:*-dW` (`Tc`, TA). Fiecare primește perechea pe 8 biți: înainte = `_rs` (qkv), `_rs_res` (out, proj), `_rs_geluf` (fc);
+dX = `_rs` sau `_rs_gelu` (proj); dW = `_rs` fără deplasare. Capul legat, atenția, normele și optimizatorul rămân neatinse (Q3).
+`ln1` / `ln2` (A-ul lui qkv / fc) → `ln_fwd_q8` (S3c): scriu și y f32 (îl cere dW, care face scara pe coloane din y-ul f32).
+
+**Așezarea memoriei (decizie de proiectare, scrisă acum):**
+1. **Greutățile pe 8 biți, permanente, refăcute o dată pe pas la început** (ca `f16_copy` la v10: după `opt_step`-ul pasului trecut):
+   pe fiecare din cele 48 de Linear W↔ (`q8_rows`, [n, k] int8 + n scări) pentru înainte și W↕ᵀ (`q8_colmax` + `q8_cols_t`, [k, n]
+   int8 + k scări) pentru dX → 3 lansări pe Linear, 144 pe pas. Înainte și dX citesc copia, nu o refac.
+2. **Activările pe 8 biți: o zonă de lucru comună**, refolosită de fiecare produs (lansările merg în ordine): `qa` + `sa` (A-ul
+   produsului: X↔ / dY↔ / dY↕ᵀ), `qb` + `sb` (doar B-ul lui dW: X↕ᵀ), `part` (maximele parțiale pe coloane).
+3. **Scalarea pierderii** (16 384 = 2¹⁴) nu schimbă nimic: s se înmulțește exact cu 2¹⁴, q rămâne același, rezultatul e exact cel
+   nescalat × 2¹⁴ (fără depășiri la valorile noastre) — de verificat în S4c, nu presupus.
+
+**Lansările în plus față de P3p (CALCUL):** pe strat înainte +2 (`q8_rows` pe A-ul lui out și proj; qkv / fc îl primesc din
+`ln_fwd_q8`, care ia locul lui `ln_fwd`), dX +4 (`q8_rows` pe dY), dW +16 (`q8_colmax` + `q8_cols_t` pe dY și pe X) = +22 × 12 = 264,
+plus 144 pentru greutăți = **+408 pe pas** (P3p 412 → 820). (S0 număra +576 pe un pas fără lipiri și fără copii permanente.)
+
+| # | Ce (CALCUL, fără placă) | Prezis | Sigur |
+|---|---|---|---|
+| R1 | pe #513 lot 2 și lot 6, `q8_train::plan` găsește **144** de produse (48 înainte, 48 dX, 48 dW), **24** de `ln_fwd` (ln1 + ln2), **0** lăsate; cozile: 24 `Res`, 12 `GeluFwd`, 12 `GeluBack` | da | 90 % |
+| R2 | fiecare produs găsit e primit de programul lui pe 8 biți (`fits_rs` / `fits_tail`, cbuf-ul iese) la lot 2, 6 și 12, și pe modelul mic | da | 80 % |
+| R3 | B-ul fiecărui dX = W-ul înaintelui aceluiași Linear; C-ul fiecărui dW stă în bufferul de gradient la același loc ca W în greutăți | da | 85 % |
+| R4 | lansări în plus = **408** pe pas la orice lot (820 în total la #513) | da | 85 % |
+| R5 | copiile permanente ale greutăților = 2 × 84,93 M B + scările (~0,2 MB) ≈ **170,1 MB**; zona de lucru la lot 6 ≈ **19–20 MB** (cele mai mari: 3 072 × 3 072 int8 de două ori); total < 200 MB (H11: < 250 MB) | da | 80 % |
+| R6 | refuzurile: o bază nealiniată sau suprapusă peste greutăți / gradient → eroare, nimic planificat; un produs cu o formă pe care `mm_s8` n-o ia → rămâne pe v9 (numărat în „lăsate”), nu eroare | da | 90 % |
+
+Codul: un modul nou `nvidia_ga104::q8_train` (doar adăugare: nimic schimbat în `train_step`, `q8_linear`, `v10_step`); testul
+T337 în `crates/nvidia-ga104/tests/`. Nimic nou pentru placă.
