@@ -479,3 +479,37 @@ tabel de 208 B. Fără registre, fără firmware. Nimic nu-l folosește încă; 
 **Pasul următor (F3d):** legarea în pas — `opt:pas` → `opt_step_h16` cu tabelul în zona adăugată, cele 13 `f16_copy` scoase din pas
 și trimise o singură dată la pornire; SIMULARE: pasul = P3p + v10 bit cu bit (5 pași), lansări pe pas 425 → 412; apoi nota pentru OS
 (rândul `--pas-v10` cu `--opt-h16`, martorul F3b în aceeași pornire).
+
+## 20. F4c — capul legat înapoi pe f16 (`inapoi:cap-dW` / `cap-dX`): planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 331, 1 dec 2026, ~22:40)
+
+Rândul `--pas-q8` (os-547) e pe stick, încă nerulat; rândul scurt F4b (`--mm-tc-f16-dxdw`) n-a rulat. Fără cifre noi de pe placă,
+pasul următor din coadă: **capul legat înapoi** pe programele F4a. În pasul P3p + v10 (martorul de azi, os-545: 107,7 ms la lot 6):
+
+| lansarea | formă (lot 6) | azi (CALCUL, sesiunea 331, lista P3p) | operanzi | copii f16 care există deja (F3b) |
+|---|---|---|---|---|
+| `inapoi:cap-dW` | `_tn` 16 384 × 768 × 3 072 | `mm_tc_v9_tn` (os-545: **3 118 µs**, o lansare) | A = dlogits, B = `hf` | `hf` → `yh` al lui `ln-final` (îl scrie `ln_fwd_h16`) |
+| `inapoi:cap-dX` | `_nn` 3 072 × 768 × 16 384 | **`mm_tc_v7`** (nu v9: regula P3p; timpul singur nu e în profil, < 6,1 ms) | A = dlogits, B = tabelul | tabelul → copia lui (`f16_copy` la începutul pasului) |
+
+Singura copie nouă: **dlogits în f16** (n · v: lot 2 = 16 777 216 numere = 32 MiB, lot 6 = 50 331 648 = 96 MiB). În F4c-a o scrie
+`f16_copy` (programul de pe placă din os-538), o lansare pusă **imediat după `eroarea`** (xent) și înaintea lui `cap-dW`.
+
+**Ce scriu (doar adăugare, nimic schimbat în F3b):** modulul `nvidia_ga104::v10_head` — `plan(list, &V10Plan, f16_base, dx)` găsește
+perechea (xent → cap-dW `_tn` → cap-dX `_nn`, A = `dlogits` al xent-ului, n·k = rows·v), ia `yh` / `bh` din planul v10 (refuz dacă
+lipsesc), alege `V10_TN` lat pentru dW și `V10N_NN` îngust pentru dX (ca dX-urile v9n de azi); `finish(...)` peste zona deja
+terminată de `v10_step::finish`: cele 2 cbuf-uri (a, b) + 2 QMD-uri rescrise (treptele SM păstrate), cbuf + QMD-ul copiei în zona
+adăugată, adresa lui inserată după xent; `dx = false` lasă cap-dX pe ce era (doar dW mutat). Profilul: `StepProfile::with_v10_head`.
+Pasul pe 8 biți (S4e) **nu** în sesiunea asta (inserția mută indicii lui `q8_train::finish`): după os-547.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| N1 | CALCUL, #513 lot 2 / 6 | `plan` găsește exact 2 lucrări + 1 copie; 0 copii noi pentru B (`yh` și `bh` refolosite); memorie nouă 32 / 96 MiB | 90 % |
+| N2 | CALCUL | zona = cea F3b cu excepția exact a 2 × 16 B de cbuf (a, b) și 2 QMD-uri + zona adăugată; lista QMD = F3b cu una inserată după xent (lansări pe pas +1); treptele SM păstrate | 90 % |
+| N3 | SIMULARE, modelul mic 5 pași | P3p + v10 + capul = P3p + v10 **bit cu bit** (pierderi, gradientul pasului 1, greutățile), cu `dx` și fără; programele chiar rulate de câte ori spune planul. Copia dY pornește din zerouri, deci o ordine greșită ar schimba biții | 90 % |
+| N4 | refuzuri | xent lipsă / alt A / alt rows·v, `yh` / `bh` lipsă din planul v10, alegerea cap-dW nu e `V9Tn`, cap-dX nu e `V7` / `V9*Nn`, QMD în afara zonei, program lipsă → eroare, zona neatinsă | 90 % |
+| N5 | CALCUL | profilul (`with_v10` → `with_v10_head`) are atâtea nume câte QMD-uri | 90 % |
+| N6 | placa, DEDUS | copia dY lot 6: ~0,6–0,8 ms (cele 13 copii de azi: 33,8 M numere în 463 µs → 50,3 M ≈ 0,69 ms); cap-dW v10 / v9 780–950 ‰ (F4a K6) → −0,16…−0,69 ms; cap-dX v7 → v10n: necunoscut azi (timpul lui v7 pe cap-dX nu e în profil) → **net pe pas −1,5…+0,5 ms** | 25 % |
+| N7 | placa | aceleași numere ca martorul P3p + v10 (pierderi, norme) — biții dX / dW pe f16 = cei pe f32 (proprietatea F4a), **dacă** `f16_copy` rotunjește subnormalele dY ca `mm_tc` (dY = (softmax − onehot) · scală / N are multe valori sub 2⁻¹⁴) | 75 % |
+
+Regula de citire (scrisă acum): rândul pe placă începe cu setul mic bit cu bit F4b (instrucțiunile `ldsm.trans` / `movm.trans` n-au
+rulat pe placă); dacă N7 pică → capul rămâne pe f32 și căutăm conversia; dacă net (N6) > −0,3 ms → copia dY e prea scumpă: următorul
+e `xent_h16` (xent scrie și f16, fără lansarea în plus) sau F4c renunțat; dacă doar dW câștigă, rămâne `dx = false`.
