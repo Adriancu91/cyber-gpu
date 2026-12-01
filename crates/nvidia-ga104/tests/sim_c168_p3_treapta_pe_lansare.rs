@@ -3514,3 +3514,366 @@ fn t341b_mini_step_cols_t_v2() {
         mean(&lb)
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T342 — C-169 S4e (`docs/C-169_PAS_8BITI_PLAN.md` §30, session 329): the 8-bit step **over v10** — the tied head on
+// `mm_tc_v10_nt` (`lnf` on `ln_fwd_h16`, one `f16_copy` of the token table) next to the 144 8-bit products, bound as
+// `v10_step::finish` first, then `q8_train::finish` with the `f16_copy` passed through like a batch copy. CALCUL on
+// #513, SIMULARE on the mini model; nothing here reached a board.
+
+/// The two rewrites on `zone` (P3p packed for `list`, `n_in` batch copies in front of `qmds`): the head's v10 plan with
+/// its f16 copies after the 8-bit area, `v10_step::finish`, then `q8_train::finish` on the list v10 returned.
+#[allow(clippy::type_complexity)]
+fn finish_q8_head(
+    zone: &mut Vec<u8>,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    p: &qt::Plan,
+    w: (u64, u64),
+) -> (vs::V10Plan, Vec<u64>, Vec<V10Kind>, Vec<Q8Kind>) {
+    let f16 = up_mib(p.base + p.bytes);
+    let v = qt::plan_v10_head(list, p, w, f16).unwrap();
+    let (q1, k10) = vs::finish(zone, ZONE, list, qmds, n_in, picks, &v, V10P).unwrap();
+    let (q2, k8) = qt::finish(zone, ZONE, list, &q1, n_in + v.copies.len(), picks, p, Q8P).unwrap();
+    (v, q2, k10, k8)
+}
+
+/// T342 V1–V4, CALCUL: #513 lot 2 and 6.
+#[test]
+fn t342_v1_v4_513() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for (bsz, yh) in [(2usize, 1_572_864u64), (6, 4_718_592)] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let w = (plan.w, bytes);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, (plan.g, bytes), base).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        // V1: one head product (wide), lnf, the table; nothing left.
+        let f16 = up_mib(p.base + p.bytes);
+        let v = qt::plan_v10_head(&l, &p, w, f16).unwrap();
+        assert_eq!(
+            (v.mms.len(), v.lns.len(), v.copies.len(), v.left),
+            (1, 1, 1, 0),
+            "V1 lot {bsz}"
+        );
+        assert!(!v.mms[0].narrow, "V1: capul pe v10 lat");
+        assert_eq!(l[v.mms[0].index].tag(), "inainte:logit");
+        assert_eq!(l[v.lns[0].index].tag(), "inainte:ln-final");
+        assert_eq!(v.copies[0].n, 16_384 * 768, "V1: tabelul simbolurilor");
+        assert!(p.jobs.iter().all(|f| f.index != v.mms[0].index));
+        assert_eq!(
+            v.f16_bytes,
+            2 * 16_384 * 768 + yh,
+            "V1 lot {bsz}: copiile f16"
+        );
+        // V2: 820 + 1 QMDs; batch copies (none here), f16_copy, the 144 weight copies, the list.
+        let mut z = zone.clone();
+        let (_, qo, k10, k8) = finish_q8_head(&mut z, &l, &qmds, 0, &picks, &p, w);
+        assert_eq!(qo.len(), 821, "V2 lot {bsz}");
+        assert_eq!(k10.iter().filter(|k| **k == V10Kind::Copy).count(), 1);
+        assert_eq!(k10[0], V10Kind::Copy, "V2: f16_copy primul");
+        assert_eq!(k8[0], Q8Kind::Same);
+        assert!(
+            k8[1..145]
+                .iter()
+                .all(|k| matches!(k, Q8Kind::Weight { .. })),
+            "V2: apoi cele 144 de copii de greutati"
+        );
+        let rest: Vec<u64> = qo[145..]
+            .iter()
+            .zip(&k8[145..])
+            .filter(|(_, k)| !matches!(k, Q8Kind::Round { .. }))
+            .map(|(q, _)| *q)
+            .collect();
+        assert_eq!(rest, qmds, "V2: lista P3p in ordinea ei");
+        let aux10 = zone.len().div_ceil(256) * 256 + 2 * 0x900;
+        assert_eq!(
+            z.len(),
+            aux10.div_ceil(256) * 256 + 995_328,
+            "V2: zona creste cu 2 x 0x900 + 995 328"
+        );
+        // The head's QMD is v10's, lnf's is ln_fwd_h16's, at their old place.
+        let hq = (qmds[v.mms[0].index] - ZONE) as usize;
+        assert_eq!(
+            qmd_field(
+                &z[hq..hq + 0x100],
+                q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER
+            ),
+            P10 & 0xffff_ffff
+        );
+        assert_eq!(
+            step_fields(&z, hq),
+            step_fields(&zone, hq),
+            "V2: treapta capului"
+        );
+        let lq = (qmds[v.lns[0].index] - ZONE) as usize;
+        assert_eq!(
+            qmd_field(
+                &z[lq..lq + 0x100],
+                q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER
+            ),
+            PLNH & 0xffff_ffff
+        );
+        // V3: the profile.
+        let pf = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&k10)
+            .unwrap()
+            .with_q8(&k8)
+            .unwrap();
+        assert_eq!(pf.launches(), 821, "V3 lot {bsz}");
+        let mut pf = pf;
+        pf.add_step(&vec![1; 821]).unwrap();
+        let by = pf.by_prog();
+        let n = |name: &str| by.iter().find(|g| g.name == name).map_or(0, |g| g.launches);
+        assert_eq!(
+            (
+                n("mm_tc_v10_nt"),
+                n("ln_fwd_h16"),
+                n("ln_fwd_q8"),
+                n("f16_copy"),
+                n("mm_tc_v9_nt"),
+                n("ln_fwd")
+            ),
+            (1, 1, 24, 1, 0, 0),
+            "V3 lot {bsz}"
+        );
+        // V4: the refusals.
+        assert!(
+            qt::plan_v10_head(&l, &p, w, p.base).is_err(),
+            "V4: peste zona pe 8 biti"
+        );
+        assert!(
+            qt::plan_v10_head(&l, &p, w, p.base + p.bytes - 256).is_err(),
+            "V4: capatul zonei pe 8 biti"
+        );
+        assert!(
+            qt::plan_v10_head(&l, &p, w, plan.w).is_err(),
+            "V4: peste greutati"
+        );
+        let mut p0 = p.clone();
+        p0.jobs.clear();
+        assert!(
+            qt::plan_v10_head(&l, &p0, w, f16).is_err(),
+            "V4: ln1 cerut de amandoua"
+        );
+        lines.push(format!(
+            "lot {bsz}: 1 cap (v10 lat) + lnf + tabelul, copiile f16 {} B, {} QMD (P3p {}), zona +{} B",
+            v.f16_bytes,
+            qo.len(),
+            qmds.len(),
+            z.len() - zone.len()
+        ));
+    }
+    println!(
+        "kt c342 V1-V4 CALCUL: {}; profilul 821 = QMD-urile (1 mm_tc_v10_nt, 1 ln_fwd_h16, 24 ln_fwd_q8, 1 f16_copy, 0 mm_tc_v9_nt); refuzurile ies",
+        lines.join("; ")
+    );
+}
+
+/// The simulated board on 5 steps: the 8-bit step (T339's `sim_run(true)`) with the head on v10 on top.
+fn sim_run_q8_head() -> (Run8, usize, [usize; 3]) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let mut launches = 0;
+    let mut per = [0usize; 3];
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let (_, qo, k10, _) = finish_q8_head(&mut z, &list, &qmds, 0, &picks, &p, (plan.w, bytes));
+        launches = qo.len();
+        per = [
+            k10.iter()
+                .filter(|k| **k == V10Kind::V10 { narrow: false })
+                .count(),
+            k10.iter().filter(|k| **k == V10Kind::LnH16).count(),
+            k10.iter().filter(|k| **k == V10Kind::Copy).count(),
+        ];
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches, per)
+}
+
+/// T342 V5, SIMULARE: the mini model, 5 steps — the 8-bit step with the head on v10 = the 8-bit step, bit for bit
+/// (losses, step-1 gradient, weights after 5 steps); the three v10 programs ran once per step. Then one step through
+/// RAM with the head = the same step without RAM, bit for bit.
+#[test]
+fn t342_v5_mini_q8_over_v10() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, na) = sim_run(true);
+    let before = [&RUN_V10, &RUN_V10N, &RUN_LNH, &RUN_FC].map(|c| c.load(Ordering::SeqCst));
+    let (b, nb, per) = sim_run_q8_head();
+    let after = [&RUN_V10, &RUN_V10N, &RUN_LNH, &RUN_FC].map(|c| c.load(Ordering::SeqCst));
+    let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+    let s = STEPS as usize;
+    assert_eq!(per, [1, 1, 1], "V5: un cap, un lnf, o copie pe pas");
+    assert_eq!(
+        ran,
+        vec![s, 0, s, s],
+        "V5: modelul placii a rulat v10 / ln_fwd_h16 / f16_copy"
+    );
+    assert_eq!(nb, na + 1, "V5: o lansare in plus pe pas");
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "V5: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "V5: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "V5: greutatile dupa 5 pasi");
+    }
+
+    // Through RAM, one step: the RAM packer's zone, the batch copies first, then f16_copy, then the 8-bit work.
+    use nvidia_ga104::batch_ram as br;
+    let (inputs, targets) = batch();
+    let params = initial();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let plan = plan_mini(&inputs, true).resident().unwrap();
+    let rv = br::via_ram(&plan, &inputs, &targets, STAGE340).unwrap();
+    let ml = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let ml =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(ml).unwrap()).unwrap()).unwrap();
+    let (zone, qmds, picks) = br::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(
+        &ml,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        Some(P8_V8N),
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        V8R,
+        Some(GFF),
+        Some(RF),
+        Some(ALL9),
+        AT,
+        FV4,
+        A0,
+        P3P,
+        COPY340,
+        ZONE,
+        &rv,
+    )
+    .unwrap();
+    let (n_in, n_out) = (rv.copies_in.len(), rv.copies_out.len());
+    let bytes = 4 * plan.n_params as u64;
+    let base = up_mib(HEAP + plan.bytes());
+    let p = qt::plan(&ml, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+    let mut z = zone.clone();
+    let (_, qo, k10, k8) = finish_q8_head(&mut z, &ml, &qmds, n_in, &picks, &p, (plan.w, bytes));
+    assert_eq!(
+        &qo[..n_in],
+        &qmds[..n_in],
+        "V5 RAM: copiile lotului primele"
+    );
+    assert_eq!(k10[n_in], V10Kind::Copy, "V5 RAM: apoi f16_copy");
+    assert!(
+        matches!(k8[n_in + 1], Q8Kind::Weight { .. }),
+        "V5 RAM: apoi copiile greutatilor"
+    );
+    assert_eq!(&qo[qo.len() - n_out..], &qmds[qmds.len() - n_out..]);
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap()
+        .with_v10(&k10)
+        .unwrap()
+        .with_q8(&k8)
+        .unwrap();
+    assert_eq!(pr.launches(), qo.len(), "V5 RAM: profilul");
+    let mut cp = board_q8();
+    cp.register_program(
+        nvidia_ga104::transfer::COPY_B128,
+        gpu_sim::cmdproc::copy_b128_on_cpu,
+    );
+    cp.mem.write(COPY340, nvidia_ga104::transfer::COPY_B128);
+    for (va, bb) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &bb);
+    }
+    for (va, bb) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &bb);
+    }
+    cp.mem.write(STAGE340, &rv.staging);
+    let mut first = 0x7000u32;
+    submit(&mut cp, &mut first, &z, &qo).unwrap();
+    let mut staged = vec![0u8; rv.staging.len()];
+    cp.mem.read(STAGE340, &mut staged).unwrap();
+    let (rows_ram, _) = br::results(&staged, &rv).unwrap();
+    let g_ram = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+
+    let mut m = mini_step1();
+    let pm = q8_mini(&m);
+    let bytes_m = 4 * m.plan.n_params as u64;
+    let mut zm = m.zone.clone();
+    let (_, qm, _, _) = finish_q8_head(
+        &mut zm,
+        &m.list,
+        &m.qmds,
+        0,
+        &m.picks,
+        &pm,
+        (m.plan.w, bytes_m),
+    );
+    let mut first = 0x7000u32;
+    submit(&mut m.cp, &mut first, &zm, &qm).unwrap();
+    let rows = m.cp.mem.read_f32s(m.plan.loss_rows, B * T).unwrap();
+    let g = m.cp.mem.read_f32s(m.plan.g, m.plan.n_params).unwrap();
+    assert_eq!(
+        bits(&rows_ram),
+        bits(&rows),
+        "V5 RAM: pierderile pe randuri"
+    );
+    assert_eq!(bits(&g_ram), bits(&g), "V5 RAM: gradientul");
+    println!(
+        "kt c342 V5 SIMULARE: modelul mic, 5 pasi pe 8 biti + capul pe v10 ({nb} lansari / pas, pe 8 biti {na}) = pasul pe 8 biti bit cu bit (pierderi [{}], gradientul pasului 1, greutatile); pe pas 1 mm_tc_v10_nt + 1 ln_fwd_h16 + 1 f16_copy; prin RAM {} QMD (copiile lotului, f16_copy, copiile greutatilor), pierderea {:.6} si gradientul = fara RAM bit cu bit",
+        b.losses
+            .iter()
+            .map(|x| format!("{x:.5}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        qo.len(),
+        mean(&rows_ram)
+    );
+}

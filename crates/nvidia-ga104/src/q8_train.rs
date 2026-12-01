@@ -651,6 +651,40 @@ pub fn plan(
     Ok(p)
 }
 
+/// C-169 S4e (`docs/C-169_PAS_8BITI_PLAN.md` §30, session 329): the v10 work left in the 8-bit step — the `_nt` products
+/// `q8` does not take (on #513: the tied head, A = the `y` of `lnf`, B = the token table), found by
+/// [`crate::v10_step::plan_where`] with the f16 copies laid out from `f16_base`. Refused when that area overlaps the
+/// 8-bit area (`q8.base`, `q8.bytes`) or when an `ln_fwd` v10 would rewrite is also one of `q8.lns`.
+///
+/// The binding (no new rewriting code): first [`crate::v10_step::finish`] with this plan on the P3p zone (`n_in` batch
+/// copies), then [`finish`] on the QMD list v10 returned, with `n_in + plan.copies.len()` — the `f16_copy` launches pass
+/// through untouched like batch copies. Profile: `from_mixed` + `with_copies` + `with_v10` + `with_q8`. SIMULARE /
+/// CALCUL only (T342).
+pub fn plan_v10_head(
+    list: &[MixedLaunch],
+    q8: &Plan,
+    weights: (u64, u64),
+    f16_base: u64,
+) -> GpuResult<crate::v10_step::V10Plan> {
+    let v = crate::v10_step::plan_where(
+        list,
+        weights,
+        f16_base,
+        crate::v10_step::narrow_os535,
+        |i| !q8.jobs.iter().any(|f| f.index == i),
+    )?;
+    if overlaps(f16_base, v.f16_bytes, q8.base, q8.bytes) {
+        return Err(bad("q8: copiile f16 ale capului peste zona pe 8 biti"));
+    }
+    if v.lns
+        .iter()
+        .any(|a| q8.lns.iter().any(|b| b.index == a.index))
+    {
+        return Err(bad("q8: acelasi ln_fwd cerut de v10 si de q8"));
+    }
+    Ok(v)
+}
+
 /// Where the eight programs of the 8-bit step are loaded (GPU virtual addresses, 256-byte aligned, non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Q8Programs {

@@ -126,6 +126,19 @@ pub fn plan(
     f16_base: u64,
     narrow: impl Fn(&'static str) -> bool,
 ) -> GpuResult<V10Plan> {
+    plan_where(list, weights, f16_base, narrow, |_| true)
+}
+
+/// [`plan`] restricted to the `_nt` products whose list index `take` accepts (C-169 S4e, session 329: the head of the
+/// 8-bit step, whose qkv products are already taken by `q8_train`). A product `take` refuses is skipped: not moved,
+/// not counted in [`V10Plan::left`], and its `ln_fwd` / weights get no copy unless another taken product needs them.
+pub fn plan_where(
+    list: &[MixedLaunch],
+    weights: (u64, u64),
+    f16_base: u64,
+    narrow: impl Fn(&'static str) -> bool,
+    take: impl Fn(usize) -> bool,
+) -> GpuResult<V10Plan> {
     if f16_base == 0 || !f16_base.is_multiple_of(256) {
         return Err(bad("v10: baza copiilor f16 nealiniata"));
     }
@@ -152,7 +165,7 @@ pub fn plan(
         let MixedLaunch::Tc { args, tag, .. } = l else {
             continue;
         };
-        if args.flags & !tc::BIAS != tc::TB {
+        if args.flags & !tc::BIAS != tc::TB || !take(i) {
             continue;
         }
         let Some(&(li, ln)) = last_ln.iter().find(|(_, b)| b.y == args.a) else {

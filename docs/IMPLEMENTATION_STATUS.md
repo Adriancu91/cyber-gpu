@@ -1,5 +1,31 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 329 — 1 decembrie 2026, ~18:11–19:40 (ora României), în cloud, FĂRĂ placă — **C-169 S4e: pasul pe 8 biți peste v10 (capul pe `mm_tc_v10_nt`)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:34), l-am pus `ocupat`. Rândul `--pas-q8` încă nu a rulat (OS-ul îl leagă, P6-301)
+→ nimic de comparat; am luat pasul următor din coadă. Planul + predicțiile V1–V5 și W1–W3 urcate **înainte** de cod (`da03023`,
+plan §30); rezultatul în plan §31.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `v10_step::plan_where` (doar adăugare; `plan` = `plan_where(…, \|_\| true)`) | testele T331 trec neschimbate | PASS |
+| `q8_train::plan_v10_head` (doar adăugare) | din cele 13 `_nt` ale lui v10 rămâne doar capul (qkv e pe 8 biți) | PASS |
+| T342 V1 (CALCUL, #513 lot 2 / 6) | 1 cap (lat), 1 `lnf`, 1 copie a tabelului, 0 lăsate; copiile f16 26 738 688 / 29 884 416 B | **CONFIRMAT** |
+| T342 V2–V3 (CALCUL) | 821 QMD (820 + `f16_copy`), ordinea copiile lotului → `f16_copy` → 144 copii de greutăți → lista; zona +999 936 B; profilul `with_v10` + `with_q8` = 821 | **CONFIRMAT** |
+| T342 V4 | copiile f16 peste zona pe 8 biți / greutăți, `ln_fwd` cerut de amândouă → eroare | **CONFIRMAT** |
+| T342 V5 (SIMULARE, modelul mic, 5 pași + un pas prin RAM) | 8 biți + capul pe v10 = 8 biți **bit cu bit** (pierderi, gradient, greutăți); v10 / `ln_fwd_h16` / `f16_copy` o dată pe pas; prin RAM = fără RAM | **CONFIRMAT** |
+| Nota pentru OS `integration/cyber-universe/C-169_S4e_pas-q8-v10.md` | legarea în două trepte (întâi `v10_step::finish`, apoi `q8_train::finish` cu `n_in + 1`), rândul `--pas-q8-v10` după `--pas-q8`, W1–W3 | gata |
+| W1–W3 (biții și timpul pe placă; prezis net −0,1…−0,4 ms față de `--pas-q8`) | — | **NETESTAT** |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 709 PASS**, 0 FAIL (+2 noi: T342) |
+
+**Ce e nou pentru placă:** nimic nou ca program — cele 8 programe ale pasului pe 8 biți (os-542 / os-543) și cele 4 ale lui v10
+(os-538) în același pas. Fără registre ale plăcii, fără firmware. Interfața publică doar crește.
+
+**Pasul următor:** comparația rândului `--pas-q8` când îl rulează OS-ul (Q1–Q8, are întâietate). Fără el, pe pista C-169 nu mai e
+cod de scris fără cifre de pe placă (`--pas-q8`, `--pas-q8-v2`, `--pas-q8-v10` toate așteaptă placa); următorul punct din
+C-157 / C-168 cu planul + predicțiile întâi: F3c pe pasul pe 8 biți (umbra f16 a tabelului scrisă de `opt_step_h16`, fără
+lansarea `f16_copy`), sau v10 F4 (dX / dW pe f16) pentru capul legat — `inapoi:cap-dW` e o singură lansare de ~3,1 ms.
+
 ## Sesiunea 328 — 1 decembrie 2026, ~15:12–17:35 (ora României), în cloud, FĂRĂ placă — **C-169 S4d (nota pentru OS: rândul `--pas-q8`) + S2b (`q8_cols_t` v2)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Planul + predicțiile

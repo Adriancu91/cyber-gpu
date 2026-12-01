@@ -775,3 +775,25 @@ confirmat în T331 și pe placă în os-538).
 −0,1 ms pe medie din 2 citiri → capul pe v10 intră în pasul pe 8 biți; altfel rămâne pe v9 și câștigul se ia mai târziu prin
 F3c (umbra f16 a tabelului scrisă de `opt_step_h16`, fără lansarea `f16_copy`: încă ~−0,2 ms). Nimic nou ca program pentru
 placă: toate cele 11 programe au rulat deja (os-538, os-542, os-543).
+
+## 31. Rezultat S4e (sesiunea 329: CALCUL + SIMULARE); W1–W3 așteaptă placa
+
+Codul (doar adăugări): `v10_step::plan_where` (`plan` = `plan_where(…, |_| true)`, aceiași biți — testele T331 trec
+neschimbate), `q8_train::plan_v10_head`. Testele T342 (`t342_v1_v4_513`, `t342_v5_mini_q8_over_v10`) în
+`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`, cu ajutorul `finish_q8_head` (legarea în două trepte).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| V1 | lot 2 și 6: 1 produs (`inainte:logit`, lat), 1 `ln_fwd` (`inainte:ln-final`), 1 copie (16 384 × 768), 0 lăsate; niciun produs comun cu planul pe 8 biți; copiile f16 **26 738 688 B** (lot 2) / **29 884 416 B** (lot 6) = exact 25,17 MB + y-ul lui `lnf` | **CONFIRMAT** (CALCUL) |
+| V2 | **821** QMD-uri la lot 2 și 6; ordinea `f16_copy`, 144 copii de greutăți, lista P3p (cu rotunjirile); zona +**999 936 B** = 995 328 + 2 × 0x900; QMD-ul capului = `mm_tc_v10_nt` cu treapta lui păstrată, `lnf` = `ln_fwd_h16` | **CONFIRMAT** (CALCUL) |
+| V3 | profilul `with_v10` + `with_q8`: 821 de nume; `mm_tc_v10_nt` 1, `ln_fwd_h16` 1, `ln_fwd_q8` 24, `f16_copy` 1, `mm_tc_v9_nt` 0, `ln_fwd` 0 | **CONFIRMAT** (CALCUL) |
+| V4 | copiile f16 la baza zonei pe 8 biți / în capătul ei / peste greutăți → eroare; un plan pe 8 biți fără produse (ln1 cerut și de v10, și de q8) → eroare | **CONFIRMAT** |
+| V5 | modelul mic, 5 pași: 8 biți + capul pe v10 (151 lansări / pas) = 8 biți (150) **bit cu bit** — pierderile (9,73214 → 8,07376), gradientul pasului 1, greutățile; `mm_tc_v10_nt`, `ln_fwd_h16`, `f16_copy` au rulat exact o dată pe pas; prin RAM (158 QMD: copiile lotului, `f16_copy`, copiile greutăților, …) = fără RAM bit cu bit; profilul prin RAM = QMD-urile | **CONFIRMAT** (SIMULARE) |
+| W1–W3 | biții și timpul pe placă | **NETESTAT** (fără placă) |
+
+**Corectură la §30:** profilul folosit pentru predicții (`mm_tc_v9_nt` 7 569 µs pe 13 lansări) e al rândului P3p lot 6 date
+reale din 1 dec 14:33 (`rezultate/os-automat/2026-12-01/ciclu-auto-20261201-1433.txt`), nu „os-541” cum am scris; cifra e
+aceeași, predicțiile nu se schimbă.
+
+**Limită cinstită.** Câștigul prezis (−0,1…−0,4 ms) e sub zgomotul de la un rând la altul (~0,5 ms): pe placă se judecă doar
+din cel puțin 2 citiri. Nota pentru OS: `integration/cyber-universe/C-169_S4e_pas-q8-v10.md` (opțional, după `--pas-q8`).
