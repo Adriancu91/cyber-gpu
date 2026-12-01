@@ -418,3 +418,37 @@ aceeași pornire 109,058 → **−0,816 ms** (H6 **CONFIRMAT**; sub toate cele 1
 ca S141; H7 123 MiB **CONFIRMAT**; H5 **NOT TESTED** (profilul sărit de OS: 419 nume / 432 QMD-uri → `StepProfile::with_v10`,
 T334, nota `integration/cyber-universe/C-157_OS538_profil-v10.md`). După regula din §11: F3 rămâne în pas, P3p + v10 = martorul
 nou. Următorul: profilul (H5, H6a), apoi F3c (copiile scrise de `opt_step`) și F4b (rândul scurt `--mm-tc-f16-dxdw`).
+
+## 18. F3c — umbra f16 scrisă de `opt_step`: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 322, 1 dec 2026, ~02:30)
+
+Azi (F3b, în pas din os-538): la începutul fiecărui pas, 13 lansări `f16_copy` recitesc cele 13 bucăți de greutăți (12 × `W_qkv` +
+tabelul simbolurilor, 33,8 M numere: 135 MB citiți + 68 MB scriși) pe care `opt_step`-ul pasului trecut tocmai le-a scris.
+F3c: `opt_step` scrie el copia f16 a lui w, în aceeași trecere, doar pe bucățile cerute. P3p are **o singură** lansare `opt:pas` pe
+tot bufferul plat (98 M numere), deci bucățile se dau printr-un tabel mic, nu prin lansări separate.
+
+**F3c-a (sesiunea asta: program + listare + SIMULARE, nimic legat în pas, nimic nou trimis plăcii):**
+1. **`opt_step_h16`** = `tools/nak/opt_step.comp` cu `-DH16`, compilat cu **unealta întâi** (Mesa 25.0.7, aceeași care a făcut
+   `opt_step` de pe placă), ca aritmetica AdamW să iasă din același compilator. Fără `-DH16` sursa dă exact SPIR-V-ul de azi.
+   Două câmpuri noi la capătul constantelor (`tab` la 0x78, `nr` la 0x80): după ce scrie w, firul i caută în tabel (intrări
+   `uvec4 {lo, hi, dst_lo, dst_hi}`, sortate, fără suprapuneri; se oprește la prima intrare cu i < lo) și, dacă lo ≤ i < hi, scrie
+   `f16(w_nou)` la `dst + 2·(i − lo)` (la cel mai apropiat, egalitate la par). `nr = 0` → exact `opt_step`.
+2. Modulul `nvidia_ga104::opt_step_h16` (doar adăugare): programul, constantele, `Entry`, tabelul din `v10_step::V10Plan::copies`
+   (aceleași adrese `bh` ca azi), refuzurile. Modelul `gpu_sim::cmdproc::opt_step_h16_on_cpu`.
+3. **Nu** în sesiunea asta: legarea în pas (F3d: `opt:pas` → `opt_step_h16`, cele 13 `f16_copy` scoase din pas și rulate o singură
+   dată la pornire, tabelul în zona adăugată), apoi nota pentru OS.
+
+Toate bucățile #513 încep și se termină la multipli de 256 (768, 2 304, 3 072 sunt multipli de 256), deci căutarea în tabel ia
+aceeași ramură pe tot blocul (fără divergență). Căutarea e liniară (≤ 13 pași, citiri uniforme din același loc pentru tot warp-ul).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| L1 | listare NAK 25.0.7 | partea `opt_step` a lui `opt_step_h16` = instrucțiunile lui `opt_step.sm86` de azi, în aceeași ordine (aceleași `fmul` / `fadd` / `mufu.rsq` / `mufu.rcp`, nicio fuziune nouă); fără `-DH16` SPIR-V identic octet cu octet | 70 % |
+| L2 | listare NAK 25.0.7 | conversia = `f2f.f16.f32` la cel mai apropiat (ca `ln_fwd_h16` sub 26.3.1), o scriere de 16 biți; bucla tabelului cu citiri de 128 de biți; ≤ 32 registre, 0 `ldl` / `stl` | 65 % |
+| L3 | SIMULARE (T335) | w, m, v = `opt_step` **bit cu bit** (AdamW și SGD), umbra = `to_f16(w_nou)` **bit cu bit** = `opt_step` + `f16_copy` (drumul F3b); în afara bucăților umbra rămâne neatinsă; `nr = 0` = `opt_step`; grilă scurtă = doar firele lansate | 95 % |
+| L4 | refuzuri (T335) | tabel nesortat / suprapus, `hi` > n, `dst` impar, umbra peste g / w / m / v / tabel, `nr` > 64 → eroare, nimic scris | 90 % |
+| L5 | CALCUL, #513 | tabelul din `V10Plan::copies` la lot 6: 13 intrări, 33,8 M numere, aceleași adrese `bh` ca F3b; memorie nouă pe placă: doar tabelul (208 B) | 95 % |
+| L6 | placa, `opt:pas` (DEDUS) | `opt_step_h16` față de `opt_step` pe tot bufferul: **+0,10…+0,20 ms** (68 MB scriși în plus; căutarea ascunsă sub citiri) | 45 % |
+| L7 | placa, pasul lot 6, după F3d (DEDUS) | față de P3p + v10 (F3b) în aceeași pornire: cele 13 `f16_copy` dispar (H5: 0,36–0,48 ms) → **net −0,2…−0,35 ms** | 35 % |
+
+Regula de citire (scrisă acum): dacă L1 pică (alt compilator ar schimba aritmetica), F3c se oprește până se compară biții pe placă;
+dacă L6 iese peste 0,3 ms pe placă, căutarea nu e ascunsă → tabel pe blocuri (un index pe bloc de 256) sau F3c renunțat.
