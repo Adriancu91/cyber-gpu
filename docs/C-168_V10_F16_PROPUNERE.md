@@ -539,3 +539,39 @@ Nota pentru OS: `integration/cyber-universe/C-168_V10_F4c_cap.md` (rândul `--pa
 
 **Pasul următor:** comparația `--pas-q8` (os-547) când vine; apoi, dacă `--pas-v10-cap` câștigă pe placă, același cap peste pasul pe
 8 biți (inserția cu indicii lui `q8_train::finish`) și `xent_h16` (fără lansarea copiei).
+
+## 22. F3d — `opt_step_h16` legat în pas: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 332, 2 dec 2026, ~01:30)
+
+Rândul `--pas-q8` (os-547) așteaptă bufferul mărit în OS, rândul `--pas-v10-cap` (F4c) n-a rulat → fără cifre noi de pe placă;
+pasul scris de sesiunea 331: **F3d**. Azi (F3b, pe placă din os-538): la începutul fiecărui pas 13 `f16_copy` recitesc bucățile de
+greutăți (12 × `W_qkv` + tabelul) pe care `opt:pas`-ul pasului trecut tocmai le-a scris. F3d: `opt:pas` → `opt_step_h16` (F3c-a,
+§19) cu tabelul celor 13 bucăți, iar cele 13 `f16_copy` ies din pas și se trimit **o singură dată, la pornire** (convertesc
+greutățile de start; de acolo încolo umbra o scrie `opt_step_h16` la capătul fiecărui pas, exact ce citea copia de la începutul
+pasului următor).
+
+**Cum (doar adăugare, modul nou `nvidia_ga104::v10_opt`; nimic schimbat în `v10_step`, `v10_head`, `opt_step_h16`):**
+1. `plan(list, &V10Plan, weights)` găsește **singura** lansare `Std` `opt_step` cu eticheta `opt:pas`, îi citește argumentele din
+   cbuf (refuz dacă cbuf-ul nu e exact cel scris de `opt_step::Args::cbuf` + zerouri), cere `w` / `n` = tot bufferul de greutăți,
+   construiește tabelul cu `opt_step_h16::entries_from_copies(V10Plan::copies)`.
+2. `finish(zone, zone_va, p3p_qmds, n_in, sent, plan, v, prog)` peste zona deja terminată de `v10_step::finish` (și, opțional,
+   de `v10_head::finish`): verifică că `sent[n_in .. n_in+13]` sunt exact copiile planului v10 (cbuf-urile lor în zonă); în cbuf-ul
+   lansării `opt:pas` (0x100 B, deja în zonă) scrie doar `tab` (0x78) și `nr` (0x80); în QMD-ul ei schimbă **doar adresa
+   programului** (registrele sunt aceleași, 19 = 19, iar restul QMD-ului — grilă, bloc, cbuf, treaptă — rămâne octet cu octet);
+   tabelul (208 B) într-o zonă adăugată de 256 B. Întoarce: lista de pornire (cele 13 copii), lista pasului (fără ele) și ce
+   rulează fiecare QMD (`OptKind`: `Same` / `Startup` / `OptH16`, aliniat cu `sent`). Profilul: `StepProfile::with_v10_opt`.
+3. Abaterea scrisă acum: copiile de la pornire se trimit **o dată**, înaintea primului pas (în SIMULARE: o trimitere separată, cu
+   zona pasului 1). Pe drumul prin RAM, lista de pornire trebuie să vină după copiile lotului doar dacă acestea aduc greutățile;
+   la #513 greutățile stau rezidente în VRAM, deci ordinea nu contează (o verific în test, CALCUL).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| O1 | CALCUL, #513 lot 2 / 6 | `plan` găsește exact 1 `opt:pas` pe tot bufferul (n = numărul parametrilor), tabelul = 13 intrări (= T335e), 208 B; lista de pornire = cele 13 `f16_copy` ale F3b | 90 % |
+| O2 | CALCUL | zona = cea F3b cu excepția a cel mult 12 octeți în cbuf-ul `opt:pas` (0x78..0x84) și a câmpurilor de adresă a programului din QMD-ul lui + 256 B adăugați; lansări pe pas **425 → 412** (= P3p), cu capul F4c 426 → 413; treptele SM ale tuturor QMD-urilor neschimbate | 90 % |
+| O3 | SIMULARE, modelul mic, 5 pași | F3d = F3b **bit cu bit** (pierderi, gradientul pasului 1, greutățile finale), și peste capul F4c; `f16_copy` rulat doar la pornire (3 lansări în total, nu 15), `opt_step_h16` de 5 ori, `opt_step` de 0 ori. Martor negativ: fără lista de pornire, pierderea pasului 1 se schimbă (umbra pornește din zerouri) | 90 % |
+| O4 | refuzuri | fără `opt:pas` / două / `opt:pas` care nu e pe tot bufferul / cbuf cu altceva ascuns, `sent` fără copiile la `n_in`, o copie cu alt conținut, QMD în afara zonei, program 0 / nealiniat → eroare, zona neatinsă | 90 % |
+| O5 | CALCUL | profilul `with_v10_opt`: nume = QMD-urile pasului (412 / 413), `opt_step_h16` o dată, nicio copie `f16` în pas | 90 % |
+| O6 | placa, DEDUS (= L6 + L7) | pasul lot 6 față de F3b în aceeași pornire: **net −0,2…−0,35 ms** (cele 13 copii ~0,46 ms dispar, `opt:pas` +0,10…+0,20 ms) | 35 % |
+| O7 | placa | aceleași numere ca martorul F3b (pierderi, norme): aritmetica AdamW e aceeași (L1), conversia e cea a `ln_fwd_h16` | 85 % |
+
+Regula de citire (scrisă acum): dacă O7 pică → F3d scos, F3b rămâne; dacă O6 iese > −0,1 ms → `opt:pas` costă mai mult decât
+copiile (L6 > 0,3 ms) → tabel pe blocuri sau F3d renunțat.
