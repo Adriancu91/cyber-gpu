@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 323 — 1 decembrie 2026, ~05:11–06:30 (ora României), în cloud, FĂRĂ placă — **C-169 S2: rândul scurt pe 8 biți, gata de legat (SIMULARE)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (04:46), l-am pus `ocupat`. Niciun rezultat nou de comparat (`--pas-v10` cu profil și
+`--mm-tc-f16-dxdw` n-au rulat). **Centrul, 1 dec 04:20: poarta P-II TRECUTĂ** (S144 Q3) → pasul pe 8 biți = prioritatea 1, „Cyber-GPU:
+predarea S2 / S3 către OS”. Ordinea din plan (§5, §7): întâi S2 (piesele bit cu bit + timpul fiecăreia), apoi S4 (pasul). Planul +
+predicțiile N1–N10 urcate **înainte** de cod (`03ac3ae`, `docs/C-169_PAS_8BITI_PLAN.md` §17).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::q8_linear` (nou, doar adăugare) | `launches(Product, Ending, Shape, &Bufs)` = lista exactă, în ordine (program, constante, grilă, bloc, memoria comună, treapta 100 KiB): 15 lansări pe Linear cu lanțul, 12 lipit (`_rs`); `Sizes::of`, `S2_SHAPES` (qkv / fc / proj, lot 6); refuz la aliniere / formă / buffere suprapuse | PASS (3 teste în modul) |
+| T336a–c, e | fwd / dX / dW, **ambele capete = oracolul Kronos A F32, bit cu bit**, prin pushbuffer + QMD, pe 128×128×256, 256×768×128, 128×512×128, 256×768×2 304 (qkv tăiat doar pe simboluri); `out` umplut înainte | **PASS** (SIMULARE) |
+| T336d | ordinea = cea din notă (12 nume) | PASS |
+| N1–N10 (placa) | — | NOT TESTED |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 696 PASS**, 0 FAIL (+8 noi) |
+
+**Ce e nou pentru placă (când rulează rândul):** 5 programe care n-au rulat pe placă (`q8_rows`, `q8_colmax`, `q8_cols_t`,
+`q8_rescale`, `mm_s8_v9n_nt_rs`), opțional `ln_fwd_q8`; fără registre, fără firmware, nimic nou în QMD. Nota pentru OS:
+`integration/cyber-universe/C-169_S2_rand-8biti.md` (rândul `--q8-s2`).
+
+**Pasul următor:** comparația rândului `--q8-s2` când rulează (N1–N10, apoi regula de oprire din §7). Fără el: S4 în SIMULARE — lista
+pasului pe 8 biți (4 Linear × 12 straturi prin `q8_linear`, lipit), bit cu bit față de oracolul nostru; oracolul Q3 al lui Kronos când
+vine în `integrare/kronos/`. Rămân în coadă: F3d (v10) și comparațiile `--pas-v10` / `--mm-tc-f16-dxdw`.
+
 ## Sesiunea 322 — 1 decembrie 2026, ~02:12–04:45 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3c-a: `opt_step_h16` (pasul optimizatorului care scrie și umbra f16), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (01:39), l-am pus `ocupat`. Rezultatele noi de pe placă (01:42) sunt ciclul obișnuit (P8 +
