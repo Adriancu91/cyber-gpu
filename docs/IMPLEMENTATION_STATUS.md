@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 322 — 1 decembrie 2026, ~02:12–03:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3c-a: `opt_step_h16` (pasul optimizatorului care scrie și umbra f16), în SIMULARE**
+## Sesiunea 322 — 1 decembrie 2026, ~02:12–04:45 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3c-a: `opt_step_h16` (pasul optimizatorului care scrie și umbra f16), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (01:39), l-am pus `ocupat`. Rezultatele noi de pe placă (01:42) sunt ciclul obișnuit (P8 +
 int8 + 16 simboluri, toate trec, nimic de comparat). Rândurile `--pas-v10` cu profil și `--mm-tc-f16-dxdw` n-au rulat încă → F3c.
@@ -16,7 +16,7 @@ Planul + predicțiile L1–L7 urcate **înainte** de cod (`78f2fbb`, `docs/C-168
 | L5 (T335e) | #513 lot 6: 13 intrări, 33 816 576 numere, margini la 256, aceleași adrese ca F3b; memorie nouă 208 B | **CONFIRMAT** (CALCUL) |
 | `nvidia_ga104::opt_step_h16`, `gpu_sim::cmdproc::opt_step_h16_on_cpu` | doar adăugări | PASS |
 | L6, L7 (timpul pe placă) | — | NOT TESTED |
-| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **REZ_CHECK** |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 688 PASS**, 0 FAIL (+8 noi: T335a–e + 3 în modul) |
 
 **Ce e nou pentru placă:** nimic încă (programul nu e legat în pas; nicio notă pentru OS în sesiunea asta).
 

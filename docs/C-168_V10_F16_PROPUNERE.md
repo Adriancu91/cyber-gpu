@@ -453,7 +453,7 @@ aceeași ramură pe tot blocul (fără divergență). Căutarea e liniară (≤ 
 Regula de citire (scrisă acum): dacă L1 pică (alt compilator ar schimba aritmetica), F3c se oprește până se compară biții pe placă;
 dacă L6 iese peste 0,3 ms pe placă, căutarea nu e ascunsă → tabel pe blocuri (un index pe bloc de 256) sau F3c renunțat.
 
-## 19. Rezultat F3c-a (sesiunea 322, 1 dec 2026, ~02:12–03:20, în cloud, fără placă)
+## 19. Rezultat F3c-a (sesiunea 322, 1 dec 2026, ~02:12–04:45, în cloud, fără placă)
 
 Planul și L1–L7 (§18) urcate înainte de cod (`78f2fbb`). Unealta NAK întâi (Mesa 25.0.7) refăcută în cloud: `opt_step` recompilat =
 aceeași SHA-256 (`8e15a8b6…`), deci unealta e aceeași cu cea a programului de pe placă. `tools/nak/build.sh` primește `KSRC` /
