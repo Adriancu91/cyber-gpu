@@ -674,3 +674,61 @@ testul T340 (CALCUL + SIMULARE pe modelul mic, drumul prin RAM), apoi nota `inte
 **Regula de citire (scrisă înainte).** Q1 sau Q3 ratat (pierderea seamănă cu S141 ori e departe de Q3) → oprire, căutarea pe Linear
 (`--q8-s2` are biții), nu se lărgesc pragurile. Q1–Q4 trecute și lot 6 net mai bun de −4 ms față de v10 → pista continuă (S2b, apoi
 pasul pe 8 biți peste v10); între −4 și 0 → continuă doar cu S2b; mai slab de 0 → regula de oprire (§7).
+
+## 27. Rezultat S4d (sesiunea 328: CALCUL + SIMULARE pe modelul mic, drumul prin RAM)
+
+Testul T340 (`t340_d1_d3_q8_via_ram`, în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`); codul crate-urilor
+neschimbat (doar testul nou).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| D1 | prin RAM: 5 copii ale lotului neatinse și primele, 24 lansări de copii ale greutăților (8 Linear × 3), lista P3p în ordinea ei cu 44 rotunjiri, 2 copii de ieșire ultimele = 157 QMD (P3p prin RAM: 89); treptele 17 / 26 | **CONFIRMAT** (CALCUL) |
+| D2 | profilul `from_mixed` + `with_copies(5, 2)` + `with_q8` = 157 lansări; grupul `q8:copie-greutati` = 24 | **CONFIRMAT** (CALCUL) |
+| D3 | un pas prin RAM + 8 biți (programul de copiere `copy_b128` + zona de tranzit) = pasul fără RAM + 8 biți: pierderile pe rânduri și gradientul **bit cu bit** (pierderea medie 9,732143) | **CONFIRMAT** (SIMULARE) |
+
+Nota pentru OS: `integration/cyber-universe/C-169_S4d_pas-q8.md` (zona ~181 MiB la lot 6, 827 QMD pe pas prin RAM, rândul
+lot 2 față de oracolul Q3, martorul `--pas-v10`, predicțiile Q1–Q8 și regula de citire). Următorul pas fără placă: **S2b**
+(`q8_cols_t` v2).
+
+## 28. S2b — `q8_cols_t` v2: copia transpusă scrisă pe rânduri (plan și predicții scrise ÎNAINTE de cod, sesiunea 328, 1 dec ~15:45)
+
+**De ce.** `q8_cols_t` e singurul program lent din pasul pe 8 biți: ~198 GB/s pe 3 072 × 3 072 (237–238 µs), față de ~409 GB/s la
+`q8_rows` pe aceeași mărime (os-543, MĂSURAT). Cauza (citită din sursă): firul t scrie cuvântul de 4 rânduri al coloanei `c0 + t % 64`;
+32 de fire vecine dintr-un warp scriu în **32 de rânduri diferite** ale copiei (pas = `rows` octeți) → 32 de sectoare de 32 B pentru
+128 B utili (1/8 din lățimea scrierii).
+
+**Ce face v2 (`q8_cols_t_v2.comp`, doar adăugare; v1 rămâne neatins).** Aceeași grilă, aceleași argumente (`{ x, part, q, s, rows,
+cols }`), aceeași scară și aceeași rotunjire pe fiecare valoare. Diferența: fiecare bloc își pune cele 64 × 64 de valori int8 întâi în
+memoria comună (16 cuvinte pe coloană, rândul de cuvinte cu un cuvânt de umplutură: `sh[c * 17 + w]`, ca citirile din faza 1 să nu se
+calce pe bănci), apoi le scrie **pe rânduri ale copiei**: 16 fire vecine scriu cei 64 de octeți continui ai unei coloane, un warp = 2
+coloane = 2 segmente de 64 B. Memoria comună: 256 + 4 352 = 4 608 B pe bloc (azi 256). Legarea: un `Program` nou
+`q8_step::COLS_T_V2` și o cale aditivă în `q8_train` / `q8_linear` (aceleași QMD-uri, doar programul și memoria comună altele);
+`Q8Programs` nu se schimbă (adresa lui `cols_t` primește v2).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| E1 | listarea NAK: 4 scrieri globale pe fir (ca v1), dar adresa scrierii crește cu 4 B între firele vecine (aceeași coloană); 4 scrieri + 4 citiri în memoria comună, 2 bariere; registre ≤ 32; fără memorie locală | da | 75 % |
+| E2 | SIMULARE (modelul plăcii): v2 = v1 = oracolul `gpu_compute::q8_step`, **bit cu bit**, pe formele S2 (dY qkv 3 072 × 2 304, X 3 072 × 768, 3 072 × 3 072, W 768 × 3 072) | da | 90 % |
+| E3 | pe placă, 3 072 × 3 072: **100–140 µs** (v1: 237 µs) — ≥ 330 GB/s | în bandă | 45 % |
+| E4 | pe placă, 768 × 3 072 și 3 072 × 768: 30–45 µs (v1: 45–57 µs) | în bandă | 40 % |
+| E5 | pe pasul `--pas-q8` lot 6: −4…−7 ms față de același pas cu v1 (DEDUS din §23: −6,9 ms dacă v2 ajunge la viteza lui `q8_rows`) | în bandă | 40 % |
+| E6 | pe placă, biții copiei și ai scărilor = v1 (rândul `--q8-s2` cu v2) | da | 85 % |
+
+Limită cinstită: modelul plăcii nu are timp (E3–E5 doar pe placă); în SIMULARE E2 arată doar că v2 face aceeași socoteală. Pe placă
+v2 abia după rândul `--pas-q8` (§26), ca martorul (v1) să fie măsurat întâi.
+
+## 29. Rezultat S2b în cloud (sesiunea 328: listarea NAK + SIMULARE); E3–E6 așteaptă placa
+
+Sursa `tools/nak/q8_cols_t_v2.comp` (unealta a doua, Mesa 26.3.1, `FMA_EXACT=1`; reconstruită azi în cloud — v1 recompilat dă
+aceeași sumă `cefc5361…`, deci unealta e aceeași). Codul (doar adăugări): `q8_step::COLS_T_V2`, `q8_linear::with_cols_t_v2` /
+`launches_cols_t_v2`, `q8_train::finish_cols_t_v2`, `gpu_sim::cmdproc::Q8_COLS_T_V2_NEEDS`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| E1 | listarea: 15 232 B, **24 registre**, memoria comună **4 608 B**, 0 memorie locală; 5 scrieri globale (4 cuvinte ale copiei + scara, ca v1), 17 citiri globale (ca v1), 5 scrieri + 5 citiri în memoria comună, 2 bariere. Adresa scrierii: `((c0 + t/16 + 16 i) · rows + r0) / 4 + t % 16` — firele vecine pe cuvinte vecine (din sursă; listarea arată `imad … 0x11` = pasul de 17 cuvinte în memoria comună) | **CONFIRMAT** (listare) |
+| E2 | SIMULARE: cele 4 seturi T336 (fwd / dX / dW, ambele capete) cu v2 = oracolul **bit cu bit** (T341a); pasul mic cu `finish_cols_t_v2` = pasul cu v1 bit cu bit, aceleași 150 QMD, doar cele 24 de QMD-uri `q8_cols_t` au 4 608 B (T341b). Abatere de la plan: nu pe formele S2 întregi (prea lente pe procesor), ci pe seturile T336 + pasul mic. Limită: înlocuitorul de procesor e cel al lui v1 (aceeași socoteală) — verifică legarea, nu programul; programul se verifică pe placă (E6) | **CONFIRMAT** (SIMULARE) |
+| E3–E6 | timpul și biții pe placă | **NETESTAT** (fără placă) |
+
+Pentru OS: v2 intră în rândul `--pas-q8` ca a doua variantă, **după** rândul cu v1 (martorul): aceeași legare, cu
+`q8_train::finish_cols_t_v2` în loc de `finish` și `COLS_T_V2.code` încărcat la adresa `Q8Programs::cols_t`
+(nota `integration/cyber-universe/C-169_S4d_pas-q8.md` §5).

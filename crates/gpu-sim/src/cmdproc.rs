@@ -4512,6 +4512,12 @@ pub const Q8_COLS_T_NEEDS: Needs = Needs {
     shared_bytes: 256,
     barriers: 1,
 };
+/// What `q8_cols_t_v2` (C-169 S2b) needs: the 64 scales + the 64 × 64 int8 block (17 words per column), one
+/// barrier. Its CPU stand-in is [`q8_cols_t_on_cpu`]: the same arithmetic, the same bits.
+pub const Q8_COLS_T_V2_NEEDS: Needs = Needs {
+    shared_bytes: 4608,
+    barriers: 1,
+};
 
 fn q8_f32s(l: &Launch<'_>, va: u64, len: usize) -> GpuResult<Vec<f32>> {
     let mut raw = alloc::vec![0u8; 4 * len];

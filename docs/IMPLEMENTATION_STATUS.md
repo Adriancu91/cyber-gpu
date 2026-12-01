@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 328 — 1 decembrie 2026, ~15:12–17:50 (ora României), în cloud, FĂRĂ placă — **C-169 S4d (nota pentru OS: rândul `--pas-q8`) + S2b (`q8_cols_t` v2)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Niciun rezultat nou de pe placă de comparat. Planul + predicțiile
+(D1–D3, Q1–Q8, apoi E1–E6) urcate **înainte** de cod (`243e0ce`, plan §26 și §28); rezultatele în plan §27 și §29.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| T340 D1 (CALCUL): `q8_train::finish` pe împachetarea prin RAM (cum o face OS-ul) | copiile lotului primele și neatinse, apoi copiile greutăților, lista P3p cu rotunjirile, copiile de ieșire ultimele | **CONFIRMAT** |
+| T340 D2 (CALCUL): profilul `with_copies` + `with_q8` | = numărul de QMD-uri (157 pe modelul mic) | **CONFIRMAT** |
+| T340 D3 (SIMULARE): un pas prin RAM + 8 biți | = pasul fără RAM, pierderile și gradientul bit cu bit | **CONFIRMAT** |
+| Nota pentru OS `integration/cyber-universe/C-169_S4d_pas-q8.md` | legarea `--pas-q8` (8 programe, zona ~181 MiB la lot 6, +995 328 B în zona de control, 827 QMD pe pas prin RAM), rândul lot 2 față de oracolul Q3 al lui Kronos + martorul `--pas-v10`, predicțiile Q1–Q8, regula de citire | gata |
+| S2b: `tools/nak/q8_cols_t_v2.comp` (unealta NAK reconstruită în cloud; v1 recompilat = aceeași sumă) | 24 registre, 4 608 B memorie comună, 0 locală, 5 / 17 accese globale ca v1, 2 bariere (E1) | **CONFIRMAT** (listare) |
+| S2b în cod (doar adăugări): `q8_step::COLS_T_V2`, `q8_linear::{with_cols_t_v2, launches_cols_t_v2}`, `q8_train::finish_cols_t_v2`, `gpu_sim::cmdproc::Q8_COLS_T_V2_NEEDS` | T341a: 4 seturi T336 cu v2 = oracolul bit cu bit; T341b: pasul mic cu v2 = cu v1 bit cu bit, doar cele 24 de QMD-uri `q8_cols_t` cu 4 608 B (E2; înlocuitorul de procesor e cel al lui v1 — verifică legarea, nu programul) | **CONFIRMAT** (SIMULARE) |
+| E3–E6 (timpul și biții lui v2 pe placă) | — | **NETESTAT** |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 707 PASS**, 0 FAIL (+3 noi: T340, T341a, T341b) |
+
+**Ce e nou pentru placă:** lipirea celor 8 programe deja încercate în pasul întreg (`--pas-q8`, nimic nou ca program) și,
+opțional după el, un singur program nou: `q8_cols_t_v2` (SHA-256 `533fd020…`). Fără registre ale plăcii, fără firmware.
+Interfața publică doar crește (nimic redenumit sau șters).
+
+**Pasul următor:** comparația rândului `--pas-q8` când îl rulează OS-ul (Q1–Q8, are întâietate); fără el, următorul punct
+din C-169 / C-157 cu planul + predicțiile întâi (pasul pe 8 biți peste v10: qkv pe 8 biți lângă capul pe v10).
+
 ## Sesiunea 327 — 1 decembrie 2026, ~13:11–14:45 (ora României), în cloud, FĂRĂ placă — **os-543 comparat + C-169 S4c (pasul întreg pe 8 biți față de oracolul de procesor)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Rezultatul os-543 (centrul, 12:47) nu fusese comparat → întâi el;

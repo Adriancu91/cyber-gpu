@@ -65,6 +65,19 @@ pub const RESCALE: Program = Program {
     registers: 24,
     shared: shared(0, 0),
 };
+/// C-169 S2b (`docs/C-169_PAS_8BITI_PLAN.md` §28, session 328): [`COLS_T`] with the 64 × 64 int8 block staged in
+/// shared memory and written along the rows of the copy (16 neighbouring threads = the 64 contiguous bytes of one
+/// column), instead of one 4-byte word per thread in 32 different rows. Same push constants ([`ColsTArgs`]), grid,
+/// block and arithmetic as [`COLS_T`], so the same bits; only the shared memory (4 608 B) differs. It keeps the
+/// name `q8_cols_t` (it takes [`COLS_T`]'s place: same address in `q8_train::Q8Programs`, same timing rows). Listed
+/// and SIMULATED only; not yet run on a board.
+pub const COLS_T_V2: Program = Program {
+    name: "q8_cols_t",
+    code: include_bytes!("../../../tools/nak/out2/q8_cols_t_v2.sm86.sass"),
+    sha256: "533fd020b9c107345b7c89da4888de0983387c3ad885ae759a365222ae133cc4",
+    registers: 24,
+    shared: shared(4608, 1),
+};
 /// All four.
 pub const PROGRAMS: [Program; 4] = [ROWS, COLMAX, COLS_T, RESCALE];
 /// Threads per block (all four).
@@ -220,7 +233,7 @@ mod tests {
 
     #[test]
     fn programs_are_the_compiled_ones() {
-        for p in PROGRAMS {
+        for p in PROGRAMS.iter().chain([&COLS_T_V2]) {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)
                 .iter()

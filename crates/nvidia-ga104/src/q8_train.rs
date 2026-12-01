@@ -753,6 +753,45 @@ pub fn finish(
     plan: &Plan,
     progs: Q8Programs,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, false)
+}
+
+/// [`finish`] with every `q8_cols_t` launch on [`crate::q8_step::COLS_T_V2`] (C-169 S2b, §28): the same QMD list and
+/// the same bits; only the program at `progs.cols_t` (load `COLS_T_V2.code` there) and the shared memory in those
+/// QMDs (4 608 B) change. SIMULARE only (T341).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_cols_t_v2(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_with(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    v2: bool,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    let v2l = |l: Launch| {
+        if v2 {
+            crate::q8_linear::with_cols_t_v2(l)
+        } else {
+            l
+        }
+    };
     if progs
         .all()
         .iter()
@@ -816,9 +855,12 @@ pub fn finish(
         kinds[n_in + j.index] = Q8Kind::LnQ8;
     }
     // 2. The weight copies.
-    let wl = plan
+    let wl: Vec<Launch> = plan
         .weight_launches()
-        .ok_or(bad("q8: copiile greutatilor refuzate"))?;
+        .ok_or(bad("q8: copiile greutatilor refuzate"))?
+        .into_iter()
+        .map(v2l)
+        .collect();
     let mut head = Vec::with_capacity(wl.len());
     for l in &wl {
         head.push((
@@ -836,9 +878,12 @@ pub fn finish(
         if picks[f.index].is_none() {
             return Err(bad("q8: produsul nu e impachetat ca mm_tc"));
         }
-        let v = plan
+        let v: Vec<Launch> = plan
             .job_launches(jn)
-            .ok_or(bad("q8: lansarile produsului refuzate"))?;
+            .ok_or(bad("q8: lansarile produsului refuzate"))?
+            .into_iter()
+            .map(v2l)
+            .collect();
         let (prod, rounds) = v.split_last().ok_or(bad("q8: produs fara lansari"))?;
         let qva = qmds[n_in + f.index];
         let off = qoff(qva, c)?;

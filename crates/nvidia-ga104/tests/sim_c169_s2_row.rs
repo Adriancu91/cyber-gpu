@@ -6,14 +6,14 @@
 
 use gpu_compute::q8_step::{self as q8, Order};
 use gpu_sim::cmdproc::{
-    CommandProcessor, MM_S8_V9N_NEEDS, MM_S8_V9N_RS_NEEDS, Needs, Q8_COLS_T_NEEDS, Q8_ROWS_NEEDS,
-    mm_s8_v9n_nt_on_cpu, mm_s8_v9n_nt_rs_on_cpu, q8_colmax_on_cpu, q8_cols_t_on_cpu,
-    q8_rescale_on_cpu, q8_rows_on_cpu,
+    CommandProcessor, MM_S8_V9N_NEEDS, MM_S8_V9N_RS_NEEDS, Needs, Q8_COLS_T_NEEDS,
+    Q8_COLS_T_V2_NEEDS, Q8_ROWS_NEEDS, mm_s8_v9n_nt_on_cpu, mm_s8_v9n_nt_rs_on_cpu,
+    q8_colmax_on_cpu, q8_cols_t_on_cpu, q8_rescale_on_cpu, q8_rows_on_cpu,
 };
 use nvidia_ga104::mm_s8_v9::{V9N_NT, V9N_NT_RS};
 use nvidia_ga104::push::{self, PushBuf};
 use nvidia_ga104::q8_linear::{self as ql, Bufs, Ending, Launch, Product, Shape, Sizes};
-use nvidia_ga104::q8_step::{COLMAX, COLS_T, RESCALE, ROWS};
+use nvidia_ga104::q8_step::{COLMAX, COLS_T, COLS_T_V2, RESCALE, ROWS};
 use nvidia_ga104::qmd::{ComputeQmd, SM_CONFIG_STEP_100K};
 use nvidia_rm570::regs::clc7c0 as c;
 
@@ -37,6 +37,7 @@ impl Sim {
         cp.register_program_with_needs(ROWS.code, q8_rows_on_cpu, Q8_ROWS_NEEDS);
         cp.register_program_with_needs(COLMAX.code, q8_colmax_on_cpu, Needs::default());
         cp.register_program_with_needs(COLS_T.code, q8_cols_t_on_cpu, Q8_COLS_T_NEEDS);
+        cp.register_program_with_needs(COLS_T_V2.code, q8_cols_t_on_cpu, Q8_COLS_T_V2_NEEDS);
         cp.register_program_with_needs(RESCALE.code, q8_rescale_on_cpu, Needs::default());
         cp.register_program_with_needs(V9N_NT.code, mm_s8_v9n_nt_on_cpu, MM_S8_V9N_NEEDS);
         cp.register_program_with_needs(V9N_NT_RS.code, mm_s8_v9n_nt_rs_on_cpu, MM_S8_V9N_RS_NEEDS);
@@ -48,6 +49,7 @@ impl Sim {
             RESCALE.code,
             V9N_NT.code,
             V9N_NT_RS.code,
+            COLS_T_V2.code,
         ]
         .into_iter()
         .enumerate()
@@ -163,6 +165,11 @@ fn bufs() -> Bufs {
 
 /// All three products of one Linear, both endings, against the oracle.
 fn linear(s: Shape, seed: u64) {
+    linear_with(s, seed, false);
+}
+
+/// [`linear`], with `q8_cols_t` on v2 (C-169 S2b) when `v2`.
+fn linear_with(s: Shape, seed: u64, v2: bool) {
     let (t, k, n) = (s.t as usize, s.k as usize, s.n as usize);
     let mut rng = Rng(seed);
     let x = rng.mat(t, k, 2.0);
@@ -196,7 +203,17 @@ fn linear(s: Shape, seed: u64) {
         for (p, want) in &want {
             // the result buffer is filled with a pattern first: every value must be written
             sim.put(bf.out, &vec![f32::from_bits(0x7fff_fff7); want.len()]);
-            let l = ql::launches(*p, e, s, &bf).unwrap();
+            let l = if v2 {
+                ql::launches_cols_t_v2(*p, e, s, &bf).unwrap()
+            } else {
+                ql::launches(*p, e, s, &bf).unwrap()
+            };
+            if v2 {
+                assert!(
+                    l.iter().all(|x| x.code != COLS_T.code),
+                    "v2: niciun q8_cols_t vechi"
+                );
+            }
             for one in l.iter() {
                 sim.run(one);
             }
@@ -307,5 +324,56 @@ fn t336d_order_is_the_documented_one() {
             "q8_cols_t",
             "mm_s8_v9n_nt_rs",
         ]
+    );
+}
+
+// T341a — C-169 S2b (`docs/C-169_PAS_8BITI_PLAN.md` §28, session 328), SIMULARE: the same four sets with every
+// `q8_cols_t` on `q8_cols_t_v2` (its QMD with 4 608 B of shared memory, refused below that by the board model):
+// still bit for bit against the oracle. The CPU stand-in is the v1 one (same arithmetic), so this checks the wiring,
+// not the program's speed or its shared-memory staging; that is for the board (E3–E6).
+#[test]
+fn t341a_cols_t_v2_the_four_sets() {
+    for (i, s) in [
+        (128, 128, 256),
+        (256, 768, 128),
+        (128, 512, 128),
+        (256, 768, 2304),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        linear_with(
+            Shape {
+                t: s.0,
+                k: s.1,
+                n: s.2,
+            },
+            11 + i as u64,
+            true,
+        );
+    }
+    let v2 = ql::with_cols_t_v2(
+        ql::launches(
+            Product::Dw,
+            Ending::Fused,
+            Shape {
+                t: 128,
+                k: 128,
+                n: 256,
+            },
+            &bufs(),
+        )
+        .unwrap()
+        .iter()
+        .copied()
+        .find(|l| l.code == COLS_T.code)
+        .unwrap(),
+    );
+    assert_eq!(
+        (v2.code, v2.shared.bytes, v2.registers),
+        (COLS_T_V2.code, 4608, 24)
+    );
+    println!(
+        "kt c341a SIMULARE: q8_cols_t_v2 pe cele 4 seturi T336 (fwd / dX / dW, ambele capete) = oracolul bit cu bit"
     );
 }
