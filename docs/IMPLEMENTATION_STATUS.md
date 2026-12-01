@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 327 — 1 decembrie 2026, ~13:11–15:20 (ora României), în cloud, FĂRĂ placă — **os-543 comparat + C-169 S4c (pasul întreg pe 8 biți față de oracolul de procesor)**
+## Sesiunea 327 — 1 decembrie 2026, ~13:11–14:45 (ora României), în cloud, FĂRĂ placă — **os-543 comparat + C-169 S4c (pasul întreg pe 8 biți față de oracolul de procesor)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Rezultatul os-543 (centrul, 12:47) nu fusese comparat → întâi el;
 centrul a pus prioritatea 1 pe pasul întreg pe 8 biți → S4c înaintea lui S2b. Planul + predicțiile C1–C6 urcate **înainte** de cod
