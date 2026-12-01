@@ -17,7 +17,7 @@ Aceiași biți ca pasul F3b (SIMULARE, T343). Programele: cele două din F4a (`C
 ```rust
 use nvidia_ga104::v10_head as vh;
 // v = planul v10 (vs::plan), qv = lista QMD întoarsă de vs::finish; lansarea i a listei e qv[first + i]
-let first = qv.len() - list.len();                       // = numărul copiilor de la început (+ copiile lotului prin RAM)
+let first = n_in + v.copies.len();                       // copiile lotului (prin RAM) + cele 13 f16_copy de la început
 let h = vh::plan(&list, &v, baza_dy, true)?;             // baza_dy: aliniată la 256, după copiile v10 (h.f16_bytes)
 let (q, kinds) = vh::finish(&mut zona, zona_va, &list, &qv, first, &picks, &h,
     vh::HeadPrograms { v10_tn, v10n_nn, f16_copy })?;    // f16_copy = același program ca în V10Programs
