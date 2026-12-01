@@ -566,3 +566,47 @@ N9 **RATAT la limită** (+4,5 %); N4 confirmat doar pe fc înainte, restul **NEJ
 de viteză de 600 s); N10 **NETESTAT**. Regula de oprire (§7), DEDUS pe cifrele qkv + fc înainte: net −7,2 ms pe pas (786 ‰ din
 câștigul brut mâncat de ajutătoare, limita 800 ‰); cu S3c + `q8_cols_t` reparat: −14,8 ms (558 ‰) → pista continuă, **S2b
 (`q8_cols_t` v2) înaintea lui S4c**. Detalii: `docs/C-169_OS542_S2.md`.
+
+## 23. Rezultat os-543 (`--q8-s2 --q8-s2-viteza`, sesiunea 327: comparația; socoteala `tools/buget-antrenare/q8_s2_os543.py`)
+
+Cu cererea de viteză reînnoită înaintea fiecărei forme (3 / 3 acceptate), 36 / 36 rânduri „aceiași biți”. **Predicția sesiunii 326
+(DEDUS: fc ≈ proj ≈ 1,26 ms pe Linear la viteză) — CONFIRMATĂ:** fc **1,231 ms** (974 ‰ din dedus), proj **1,217 ms** (963 ‰),
+qkv 0,995 ms (1 002 ‰). Pe lansări, cele mai mari abateri: `q8_rows` pe 3 072 × 3 072 115 µs (dedus 98, 1 179 ‰), `mm_s8_..._rs`
+la proj dX 221 µs (dedus 168, 1 319 ‰; K = 3 072 lung, M·N mic — forma scalată din qkv nu prinde asta) și proj fwd 166 µs (720 ‰).
+`q8_cols_t` rămâne singurul program lent: **~198 GB/s** pe 3 072 × 3 072 (237–238 µs), față de ~409 GB/s la `q8_rows` pe aceeași
+mărime → S2b (scrierea pe rânduri) rămâne justificată (DEDUS: −6,9 ms pe pas).
+
+Regula de oprire (§7) refăcută pe cifrele MĂSURATE de qkv / fc / proj (out tot DEDUS): programele de azi net **−8,1 ms** pe pas
+(758 ‰ din câștigul brut mâncat de ajutătoare, limita 800); cu S3c −8,8 ms; cu S3c + S2b **−15,7 ms**. Pasul pe 8 biți ar ajunge
+deci, DEDUS, la ~99 ms (azi) / ~92 ms (cu S2b) față de 107,9 ms (`--pas-v10`, os-542). **Estimarea centrului (55–75 ms pe pas) nu
+reiese din cifrele noastre:** cele 4 Linear × 12 straturi sunt ~55 ms din pas pe v10, iar pe 8 biți rămân ~39–47 ms; restul pasului
+(atenția, capul, LayerNorm, optimizatorul, ~53 ms) nu se schimbă.
+
+## 24. S4c — pasul întreg pe 8 biți față de oracolul de procesor (plan și predicții scrise ÎNAINTE de cod, sesiunea 327, 1 dec ~13:45)
+
+**Ce face.**
+1. **Oracolul de procesor (`gpu_compute::train::loss_and_grad_q8`, doar adăugare):** pasul mixt (`loss_and_grad_mixed`: capul legat
+   pe f16, gradientul scalat cu S = 2ᵏ), dar cele 4 Linear ale fiecărui strat (qkv, out, fc, proj; înainte, dX, dW) trec prin
+   oracolul Kronos A F32 (`q8_step::linear_fwd / linear_dx / linear_dw`, `Order::Oracle`). La dX / dW gradientul intră **scalat**
+   (dY·S, exact, S putere a lui 2), produsul pe 8 biți se face pe valorile scalate, iar rezultatul se împarte la S la sfârșit — ca pe
+   placă. Gradientul bias-urilor = suma F32 pe dY nescalat (ca `colsum` pe placă, ca la pasul mixt). Restul (LayerNorm, GELU, atenția,
+   pierderea, înglobările) neschimbat. Intern, `forward` / `backward` primesc un mod în loc de `Option<f32>` (funcții private;
+   interfața publică doar crește).
+2. **Testul T339 (SIMULARE):** modelul mic (2 straturi, c = 128, lot 2 × 64), **5 pași** prin modelul procesorului de comenzi, fiecare
+   pas = lista P3p a pasului k → `q8_train::plan` + `q8_train::finish` (copiile greutăților refăcute la începutul fiecărui pas), față de
+   oracolul de procesor pe aceleași 5 pași (`loss_and_grad_q8` + `clip_grad_norm` + `AdamW`). Martor în același test: P3p simulat față
+   de `loss_and_grad_mixed`.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| C1 | CPU: `loss_and_grad_q8` față de `loss_and_grad_mixed` pe modelul mic, pasul 1: pierderea diferă cu < 0,1 %; cel mai rău tensor de gradient (fără `in_proj_bias`) ‖Δ‖ / ‖g‖ între 0,2 % și 5 % (prețul rotunjirii pe 8 biți, nu zero, nu mare) | da | 70 % |
+| C2 | CPU: scalarea e exactă — pe tensorii reali ai pasului 1, `linear_dx` / `linear_dw` pe dY·S = S × același produs pe dY, **bit cu bit** (toate cele 8 produse înapoi ale modelului mic) | da | 85 % |
+| C3 | SIMULARE: pierderea pe fiecare din cei 5 pași, 8 biți simulat față de `loss_and_grad_q8`: abatere relativă ≤ **1·10⁻⁴** | da | 80 % |
+| C4 | SIMULARE: gradientul pasului 1 (împărțit la S), cel mai rău tensor (fără `in_proj_bias`) față de `loss_and_grad_q8` ≤ **1·10⁻²**; greutățile după 5 pași, mișcarea (w − w₀) față de oracol ≤ **2·10⁻²** | da | 65 % |
+| C5 | oracolul explică placa simulată: abaterea gradientului 8 biți simulat față de `loss_and_grad_q8` e de **cel puțin 3 ori mai mică** decât față de `loss_and_grad_mixed` | da | 75 % |
+| C6 | pierderea scade în 5 pași, la fel ca la oracol și ca la P3p | da | 90 % |
+
+De ce nu „bit cu bit” la C3–C4: oracolul adună în f64 (LayerNorm, atenția, sumele), placa în f32; o intrare care diferă cu 1 ulp poate
+muta un `q` peste o margine de rotunjire (±1 din 127), deci abaterile sunt mici dar nu zero. Dacă C3–C4 pică, întâi se caută locul
+(pe Linear, pe pas), nu se lărgesc pragurile. Nimic nou pentru placă; S4c e ultima piesă din simulare înaintea notei cu rândul pasului
+(`--pas-q8`, cu martorul `--pas-v10` și cererea de viteză înaintea grupurilor lungi — cererea centrului din 12:47).
