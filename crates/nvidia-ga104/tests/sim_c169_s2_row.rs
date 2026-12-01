@@ -1,0 +1,311 @@
+//! T336 (C-169 S2, `docs/C-169_PAS_8BITI_PLAN.md` §17), SIMULARE: the launch lists of `nvidia_ga104::q8_linear` —
+//! the ones the OS will bind for the S2 board row — run as given (program, constants, grid, block, shared-memory
+//! step) through our pushbuffer + QMD in the command-processor model, the programs on the CPU
+//! (`gpu_sim::cmdproc::*_on_cpu`). Verdict: **bit for bit** against `gpu_compute::q8_step::linear_*` (Kronos A in
+//! F32) for both endings, and the two endings equal to each other. Nothing here runs on the RTX 3070 Ti.
+
+use gpu_compute::q8_step::{self as q8, Order};
+use gpu_sim::cmdproc::{
+    CommandProcessor, MM_S8_V9N_NEEDS, MM_S8_V9N_RS_NEEDS, Needs, Q8_COLS_T_NEEDS, Q8_ROWS_NEEDS,
+    mm_s8_v9n_nt_on_cpu, mm_s8_v9n_nt_rs_on_cpu, q8_colmax_on_cpu, q8_cols_t_on_cpu,
+    q8_rescale_on_cpu, q8_rows_on_cpu,
+};
+use nvidia_ga104::mm_s8_v9::{V9N_NT, V9N_NT_RS};
+use nvidia_ga104::push::{self, PushBuf};
+use nvidia_ga104::q8_linear::{self as ql, Bufs, Ending, Launch, Product, Shape, Sizes};
+use nvidia_ga104::q8_step::{COLMAX, COLS_T, RESCALE, ROWS};
+use nvidia_ga104::qmd::{ComputeQmd, SM_CONFIG_STEP_100K};
+use nvidia_rm570::regs::clc7c0 as c;
+
+const CBUF: u64 = 0x20_0000;
+const SEM: u64 = 0x30_0000;
+const QMD: u64 = 0x70_0000;
+const PUSH: u64 = 0x71_0000;
+const CODE: u64 = 0x100_0000; // programs, 1 MiB apart
+const DATA: u64 = 0x1000_0000; // data, 64 MiB apart
+
+struct Sim {
+    cp: CommandProcessor,
+    code_va: Vec<(&'static [u8], u64)>,
+    launches: u32,
+    names: Vec<&'static str>,
+}
+
+impl Sim {
+    fn new() -> Sim {
+        let mut cp = CommandProcessor::new();
+        cp.register_program_with_needs(ROWS.code, q8_rows_on_cpu, Q8_ROWS_NEEDS);
+        cp.register_program_with_needs(COLMAX.code, q8_colmax_on_cpu, Needs::default());
+        cp.register_program_with_needs(COLS_T.code, q8_cols_t_on_cpu, Q8_COLS_T_NEEDS);
+        cp.register_program_with_needs(RESCALE.code, q8_rescale_on_cpu, Needs::default());
+        cp.register_program_with_needs(V9N_NT.code, mm_s8_v9n_nt_on_cpu, MM_S8_V9N_NEEDS);
+        cp.register_program_with_needs(V9N_NT_RS.code, mm_s8_v9n_nt_rs_on_cpu, MM_S8_V9N_RS_NEEDS);
+        let mut code_va = Vec::new();
+        for (i, code) in [
+            ROWS.code,
+            COLMAX.code,
+            COLS_T.code,
+            RESCALE.code,
+            V9N_NT.code,
+            V9N_NT_RS.code,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let va = CODE + ((i as u64) << 20);
+            cp.mem.write(va, code);
+            code_va.push((code, va));
+        }
+        Sim {
+            cp,
+            code_va,
+            launches: 0,
+            names: Vec::new(),
+        }
+    }
+
+    fn put(&mut self, va: u64, v: &[f32]) {
+        let raw: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.cp.mem.write(va, &raw);
+    }
+
+    fn get(&self, va: u64, n: usize) -> Vec<u32> {
+        let mut raw = vec![0u8; 4 * n];
+        self.cp.mem.read(va, &mut raw).unwrap();
+        raw.chunks(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect()
+    }
+
+    /// One launch exactly as `q8_linear` describes it.
+    fn run(&mut self, l: &Launch) {
+        let prog = self
+            .code_va
+            .iter()
+            .find(|(c, _)| *c == l.code)
+            .map(|&(_, va)| va)
+            .expect("program loaded");
+        self.launches += 1;
+        self.names.push(l.name);
+        self.cp.mem.write(CBUF, &l.cbuf);
+        self.cp.mem.write_u32(SEM, 0);
+        let q = ComputeQmd {
+            program_va: prog,
+            registers: l.registers,
+            cbuf0_va: CBUF,
+            cbuf0_size: l.cbuf.len() as u32,
+            grid: l.grid,
+            block: l.block,
+            release: Some((SEM, self.launches)),
+        };
+        let bytes = if l.step_100k {
+            q.to_bytes_with_sm_config_ga10x(&l.shared, SM_CONFIG_STEP_100K)
+        } else {
+            q.to_bytes_with_shared(&l.shared)
+        }
+        .unwrap();
+        self.cp.mem.write(QMD, &bytes);
+        let mut w = [0u32; 16];
+        let mut pb = PushBuf::new(&mut w);
+        pb.inc(1, c::NVC7C0_SET_OBJECT, &[c::AMPERE_COMPUTE_B])
+            .unwrap();
+        pb.inc(1, c::NVC7C0_SEND_PCAS_A, &[(QMD >> 8) as u32])
+            .unwrap();
+        let action = c::NVC7C0_SEND_SIGNALING_PCAS2_B_PCAS_ACTION_INVALIDATE_COPY_SCHEDULE;
+        pb.inc(1, c::NVC7C0_SEND_SIGNALING_PCAS2_B, &[action])
+            .unwrap();
+        let n = pb.len();
+        let raw: Vec<u8> = w[..n].iter().flat_map(|x| x.to_le_bytes()).collect();
+        self.cp.mem.write(PUSH, &raw);
+        let e = push::gpfifo_entry(PUSH, n as u32, false).unwrap();
+        self.cp.run_gpfifo(&[(e.entry0, e.entry1)]).unwrap();
+        assert_eq!(self.cp.mem.read_u32(SEM).unwrap(), self.launches);
+    }
+}
+
+struct Rng(u64);
+impl Rng {
+    fn unit(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / ((1u64 << 23) as f32) - 1.0
+    }
+    /// Rows whose magnitudes differ by up to 2^±12, one zero row.
+    fn mat(&mut self, rows: usize, cols: usize, scale: f32) -> Vec<f32> {
+        let mut v = Vec::with_capacity(rows * cols);
+        for r in 0..rows {
+            let sc = scale * 2f32.powi((r as i32 % 25) - 12);
+            for _ in 0..cols {
+                v.push(if r == 5 { 0.0 } else { self.unit() * sc });
+            }
+        }
+        v
+    }
+}
+
+fn bufs() -> Bufs {
+    let at = |i: u64| DATA + (i << 26);
+    Bufs {
+        x: at(0),
+        w: at(1),
+        dy: at(2),
+        bias: at(3),
+        qa: at(4),
+        qb: at(5),
+        sa: at(6),
+        sb: at(7),
+        part: at(8),
+        out: at(9),
+    }
+}
+
+/// All three products of one Linear, both endings, against the oracle.
+fn linear(s: Shape, seed: u64) {
+    let (t, k, n) = (s.t as usize, s.k as usize, s.n as usize);
+    let mut rng = Rng(seed);
+    let x = rng.mat(t, k, 2.0);
+    let w = rng.mat(n, k, 0.05);
+    let dy = rng.mat(t, n, 1.0e-3);
+    let b: Vec<f32> = (0..n).map(|_| rng.unit() * 0.1).collect();
+    let bf = bufs();
+    let z = Sizes::of(s);
+    assert!(z.out <= 1 << 26 && z.part <= 1 << 26);
+    let mut sim = Sim::new();
+    sim.put(bf.x, &x);
+    sim.put(bf.w, &w);
+    sim.put(bf.dy, &dy);
+    sim.put(bf.bias, &b);
+    let want = [
+        (
+            Product::Fwd,
+            q8::linear_fwd(Order::Oracle, &x, &w, Some(&b), t, k, n).unwrap(),
+        ),
+        (
+            Product::Dx,
+            q8::linear_dx(Order::Oracle, &dy, &w, t, k, n).unwrap(),
+        ),
+        (
+            Product::Dw,
+            q8::linear_dw(Order::Oracle, &dy, &x, t, k, n).unwrap(),
+        ),
+    ];
+    for e in [Ending::Chain, Ending::Fused] {
+        let before = sim.launches;
+        for (p, want) in &want {
+            // the result buffer is filled with a pattern first: every value must be written
+            sim.put(bf.out, &vec![f32::from_bits(0x7fff_fff7); want.len()]);
+            let l = ql::launches(*p, e, s, &bf).unwrap();
+            for one in l.iter() {
+                sim.run(one);
+            }
+            let got = sim.get(bf.out, want.len());
+            let wb: Vec<u32> = want.iter().map(|v| v.to_bits()).collect();
+            assert_eq!(got, wb, "{e:?} {p:?} {t}x{k}x{n}");
+        }
+        let per_linear = sim.launches - before;
+        assert_eq!(per_linear, if e == Ending::Chain { 15 } else { 12 });
+    }
+}
+
+#[test]
+fn t336a_small_linear_both_endings() {
+    linear(
+        Shape {
+            t: 128,
+            k: 128,
+            n: 256,
+        },
+        11,
+    );
+}
+
+#[test]
+fn t336b_model_width_both_endings() {
+    // k = 768 (the width of #513); t and n cut so the test stays fast
+    linear(
+        Shape {
+            t: 256,
+            k: 768,
+            n: 128,
+        },
+        12,
+    );
+}
+
+#[test]
+fn t336c_proj_like_both_endings() {
+    // proj: k = 4 · n (MLP down), narrow output
+    linear(
+        Shape {
+            t: 128,
+            k: 512,
+            n: 128,
+        },
+        13,
+    );
+}
+
+#[test]
+fn t336e_qkv_slice_both_endings() {
+    // qkv of #513 with only the tokens cut: k = 768, n = 2 304
+    linear(
+        Shape {
+            t: 256,
+            k: 768,
+            n: 2304,
+        },
+        14,
+    );
+}
+
+#[test]
+fn t336d_order_is_the_documented_one() {
+    let mut sim = Sim::new();
+    let s = Shape {
+        t: 128,
+        k: 128,
+        n: 128,
+    };
+    let bf = bufs();
+    let mut rng = Rng(15);
+    for (va, rows, cols) in [(bf.x, 128, 128), (bf.w, 128, 128), (bf.dy, 128, 128)] {
+        let m = rng.mat(rows, cols, 1.0);
+        sim.put(va, &m);
+    }
+    sim.put(bf.bias, &[0.5; 128]);
+    let z = Sizes::of(s);
+    for (va, len) in [
+        (bf.qa, z.qa),
+        (bf.qb, z.qb),
+        (bf.sa, z.sa),
+        (bf.sb, z.sb),
+        (bf.part, z.part),
+        (bf.out, z.out),
+    ] {
+        sim.cp.mem.write(va, &vec![0u8; len as usize]);
+    }
+    for p in [Product::Fwd, Product::Dx, Product::Dw] {
+        for one in ql::launches(p, Ending::Fused, s, &bufs()).unwrap().iter() {
+            sim.run(one);
+        }
+    }
+    assert_eq!(
+        sim.names,
+        [
+            "q8_rows",
+            "q8_rows",
+            "mm_s8_v9n_nt_rs",
+            "q8_rows",
+            "q8_colmax",
+            "q8_cols_t",
+            "mm_s8_v9n_nt_rs",
+            "q8_colmax",
+            "q8_cols_t",
+            "q8_colmax",
+            "q8_cols_t",
+            "mm_s8_v9n_nt_rs",
+        ]
+    );
+}
