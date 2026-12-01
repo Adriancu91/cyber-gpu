@@ -499,3 +499,39 @@ memorie sunt CALCUL. La lot 12 totalul trece de 200 MB (209 MB, zona de lucru cr
 produse și 24 de LayerNorm-uri, cele 264 de rotunjiri și 144 de copii de greutăți adăugate la sfârșitul zonei, ordinea de trimitere)
 + profilul (`StepProfile`, câte un nume pe QMD). Apoi **S4c**: modelul mic, 5 pași prin procesorul de comenzi, față de un pas Q3 pe
 procesor (de scris în `gpu_compute`, după rețeta oracolului Kronos `ORACOL_Q8`). Nimic nou pentru placă până la cifrele S2.
+
+## 20. S4b — rescrierea zonei de control a pasului P3p pe 8 biți (plan și predicții scrise ÎNAINTE de cod, sesiunea 325, 1 dec ~09:25)
+
+**Ce face.** O funcție nouă `q8_train::finish` (ca `v10_step::finish`, doar adăugare) ia zona de control pe care împachetatorul P3p
+a construit-o deja pentru lista pasului și o rescrie **pe loc**, după planul S4a:
+- fiecare din cele 144 de produse: cbuf-ul lui (0x800, chiar înaintea QMD-ului) primește argumentele `mm_s8_v9n_nt_rs*`, QMD-ul lui
+  primește programul pe 8 biți, registrele, grila, blocul, memoria comună;
+- fiecare din cele 24 de `ln_fwd` (ln1, ln2): QMD-ul rescris pe loc pentru `ln_fwd_q8`, cbuf-ul lui (0x800, mai mare decât locul
+  vechi) într-o zonă adăugată la sfârșit;
+- cele 144 de copii ale greutăților (`q8_rows`, `q8_colmax`, `q8_cols_t`) și cele 264 de rotunjiri ale activărilor: cbuf + QMD noi
+  în zona adăugată, câte 0x900 octeți fiecare;
+- ordinea de trimitere: copiile `n_in` ale lotului (dacă sunt), apoi cele 144 de copii de greutăți, apoi lista P3p în ordinea ei, cu
+  rotunjirile fiecărui produs puse chiar înaintea QMD-ului produsului.
+Toate verificările se fac înainte să se atingă zona; la orice refuz zona rămâne cum era.
+
+**Treapta memoriei comune (decizie scrisă acum).** P3p folosește două trepte pe QMD (64 KiB = 17, 100 KiB = 26). Produsele pe 8 biți
+primesc 100 KiB (cum a rulat `mm_s8_v9n_nt` în os-531 și cum le pune rândul S2), toate celelalte lansări noi sau rescrise primesc
+64 KiB (rândul S2 le pune pe treapta proprie, cea mai mică; în pas rămân pe treapta obișnuită a zonei, ca să nu adaug trepte noi).
+Rezultatul nu depinde de treaptă; timpul poate — îl spune doar placa.
+
+**Profilul.** `StepProfile::with_q8(kinds)` (doar adăugare, ca `with_v10`): copiile greutăților cu eticheta nouă
+`q8:copie-greutati` (etapa proprie `q8`), rotunjirile cu eticheta produsului pe care îl hrănesc (timpul lor intră la acel produs),
+`ln_fwd` → `ln_fwd_q8`, produsele redenumite după programul pe 8 biți.
+
+| # | Ce (CALCUL pe #513 lot 2 și 6; SIMULARE pe modelul mic) | Prezis | Sigur |
+|---|---|---|---|
+| B1 | QMD-uri trimise = 412 + 408 = **820** (lot 2 și 6); primele 144 = copiile greutăților; după ele, lista P3p în ordinea ei, fiecare produs precedat de exact rotunjirile lui (0 / 1 / 4) | da | 90 % |
+| B2 | în zona P3p se schimbă **doar** cbuf-urile + QMD-urile celor 144 de produse și QMD-urile celor 24 de `ln_fwd`; zona crește cu (24 + 144 + 264) × 0x900 = **995 328 B** (+ alinierea la 256) | da | 85 % |
+| B3 | fiecare QMD nou / rescris: adresa programului = a numelui lui, cbuf-ul = cel din `q8_train` octet cu octet, treapta 26 la produse și 17 la rest; QMD-urile neatinse își păstrează treapta | da | 85 % |
+| B4 | profilul după `with_q8` are 820 de nume (= QMD-urile), etapa `q8` 144 de lansări, 24 `ln_fwd_q8`, 144 de produse `mm_s8_*` | da | 85 % |
+| B5 | refuzuri (program lipsă / nealiniat, alegere `None` la un produs, lucrarea nu e a lansării, QMD în afara zonei, treaptă necunoscută) → eroare, zona neatinsă | da | 90 % |
+| B6 | SIMULARE, modelul mic, **un pas** prin procesorul de comenzi: rulează fără eroare; fiecare din cele 8 programe pe 8 biți rulează de câte ori spune planul; copiile int8 ale greutăților = oracolul `gpu_compute::q8_step` (`quantize_rows` / `quantize_cols_t`) **bit cu bit** | da | 75 % |
+| B7 | SIMULARE, același pas: pierderea (media rândurilor) pe 8 biți diferă de cea P3p cu **mai puțin de 1 %** (rotunjirea pe 8 biți e mică față de pierderea la început, ~ln 16 384 ≈ 9,7) | da | 60 % |
+
+Nu e comparația cu oracolul Q3 (aceea e S4c, cu 5 pași); B7 e doar o probă că pasul rescris calculează ceva apropiat, nu un verdict.
+Nimic nou pentru placă: aceleași programe ca în rândul S2 (încă nerulat) + cozile S3b și `ln_fwd_q8` (S3c).
