@@ -535,3 +535,26 @@ Rezultatul nu depinde de treaptă; timpul poate — îl spune doar placa.
 
 Nu e comparația cu oracolul Q3 (aceea e S4c, cu 5 pași); B7 e doar o probă că pasul rescris calculează ceva apropiat, nu un verdict.
 Nimic nou pentru placă: aceleași programe ca în rândul S2 (încă nerulat) + cozile S3b și `ln_fwd_q8` (S3c).
+
+## 21. Rezultat S4b (sesiunea 325: CALCUL + SIMULARE pe un pas al modelului mic); S4c așteaptă
+
+Codul (doar adăugări): `q8_train::finish`, `q8_train::Q8Programs`, `q8_train::Q8Kind`; `StepProfile::with_q8` și eticheta
+`train_profile::Q8_COPY_TAG` (`q8:copie-greutati`); în `v10_step` trei ajutoare au devenit `pub(crate)` (interfața publică
+neschimbată). Testul T338 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` (are deja împachetatorul P3p și modelul mic).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| B1 | lot 2 și 6: **820** QMD-uri (P3p 412 + 408); primele 144 = copiile greutăților; restul = lista P3p în ordinea ei, fiecare produs precedat de exact rotunjirile lui | **CONFIRMAT** (CALCUL) |
+| B2 | în zona P3p se schimbă doar cbuf-urile + QMD-urile celor 144 de produse și QMD-urile celor 24 de `ln_fwd` (3 026 octeți efectiv diferiți la lot 2, 3 015 la lot 6); zona crește cu exact **995 328 B** | **CONFIRMAT** (CALCUL) |
+| B3 | adresa programului, cbuf-ul (octet cu octet) și treapta (26 la produse, 17 la rest) la toate cele 552 de QMD-uri noi / rescrise + cele 24 `ln_fwd_q8`; QMD-urile neatinse își păstrează treapta | **CONFIRMAT** (CALCUL) |
+| B4 | profilul: 820 de nume, etapa `q8` 144, `ln_fwd_q8` 24 (rămâne un singur `ln_fwd`: ln-final), 144 de produse `mm_s8_*`; `inapoi:qkv-dW` are 12 × 5 lansări (4 rotunjiri + produsul). Pe programe: `q8_rows` 120, `q8_colmax` 144, `q8_cols_t` 144, `mm_s8_v9n_nt_rs` 96, `_res` 24, `_geluf` 12, `_gelu` 12 | **CONFIRMAT** (CALCUL) |
+| B5 | program lipsă / nealiniat, produs neîmpachetat ca `mm_tc`, lucrare schimbată, QMD în afara zonei, treaptă necunoscută → eroare, zona neatinsă; profilul refuză alt număr de lansări | **CONFIRMAT** |
+| B6 | modelul mic, 1 pas (150 de lansări, P3p 82) prin procesorul de comenzi: rulează; cele 8 programe pe 8 biți au rulat exact de câte ori trimite zona (`q8_rows` 20, `q8_colmax` 24, `q8_cols_t` 24, `ln_fwd_q8` 4, `_rs` 16, `_res` 4, `_geluf` 2, `_gelu` 2); copiile int8 ale celor 8 Linear (W↔ + scări, W↕ᵀ + scări) = oracolul `gpu_compute::q8_step` **bit cu bit** | **CONFIRMAT** (SIMULARE) |
+| B7 | pierderea medie a pasului: P3p 9,732715, pe 8 biți 9,732143 → diferență **0,0059 %** (cel mai mare rând 8,05·10⁻³); preziceam < 1 % | **CONFIRMAT** (SIMULARE; probă, nu verdict) |
+
+**Limită cinstită.** B7 compară doar pierderea pasului 1 (care depinde doar de înainte); gradientul și greutățile după pas nu sunt încă
+comparate cu nimic — asta e S4c (5 pași, față de un pas Q3 pe procesor). Nimic n-a rulat pe placă; regula de oprire din §7 rămâne:
+pasul întreg pe 8 biți nu merge pe placă înaintea cifrelor S2 (`--q8-s2`, os-542).
+
+**Următorul pas: S4c** — un pas Q3 pe procesor în `gpu_compute` (rețeta oracolului Kronos), apoi modelul mic 5 pași prin procesorul de
+comenzi față de el (pierderi, gradient, greutăți). Comparația rândului `--q8-s2` are întâietate când rulează.

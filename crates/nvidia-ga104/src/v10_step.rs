@@ -232,7 +232,7 @@ pub fn plan(
 }
 
 /// The QMD words at `off` of `zone`.
-fn words(zone: &[u8], off: usize) -> [u32; nvidia_rm570::QMD_SIZE / 4] {
+pub(crate) fn words(zone: &[u8], off: usize) -> [u32; nvidia_rm570::QMD_SIZE / 4] {
     let mut w = [0u32; nvidia_rm570::QMD_SIZE / 4];
     for (i, c) in zone[off..off + nvidia_rm570::QMD_SIZE]
         .as_chunks::<4>()
@@ -245,14 +245,14 @@ fn words(zone: &[u8], off: usize) -> [u32; nvidia_rm570::QMD_SIZE / 4] {
     w
 }
 
-const STEP_FIELDS: [nvidia_rm570::QmdField; 3] = [
+pub(crate) const STEP_FIELDS: [nvidia_rm570::QmdField; 3] = [
     q::NVC6C0_QMDV03_00_MIN_SM_CONFIG_SHARED_MEM_SIZE,
     q::NVC6C0_QMDV03_00_TARGET_SM_CONFIG_SHARED_MEM_SIZE,
     q::NVC6C0_QMDV03_00_MAX_SM_CONFIG_SHARED_MEM_SIZE,
 ];
 
 /// `qmd` (built at the 64 KiB step) with the three step fields set to `step`.
-fn with_step(
+pub(crate) fn with_step(
     qmd: [u8; nvidia_rm570::QMD_SIZE],
     step: [u32; 3],
 ) -> GpuResult<[u8; nvidia_rm570::QMD_SIZE]> {

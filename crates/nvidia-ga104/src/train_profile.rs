@@ -47,6 +47,10 @@ pub const F16_COPY_TAG: &str = "f16:copie-greutati";
 /// Their program name (`f16_copy::F16_COPY`).
 pub const F16_COPY_PROG: &str = "f16_copy";
 
+/// C-169 S4b (`docs/C-169_PAS_8BITI_PLAN.md` §20): the tag of the launches `q8_train::finish` puts at the start of the
+/// step to remake the kept int8 copies of the weights (own stage `q8`).
+pub const Q8_COPY_TAG: &str = "q8:copie-greutati";
+
 /// The stage of a tag: the text before `:` (`inainte`, `inapoi`, `opt`, `lot`), or the whole tag (`eroarea`).
 pub fn stage(tag: &'static str) -> &'static str {
     match tag.find(':') {
@@ -170,6 +174,67 @@ impl StepProfile {
                     return Err(bad(
                         "profil: v10 schimba alt program decat ln_fwd / mm_tc_v9*_nt",
                     ));
+                }
+            };
+            names.push((tag, prog));
+        }
+        self.names = names;
+        Ok(self)
+    }
+
+    /// C-169 S4b (`docs/C-169_PAS_8BITI_PLAN.md` §20): the same profile after `q8_train::finish` rewrote the step
+    /// (`kinds` = what `finish` returned, one per QMD sent). A [`Q8Kind::Weight`] becomes a launch ([`Q8_COPY_TAG`], its
+    /// program); a [`Q8Kind::Round`] becomes a launch with the tag of the product right after it (its time is that
+    /// product's); [`Q8Kind::LnQ8`] renames an `ln_fwd` to `ln_fwd_q8`; [`Q8Kind::Product`] renames an `mm_tc*`
+    /// program to the 8-bit one. Refused (nothing guessed) when the counts differ, a rename falls on another program,
+    /// a rounding is not followed by a product, or steps were already added.
+    ///
+    /// [`Q8Kind::Weight`]: crate::q8_train::Q8Kind::Weight
+    /// [`Q8Kind::Round`]: crate::q8_train::Q8Kind::Round
+    /// [`Q8Kind::LnQ8`]: crate::q8_train::Q8Kind::LnQ8
+    /// [`Q8Kind::Product`]: crate::q8_train::Q8Kind::Product
+    pub fn with_q8(mut self, kinds: &[crate::q8_train::Q8Kind]) -> GpuResult<Self> {
+        use crate::q8_train::Q8Kind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: q8 se adauga inaintea pasilor"));
+        }
+        let new = kinds
+            .iter()
+            .filter(|k| matches!(k, K::Weight { .. } | K::Round { .. }))
+            .count();
+        if kinds.len() != self.names.len() + new {
+            return Err(bad("profil: q8 cu alt numar de lansari decat profilul"));
+        }
+        let mut old = self.names.iter().peekable();
+        let mut names = Vec::with_capacity(kinds.len());
+        for (i, k) in kinds.iter().enumerate() {
+            match k {
+                K::Weight { prog } => {
+                    names.push((Q8_COPY_TAG, *prog));
+                    continue;
+                }
+                K::Round { prog } => {
+                    let next = kinds[i + 1..]
+                        .iter()
+                        .find(|k| !matches!(k, K::Round { .. }));
+                    let (tag, _) = old
+                        .peek()
+                        .filter(|_| matches!(next, Some(K::Product { .. })))
+                        .ok_or(bad("profil: rotunjire fara produs dupa ea"))?;
+                    names.push((*tag, *prog));
+                    continue;
+                }
+                _ => {}
+            }
+            let (tag, prog) = *old
+                .next()
+                .ok_or(bad("profil: q8 cu alt numar de lansari decat profilul"))?;
+            let prog = match k {
+                K::Same => prog,
+                K::LnQ8 if prog == "ln_fwd" => "ln_fwd_q8",
+                K::Product { prog: p } if prog.starts_with("mm_tc") => *p,
+                _ => {
+                    return Err(bad("profil: q8 schimba alt program decat ln_fwd / mm_tc*"));
                 }
             };
             names.push((tag, prog));

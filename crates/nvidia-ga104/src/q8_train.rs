@@ -21,8 +21,10 @@
 //! tails), so the tails of today's P3p list stay fused. The head, the attention, the norms and the optimiser are not
 //! touched (as in Q3).
 //!
-//! S4a only plans and builds the launches (CALCUL, T337); rewriting the control zone is S4b, running the step in the
-//! command-processor model is S4c. Only additions to the crate; nothing here has run on a board.
+//! S4a only plans and builds the launches (CALCUL, T337). S4b ([`finish`], session 325, §20) rewrites the control zone
+//! the P3p packer built, in place, as `v10_step::finish` does (T338: CALCUL on #513, one step of the mini model in
+//! SIMULARE); running 5 steps against a Q3 step on the CPU is S4c. Only additions to the crate; nothing here has run
+//! on a board.
 
 use alloc::vec::Vec;
 
@@ -33,8 +35,9 @@ use crate::mm_s8_v9::{self as s9, RsArgs, Tail, TailArgs, V9N_NT_RS};
 use crate::mm_tc as tc;
 use crate::q8_linear::{Launch, Product};
 use crate::q8_step::{self as p8, COLMAX, COLS_T, ColmaxArgs, ColsTArgs, ROWS, RowsArgs, TILE};
-use crate::train_step::MixedLaunch;
-use crate::v10_step::ln_args;
+use crate::qmd::ComputeQmd;
+use crate::train_step::{MixedLaunch, SLOT, SLOT_TC, TcPick};
+use crate::v10_step::{STEP_FIELDS, ln_args, with_step, words};
 
 fn bad(why: &'static str) -> GpuError {
     GpuError::InvalidArgument(why)
@@ -646,4 +649,234 @@ pub fn plan(
         return Err(bad("q8: copiile greutatilor refuzate"));
     }
     Ok(p)
+}
+
+/// Where the eight programs of the 8-bit step are loaded (GPU virtual addresses, 256-byte aligned, non-zero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Q8Programs {
+    pub rows: u64,
+    pub colmax: u64,
+    pub cols_t: u64,
+    pub ln_fwd_q8: u64,
+    pub rs: u64,
+    pub rs_res: u64,
+    pub rs_geluf: u64,
+    pub rs_gelu: u64,
+}
+
+impl Q8Programs {
+    /// The address of the program a [`Launch`] names (`None`: a name this step does not use).
+    pub fn of(&self, name: &str) -> Option<u64> {
+        Some(match name {
+            "q8_rows" => self.rows,
+            "q8_colmax" => self.colmax,
+            "q8_cols_t" => self.cols_t,
+            "ln_fwd_q8" => self.ln_fwd_q8,
+            "mm_s8_v9n_nt_rs" => self.rs,
+            "mm_s8_v9n_nt_rs_res" => self.rs_res,
+            "mm_s8_v9n_nt_rs_geluf" => self.rs_geluf,
+            "mm_s8_v9n_nt_rs_gelu" => self.rs_gelu,
+            _ => return None,
+        })
+    }
+
+    fn all(&self) -> [u64; 8] {
+        [
+            self.rows,
+            self.colmax,
+            self.cols_t,
+            self.ln_fwd_q8,
+            self.rs,
+            self.rs_res,
+            self.rs_geluf,
+            self.rs_gelu,
+        ]
+    }
+}
+
+/// What one QMD of the finished step runs (for the profile and the tests).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Q8Kind {
+    /// A batch copy of the RAM path or a launch of the list left as P3p packed it.
+    Same,
+    /// A launch remaking the kept int8 copy of a Linear's weights (start of the step).
+    Weight { prog: &'static str },
+    /// A rounding of a product's activations, right before that product.
+    Round { prog: &'static str },
+    /// An `ln_fwd` now on `ln_fwd_q8`.
+    LnQ8,
+    /// A product now on its 8-bit program.
+    Product { prog: &'static str },
+}
+
+/// The QMD of `l` with its cbuf at `cbuf_va`: built at the 64 KiB step, then the three step fields set to 26 (100 KiB)
+/// for a product ([`Launch::step_100k`]) or 17 (64 KiB) for everything else (§20: no new step in the zone).
+fn qmd_of(
+    l: &Launch,
+    prog_va: u64,
+    cbuf_va: u64,
+    units100: u32,
+) -> GpuResult<[u8; nvidia_rm570::QMD_SIZE]> {
+    let qb = ComputeQmd {
+        program_va: prog_va,
+        registers: l.registers,
+        cbuf0_va: cbuf_va,
+        cbuf0_size: p8::CBUF_BYTES as u32,
+        grid: l.grid,
+        block: l.block,
+        release: None,
+    }
+    .to_bytes_with_sm_config(&l.shared, 64 << 10)?;
+    let u = if l.step_100k { units100 } else { 17 };
+    with_step(qb, [u; 3])
+}
+
+/// Rewrites the control zone P3p packed for `list` (`zone` at `zone_va`, `qmds` = its QMD addresses: `n_in` batch
+/// copies, then the list, then anything after; `picks` = the packer's choices) as `plan` says (§20):
+/// - every product of [`Plan::jobs`]: its cbuf (0x800, right before its QMD) and its QMD rewritten in place for its
+///   8-bit program (the launch must still be the one `plan` read: same tag, shape and buffers, packed as an `mm_tc`);
+/// - every `ln_fwd` of [`Plan::lns`]: its QMD rewritten in place for `ln_fwd_q8`, its cbuf in the appended area;
+/// - the weight copies and the roundings: cbuf + QMD in the appended area (256-byte aligned, [`SLOT_TC`] each).
+///
+/// Returns the QMD addresses to send — the `n_in` copies, the weight copies, then the list in its order with each
+/// product's roundings right before it — and what each one runs. Everything is checked and built before the zone is
+/// touched; on any refusal (a missing program, a job that is not its launch, a QMD outside the zone or with a step
+/// other than 17 / 26) `zone` is left as it was. SIMULARE / CALCUL only (T338).
+#[allow(clippy::too_many_arguments)]
+pub fn finish(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if progs
+        .all()
+        .iter()
+        .any(|v| *v == 0 || !v.is_multiple_of(256))
+    {
+        return Err(bad("q8: un program lipsa sau nealiniat"));
+    }
+    if picks.len() != list.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8: listele de alta lungime"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let slot = SLOT_TC as usize;
+    let qoff = |va: u64, before: usize| -> GpuResult<usize> {
+        va.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= before && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8: un QMD in afara zonei"))
+    };
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8: unitati necunoscute"))?;
+    let step_ok = |off: usize| -> GpuResult<()> {
+        let w = words(zone, off);
+        let s = STEP_FIELDS.map(|f| f.get(&w));
+        if s.iter().all(|v| *v == 17) || s.iter().all(|v| *v == units100) {
+            Ok(())
+        } else {
+            Err(bad("q8: treapta SM necunoscuta intr-un QMD"))
+        }
+    };
+    let va_of = |l: &Launch| progs.of(l.name).ok_or(bad("q8: program fara adresa"));
+    let aux0 = zone.len().div_ceil(256) * 256;
+    let mut aux = 0usize; // slots used in the appended area
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    // A new launch in the appended area: its cbuf, then its QMD; returns the QMD address.
+    let put = |l: &Launch, aux: &mut usize, writes: &mut Vec<(usize, Vec<u8>)>| -> GpuResult<u64> {
+        let at = aux0 + *aux * slot;
+        *aux += 1;
+        let qb = qmd_of(l, va_of(l)?, zone_va + at as u64, units100)?;
+        writes.push((at, l.cbuf.to_vec()));
+        writes.push((at + c, qb.to_vec()));
+        Ok(zone_va + (at + c) as u64)
+    };
+    // 1. The LayerNorms (their cbufs first in the appended area).
+    let mut kinds = alloc::vec![Q8Kind::Same; qmds.len()];
+    for (i, j) in plan.lns.iter().enumerate() {
+        let MixedLaunch::Std(x) = list.get(j.index).ok_or(bad("q8: index in afara listei"))? else {
+            return Err(bad("q8: la indexul unei lucrari ln nu e ln_fwd"));
+        };
+        if ln_args(x) != Some(j.args.ln) {
+            return Err(bad("q8: lucrarea ln nu e a acestei lansari"));
+        }
+        let l = plan.ln_launch(i).ok_or(bad("q8: ln_fwd_q8 refuzat"))?;
+        let off = qoff(qmds[n_in + j.index], SLOT as usize - n)?;
+        step_ok(off)?;
+        let at = aux0 + aux * slot;
+        aux += 1;
+        let qb = qmd_of(&l, va_of(&l)?, zone_va + at as u64, units100)?;
+        writes.push((at, l.cbuf.to_vec()));
+        writes.push((off, qb.to_vec()));
+        kinds[n_in + j.index] = Q8Kind::LnQ8;
+    }
+    // 2. The weight copies.
+    let wl = plan
+        .weight_launches()
+        .ok_or(bad("q8: copiile greutatilor refuzate"))?;
+    let mut head = Vec::with_capacity(wl.len());
+    for l in &wl {
+        head.push((
+            put(l, &mut aux, &mut writes)?,
+            Q8Kind::Weight { prog: l.name },
+        ));
+    }
+    // 3. The products, in place, and their roundings in the appended area.
+    let mut before: Vec<Vec<(u64, Q8Kind)>> = alloc::vec![Vec::new(); list.len()];
+    for (jn, f) in plan.jobs.iter().enumerate() {
+        let l = list.get(f.index).ok_or(bad("q8: index in afara listei"))?;
+        if read(f.index, l).as_ref() != Some(f) {
+            return Err(bad("q8: lucrarea nu e a acestei lansari"));
+        }
+        if picks[f.index].is_none() {
+            return Err(bad("q8: produsul nu e impachetat ca mm_tc"));
+        }
+        let v = plan
+            .job_launches(jn)
+            .ok_or(bad("q8: lansarile produsului refuzate"))?;
+        let (prod, rounds) = v.split_last().ok_or(bad("q8: produs fara lansari"))?;
+        let qva = qmds[n_in + f.index];
+        let off = qoff(qva, c)?;
+        step_ok(off)?;
+        let qb = qmd_of(prod, va_of(prod)?, qva - c as u64, units100)?;
+        writes.push((off - c, prod.cbuf.to_vec()));
+        writes.push((off, qb.to_vec()));
+        kinds[n_in + f.index] = Q8Kind::Product { prog: prod.name };
+        for r in rounds {
+            before[f.index].push((
+                put(r, &mut aux, &mut writes)?,
+                Q8Kind::Round { prog: r.name },
+            ));
+        }
+    }
+    // 4. Then the zone.
+    zone.resize(aux0 + aux * slot, 0);
+    for (at, b) in writes {
+        zone[at..at + b.len()].copy_from_slice(&b);
+    }
+    let added = head.len() + before.iter().map(Vec::len).sum::<usize>();
+    let mut q_out = Vec::with_capacity(qmds.len() + added);
+    let mut k_out = Vec::with_capacity(qmds.len() + added);
+    q_out.extend_from_slice(&qmds[..n_in]);
+    k_out.extend_from_slice(&kinds[..n_in]);
+    for (q, k) in head {
+        q_out.push(q);
+        k_out.push(k);
+    }
+    for (i, b) in before.iter().enumerate() {
+        for (q, k) in b {
+            q_out.push(*q);
+            k_out.push(*k);
+        }
+        q_out.push(qmds[n_in + i]);
+        k_out.push(kinds[n_in + i]);
+    }
+    q_out.extend_from_slice(&qmds[n_in + list.len()..]);
+    k_out.extend_from_slice(&kinds[n_in + list.len()..]);
+    Ok((q_out, k_out))
 }

@@ -2412,3 +2412,473 @@ fn t335e_l5_513_table() {
         "kt c335 L5 CALCUL: #513 lot 6: 13 intrari, {total} numere, margini la 256, tabel 208 B, n {n}"
     );
 }
+
+// --- T338 (session 325, `docs/C-169_PAS_8BITI_PLAN.md` §20, C-169 S4b): the P3p step rewritten for the 8-bit products —
+// `nvidia_ga104::q8_train::finish` + `StepProfile::with_q8`. CALCUL on #513, one step of the mini model in SIMULARE;
+// nothing here reached a board.
+
+use nvidia_ga104::q8_train::{self as qt, Q8Kind, Q8Programs};
+
+const Q8P: Q8Programs = Q8Programs {
+    rows: PROGS + 0x1_0000 * 72,
+    colmax: PROGS + 0x1_0000 * 73,
+    cols_t: PROGS + 0x1_0000 * 74,
+    ln_fwd_q8: PROGS + 0x1_0000 * 75,
+    rs: PROGS + 0x1_0000 * 76,
+    rs_res: PROGS + 0x1_0000 * 77,
+    rs_geluf: PROGS + 0x1_0000 * 78,
+    rs_gelu: PROGS + 0x1_0000 * 79,
+};
+const _: () = assert!(PROGS + 0x1_0000 * 80 <= HEAP);
+
+static RUN_Q8: [AtomicUsize; 8] = [const { AtomicUsize::new(0) }; 8];
+
+macro_rules! q8_counted {
+    ($name:ident, $i:expr, $f:path) => {
+        fn $name(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+            RUN_Q8[$i].fetch_add(1, Ordering::SeqCst);
+            $f(l)
+        }
+    };
+}
+q8_counted!(c_q8_rows, 0, gpu_sim::cmdproc::q8_rows_on_cpu);
+q8_counted!(c_q8_colmax, 1, gpu_sim::cmdproc::q8_colmax_on_cpu);
+q8_counted!(c_q8_cols_t, 2, gpu_sim::cmdproc::q8_cols_t_on_cpu);
+q8_counted!(c_q8_ln, 3, gpu_sim::cmdproc::ln_fwd_q8_on_cpu);
+q8_counted!(c_q8_rs, 4, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_on_cpu);
+q8_counted!(c_q8_res, 5, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_res_on_cpu);
+q8_counted!(
+    c_q8_geluf,
+    6,
+    gpu_sim::cmdproc::mm_s8_v9n_nt_rs_geluf_on_cpu
+);
+q8_counted!(c_q8_gelu, 7, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_gelu_on_cpu);
+
+const Q8_NAMES: [&str; 8] = [
+    "q8_rows",
+    "q8_colmax",
+    "q8_cols_t",
+    "ln_fwd_q8",
+    "mm_s8_v9n_nt_rs",
+    "mm_s8_v9n_nt_rs_res",
+    "mm_s8_v9n_nt_rs_geluf",
+    "mm_s8_v9n_nt_rs_gelu",
+];
+
+/// [`board_v10`] + the eight programs of the 8-bit step at [`Q8P`].
+fn board_q8() -> CommandProcessor {
+    use gpu_sim::cmdproc::{
+        LN_FWD_Q8_NEEDS, MM_S8_V9N_RS_NEEDS, MM_S8_V9N_TAIL_NEEDS, Q8_COLS_T_NEEDS, Q8_ROWS_NEEDS,
+    };
+    use nvidia_ga104::ln_fwd as lf;
+    use nvidia_ga104::mm_s8_v9::{Tail, V9N_NT_RS};
+    use nvidia_ga104::q8_step::{COLMAX, COLS_T, ROWS};
+    let mut cp = board_v10();
+    cp.register_program_with_needs(ROWS.code, c_q8_rows, Q8_ROWS_NEEDS);
+    cp.register_program_with_needs(COLMAX.code, c_q8_colmax, Needs::default());
+    cp.register_program_with_needs(COLS_T.code, c_q8_cols_t, Q8_COLS_T_NEEDS);
+    cp.register_program_with_needs(lf::LN_FWD_Q8, c_q8_ln, LN_FWD_Q8_NEEDS);
+    cp.register_program_with_needs(V9N_NT_RS.code, c_q8_rs, MM_S8_V9N_RS_NEEDS);
+    cp.register_program_with_needs(Tail::Res.program().code, c_q8_res, MM_S8_V9N_TAIL_NEEDS);
+    cp.register_program_with_needs(
+        Tail::GeluFwd.program().code,
+        c_q8_geluf,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    cp.register_program_with_needs(
+        Tail::GeluBack.program().code,
+        c_q8_gelu,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    for (va, code) in [
+        (Q8P.rows, ROWS.code),
+        (Q8P.colmax, COLMAX.code),
+        (Q8P.cols_t, COLS_T.code),
+        (Q8P.ln_fwd_q8, lf::LN_FWD_Q8),
+        (Q8P.rs, V9N_NT_RS.code),
+        (Q8P.rs_res, Tail::Res.program().code),
+        (Q8P.rs_geluf, Tail::GeluFwd.program().code),
+        (Q8P.rs_gelu, Tail::GeluBack.program().code),
+    ] {
+        assert!(code.len() <= 0x1_0000);
+        cp.mem.write(va, code);
+    }
+    cp
+}
+
+/// T338 B1–B4, CALCUL: #513 lot 2 and 6 — the P3p zone finished by `q8_train::finish`.
+#[test]
+fn t338_b1_b4_513() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        assert_eq!((p.jobs.len(), p.lns.len(), p.left), (144, 24, 0));
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let (qo, kinds) = qt::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P).unwrap();
+        // B1: 412 + 408; the 144 weight copies first; then P3p's list with each product's roundings right before it.
+        assert_eq!(qmds.len(), 412, "B1 lot {bsz}: P3p");
+        assert_eq!(qo.len(), 820, "B1 lot {bsz}");
+        assert!(
+            kinds[..144]
+                .iter()
+                .all(|k| matches!(k, Q8Kind::Weight { .. }))
+        );
+        let rest: Vec<u64> = qo[144..]
+            .iter()
+            .zip(&kinds[144..])
+            .filter(|(_, k)| !matches!(k, Q8Kind::Round { .. }))
+            .map(|(q, _)| *q)
+            .collect();
+        assert_eq!(rest, qmds, "B1: lista P3p in ordinea ei");
+        for (jn, f) in p.jobs.iter().enumerate() {
+            let at = qo.iter().position(|x| *x == qmds[f.index]).unwrap();
+            let r = p.job_launches(jn).unwrap().len() - 1;
+            assert!(
+                kinds[at - r..at]
+                    .iter()
+                    .all(|k| matches!(k, Q8Kind::Round { .. }))
+            );
+            assert!(
+                !matches!(kinds[at - r - 1], Q8Kind::Round { .. }),
+                "B1: exact rotunjirile lui"
+            );
+        }
+        // B2: only the products' cbufs + QMDs and the LayerNorms' QMDs change; the zone grows by 432 slots.
+        let mut may = vec![false; zone.len()];
+        for f in &p.jobs {
+            let at = (qmds[f.index] - ZONE) as usize;
+            may[at - 0x800..at + 0x100]
+                .iter_mut()
+                .for_each(|b| *b = true);
+        }
+        for j in &p.lns {
+            let at = (qmds[j.index] - ZONE) as usize;
+            may[at..at + 0x100].iter_mut().for_each(|b| *b = true);
+        }
+        for i in 0..zone.len() {
+            assert!(
+                may[i] || z[i] == zone[i],
+                "B2 lot {bsz}: octetul {i:#x} schimbat"
+            );
+        }
+        let aux0 = zone.len().div_ceil(256) * 256;
+        assert_eq!(z.len(), aux0 + 995_328, "B2: (24 + 144 + 264) x 0x900");
+        let changed = (0..zone.len()).filter(|i| z[*i] != zone[*i]).count();
+        // B3: program, cbuf and step of every new / rewritten QMD; the others keep their step.
+        let wl = p.weight_launches().unwrap();
+        let mut launches_of = std::collections::HashMap::new();
+        for (k, w) in qo[..144].iter().zip(&wl) {
+            launches_of.insert(*k, *w);
+        }
+        for (jn, f) in p.jobs.iter().enumerate() {
+            let v = p.job_launches(jn).unwrap();
+            let at = qo.iter().position(|x| *x == qmds[f.index]).unwrap();
+            for (x, lch) in qo[at + 1 - v.len()..=at].iter().zip(&v) {
+                launches_of.insert(*x, *lch);
+            }
+        }
+        for (i, j) in p.lns.iter().enumerate() {
+            let lch = p.ln_launch(i).unwrap();
+            let at = (qmds[j.index] - ZONE) as usize;
+            assert_eq!(
+                &z[aux0 + i * 0x900..aux0 + i * 0x900 + 0x800],
+                &lch.cbuf[..],
+                "B3: cbuf-ul ln_fwd_q8 in zona adaugata"
+            );
+            let qmd = &z[at..at + 0x100];
+            assert_eq!(
+                qmd_field(qmd, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+                Q8P.ln_fwd_q8 & 0xffff_ffff
+            );
+            assert_eq!(step_fields(&z, at), [17; 3], "B3: ln_fwd_q8 la 64 KiB");
+        }
+        for (x, lch) in &launches_of {
+            let at = (x - ZONE) as usize;
+            let qmd = &z[at..at + 0x100];
+            assert_eq!(
+                qmd_field(qmd, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+                Q8P.of(lch.name).unwrap() & 0xffff_ffff,
+                "B3: programul {}",
+                lch.name
+            );
+            assert_eq!(&z[at - 0x800..at], &lch.cbuf[..], "B3: cbuf {}", lch.name);
+            let s = if lch.step_100k { 26 } else { 17 };
+            assert_eq!(step_fields(&z, at), [s; 3], "B3: treapta {}", lch.name);
+        }
+        assert_eq!(launches_of.len(), 144 + 144 + 264);
+        let touched: std::collections::HashSet<u64> = p
+            .jobs
+            .iter()
+            .map(|f| qmds[f.index])
+            .chain(p.lns.iter().map(|j| qmds[j.index]))
+            .collect();
+        for va in qmds.iter().filter(|v| !touched.contains(v)) {
+            let at = (va - ZONE) as usize;
+            assert_eq!(
+                step_fields(&z, at),
+                step_fields(&zone, at),
+                "B3: treapta pastrata"
+            );
+        }
+        // B4: the profile has one name per QMD; stage q8 = the 144 copies.
+        let mut pv = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_q8(&kinds)
+            .unwrap();
+        assert_eq!(pv.launches(), qo.len(), "B4 lot {bsz}");
+        pv.add_step(&vec![1000u64; qo.len()]).unwrap();
+        let st = pv.by_stage();
+        let q8s = st.iter().find(|g| g.name == "q8").unwrap();
+        assert_eq!(q8s.launches, 144, "B4: etapa q8");
+        let pr = pv.by_prog();
+        let n_of = |name: &str| pr.iter().find(|g| g.name == name).map_or(0, |g| g.launches);
+        assert_eq!(n_of("ln_fwd_q8"), 24, "B4");
+        assert_eq!(n_of("ln_fwd"), 1, "B4: doar ln-final ramane ln_fwd");
+        let s8: u32 = pr
+            .iter()
+            .filter(|g| g.name.starts_with("mm_s8_"))
+            .map(|g| g.launches)
+            .sum();
+        assert_eq!(s8, 144, "B4: produsele pe 8 biti");
+        let tg = pv.by_tag();
+        let qkv = tg.iter().find(|g| g.name == "inapoi:qkv-dW").unwrap();
+        assert_eq!(
+            qkv.launches,
+            12 * 5,
+            "B4: dW = 4 rotunjiri + produsul, pe eticheta lui"
+        );
+        let progs: Vec<String> = pr
+            .iter()
+            .filter(|g| {
+                g.name.starts_with("q8_") || g.name.starts_with("mm_s8") || g.name == "ln_fwd_q8"
+            })
+            .map(|g| format!("{} {}", g.name, g.launches))
+            .collect();
+        lines.push(format!(
+            "lot {bsz}: {} QMD (P3p {} + {}), {changed} octeti schimbati in zona P3p + {} adaugati; {}",
+            qo.len(),
+            qmds.len(),
+            qo.len() - qmds.len(),
+            z.len() - zone.len(),
+            progs.join(", ")
+        ));
+    }
+    println!("kt c338 B1-B4 CALCUL: {}", lines.join("; "));
+}
+
+/// The mini model, step 1: the uploads, the list, P3p's zone (and, with `q8`, the 8-bit plan and the finished zone).
+struct Mini {
+    cp: CommandProcessor,
+    plan: Plan,
+    list: Vec<MixedLaunch>,
+    zone: Vec<u8>,
+    qmds: Vec<u64>,
+    picks: Vec<Option<TcPick>>,
+}
+
+fn mini_step1() -> Mini {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let list = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let list =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    Mini {
+        cp,
+        plan,
+        list,
+        zone,
+        qmds,
+        picks,
+    }
+}
+
+fn q8_mini(m: &Mini) -> qt::Plan {
+    let bytes = 4 * m.plan.n_params as u64;
+    let base = up_mib(HEAP + m.plan.bytes());
+    qt::plan(&m.list, (m.plan.w, bytes), (m.plan.g, bytes), base).unwrap()
+}
+
+fn mean(v: &[f32]) -> f64 {
+    v.iter().map(|x| f64::from(*x)).sum::<f64>() / v.len() as f64
+}
+
+/// T338 B6 + B7, SIMULARE: one step of the mini model, P3p rewritten by `q8_train::finish`, through the
+/// command-processor model. Every 8-bit program ran as often as the plan says, the kept int8 copies of the weights are
+/// the oracle's (`gpu_compute::q8_step`) bit for bit, and the loss is close to P3p's (B7: not a verdict — that is S4c).
+#[test]
+fn t338_b6_b7_mini_one_step() {
+    use gpu_compute::q8_step as oq;
+    let mut a = mini_step1();
+    let mut first = 0x7000u32;
+    submit(&mut a.cp, &mut first, &a.zone, &a.qmds).unwrap();
+    let loss_p3p = a.cp.mem.read_f32s(a.plan.loss_rows, B * T).unwrap();
+
+    let mut m = mini_step1();
+    let p = q8_mini(&m);
+    assert_eq!(
+        (p.jobs.len(), p.lns.len(), p.left),
+        (24, 4, 0),
+        "planul pe modelul mic"
+    );
+    let w0: Vec<Vec<f32>> = p
+        .weights
+        .iter()
+        .map(|w| m.cp.mem.read_f32s(w.w, (w.n * w.k) as usize).unwrap())
+        .collect();
+    let mut zone = m.zone.clone();
+    let (qo, kinds) = qt::finish(&mut zone, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P).unwrap();
+    let before = RUN_Q8.each_ref().map(|c| c.load(Ordering::SeqCst));
+    let mut first = 0x7000u32;
+    submit(&mut m.cp, &mut first, &zone, &qo).unwrap();
+    let after = RUN_Q8.each_ref().map(|c| c.load(Ordering::SeqCst));
+    // B6: each program ran as many times as the finished zone sends it.
+    let mut want = [0usize; 8];
+    for k in &kinds {
+        let name = match k {
+            Q8Kind::Weight { prog } | Q8Kind::Round { prog } | Q8Kind::Product { prog } => *prog,
+            Q8Kind::LnQ8 => "ln_fwd_q8",
+            Q8Kind::Same => continue,
+        };
+        want[Q8_NAMES.iter().position(|x| *x == name).unwrap()] += 1;
+    }
+    let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+    assert_eq!(
+        ran,
+        want.to_vec(),
+        "B6: modelul placii a rulat programele pe 8 biti"
+    );
+    // B6: the kept copies = the oracle, bit for bit (made at the start of the step, from the weights before opt_step).
+    for (w, x) in p.weights.iter().zip(&w0) {
+        let (n, k) = (w.n as usize, w.k as usize);
+        let r = oq::quantize_rows(x, n, k).unwrap();
+        let c = oq::quantize_cols_t(x, n, k).unwrap();
+        let q_rows: Vec<i8> = {
+            let mut raw = vec![0u8; n * k];
+            m.cp.mem.read(w.q_rows, &mut raw).unwrap();
+            raw.iter().map(|b| *b as i8).collect()
+        };
+        let q_cols: Vec<i8> = {
+            let mut raw = vec![0u8; n * k];
+            m.cp.mem.read(w.q_cols, &mut raw).unwrap();
+            raw.iter().map(|b| *b as i8).collect()
+        };
+        assert_eq!(q_rows, r.q, "B6: W<-> {:?} strat {}", w.linear, w.layer);
+        assert_eq!(bits(&m.cp.mem.read_f32s(w.s_rows, n).unwrap()), bits(&r.s));
+        assert_eq!(q_cols, c.q, "B6: W^T {:?} strat {}", w.linear, w.layer);
+        assert_eq!(bits(&m.cp.mem.read_f32s(w.s_cols, k).unwrap()), bits(&c.s));
+    }
+    // B7: the loss of the step.
+    let loss_q8 = m.cp.mem.read_f32s(m.plan.loss_rows, B * T).unwrap();
+    assert!(loss_q8.iter().all(|x| x.is_finite()), "B7: pierderi finite");
+    let (lp, lq) = (mean(&loss_p3p), mean(&loss_q8));
+    let rel = (lq - lp).abs() / lp;
+    let maxrow = loss_p3p
+        .iter()
+        .zip(&loss_q8)
+        .map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs())
+        .fold(0f64, f64::max);
+    println!(
+        "kt c338 B6/B7 SIMULARE: modelul mic, 1 pas P3p rescris pe 8 biti: {} lansari (P3p {}), programele pe 8 biti {:?} = planul; copiile int8 ale celor {} Linear = oracolul bit cu bit; pierderea medie P3p {lp:.6}, pe 8 biti {lq:.6}, diferenta {:.4} % (cel mai mare rand {maxrow:.2e})",
+        qo.len(),
+        m.qmds.len(),
+        Q8_NAMES
+            .iter()
+            .zip(&ran)
+            .map(|(n, r)| format!("{n} {r}"))
+            .collect::<Vec<_>>(),
+        p.weights.len(),
+        100.0 * rel
+    );
+    assert!(
+        rel < 0.01,
+        "B7: diferenta {:.4} % (prezis < 1 %)",
+        100.0 * rel
+    );
+}
+
+/// T338 B5: refusals leave the zone as it was.
+#[test]
+fn t338_b5_refusals() {
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let (zone, qmds, picks, l) = (&m.zone, &m.qmds, &m.picks, &m.list);
+    let fin =
+        |z: &mut Vec<u8>, l: &[MixedLaunch], q: &[u64], pk: &[Option<TcPick>], pr: Q8Programs| {
+            qt::finish(z, ZONE, l, q, 0, pk, &p, pr)
+        };
+    // a missing / unaligned program
+    for pr in [
+        Q8Programs { rs_gelu: 0, ..Q8P },
+        Q8Programs {
+            rows: Q8P.rows + 4,
+            ..Q8P
+        },
+    ] {
+        let mut z = zone.clone();
+        assert!(fin(&mut z, l, qmds, picks, pr).is_err());
+        assert_eq!(&z, zone, "B5: zona neatinsa (program)");
+    }
+    // a product not packed as an mm_tc
+    let mut bp = picks.clone();
+    bp[p.jobs[3].index] = None;
+    let mut z = zone.clone();
+    assert!(fin(&mut z, l, qmds, &bp, Q8P).is_err());
+    assert_eq!(&z, zone, "B5: zona neatinsa (alegere)");
+    // the job is not that launch any more (another output)
+    let mut bl = l.clone();
+    if let MixedLaunch::Tc { args, .. } = &mut bl[p.jobs.last().unwrap().index] {
+        args.c += 256;
+    } else {
+        panic!("ultimul produs e un dW (Tc)");
+    }
+    let mut z = zone.clone();
+    assert!(fin(&mut z, &bl, qmds, picks, Q8P).is_err());
+    assert_eq!(&z, zone, "B5: zona neatinsa (lucrarea)");
+    // a QMD outside the zone, and a QMD with an unknown step
+    let mut q2 = qmds.clone();
+    q2[p.jobs[0].index] = ZONE + zone.len() as u64;
+    let mut z = zone.clone();
+    assert!(fin(&mut z, l, &q2, picks, Q8P).is_err());
+    assert_eq!(&z, zone, "B5: zona neatinsa (QMD)");
+    let mut z = zone.clone();
+    let at = (qmds[p.lns[0].index] - ZONE) as usize;
+    {
+        use nvidia_rm570::regs::qmd_v03_00 as q;
+        let mut w = [0u32; 64];
+        for (i, c) in z[at..at + 0x100].chunks(4).enumerate() {
+            w[i] = u32::from_le_bytes(c.try_into().unwrap());
+        }
+        q::NVC6C0_QMDV03_00_MIN_SM_CONFIG_SHARED_MEM_SIZE
+            .set(&mut w, 9)
+            .unwrap();
+        for (i, x) in w.iter().enumerate() {
+            z[at + 4 * i..at + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    let z0 = z.clone();
+    assert!(fin(&mut z, l, qmds, picks, Q8P).is_err());
+    assert_eq!(z, z0, "B5: zona neatinsa (treapta)");
+    // the profile refuses kinds of another length
+    let pf = nvidia_ga104::train_profile::StepProfile::from_mixed(l, picks).unwrap();
+    assert!(pf.with_q8(&[Q8Kind::Same]).is_err());
+    println!(
+        "kt c338 B5: program lipsa / nealiniat, produs neimpachetat ca mm_tc, lucrare schimbata, QMD in afara zonei, treapta necunoscuta = eroare, zona neatinsa; profilul refuza alt numar de lansari"
+    );
+}
