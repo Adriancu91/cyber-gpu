@@ -644,3 +644,33 @@ PyTorch) trebuie judecată cu banda zgomotului, nu cu toleranțele pasului f16: 
 **Următorul pas: nota pentru OS cu rândul pasului pe 8 biți** (`--pas-q8`: cele 8 programe încărcate, zona de lucru și copiile
 greutăților, `q8_train::plan` + `finish` la fiecare pas, cererea de viteză înaintea grupurilor lungi, martorul `--pas-v10` în aceeași
 pornire, predicțiile scrise înainte); apoi S2b (`q8_cols_t` v2).
+
+## 26. S4d — rândul pasului pe 8 biți pentru OS (`--pas-q8`): plan și predicții (scrise ÎNAINTE de cod și de placă, sesiunea 328, 1 dec ~15:20)
+
+**De ce acum.** S4c a închis simularea (§25); centrul a cerut la 12:47 rândul pasului întreg. Ce lipsește în cod: `q8_train::finish`
+a fost încercat doar cu zona fără copiile lotului (`n_in = 0`), dar OS-ul împachetează P3p **prin RAM**
+(`batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled`: copiile lotului înainte, cele de ieșire după). Pasul mic de cod =
+testul T340 (CALCUL + SIMULARE pe modelul mic, drumul prin RAM), apoi nota `integration/cyber-universe/C-169_S4d_pas-q8.md`.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| D1 | T340 CALCUL: prin RAM, `finish` dă: cele `n_in` copii ale lotului neschimbate, apoi 8 copii de greutăți (modelul mic, 2 straturi × 4 Linear), apoi lista P3p cu rotunjirile fiecărui produs înaintea lui, apoi copiile de ieșire; treptele QMD-urilor vechi păstrate | da | 85 % |
+| D2 | T340 CALCUL: profilul `from_mixed` + `with_copies(n_in, n_out)` + `with_q8(kinds)` are exact câte QMD-uri dă `finish` | da | 90 % |
+| D3 | T340 SIMULARE: un pas al modelului mic prin RAM + 8 biți dă **aceiași biți** (pierderile pe rânduri, gradientul) ca pasul fără RAM + 8 biți (T338 B6) | da | 70 % |
+
+**Predicțiile pentru placă (rândul `--pas-q8`, DEDUS; judecate când îl rulează OS-ul):**
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| Q1 | lot 2, date reale (rețeta S141 / S144 Q3, sămânța 1134): pierderea pasului 1 față de oracolul Q3 (1,078878) ≤ 2·10⁻⁴ relativ (pasul 1 = doar înainte; abaterea vine din atenția pe nucleele tensoriale, C7) | da | 70 % |
+| Q2 | lot 2, pașii 2–10: pierderea față de Q3 ≤ 2·10⁻³ relativ pe fiecare pas (banda zgomotului pe 8 biți, §25) | da | 60 % |
+| Q3 | discriminarea: la pasul 1, \|q8 − Q3\| de cel puțin 10 ori mai mic decât \|q8 − S141\| (S141 = pasul fără 8 biți, 1,067867; distanța Q3 − S141 = 0,011) — dovada că pasul rulează chiar pe 8 biți | da | 80 % |
+| Q4 | lot 2: norma gradientului la pasul 1 față de Q3 (3,764891) ≤ 1 % | da | 60 % |
+| Q5 | lansări pe pas: P3p (412 + copiile lotului) + 144 copii de greutăți + 264 rotunjiri = **820 + copiile lotului**, la lot 2 și lot 6 | da | 90 % |
+| Q6 | lot 6, timpul pe pas: **96–103 ms** (DEDUS ~99,3 = 107,9 v10 − 8,8 [S3c, §23] + ~0,2 capul rămas pe v9) | în bandă | 40 % |
+| Q7 | lot 6, față de martorul `--pas-v10` din aceeași pornire: net **−5…−12 ms** | în bandă | 50 % |
+| Q8 | profilul (cu `with_q8`): grupul copiilor de greutăți 4–7 ms pe pas; `q8_cols_t` cel mai scump dintre ajutătoare (~198 GB/s, os-543) | da | 55 % |
+
+**Regula de citire (scrisă înainte).** Q1 sau Q3 ratat (pierderea seamănă cu S141 ori e departe de Q3) → oprire, căutarea pe Linear
+(`--q8-s2` are biții), nu se lărgesc pragurile. Q1–Q4 trecute și lot 6 net mai bun de −4 ms față de v10 → pista continuă (S2b, apoi
+pasul pe 8 biți peste v10); între −4 și 0 → continuă doar cu S2b; mai slab de 0 → regula de oprire (§7).
