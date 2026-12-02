@@ -5528,3 +5528,402 @@ fn t351_r4_refusals() {
     check("cbuf", r, &zb, &keep);
     println!("kt c351 legare: {n} refuzuri, zona neatinsa la fiecare");
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T353 — C-169 F4q (`docs/C-169_PAS_8BITI_PLAN.md` §37, session 339): the head's backward and the cross-entropy on f16
+// over the 8-bit step with the head forward on v10 — the F4c + F4d + F4e chain (`v10_head`, `v10_xent16`,
+// `v10_xent_o16`) applied after `v10_step::finish` and **before** `q8_train::finish`. No new library code: only the
+// order of the existing finishers. CALCUL on #513, SIMULARE on the mini model; nothing here reached a board.
+
+/// The F4q rewrites on `zone` (P3p packed for `list`, `n_in` batch copies in front of `qmds`): the head's v10 plan with
+/// its f16 copies after the 8-bit area, `v10_step::finish`, the head (dW + dX) with the `dlogits` copy after those,
+/// `v10_xent16::finish`, `v10_xent_o16::finish`, then `q8_train::finish` on the list that comes out.
+#[allow(clippy::type_complexity)]
+fn finish_q8_cap(
+    zone: &mut Vec<u8>,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    p: &qt::Plan,
+    w: (u64, u64),
+) -> (
+    vs::V10Plan,
+    vh::HeadPlan,
+    Vec<u64>,
+    (
+        Vec<V10Kind>,
+        Vec<HeadKind>,
+        Vec<XentKind>,
+        Vec<O16Kind>,
+        Vec<Q8Kind>,
+    ),
+) {
+    let f16 = up_mib(p.base + p.bytes);
+    let v = qt::plan_v10_head(list, p, w, f16).unwrap();
+    let (q1, k10) = vs::finish(zone, ZONE, list, qmds, n_in, picks, &v, V10P).unwrap();
+    let first = n_in + v.copies.len();
+    let h = vh::plan(list, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
+    let (q2, kh) = vh::finish(zone, ZONE, list, &q1, first, picks, &h, HP).unwrap();
+    let (q3, kx) = vx::finish(zone, ZONE, list, &q2, &kh, first, &h, PXH).unwrap();
+    let ko = vo16::finish(zone, ZONE, list, &q3, first, &h, PXO).unwrap();
+    let (q4, k8) = qt::finish(zone, ZONE, list, &q3, first, picks, p, Q8P).unwrap();
+    (v, h, q4, (k10, kh, kx, ko, k8))
+}
+
+/// The program address and register count of every QMD sent.
+fn progs_of(zone: &[u8], qmds: &[u64]) -> Vec<(u64, u64)> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    qmds.iter()
+        .map(|va| {
+            let o = (va - ZONE) as usize;
+            let qq = &zone[o..o + 0x100];
+            (
+                qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER)
+                    | (qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER) << 32),
+                qmd_field(qq, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V),
+            )
+        })
+        .collect()
+}
+
+/// T353 Q1 + Q2 (CALCUL): #513 lot 2 / 6 — the chain passes; as many QMDs as `--pas-q8-v10`, the same program in every
+/// place except `cap-dW` / `cap-dX` / `eroarea`; the `dlogits` copy (32 / 96 MiB) after the v10 copies, clear of the
+/// 8-bit area; the profile has as many names as QMDs, with `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2` / `xent_o16` once and
+/// no `mm_tc_v7`, `mm_tc_v9_tn` or `xent` left.
+#[test]
+fn t353_q1_q2_513() {
+    use nvidia_ga104::train_profile::StepProfile;
+    let mut lines = Vec::new();
+    for (bsz, mib) in [(2usize, 32u64), (6, 96)] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let w = (plan.w, bytes);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, (plan.g, bytes), base).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut za = zone.clone();
+        let (_, qa, _, _) = finish_q8_head(&mut za, &l, &qmds, 0, &picks, &p, w);
+        let mut zb = zone.clone();
+        let (v, h, qb, (k10, kh, kx, ko, k8)) = finish_q8_cap(&mut zb, &l, &qmds, 0, &picks, &p, w);
+        // Q1: the same number of QMDs.
+        assert_eq!(qb.len(), qa.len(), "Q1 lot {bsz}: QMD-uri = --pas-q8-v10");
+        // Q2: the same program everywhere except the three head launches.
+        let (pa, pb) = (progs_of(&za, &qa), progs_of(&zb, &qb));
+        let moved: Vec<usize> = (0..pa.len()).filter(|i| pa[*i] != pb[*i]).collect();
+        let want: Vec<u64> = vec![PXO, PTN, PNN];
+        assert_eq!(moved.len(), 3, "Q2 lot {bsz}: trei QMD-uri schimbate");
+        assert_eq!(
+            moved.iter().map(|i| pb[*i].0).collect::<Vec<_>>(),
+            want,
+            "Q2 lot {bsz}: eroarea, cap-dW, cap-dX"
+        );
+        assert_eq!(moved[1], moved[0] + 1, "Q2: cap-dW chiar dupa eroarea");
+        assert_eq!(moved[2], moved[0] + 2, "Q2: cap-dX chiar dupa cap-dW");
+        // the dlogits copy: its size, after the v10 copies, clear of the 8-bit area
+        assert_eq!(h.f16_bytes >> 20, mib, "Q2 lot {bsz}: copia dY");
+        let f16 = up_mib(p.base + p.bytes);
+        assert!(h.copy.dst >= f16 + v.f16_bytes, "Q2: dupa copiile v10");
+        assert!(h.copy.dst >= p.base + p.bytes, "Q2: dupa zona pe 8 biti");
+        // the profile
+        let mut pr = StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&k10)
+            .unwrap()
+            .with_v10_head(&kh)
+            .unwrap()
+            .with_v10_xent16(&kx)
+            .unwrap()
+            .with_v10_xent_o16(&ko)
+            .unwrap()
+            .with_q8(&k8)
+            .unwrap();
+        assert_eq!(pr.launches(), qb.len(), "Q1: profilul = QMD-urile");
+        pr.add_step(&vec![1; qb.len()]).unwrap();
+        let count = |name: &str| {
+            pr.by_prog()
+                .iter()
+                .find(|g| g.name == name)
+                .map_or(0, |g| g.launches)
+        };
+        for (name, n) in [
+            ("mm_tc_v10_tn", 1),
+            ("mm_tc_v10n_nn_t2", 1),
+            ("xent_o16", 1),
+            ("mm_tc_v10_nt", 1),
+            ("ln_fwd_h16", 1),
+            ("f16_copy", 1),
+            ("mm_tc_v7", 0),
+            ("mm_tc_v9_tn", 0),
+            ("mm_tc_v9_nt", 0),
+            ("xent", 0),
+            ("xent_h16", 0),
+            ("ln_fwd_q8", 24),
+        ] {
+            assert_eq!(count(name), n, "Q1 lot {bsz}: {name}");
+        }
+        lines.push(format!(
+            "lot {bsz}: {} QMD (= --pas-q8-v10), schimbate doar eroarea / cap-dW / cap-dX (indicii {}..{}), copia dY {mib} MiB dupa copiile v10, zona +{} B",
+            qb.len(),
+            moved[0],
+            moved[2],
+            zb.len() - za.len()
+        ));
+    }
+    println!("kt c353 Q1-Q2 CALCUL: {}", lines.join("; "));
+}
+
+/// [`board_q8`] + the head programs (`mm_tc_v10_tn`, `mm_tc_v10n_nn`) + `xent_h16` + `xent_o16`.
+fn board_q8_cap() -> CommandProcessor {
+    use gpu_sim::cmdproc::{MM_TC_V10_DXDW_NEEDS, MM_TC_V10N_DXDW_NEEDS};
+    use nvidia_ga104::mm_tc_v10 as v10;
+    use nvidia_ga104::xent_h16 as xh;
+    use nvidia_ga104::xent_o16 as xo;
+    let mut cp = board_q8();
+    cp.register_program_with_needs(v10::V10_TN.code, c_tn, MM_TC_V10_DXDW_NEEDS);
+    cp.register_program_with_needs(v10::V10N_NN.code, c_nn, MM_TC_V10N_DXDW_NEEDS);
+    cp.register_program_with_needs(xh::XENT_H16, c_xh, XENT_NEEDS);
+    cp.register_program_with_needs(xo::XENT_O16, c_xo, XENT_NEEDS);
+    for (va, code) in [
+        (PTN, v10::V10_TN.code),
+        (PNN, v10::V10N_NN.code),
+        (PXH, xh::XENT_H16),
+        (PXO, xo::XENT_O16),
+    ] {
+        cp.mem.write(va, code);
+    }
+    cp
+}
+
+/// The simulated board on 5 steps: the 8-bit step with the head on v10 (`cap = false`, T342's binding) or with the
+/// F4q chain on top (`cap = true`).
+fn sim_run_q8_cap(cap: bool) -> (Run8, usize) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8_cap();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let mut launches = 0;
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let qo = if cap {
+            finish_q8_cap(&mut z, &list, &qmds, 0, &picks, &p, (plan.w, bytes)).2
+        } else {
+            finish_q8_head(&mut z, &list, &qmds, 0, &picks, &p, (plan.w, bytes)).1
+        };
+        launches = qo.len();
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches)
+}
+
+/// T353 Q3 (SIMULARE): the mini model, 5 steps — the 8-bit step with the F4q chain = the 8-bit step with the head
+/// forward on v10, **bit for bit** (losses, step-1 gradient, weights after 5 steps); `mm_tc_v10_tn`, `mm_tc_v10n_nn`
+/// and `xent_o16` ran once per step, `xent_h16` never.
+#[test]
+fn t353_q3_mini_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, na) = sim_run_q8_cap(false);
+    let ctr = [&RUN_TN, &RUN_NN, &RUN_XO, &RUN_XH];
+    let before = ctr.map(|c| c.load(Ordering::SeqCst));
+    let (b, nb) = sim_run_q8_cap(true);
+    let after = ctr.map(|c| c.load(Ordering::SeqCst));
+    let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+    let s = STEPS as usize;
+    assert_eq!(
+        ran,
+        vec![s, s, s, 0],
+        "Q3: v10_tn / v10n_nn / xent_o16 pe pas, xent_h16 deloc"
+    );
+    assert_eq!(nb, na, "Q3: acelasi numar de lansari");
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "Q3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "Q3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "Q3: greutatile dupa 5 pasi");
+    }
+    println!(
+        "kt c353 Q3 SIMULARE: modelul mic, 5 pasi pe 8 biti + capul inainte pe v10 + capul inapoi / eroarea pe f16 ({nb} lansari / pas) = --pas-q8-v10 bit cu bit (pierderi [{}], gradientul pasului 1, greutatile); pe pas 1 mm_tc_v10_tn + 1 mm_tc_v10n_nn + 1 xent_o16",
+        b.losses
+            .iter()
+            .map(|x| format!("{x:.5}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+}
+
+/// T353 Q4 (SIMULARE): one step through RAM (the way the OS binds it: the batch copies first, then the head's
+/// `f16_copy`, then the 8-bit weight copies) with the F4q chain = the same step without RAM, bit for bit; the profile
+/// (`with_copies` → `with_v10` → `with_v10_head` → `with_v10_xent16` → `with_v10_xent_o16` → `with_q8`) has as many
+/// names as QMDs.
+#[test]
+fn t353_q4_through_ram() {
+    use nvidia_ga104::batch_ram as br;
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (inputs, targets) = batch();
+    let params = initial();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let plan = plan_mini(&inputs, true).resident().unwrap();
+    let rv = br::via_ram(&plan, &inputs, &targets, STAGE340).unwrap();
+    let ml = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let ml =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(ml).unwrap()).unwrap()).unwrap();
+    let (zone, qmds, picks) = br::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(
+        &ml,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        Some(P8_V8N),
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        V8R,
+        Some(GFF),
+        Some(RF),
+        Some(ALL9),
+        AT,
+        FV4,
+        A0,
+        P3P,
+        COPY340,
+        ZONE,
+        &rv,
+    )
+    .unwrap();
+    let (n_in, n_out) = (rv.copies_in.len(), rv.copies_out.len());
+    let bytes = 4 * plan.n_params as u64;
+    let base = up_mib(HEAP + plan.bytes());
+    let p = qt::plan(&ml, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+    let mut z = zone.clone();
+    let (_, _, qo, (k10, kh, kx, ko, k8)) =
+        finish_q8_cap(&mut z, &ml, &qmds, n_in, &picks, &p, (plan.w, bytes));
+    assert_eq!(&qo[..n_in], &qmds[..n_in], "Q4: copiile lotului primele");
+    assert_eq!(k10[n_in], V10Kind::Copy, "Q4: apoi f16_copy");
+    assert!(
+        matches!(k8[n_in + 1], Q8Kind::Weight { .. }),
+        "Q4: apoi copiile greutatilor"
+    );
+    assert_eq!(&qo[qo.len() - n_out..], &qmds[qmds.len() - n_out..]);
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap()
+        .with_v10(&k10)
+        .unwrap()
+        .with_v10_head(&kh)
+        .unwrap()
+        .with_v10_xent16(&kx)
+        .unwrap()
+        .with_v10_xent_o16(&ko)
+        .unwrap()
+        .with_q8(&k8)
+        .unwrap();
+    assert_eq!(pr.launches(), qo.len(), "Q4: profilul");
+    let mut cp = board_q8_cap();
+    cp.register_program(
+        nvidia_ga104::transfer::COPY_B128,
+        gpu_sim::cmdproc::copy_b128_on_cpu,
+    );
+    cp.mem.write(COPY340, nvidia_ga104::transfer::COPY_B128);
+    for (va, bb) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &bb);
+    }
+    for (va, bb) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &bb);
+    }
+    cp.mem.write(STAGE340, &rv.staging);
+    let mut first = 0x7000u32;
+    submit(&mut cp, &mut first, &z, &qo).unwrap();
+    let mut staged = vec![0u8; rv.staging.len()];
+    cp.mem.read(STAGE340, &mut staged).unwrap();
+    let (rows_ram, _) = br::results(&staged, &rv).unwrap();
+    let g_ram = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+
+    let mut m = mini_step1();
+    for (va, code) in [
+        (PTN, nvidia_ga104::mm_tc_v10::V10_TN.code),
+        (PNN, nvidia_ga104::mm_tc_v10::V10N_NN.code),
+        (PXH, nvidia_ga104::xent_h16::XENT_H16),
+        (PXO, nvidia_ga104::xent_o16::XENT_O16),
+    ] {
+        m.cp.mem.write(va, code);
+    }
+    {
+        use gpu_sim::cmdproc::{MM_TC_V10_DXDW_NEEDS, MM_TC_V10N_DXDW_NEEDS};
+        m.cp.register_program_with_needs(
+            nvidia_ga104::mm_tc_v10::V10_TN.code,
+            c_tn,
+            MM_TC_V10_DXDW_NEEDS,
+        );
+        m.cp.register_program_with_needs(
+            nvidia_ga104::mm_tc_v10::V10N_NN.code,
+            c_nn,
+            MM_TC_V10N_DXDW_NEEDS,
+        );
+        m.cp.register_program_with_needs(nvidia_ga104::xent_h16::XENT_H16, c_xh, XENT_NEEDS);
+        m.cp.register_program_with_needs(nvidia_ga104::xent_o16::XENT_O16, c_xo, XENT_NEEDS);
+    }
+    let pm = q8_mini(&m);
+    let bytes_m = 4 * m.plan.n_params as u64;
+    let mut zm = m.zone.clone();
+    let (_, _, qm, _) = finish_q8_cap(
+        &mut zm,
+        &m.list,
+        &m.qmds,
+        0,
+        &m.picks,
+        &pm,
+        (m.plan.w, bytes_m),
+    );
+    let mut first = 0x7000u32;
+    submit(&mut m.cp, &mut first, &zm, &qm).unwrap();
+    let rows = m.cp.mem.read_f32s(m.plan.loss_rows, B * T).unwrap();
+    let g = m.cp.mem.read_f32s(m.plan.g, m.plan.n_params).unwrap();
+    assert_eq!(bits(&rows_ram), bits(&rows), "Q4: pierderile pe randuri");
+    assert_eq!(bits(&g_ram), bits(&g), "Q4: gradientul");
+    println!(
+        "kt c353 Q4 SIMULARE: prin RAM {} QMD (copiile lotului, f16_copy, copiile greutatilor, ..., capul inapoi pe f16), profilul {} nume, pierderea {:.6} si gradientul = fara RAM bit cu bit",
+        qo.len(),
+        pr.launches(),
+        mean(&rows_ram)
+    );
+}

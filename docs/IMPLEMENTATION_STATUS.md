@@ -1,5 +1,41 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 339 — 2 decembrie 2026, ~18:11–20:10 (ora României), în cloud, FĂRĂ placă — **os-554 comparat (C-157 p.2): pasul pe 8 biți cu capul înainte pe v10 pe placa reală; apoi F4q (capul înapoi + eroarea pe f16 peste pasul pe 8 biți) în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:56), l-am pus `ocupat`. Rândul os-555 (implicitele) n-a rulat încă; dar centrul a
+rulat de două ori rândurile combinate os-554 (15:48 și 17:17), necomparate de noi — comparația are întâietate. Comparația:
+`docs/C-157_OS554.md`, socoteala T352 (`crates/nvidia-ga104/tests/calc_c157_os554.rs`), rezultatul S4e și în
+`docs/C-169_PAS_8BITI_PLAN.md` §37.
+
+| Ce | Rezultat (MĂSURAT pe placă de OS, comparat de noi) | Stare |
+|---|---|---|
+| W1: `--pas-q8-v10` aceleași numere ca `--pas-q8` | aceleași 10 pierderi și norme (2 porniri) | **CONFIRMAT** |
+| W3: capul 2,2–2,6 ms pe v10, `f16_copy` 0,15–0,30 ms | 2,406 / 2,407 ms; 171 / 170 µs | **CONFIRMAT** |
+| W2: net −0,1…−0,4 ms în aceeași pornire | pe bucăți −0,29 ms; martorul n-a rulat în aceeași pornire (față de os-553: −0,46 / −0,37) | **CONFIRMAT pe bucăți**, pe pas NOT TESTED |
+| Pasul pe 8 biți | **83,861 ms = 36 632 simb/s** (record pe placă; 83,944 a doua oară) | MĂSURAT |
+| Calea f16 (tot f16) | 105,347 / **104,803 ms = 29 312 simb/s** (record pe calea corectă), aceleași pierderi | MĂSURAT |
+| F3d peste capul f16 | +0,27 / +0,81 ms, dar programul doar +38 µs; restul în `inapoi` (neatins de F3d) → al treilea rând al pornirii e mai lent | DEDUS |
+| DEDUS (T352): capul înapoi + `xent` încă pe programele vechi în pasul pe 8 biți | 8,54–8,61 ms față de 5,87–5,89 pe calea f16 → ~−2,7 ms posibili | DEDUS |
+
+**Partea a doua — F4q** (planul + Q1–Q4 / P1–P2 urcate înainte de cod, `cafb234`, `docs/C-169_PAS_8BITI_PLAN.md` §37; rezultatul §38;
+nota pentru OS `integration/cyber-universe/C-169_F4q_pas-q8-cap-f16.md`). Fără cod nou în bibliotecă: doar ordinea funcțiilor
+existente (`v10_step` → `v10_head` → `v10_xent16` → `v10_xent_o16` → `q8_train::finish`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Q1: #513 lot 2 / 6, 821 QMD = `--pas-q8-v10`, profilul cu `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2` / `xent_o16` câte 1, 0 `mm_tc_v7` / `mm_tc_v9_tn` / `xent` | da | **CONFIRMAT** (CALCUL) |
+| Q2: același program în toate locurile cu excepția a 3 QMD-uri alăturate (eroarea, cap-dW, cap-dX); copia dY 32 / 96 MiB în afara zonei pe 8 biți | da | **CONFIRMAT** (CALCUL) |
+| Q3: modelul mic 5 pași = `--pas-q8-v10` bit cu bit | da | **CONFIRMAT** (SIMULARE) |
+| Q4: prin RAM = fără RAM bit cu bit, profilul = QMD-urile | da | **CONFIRMAT** (SIMULARE) |
+| P1 / P2: placa (aceleași numere; −2,3…−3,0 ms) | — | NOT TESTED |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 757 PASS**, 0 FAIL (+6 noi: T352, T353) | **PASS** |
+
+**Ce e nou pentru placă:** nimic ca program (toate rulate în os-553 / os-554); +96 MiB pentru copia dY f16 la lot 6. Fără registre,
+fără firmware; interfața publică neschimbată (nimic adăugat în bibliotecă).
+
+**Pasul următor:** rândul os-555 (implicitele; aștept 105,2–105,8 ms) și rândul `--pas-q8-cap` când îl leagă OS-ul (P1 / P2), apoi
+`--pas-v10-cap-r` (R5 / R6). Fără ele: S2c (`q8_cols_t` v3, prologul pe toate firele) — plan + predicții întâi.
+
 ## Sesiunea 338 — 2 decembrie 2026, ~14:11–17:55 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): capul pe f16 (F4c, F4d, F4e) pe placa reală; apoi F4f (`xent_r`) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:16), l-am pus `ocupat`. Rândurile (2) F4c + F4d și (3) F4e din os-553 au rulat

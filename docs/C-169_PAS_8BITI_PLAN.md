@@ -998,3 +998,18 @@ Predicțiile (scrise înainte; Q = în SIMULARE / CALCUL aici, P = pe placă):
 
 **Regula de citire (scrisă înainte).** Q3 ratat → nu se predă (greșeală de legare). P1 ratat → oprire, căutarea. P2 sub −1,5 ms →
 căutăm de ce (alt program sau ordinea rândurilor); peste −1,5 ms → `--pas-q8` aduce și capul f16 (ca `--pas-v10`).
+
+## 38. Rezultat F4q (sesiunea 339, 2 dec 2026 ~18:45–19:15, în cloud, fără placă)
+
+Fără cod nou în bibliotecă: legarea e doar ordinea funcțiilor existente (§37), scrisă ca `finish_q8_cap` în
+`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` (T353). Nota pentru OS: `integration/cyber-universe/C-169_F4q_pas-q8-cap-f16.md`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| Q1 | #513 lot 2 / 6: lanțul trece; **821 QMD = `--pas-q8-v10`**; profilul (821 nume): `mm_tc_v10_tn` 1, `mm_tc_v10n_nn_t2` 1, `xent_o16` 1, `mm_tc_v10_nt` 1, `ln_fwd_h16` 1, `f16_copy` 1, `ln_fwd_q8` 24; 0 `mm_tc_v7`, `mm_tc_v9_tn`, `mm_tc_v9_nt`, `xent`, `xent_h16` | **CONFIRMAT** (CALCUL) |
+| Q2 | același program în toate cele 821 de locuri, cu excepția exactă a trei QMD-uri alăturate (eroarea, cap-dW, cap-dX; indicii 256–258); copia dY 32 / 96 MiB după copiile v10, în afara zonei pe 8 biți; zona de control +2 304 B | **CONFIRMAT** (CALCUL) |
+| Q3 | modelul mic, 5 pași: = `--pas-q8-v10` **bit cu bit** (pierderi 9,73214 … 8,07376, gradientul pasului 1, greutățile); `mm_tc_v10_tn`, `mm_tc_v10n_nn`, `xent_o16` câte 5, `xent_h16` 0 | **CONFIRMAT** (SIMULARE) |
+| Q4 | un pas prin RAM (158 QMD) = fără RAM bit cu bit; profilul `with_copies` → … → `with_q8` = 158 de nume | **CONFIRMAT** (SIMULARE) |
+| P1 / P2 | placa: aceleași numere; −2,3…−3,0 ms | NOT TESTED |
+
+Limita SIMULĂRII: modelul plăcii calculează fiecare program din descrierea lui, nu din codul NAK — biții pe placă îi spune doar P1.
