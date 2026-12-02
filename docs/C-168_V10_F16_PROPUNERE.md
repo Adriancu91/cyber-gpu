@@ -601,3 +601,35 @@ Nota pentru OS: `integration/cyber-universe/C-168_V10_F3d_opt-h16.md` (rândul `
 
 **Pasul următor:** comparația `--pas-q8` (os-547 rerulat cu bufferul mărit) când vine; altfel `xent_h16` (xent scrie și copia f16 a
 lui dY, fără lansarea în plus a capului F4c), cu planul + predicțiile întâi.
+
+## 24. F4d — `xent_h16`: cross-entropia scrie și copia f16 a lui dY: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 333, 2 dec 2026, ~03:25)
+
+Rândul `--pas-q8` (os-547 → os-551, bufferul de 128 KiB) n-a rulat încă pe placă → fără cifre noi; pasul scris de sesiunea 332:
+**`xent_h16`**. Azi (F4c-a, §20–21): după `eroarea` (xent) o lansare `f16_copy` recitește tot dY (lot 6: 50,3 M numere = 201 MB
+citiți + 100 MB scriși) doar ca să-l scrie în f16 pentru capul pe v10. F4d: xent scrie el, în aceeași trecere, și `f16(dY)`.
+
+**F4d-a (sesiunea asta: program + listare + SIMULARE; legarea în `v10_head` doar dacă rămâne timp, ca F4d-b):**
+1. **`xent_h16`** = `tools/nak/xent.comp` cu `-DH16`, compilat cu **unealta întâi** (Mesa 25.0.7, aceeași care a făcut `xent` de pe
+   placă), ca aritmetica (MUFU.EX2 / LG2 / RCP, ordinea sumelor) să iasă din același compilator. Fără `-DH16` sursa dă exact SPIR-V-ul
+   de azi. Un câmp nou la capătul constantelor: `dl16` (adresa copiei, cbuf 0x50). Firul scrie `d = p·scale` în f32 (ca azi) și
+   `f16(d)` (la cel mai apropiat, egalitate la par) la `dl16 + 2·(rând·v + k)`. Fără ramuri noi (programul cere mereu `dl16`).
+2. Modulul `nvidia_ga104::xent_h16` (doar adăugare): programul, SHA-256, registrele, `Args { xent, dl16 }`, `cbuf` (0x58 B, încape în
+   slotul de 0x100 al listei P3p), refuzurile. Modelul `gpu_sim::cmdproc::xent_h16_on_cpu` (xent + conversia `f32_to_f16`).
+3. F4d-b (dacă rămâne timp): `v10_head` cu o opțiune `xent16` — QMD-ul `eroarea` trece pe `xent_h16` (adresa programului, registrele
+   dacă diferă) + `dl16` în cbuf-ul lui; **nicio** lansare `f16_copy` inserată.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| X1 | listare NAK 25.0.7 | fără `-DH16`: SPIR-V identic octet cu octet, `xent.sm86.sass` = SHA-256 de azi (`44cc3536…`) | 90 % |
+| X2 | listare NAK 25.0.7 | partea xent a lui `xent_h16` = instrucțiunile lui `xent.sm86` în aceeași ordine (aceleași `mufu.ex2` / `mufu.lg2` / `mufu.rcp`, aceleași shuffle-uri, nicio fuziune nouă); conversia = `f2f.f16.f32.re` (ca `opt_step_h16`), o scriere de 16 biți pe element; ≤ 24 registre, 0 `ldl` / `stl` | 65 % |
+| X3 | SIMULARE (T345) | prin pushbuffer + QMD: dY f32 și pierderea = `xent` **bit cu bit**; copia = `to_f16(dY)` = drumul F4c-a (`xent` + `f16_copy`) **bit cu bit**, inclusiv subnormalele f16, rândul cu ținta în afară (NaN, fără one-hot) și v care nu e multiplu de 256; în afara celor rows·v numere copia rămâne neatinsă | 95 % |
+| X4 | refuzuri (T345) | `dl16` = 0 / impar / peste logits / dY / pierdere / ținte → `Args::cbuf` = `None` și modelul refuză fără nicio scriere | 90 % |
+| X5 | CALCUL, #513 lot 2 / 6 | aceeași memorie ca F4c-a (copia 32 / 96 MiB, aceeași adresă); 0 B noi pe placă; `xent_h16` nu mai cere n % 8 = 0 (copia `f16_copy` îl cerea) | 95 % |
+| X6 | placa, lot 6 (DEDUS) | `xent_h16` față de `xent`: +0,15…+0,3 ms (100 MB scriși în plus); copia F4c-a (~0,6–0,7 ms, N6) dispare → **net −0,3…−0,5 ms față de F4c-a** | 35 % |
+| X7 | placa | aceleași numere ca F4c-a (pierderi, norme): conversia `f2f.f16.f32.re` = cea a copiei, dacă subnormalele f16 ies la fel (aceeași întrebare ca N7) | 80 % |
+| X8 | CALCUL + SIMULARE (doar F4d-b) | zona F4c-a fără copia dY: lansări pe pas 426 → **425**, cu F3d 413 → **412**; QMD-ul xent: doar adresa programului (+ registrele dacă X2 dă alt număr) și 8 octeți în cbuf; modelul mic, 5 pași: = F3b **bit cu bit** | 85 % |
+
+Regula de citire (scrisă acum): dacă X1 pică (unealta refăcută nu e aceeași), F4d se oprește; dacă X2 arată altă aritmetică în partea
+xent, `xent_h16` nu se leagă până nu se compară biții pe placă; pe placă, dacă X6 > −0,15 ms față de F4c-a, scrierea a doua nu e
+ascunsă → copia rămâne. Următorul pas posibil după F4d (nu acum): xent **fără** dY f32 când nimic nu-l mai citește (capul pe f16,
+cu `dx`): −201 MB scriși pe pas la lot 6 — întâi verific în listă cine mai citește dY f32.
