@@ -19,6 +19,9 @@
 // C-168 v10 F4d (docs/C-168_V10_F16_PROPUNERE.md §24): with -DH16 (program xent_h16, FIRST NAK tool, the same compiler
 // as xent) every d[k] is also written as binary16 (to nearest, ties to even) at dl16 + 2*(row*V + k): the copy the
 // head's backward products read on v10, without a separate f16_copy launch. Without -DH16 the SPIR-V is unchanged.
+// C-168 v10 F4e (docs/C-168_V10_F16_PROPUNERE.md §26): with -DH16 -DO16 (program xent_o16) the f32 d[k] is NOT written
+// (only the binary16 copy): on #513 nothing reads dlogits f32 once the head's backward reads the copy. The constants stay
+// xent_h16's (dlogits at 0x38 is then unused). Without -DO16 the SPIR-V of xent and xent_h16 is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -103,7 +106,9 @@ void main() {
         }
 #ifdef H16
         float d = p * args.scale;
+#ifndef O16
         args.dlogits.v[base + k] = d;
+#endif
         args.dl16.v[base + k] = float16_t(d);
 #else
         args.dlogits.v[base + k] = p * args.scale;

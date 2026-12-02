@@ -271,3 +271,57 @@ fn t324_f0_all_tc_operands_513_lot6() {
         1
     );
 }
+
+/// T347 (C-168 v10 F4e, `docs/C-168_V10_F16_PROPUNERE.md` §26, CALCUL): who names `dlogits` f32 (the xent's gradient)
+/// and the logits in the #513 step, lot 2 / 6. Measured before the plan was written: only `eroarea` (writes dY),
+/// `inapoi:cap-dW` and `inapoi:cap-dX` (read it) — so once both head products read the f16 copy, dY f32 is written for
+/// nobody. The logits are named only by `inainte:logit` (writes) and `eroarea` (reads).
+#[test]
+fn t347_dy_f32_readers_513() {
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (_plan, l) = list_513(bsz);
+        let xi = l
+            .iter()
+            .position(|x| matches!(x, MixedLaunch::Std(y) if y.prog == Prog::Xent))
+            .unwrap();
+        let MixedLaunch::Std(x) = &l[xi] else {
+            unreachable!()
+        };
+        let u64_at = |o: usize| u64::from_le_bytes(x.cbuf[o..o + 8].try_into().unwrap());
+        let (lg, d) = (u64_at(0x28), u64_at(0x38));
+        let v = u64::from(u32::from_le_bytes(x.cbuf[0x48..0x4c].try_into().unwrap()));
+        let n = u64::from(x.grid[0]) * v;
+        let tags = |lo: u64| -> Vec<&'static str> {
+            named_by(&l, lo, lo + 4 * n, usize::MAX)
+                .into_iter()
+                .map(|(_, t)| t)
+                .collect()
+        };
+        let dy = tags(d);
+        let lgt = tags(lg);
+        assert_eq!(
+            dy,
+            ["eroarea", "inapoi:cap-dW", "inapoi:cap-dX"],
+            "lot {bsz}: cine numeste dY f32"
+        );
+        assert_eq!(
+            lgt,
+            ["inainte:logit", "eroarea"],
+            "lot {bsz}: cine numeste logits"
+        );
+        // the same answer from the binding's own scan
+        assert_eq!(
+            nvidia_ga104::v10_xent_o16::named_by(&l, d, 4 * n),
+            [xi, xi + 1, xi + 2]
+        );
+        lines.push(format!(
+            "lot {bsz}: dY f32 {} MiB numit de {} din {} lansari ({})",
+            (4 * n) >> 20,
+            dy.len(),
+            l.len(),
+            dy.join(", ")
+        ));
+    }
+    println!("kt c347 inventar CALCUL: {}", lines.join("; "));
+}

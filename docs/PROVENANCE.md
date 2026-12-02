@@ -794,3 +794,11 @@ niciun octet de firmware NVIDIA.
 citește produsul următor” e o fuziune obișnuită (llm.c, MIT: doar ideea). Conversia f16 = `float16_t(x)` din
 `GL_EXT_shader_explicit_arithmetic_types_float16` (Khronos). Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe gazdă, reconstruită în cloud
 (`xent` a ieșit identic, SHA-256 `44cc3536…`). Nimic GPL, nimic dezasamblat, niciun firmware.
+
+### C-168 v10 F4e — `xent_o16` și `v10_xent_o16` (sesiunea 334)
+`tools/nak/xent.comp` cu `-DH16 -DO16` (încă o variabilă de compilare în sursa noastră), `crates/nvidia-ga104/src/xent_o16.rs`,
+`crates/nvidia-ga104/src/v10_xent_o16.rs`, `StepProfile::with_v10_xent_o16`, `gpu_sim::cmdproc::xent_o16_on_cpu`, testele T347
+(`tests/sim_c168_v10_f4e.rs`, `tests/calc_c168_v10_f0.rs`, `tests/sim_c168_p3_treapta_pe_lansare.rs`) — scrise de noi. Ideea „nu
+scrie un rezultat pe care nu-l citește nimeni” e generală (eliminarea scrierilor moarte). Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe
+gazdă, reconstruită în cloud (`xent` și `xent_h16` au ieșit identice, SHA-256 `44cc3536…`, `a232ea21…`). Nimic GPL, nimic
+dezasamblat, niciun firmware.

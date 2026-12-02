@@ -189,6 +189,7 @@ pub mod v10_head;
 pub mod v10_opt;
 pub mod v10_step;
 pub mod v10_xent16;
+pub mod v10_xent_o16;
 pub mod variant_log;
 pub mod vbios;
 pub mod vbios_diag;
@@ -196,5 +197,6 @@ pub mod vram_window;
 pub mod wave_model;
 pub mod xent;
 pub mod xent_h16;
+pub mod xent_o16;
 
 pub use backend::Ga104Backend;

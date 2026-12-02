@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 334 — 2 decembrie 2026, ~05:10–06:45 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4e: `xent_o16` (eroarea scrie DOAR copia f16 a lui dY), în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (05:00), l-am pus `ocupat`. Nicio cifră nouă de pe placă (os-551 publicat 04:44, încă
+nerulat) → pasul scris de sesiunea 333. Întâi inventarul (CALCUL): în lista #513 (lot 2 și 6, 412 lansări) dY f32 e numit **doar** de
+`eroarea`, `cap-dW` și `cap-dX` → cu capul pe f16 cu `dx` nu-l mai citește nimeni. Planul + predicțiile E1–E7 urcate **înainte** de
+cod (`0f28805`, `docs/C-168_V10_F16_PROPUNERE.md` §26); rezultatul în §27. Unealta NAK 25.0.7 refăcută în cloud.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `tools/nak/xent.comp` cu `-DH16 -DO16` → `xent_o16` (SHA-256 `200457e0…`) | E1: `xent` / `xent_h16` recompilate = aceleași sume; listarea = `xent_h16` minus 3 instrucțiuni (adresa + scrierea f32), aceleași 42 de operații în virgulă mobilă în aceeași ordine, 19 registre, 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| `nvidia_ga104::xent_o16` + `gpu_sim::cmdproc::xent_o16_on_cpu` (noi, doar adăugare) | T347 E2: pierderea și copia = `xent_h16` **bit cu bit** (și subnormalele f16, ținta în afară, v = 301 / 37), dY f32 neatins; E5: 6 refuzuri fără nicio scriere | **CONFIRMAT** (SIMULARE) |
+| `nvidia_ga104::v10_xent_o16` + `StepProfile::with_v10_xent_o16` (noi, doar adăugare) | T347 E3 (CALCUL, #513 lot 2 / 6): lista = F4d (425; cu F3d 412), **1 octet** schimbat (programul din QMD-ul `eroarea`), cbuf neatins; dY f32 64 / 192 MiB nescris și necitit; inventarul: doar 3 lansări numesc dY f32 | **CONFIRMAT** |
+| T347 E4 (SIMULARE, modelul mic, 5 pași) | = F4d **bit cu bit**, și sub F3d; dY f32 umplut cu NaN înainte rămâne NaN peste tot (nimeni nu-l scrie / citește); 9 refuzuri ale legării, zona neatinsă | **CONFIRMAT** |
+| E6 / E7 (timpul și biții pe placă; prezis −0,3…−0,5 ms față de `--pas-v10-cap-x16`) | — | **NETESTAT** |
+| Nota pentru OS `integration/cyber-universe/C-168_V10_F4e_xent-o16.md` | legarea după `v10_xent16::finish` (înainte de `v10_opt::finish`), rândul `--pas-v10-cap-o16` cu martorul `--pas-v10-cap-x16` | gata |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std | **1 733 PASS**, 0 FAIL (+8 noi: 1 în `xent_o16`, T347 × 7) |
+
+**Ce e nou pentru placă:** nimic trimis acum. Când OS-ul leagă rândul (după `--pas-v10-cap-x16`): programul `xent_o16` (nerulat pe
+placă), fără memorie nouă (192 MiB de dY f32 se pot elibera mai târziu). Fără registre ale plăcii, fără firmware. Interfața publică doar
+crește.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` din os-551 întâi, Q1–Q8). Lanțul capului pe f16 (F4b → F4c → F4d →
+F4e) e gata în SIMULARE și așteaptă placa; același cap peste pasul pe 8 biți are sens doar după ce `--pas-q8` trece Q1–Q4.
+
 ## Sesiunea 333 — 2 decembrie 2026, ~03:11–05:10 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4d: `xent_h16` (eroarea scrie și copia f16 a lui dY), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:00), l-am pus `ocupat`. Nicio cifră nouă de pe placă (`--pas-q8` e în os-551, încă

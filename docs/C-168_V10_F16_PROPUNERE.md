@@ -661,7 +661,7 @@ iar în SIMULARE memoria nescrisă e nemapată (citirea ei ar fi o eroare). Limi
 **Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` întâi). Fără ele: xent **fără** dY f32 când capul e pe f16 cu
 `dx` (întâi: cine mai citește dY f32 în lista #513), cu planul + predicțiile întâi.
 
-## 26. F4e — `xent_o16`: cross-entropia scrie DOAR copia f16 a lui dY: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 334, 2 dec 2026, ~05:25)
+## 26. F4e — `xent_o16`: cross-entropia scrie DOAR copia f16 a lui dY: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 334, 2 dec 2026, ~05:13)
 
 Rândul `--pas-q8` e în os-551 (Release 04:44), încă nerulat pe placă → fără cifre noi; pasul scris de sesiunea 333: xent **fără**
 dY f32 când capul e pe f16 cu `dx`. **Întâi cine mai citește dY f32** (CALCUL, sesiunea 334, inventarul T324 pe lista #513 a pasului 1,
@@ -694,3 +694,29 @@ care ar primi o bază mai mică și ar ajunge în dY prin deplasare; de aceea ș
 
 Regula de citire (scrisă acum): dacă E1 arată altă aritmetică decât `xent_h16`, `xent_o16` nu se leagă până nu se compară biții pe
 placă; pe placă, dacă E6 > −0,15 ms, scrierea f32 era deja ascunsă → F4e rămâne doar ca economie de memorie (192 MiB la lot 6).
+
+## 27. Rezultat F4e (sesiunea 334, 2 dec 2026, ~05:13–06:40, în cloud, fără placă)
+
+Planul și E1–E7 (§26) urcate înainte de cod (`0f28805`; ora din titlu corectată: planul a fost scris la ~05:13, nu 05:25). Unealta
+NAK întâi (Mesa 25.0.7) refăcută în cloud. `tools/nak/build.sh` primește `xent_o16` (`GLSL_DEFS="-DH16 -DO16"`, `KSRC=xent`, 48 B
+de constante) → SHA-256 `200457e0…6d314c84b4`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **E1** | `xent` și `xent_h16` recompilate = SHA-256 de azi (`44cc3536…`, `a232ea21…`), listările neschimbate → unealta e aceeași. Listarea `xent_o16` = cea a lui `xent_h16` minus exact 3 instrucțiuni (`iadd3`, `iadd3.x`, `st.global…b32` = adresa și scrierea f32); aceleași **42** de operații în virgulă mobilă (`mufu`, `fmul`, `fadd`, `ffma`, `fmnmx`, `f2f`) în aceeași ordine; **19 registre**; 0 `ldl` / `stl`; 233 instrucțiuni (`xent_h16` 236) | **CONFIRMAT** (CALCUL) |
+| **E2** (T347, `sim_c168_v10_f4e.rs`) | prin pushbuffer + QMD: pierderea și copia f16 = `xent_h16` **bit cu bit** (16 × 512 cu 1 246 subnormale f16, 8 × 1 000 cu 4 592, 5 × 301 cu ținta în afară, 1 × 37); zona dY f32 din cbuf (umplută cu un tipar) **neatinsă**; după copie nimic scris; grila scurtă = doar rândurile lansate | **CONFIRMAT** (SIMULARE) |
+| **E3** (T347, CALCUL) | #513 lot 2 / 6: lista = F4d (425; cu F3d 412), **1 octet** schimbat în zonă (adresa programului din QMD-ul `eroarea`; registrele 19 = 19), cbuf neatins, treptele SM păstrate, profilul `xent_h16` → `xent_o16` cu atâtea nume câte QMD-uri. Inventarul (T347 în `calc_c168_v10_f0.rs`): dY f32 64 / 192 MiB numit doar de `eroarea`, cap-dW, cap-dX; logits doar de `inainte:logit` și `eroarea` | **CONFIRMAT** |
+| **E4** (T347, SIMULARE) | modelul mic, 5 pași: = F4d **bit cu bit** (pierderi, gradientul pasului 1, greutățile), și sub F3d; `xent_o16` 5 / 5, `xent_h16` 0; dY f32 (2 097 152 numere) umplut cu NaN înainte de pasul 1 = **NaN peste tot** după 5 pași; martorul F4d îl rescrie | **CONFIRMAT** |
+| **E5** | 6 refuzuri ale programului (nimic scris) + 9 ale legării (capul fără `dx`, alt cititor al lui dY f32, `eroarea` încă pe `xent` în zona F4c-a / F3b, alte registre, alt index, QMD în afară, program 0 / nealiniat), zona neatinsă la fiecare | **CONFIRMAT** |
+| E6, E7 (placa) | timpul și biții pe placă | NOT TESTED |
+
+Ce a ieșit altfel decât credeam: în E3 am scris „≤ 4 octeți”; a ieșit **1** (adresa nouă diferă de cea a lui `xent_h16` într-un
+singur octet, registrele sunt aceleași). Limita SIMULĂRII: modelul `xent_o16` folosește aceeași conversie (`f32_to_f16`) ca modelul
+`xent_h16`; pe placă diferența e doar scrierea scoasă (listarea), deci E7 depinde de X7 (F4d).
+
+**Ce e nou pentru placă (când va fi):** `xent_o16` (nerulat pe placă), peste F4d. Nota pentru OS:
+`integration/cyber-universe/C-168_V10_F4e_xent-o16.md` (rândul `--pas-v10-cap-o16`, martorul `--pas-v10-cap-x16`).
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` din os-551 întâi, Q1–Q8). Fără ele: lanțul capului pe f16 are acum
+patru trepte nerulate (F4b set mic → F4c → F4d → F4e); următorul pas fără placă ar fi același cap peste pasul pe 8 biți (inserția cu
+indicii lui `q8_train::finish`), dar el are sens doar dacă `--pas-q8` trece Q1–Q4 — deci întâi rezultatul os-551.

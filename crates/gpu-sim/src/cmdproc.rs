@@ -1743,6 +1743,62 @@ pub fn xent_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-168 v10 F4e: the CPU stand-in for `xent_o16.sm86.sass` (`tools/nak/xent.comp` with `-DH16 -DO16`, first NAK
+/// tool): [`xent_h16_on_cpu`] **without** the f32 `dlogits` write — only the loss and the binary16 copy at `dl16` are
+/// written; the `dlogits` field at 0x38 is still in the cbuf (the constants are `xent_h16`'s) and its memory is left
+/// untouched. The same refusals as [`xent_h16_on_cpu`], before anything is written. Needs = [`XENT_NEEDS`].
+pub fn xent_o16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: xent_o16 cere blocuri de 256x1x1, grila = randuri",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (z, tg, d, loss, h) = (
+        r(l, 0x28)?,
+        r(l, 0x30)?,
+        r(l, 0x38)?,
+        r(l, 0x40)?,
+        r(l, 0x50)?,
+    );
+    let v = u64::from(l.mem.read_u32(l.cbuf0 + 0x48)?);
+    let scale = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x4c)?);
+    if v == 0 {
+        return Ok(()); // the program returns at once
+    }
+    let rows = u64::from(l.grid[0]);
+    let n = rows * v;
+    if h == 0
+        || !h.is_multiple_of(2)
+        || ranges_overlap(z, 4 * n, h, 2 * n)
+        || ranges_overlap(tg, 4 * rows, h, 2 * n)
+        || ranges_overlap(d, 4 * n, h, 2 * n)
+        || ranges_overlap(loss, 4 * rows, h, 2 * n)
+    {
+        return Err(bad(
+            "SIM: xent_o16: copia lipsa, impara sau peste logits / tinte / dY / pierdere",
+        ));
+    }
+    let vu = v as usize;
+    for row in 0..rows {
+        let zr = l.mem.read_f32s(z + 4 * row * v, vu)?;
+        let tgt = l.mem.read_u32(tg + 4 * row)?;
+        let (dr, lr) = gpu_compute::layer::xent_gpu256(&zr, tgt, scale);
+        let hb: Vec<u8> = dr
+            .iter()
+            .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+            .collect();
+        l.mem.write(h + 2 * row * v, &hb);
+        l.mem.write_u32(loss + 4 * row, lr.to_bits());
+    }
+    Ok(())
+}
+
 /// C-160 point 4, program 4 (`dx` half): what `tools/nak/out/ln_back.sm86.sass` needs — 64 bytes of shared memory
 /// (the 8 warp results of both sums) and one barrier.
 pub const LN_BACK_NEEDS: Needs = Needs {

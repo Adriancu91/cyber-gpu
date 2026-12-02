@@ -4966,3 +4966,326 @@ fn t346_x4_refusals() {
     n += 1;
     println!("kt c346 X4: {n} refuzuri, zona neatinsa la fiecare");
 }
+
+// T347 — C-168 v10 F4e (`docs/C-168_V10_F16_PROPUNERE.md` §26, session 334): `eroarea` on `xent_o16` (it writes the
+// loss and ONLY the f16 copy of dY; nobody reads dY f32 once both head products read the copy).
+
+use nvidia_ga104::v10_xent_o16::{self as vo16, O16Kind};
+
+const PXO: u64 = PROGS + 0x1_0000 * 134;
+const _: () = assert!(PXO + 0x1_0000 <= HEAP);
+
+static RUN_XO: AtomicUsize = AtomicUsize::new(0);
+
+fn c_xo(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_XO.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::xent_o16_on_cpu(l)
+}
+
+/// [`board_xent16`] + `xent_o16` at [`PXO`].
+fn board_xent_o16() -> CommandProcessor {
+    use nvidia_ga104::xent_o16 as xo;
+    let mut cp = board_xent16();
+    cp.register_program_with_needs(xo::XENT_O16, c_xo, XENT_NEEDS);
+    cp.mem.write(PXO, xo::XENT_O16);
+    cp
+}
+
+/// T347 E3 (CALCUL): #513 lot 2 / 6 over F4d (F3b + the head with dX + `xent_h16`), then under F3d: the list does not
+/// change (425 / 412 launches); in the zone only the program fields of the `eroarea` QMD; its cbuf untouched; the SM
+/// steps kept; the profile renames `xent_h16` → `xent_o16`.
+#[test]
+fn t347_e3_513() {
+    use nvidia_ga104::train_profile::StepProfile;
+    use nvidia_ga104::xent_o16 as xo;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+        let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let (qv, kv) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+        let first = qv.len() - l.len();
+        let (qh, kh) = vh::finish(&mut z, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+        let (qx, kx) = vx::finish(&mut z, ZONE, &l, &qh, &kh, first, &h, PXH).unwrap();
+        let before = z.clone();
+        let ko = vo16::finish(&mut z, ZONE, &l, &qx, first, &h, PXO).unwrap();
+        let xi = first + h.xent;
+        assert_eq!(ko.len(), qx.len());
+        assert_eq!(ko[xi], O16Kind::XentO16);
+        assert_eq!(ko.iter().filter(|k| **k != O16Kind::Same).count(), 1);
+        assert_eq!(qx.len(), qv.len(), "E3: lista = F4d = F3b");
+        let xo_ = (qx[xi] - ZONE) as usize;
+        let changed: Vec<usize> = (0..z.len()).filter(|i| z[*i] != before[*i]).collect();
+        assert!(
+            !changed.is_empty() && changed.iter().all(|i| (xo_..xo_ + 0x100).contains(i)),
+            "E3 lot {bsz}: doar QMD-ul eroarea"
+        );
+        assert!(changed.len() <= 4, "E3 lot {bsz}: {} octeti", changed.len());
+        let qq = &z[xo_..xo_ + 0x100];
+        assert_eq!(
+            qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+            PXO & 0xffff_ffff
+        );
+        assert_eq!(
+            qmd_field(qq, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V),
+            u64::from(xo::REGISTERS)
+        );
+        for va in &qx {
+            assert_eq!(
+                step_fields(&z, (va - ZONE) as usize),
+                step_fields(&before, (va - ZONE) as usize),
+                "E3: treapta pastrata"
+            );
+        }
+        // under F3d
+        let o = vo::plan(&l, &v, w).unwrap();
+        let mut zo = z.clone();
+        let out = vo::finish(&mut zo, ZONE, &l, &qmds, 0, &qx, &o, &v, POH).unwrap();
+        assert_eq!(out.step.len(), qmds.len(), "E3: cu F3d = P3p");
+        let pv = StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&kv)
+            .unwrap()
+            .with_v10_head(&kh)
+            .unwrap()
+            .with_v10_xent16(&kx)
+            .unwrap()
+            .with_v10_xent_o16(&ko)
+            .unwrap();
+        assert_eq!(pv.launches(), qx.len(), "E3: profilul = QMD-urile");
+        let dy_mib = (4 * u64::from(h.copy.n)) >> 20;
+        lines.push(format!(
+            "lot {bsz}: {} lansari / pas (= F4d), cu F3d {}; {} octeti schimbati (doar in QMD-ul eroarea), cbuf neatins; dY f32 {dy_mib} MiB nescris si necitit",
+            qx.len(),
+            out.step.len(),
+            changed.len()
+        ));
+    }
+    println!("kt c347 E3 CALCUL: {}", lines.join("; "));
+}
+
+/// The mini model, 5 fast mixed steps: F4d (F3b + the head with dX + `xent_h16`), with `o16` finished by
+/// `v10_xent_o16`, with `opt` by `v10_opt`. `poison` writes NaN over dY f32 before step 1. Returns the run and the
+/// bits of dY f32 after the 5 steps.
+fn run_o16(o16: bool, opt: bool, poison: bool) -> (Out, Vec<u32>) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_xent_o16();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt_w = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let mut first = 0x7000u32;
+    let mut out = Out {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        weights: Vec::new(),
+        picks: Vec::new(),
+        launches: 0,
+    };
+    let mut dy = (0u64, 0usize);
+    for step_no in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt_w, step_no, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (mut zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+        let (q, _) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        let h = vh::plan(&list, &v, up_mib(base + v.f16_bytes), true).unwrap();
+        let first_i = q.len() - list.len();
+        let (q, kh) = vh::finish(&mut zone, ZONE, &list, &q, first_i, &picks, &h, HP).unwrap();
+        let (mut q, _) = vx::finish(&mut zone, ZONE, &list, &q, &kh, first_i, &h, PXH).unwrap();
+        if o16 {
+            vo16::finish(&mut zone, ZONE, &list, &q, first_i, &h, PXO).unwrap();
+        }
+        if step_no == 1 {
+            dy = (h.copy.src, h.copy.n as usize);
+            if poison {
+                let nan: Vec<f32> = vec![f32::NAN; dy.1];
+                let raw: Vec<u8> = nan.iter().flat_map(|x| x.to_le_bytes()).collect();
+                cp.mem.write(dy.0, &raw);
+            }
+        }
+        if opt {
+            let o = vo::plan(&list, &v, w).unwrap();
+            let r = vo::finish(&mut zone, ZONE, &list, &qmds, 0, &q, &o, &v, POH).unwrap();
+            if step_no == 1 {
+                submit(&mut cp, &mut first, &zone, &r.startup).unwrap();
+            }
+            q = r.step;
+        }
+        out.picks = picks;
+        out.launches = q.len();
+        submit(&mut cp, &mut first, &zone, &q).unwrap();
+        out.losses
+            .push(cp.mem.read_f32s(plan.loss_rows, B * T).unwrap());
+        if step_no == 1 {
+            out.grad1 = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+        }
+    }
+    out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
+    let bits = cp
+        .mem
+        .read_f32s(dy.0, dy.1)
+        .unwrap()
+        .into_iter()
+        .map(f32::to_bits)
+        .collect();
+    (out, bits)
+}
+
+/// T347 E4 (SIMULARE): the mini model, 5 steps: F4d with `eroarea` on `xent_o16` = F4d **bit for bit** (losses,
+/// step-1 gradients, final weights), also under F3d; dY f32 filled with NaN before step 1 is still NaN everywhere after
+/// the 5 steps (nobody writes it, and a reader would have changed the losses). Control: F4d with the same poison
+/// overwrites it (xent_h16 still writes dY f32).
+#[test]
+fn t347_e4_mini_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lines = Vec::new();
+    for opt in [false, true] {
+        let (a, a_dy) = run_o16(false, opt, true);
+        let before = [&RUN_XH, &RUN_XO].map(|c| c.load(Ordering::SeqCst));
+        let (c, c_dy) = run_o16(true, opt, true);
+        let after = [&RUN_XH, &RUN_XO].map(|c| c.load(Ordering::SeqCst));
+        same(
+            &a,
+            &c,
+            if opt {
+                "F3d + cap + xent_o16 = F3d + cap + xent16"
+            } else {
+                "F3b + cap + xent_o16 = F3b + cap + xent16"
+            },
+        );
+        let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+        assert_eq!(
+            ran,
+            [0, STEPS as usize],
+            "E4: xent_o16 pe pas, xent_h16 deloc"
+        );
+        assert_eq!(c.launches, a.launches, "E4: aceleasi lansari");
+        let nan = f32::NAN.to_bits();
+        assert!(c_dy.iter().all(|b| *b == nan), "E4: dY f32 ramas NaN");
+        assert!(
+            a_dy.iter().all(|b| *b != nan),
+            "E4 martor: xent_h16 scrie dY f32"
+        );
+        lines.push(format!(
+            "{}: {} lansari / pas, xent_o16 {} in 5 pasi, dY f32 {} numere ramase NaN",
+            if opt { "cu F3d" } else { "F3b" },
+            c.launches,
+            ran[1],
+            c_dy.len()
+        ));
+    }
+    println!(
+        "kt c347 E4 SIMULARE: modelul mic, 5 pasi, xent_o16 = F4d bit cu bit (pierderi, gradientul pasului 1, greutatile); {}",
+        lines.join("; ")
+    );
+}
+
+/// T347 E5 (binding): refusals leave the zone as it was.
+#[test]
+fn t347_e5_refusals() {
+    let (inputs, _) = batch();
+    let plan = plan_mini(&inputs, true);
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let l = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let l = ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+    let (mut zone, qmds, picks) =
+        pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let (qv, _) = vs::finish(&mut zone, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+    let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+    let first = qv.len() - l.len();
+    let zone_f3b = zone.clone();
+    let (qh, kh) = vh::finish(&mut zone, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+    let zone_f4c = zone.clone();
+    let (qx, _) = vx::finish(&mut zone, ZONE, &l, &qh, &kh, first, &h, PXH).unwrap();
+    let mut n = 0;
+    let mut check =
+        |what: &str, r: Result<Vec<O16Kind>, gpu_core::error::GpuError>, z: &[u8], want: &[u8]| {
+            assert!(r.is_err(), "{what}");
+            assert_eq!(z, want, "{what}: zona atinsa");
+            n += 1;
+        };
+    // program 0 / unaligned
+    for p in [0u64, PXO + 4] {
+        let mut z = zone.clone();
+        let r = vo16::finish(&mut z, ZONE, &l, &qx, first, &h, p);
+        check("program", r, &z, &zone);
+    }
+    // the head without dX (cap-dX still reads dY f32)
+    let h_nodx = vh::plan(&l, &v, up_mib(base + v.f16_bytes), false).unwrap();
+    let mut z = zone.clone();
+    let r = vo16::finish(&mut z, ZONE, &l, &qx, first, &h_nodx, PXO);
+    check("fara dX", r, &z, &zone);
+    // another launch naming dY f32: a list with one more reader (the copy of a launch whose cbuf names dY)
+    let mut l2 = l.clone();
+    let MixedLaunch::Std(x) = &l[h.xent] else {
+        unreachable!()
+    };
+    let mut extra = x.clone();
+    extra.tag = "inapoi:alt-cititor";
+    l2.push(MixedLaunch::Std(extra));
+    let mut z = zone.clone();
+    let r = vo16::finish(&mut z, ZONE, &l2, &qx, first, &h, PXO);
+    check("alt cititor", r, &z, &zone);
+    // eroarea still on xent (the F4c-a zone: cbuf without dl16)
+    let mut z = zone_f4c.clone();
+    let r = vo16::finish(&mut z, ZONE, &l, &qh, first, &h, PXO);
+    check("eroarea pe xent (F4c-a)", r, &z, &zone_f4c);
+    // the F3b zone
+    let mut z = zone_f3b.clone();
+    let r = vo16::finish(&mut z, ZONE, &l, &qv, first, &h, PXO);
+    check("eroarea pe xent (F3b)", r, &z, &zone_f3b);
+    // another xent index in the plan
+    let mut h2 = h.clone();
+    h2.xent -= 1;
+    let mut z = zone.clone();
+    let r = vo16::finish(&mut z, ZONE, &l, &qx, first, &h2, PXO);
+    check("alt index", r, &z, &zone);
+    // a QMD outside the zone
+    let mut qo = qx.clone();
+    qo[first + h.xent] = ZONE + zone.len() as u64;
+    let mut z = zone.clone();
+    let r = vo16::finish(&mut z, ZONE, &l, &qo, first, &h, PXO);
+    check("QMD in afara", r, &z, &zone);
+    // registers of the eroarea QMD changed (not xent_h16's)
+    let xo_ = (qx[first + h.xent] - ZONE) as usize;
+    let mut zr = zone.clone();
+    {
+        use nvidia_rm570::regs::qmd_v03_00 as q;
+        let mut wds = [0u32; nvidia_rm570::QMD_SIZE / 4];
+        for (i, c) in zr[xo_..xo_ + nvidia_rm570::QMD_SIZE].chunks(4).enumerate() {
+            wds[i] = u32::from_le_bytes(c.try_into().unwrap());
+        }
+        q::NVC6C0_QMDV03_00_REGISTER_COUNT_V
+            .set(&mut wds, 40)
+            .unwrap();
+        for (i, val) in wds.iter().enumerate() {
+            zr[xo_ + 4 * i..xo_ + 4 * i + 4].copy_from_slice(&val.to_le_bytes());
+        }
+    }
+    let keep = zr.clone();
+    let r = vo16::finish(&mut zr, ZONE, &l, &qx, first, &h, PXO);
+    check("alte registre", r, &zr, &keep);
+    println!("kt c347 E5 legare: {n} refuzuri, zona neatinsa la fiecare");
+}
