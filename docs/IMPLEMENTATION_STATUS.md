@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 338 — 2 decembrie 2026, ~14:11–15:00 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): capul pe f16 (F4c, F4d, F4e) pe placa reală**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (13:16), l-am pus `ocupat`. Rândurile (2) F4c + F4d și (3) F4e din os-553 au rulat
+(plus umplutura de confirmare 13:19–13:48); OS-ul așteaptă de la noi verdictul „devin implicite?” pentru Release-ul următor. Comparația:
+`docs/C-157_OS553.md` §3, socoteala T350 (`crates/nvidia-ga104/tests/calc_c157_os553_cap.rs`), rezultatul și în
+`docs/C-168_V10_F16_PROPUNERE.md` §29; nota pentru OS `integration/cyber-universe/C-157_OS553_cap-f16.md`.
+
+| Ce | Rezultat (MĂSURAT pe placă de OS, comparat de noi) | Stare |
+|---|---|---|
+| N7 / X7 / E7: aceleași numere | aceleași pierderi și norme în toate cele 8 rânduri f16; „ACELEASI NUMERE (mixt)” față de S141 | **CONFIRMAT** |
+| N6: F4c net −1,5…+0,5 ms | **−2,05 ms** (cap-dW −987 µs, cap-dX v7 ~4 053 → 2 514 µs, copia dY +650 µs) | **RATAT** (în bine) |
+| X6: F4d net −0,3…−0,5 ms | **−0,22 ms** pe pas (pe bucăți −0,45; regula „> −0,15 → copia rămâne” neatinsă) | **RATAT** (mai mic) |
+| E6: F4e net −0,3…−0,5 ms | **−0,61 ms** (programul singur −0,40; `xent_o16` 1 254 µs < `xent` 1 458) | **RATAT** (în bine) |
+| Capul întreg pe f16 | 108,21 → **105,40 ms** (mediana a 3 rânduri) = −2,82 ms; **29 197 simb/s** record pe calea corectă | MĂSURAT |
+| DEDUS (T350): `xent` citește logit-urile de 3 ori | toate trei programele la ~550 GB/s cu 3 citiri → F4f (rândul în registre, o citire, aceiași biți) ~−0,7 ms | DEDUS |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 744 PASS**, 0 FAIL (+5 noi: T350) | **PASS** |
+
+**Concluzia:** din partea noastră `--pas-v10-cap` + `-x16` + `-o16` devin **implicite împreună** peste `--pas-v10`; `--pas-q8-v2`
+însoțește `--pas-q8` (care rămâne record-candidat); `--pas-v10-opt` rămâne opțiune.
+
+**Ce e nou pentru placă:** nimic. Fără cod de driver nou, fără registre, fără firmware; interfața publică neschimbată.
+
+**Pasul următor:** două căi, plan + predicții întâi: S2c (`q8_cols_t` v3, ~4 ms posibili pe calea pe 8 biți, record-candidat) sau
+F4f (`xent` cu o citire, ~0,7 ms pe calea corectă, implicită). Prima aleasă: F4f (câștigul ajunge în pasul implicit).
+
 ## Sesiunea 337 — 2 decembrie 2026, ~11:13–13:15 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): `q8_cols_t` v2 și F3d pe placa reală**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:07), l-am pus `ocupat`. Au apărut rezultatele os-553 (punctul 2 al cozii are întâietate):

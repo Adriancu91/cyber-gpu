@@ -728,3 +728,39 @@ pornire, lot 6, date reale). **O7 CONFIRMAT** (aceleași pierderi și norme la t
 −0,2…−0,35). `opt_step_h16` 5 283 µs = `opt_step` 4 820 + exact cât costau copiile (462). `opt_step` e deja la ~569 GB/s; cei 2 B
 f16 pe parametru copiat ar costa ~119 µs, restul (~344 µs) e căutarea în tabel făcută de fiecare fir (DEDUS). După regula din nota
 F3d (> 0,3 ms): **F3d nu intră în implicit**; tabelul pe blocuri ar aduce cel mult ~0,34 ms și trece după S2c (C-169 §36).
+
+## 29. Rezultat F4c + F4d + F4e pe placă (os-553, sesiunea 338, 2 dec 2026 ~14:15): aceleași numere, −2,82 ms pe pas
+
+Detalii: `docs/C-157_OS553.md` §3; socoteala T350. **N7, X7, E7 CONFIRMATE** (aceleași pierderi și norme în toate cele 8 rânduri f16,
+„ACELEASI NUMERE (mixt)” față de S141). **N6 RATAT în bine** (−2,05 ms, prezis −1,5…+0,5; cap-dX pe v7 costa ~4,05 ms); **X6 RATAT**
+(−0,22 ms pe pas, prezis −0,3…−0,5; pe bucăți −0,45, regula „> −0,15 → copia rămâne” nu se aplică); **E6 RATAT în bine** (−0,61 ms,
+prezis −0,3…−0,5). Capul întreg pe f16: 108,21 → 105,40 ms (mediana a 3 rânduri) = **29 147–29 197 simb/s, record pe calea corectă**.
+Hotărârea: `--pas-v10-cap` + `-x16` + `-o16` implicite împreună peste `--pas-v10`. Pasul următor posibil: F4f — `xent` cu rândul ținut
+în registre (o citire în loc de trei, aceiași biți, ~−0,7 ms, DEDUS), plan + predicții întâi.
+
+## 30. F4f — `xent_r`: rândul de logit-uri ținut în registre, o singură citire: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 338, 2 dec 2026, ~14:30)
+
+De ce (T350, DEDUS din sursă + cifrele os-553): `xent.comp` face trei treceri pe fiecare rând (maximul, suma, scrierea) și recitește
+logit-urile f32 de fiecare dată; un rând = 16 384 × 4 B = 64 KiB, iar rândurile aflate în lucru pe placă (~288) nu încap în L2 (4 MiB)
+→ toate trei citirile merg în memorie. Cu 3 citiri `xent` / `xent_h16` / `xent_o16` ies toate la ~550 GB/s (cu 2 nu s-ar potrivi).
+
+**F4f (doar adăugare; nimic schimbat în `xent`, `xent_h16`, `xent_o16`, `v10_head`):**
+1. `tools/nak/xent.comp` cu `-DR64` (doar împreună cu `-DH16 -DO16`) → programul `xent_r`: fiecare fir citește o singură dată
+   valorile k = t, t + 256, …, t + 256·63 într-un tablou de 64 de registre (desfăcut complet, indici constanți; k ≥ v → nu se citește),
+   apoi maximul, suma și scrierea copiei f16 din registre. Aceeași aritmetică, în aceeași ordine (maximul exact; suma fiecărui fir în
+   ordinea k, de la 0,0; `exp` recalculat din aceeași valoare) → **aceiași biți** ca `xent_o16`. Fără `-DR64` SPIR-V-ul celorlalte trei
+   rămâne același. Limita: v ≤ 16 384 (lansatorul refuză altfel).
+2. `nvidia_ga104::xent_r` (încărcarea + legarea: în zona F4e doar programul și registrele din QMD-ul `eroarea`, cbuf-ul `xent_o16`
+   neatins) + modelul în `gpu-sim` + opțiunea pentru OS `--pas-v10-cap-r` (peste `-o16`).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| R1 | CALCUL (NAK 25.0.7) | `xent`, `xent_h16`, `xent_o16` recompilate = aceleași sume SHA-256; `xent_r` compilat **fără** `ldl` / `stl` (niciun registru vărsat în memoria locală), ≤ 128 registre | 75 % |
+| R2 | CALCUL (listarea) | aceleași operații în virgulă mobilă pe element ca `xent_o16` (max, `exp` = `fadd` + `fmul` + `mufu.ex2`, suma, `fmul` cu 1/s și scala, `f2f.f16.f32`), aceeași ordine; 64 de citiri globale pe fir în loc de 3 × 64 | 80 % |
+| R3 | SIMULARE | `xent_r` = `xent_o16` **bit cu bit** (copia f16 și pierderea) pe: 6 × 16 384 (forma #513), v = 300 (nu multiplu de 256), v = 37, scala 1/16 384 (subnormale f16), o țintă în afară (NaN); v > 16 384 → refuz, nimic scris | 90 % |
+| R4 | CALCUL + SIMULARE | legarea pe #513 lot 2 / 6: aceleași 425 lansări (cu F3d 412); în zonă doar câmpurile program + registre ale QMD-ului `eroarea`; modelul mic, 5 pași: = F4e **bit cu bit** | 85 % |
+| R5 | placa, lot 6 (DEDUS) | `xent_r` 0,50–0,80 ms (azi `xent_o16` 1,25) → **−0,45…−0,75 ms pe pas** față de `-o16` | 40 % |
+| R6 | placa | aceleași numere ca `-o16` (pierderi, norme) | 90 % |
+
+Regula de citire (scrisă acum): dacă R1 arată registre vărsate → `xent_r` nu se leagă (variantă: 512 fire pe rând, 32 de valori pe fir,
+plan nou); dacă R3 pică → oprit. Pe placă: dacă R5 > −0,25 ms → rămâne doar opțiune; altfel devine implicit împreună cu capul f16.
