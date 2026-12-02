@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 341 — 2 decembrie 2026, ~22:11–23:30 (ora României), în cloud, FĂRĂ placă — **os-556 comparat (C-157 p.2): implicitele de azi merg pe placă exact ca opțiunile explicite**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:53), l-am pus `ocupat`. Rezultatul os-556 (3 rânduri, K2 20:11) apăruse în hub
+necomparat — comparația are întâietate. Nota: `docs/C-157_OS556.md`; socoteala T354 (`crates/nvidia-ga104/tests/calc_c157_os556.rs`,
+CALCUL pe cifrele MĂSURATE din `gpu-jurnal-381/382/383`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `--pas-v10` cu capul f16 implicit (prezis 105,2–105,8 ms) | 105,302 ms = 29 173 simb/s (martorul fără cap 108,451, −3,15 ms) | **CONFIRMAT** (MĂSURAT de OS) |
+| Aceleași pierderi și profilul scris înainte (432 lansări după F4d, 13 `f16_copy`, cap pe v10, `xent_o16`) | exact așa | **CONFIRMAT** |
+| `--pas-q8` cu `-v2` implicit (prezis ~84 ms) | 84,147 ms = 36 507 simb/s, aceleași pierderi | **CONFIRMAT** |
+| Cifra pierderilor scrisă de noi (1,0107 / 1,9418) | placa tipărește 10106 / 19417 (×1e4) | corectată (greșeala noastră, a 4-a zecimală) |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 757 PASS**, 0 FAIL; plus T354 (3 teste noi) rulat separat cu format + clippy → **1 760 PASS** | **PASS** |
+
+**Ce e nou pentru placă:** nimic. Interfața publică neschimbată (doar un test nou și documente).
+
+**Pasul următor:** os-557 (`--pas-v10-cap-r`, R5 / R6) și os-558 (`--pas-q8-cap` + `--pas-q8-v10` implicit, P1 / P2) când rulează
+(comparațiile au întâietate). Fără ele: S2c (`q8_cols_t` v3) — plan + predicții întâi.
+
 ## Sesiunea 340 — 2 decembrie 2026, ~20:11–21:55 (ora României), în cloud, FĂRĂ placă — **C-172: verdictul formal Q3 pentru `--pas-q8` = ACELEAȘI NUMERE (în banda pe 8 biți)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (20:03), l-am pus `ocupat`. Rândurile os-555 / os-556 n-au rulat încă (S151 ține placa

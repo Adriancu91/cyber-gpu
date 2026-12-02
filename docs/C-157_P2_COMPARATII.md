@@ -812,3 +812,10 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
 - **Tai / urmează:** proba benzii (noi pe CPU; Kronos pe #513 cu atenția rotunjită la f16 — cerere prin hub); viteza merge înainte cu
   `q8_cols_t` v2 (12,5 ms azi) și capul pe v10. Nimic nou pe placă. Nota întreagă: `docs/C-169_PAS_8BITI_PLAN.md` §33; pentru OS:
   `integration/cyber-universe/C-169_OS551_pas-q8.md`.
+
+## os-556 implicitele (2 dec 2026, ciclurile 20:29 / 20:44 / 20:59) — sesiunea 341
+- `--pas-v10` cu capul f16 implicit **105,30 ms** (29 173 simb/s; prezis 105,2–105,8 — CONFIRMAT), martorul fără cap 108,45 (−3,15 ms
+  în aceeași pornire), `--pas-q8` cu `-v2` implicit **84,15 ms** (36 507; prezis ~84 — CONFIRMAT). Aceleași pierderi ca martorul și ca
+  rândurile explicite; profilul exact cel scris înainte (432 lansări după F4d, 13 `f16_copy`, capul pe v10, `xent_o16`).
+- Corecție: pierderile f16 se tipăresc 10106 / 19417 (×1e4), nu 1,0107 / 1,9418 cum scrisesem. Martorul +0,21…+0,34 ms față de cei
+  vechi = zgomot (DEDUS). Nimic de tăiat, nimic nou pe placă. Nota: `docs/C-157_OS556.md`, socoteala T354.
