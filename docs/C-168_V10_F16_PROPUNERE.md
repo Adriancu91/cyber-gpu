@@ -576,7 +576,7 @@ pasului următor).
 Regula de citire (scrisă acum): dacă O7 pică → F3d scos, F3b rămâne; dacă O6 iese > −0,1 ms → `opt:pas` costă mai mult decât
 copiile (L6 > 0,3 ms) → tabel pe blocuri sau F3d renunțat.
 
-## 23. Rezultat F3d (sesiunea 332, 2 dec 2026, ~01:30–03:00, în cloud, fără placă)
+## 23. Rezultat F3d (sesiunea 332, 2 dec 2026, ~01:30–02:50, în cloud, fără placă)
 
 Planul și O1–O7 (§22) urcate înainte de cod (`8d7bebc`). Modulul nou `nvidia_ga104::v10_opt` (doar adăugare: `plan`, `finish`,
 `opt_args`, `OptPlan`, `OptLists`, `OptKind`, `TAG_OPT`, `aux_bytes`) și `StepProfile::with_v10_opt`. Nimic schimbat în `v10_step`,

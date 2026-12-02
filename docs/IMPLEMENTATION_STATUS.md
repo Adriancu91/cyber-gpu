@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 332 — 2 decembrie 2026, ~01:12–03:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3d: `opt:pas` scrie copiile f16, în SIMULARE**
+## Sesiunea 332 — 2 decembrie 2026, ~01:12–02:55 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3d: `opt:pas` scrie copiile f16, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (00:25), l-am pus `ocupat`. Nicio cifră nouă de pe placă de la sesiunea 331 (`--pas-q8`
 așteaptă bufferul mărit în OS) → pasul scris de sesiunea 331: F3d. Planul + predicțiile O1–O7 urcate **înainte** de cod (`8d7bebc`,
