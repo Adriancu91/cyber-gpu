@@ -660,3 +660,37 @@ iar în SIMULARE memoria nescrisă e nemapată (citirea ei ar fi o eroare). Limi
 
 **Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` întâi). Fără ele: xent **fără** dY f32 când capul e pe f16 cu
 `dx` (întâi: cine mai citește dY f32 în lista #513), cu planul + predicțiile întâi.
+
+## 26. F4e — `xent_o16`: cross-entropia scrie DOAR copia f16 a lui dY: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 334, 2 dec 2026, ~05:25)
+
+Rândul `--pas-q8` e în os-551 (Release 04:44), încă nerulat pe placă → fără cifre noi; pasul scris de sesiunea 333: xent **fără**
+dY f32 când capul e pe f16 cu `dx`. **Întâi cine mai citește dY f32** (CALCUL, sesiunea 334, inventarul T324 pe lista #513 a pasului 1,
+orice adresă din `[dlogits, dlogits + 4·n)` în argumentele oricărei lansări): la lot 2 și la lot 6, din cele 412 lansări, **doar 3**
+numesc dY f32: `eroarea` (xent, o scrie), `inapoi:cap-dW` și `inapoi:cap-dX` (o citesc). După F4c-a cu `dx` + F4d, amândouă citesc
+copia f16 → **dY f32 e scris (lot 6: 50,3 M numere = 201 MB pe pas) și necitit de nimeni**. (Tot din inventar: logits f32 sunt
+citite doar de xent — o idee pentru mai târziu, nu acum.) Limita inventarului: vede doar adresele scrise în argumente, nu o lansare
+care ar primi o bază mai mică și ar ajunge în dY prin deplasare; de aceea și testul de SIMULARE de mai jos (dY f32 otrăvit cu NaN).
+
+**F4e (doar adăugare; nimic schimbat în `xent`, `xent_h16`, `v10_head`, `v10_xent16`):**
+1. **`xent_o16`** = `tools/nak/xent.comp` cu `-DH16 -DO16`, aceeași unealtă întâi (Mesa 25.0.7, refăcută în cloud): partea `H16`
+   neschimbată, dar scrierea f32 a lui `d` scoasă. **Constantele rămân cele ale lui `xent_h16`** (și câmpul `dlogits` la 0x38, pe care
+   programul nu-l mai folosește) → cbuf-ul legat e octet cu octet cel F4d; legarea schimbă doar programul din QMD. Fără `-DO16` sursa dă
+   exact SPIR-V-urile de azi ale lui `xent` și `xent_h16`.
+2. `nvidia_ga104::xent_o16` (programul, SHA-256, registrele; argumentele = `xent_h16::Args`) + modelul
+   `gpu_sim::cmdproc::xent_o16_on_cpu` (= `xent_h16_on_cpu` fără scrierea f32: dY f32 rămâne neatins).
+3. `nvidia_ga104::v10_xent_o16::finish(...)` peste zona lui `v10_xent16::finish`: **refuz** dacă planul capului nu are ambele lucrări
+   (`dx = false` → cap-dX citește încă dY f32) sau dacă în listă o altă lansare decât xent / cap-dW / cap-dX numește o adresă din
+   dY f32; altfel în QMD-ul `eroarea` doar adresa programului (+ registrele dacă diferă). Profilul: `StepProfile::with_v10_xent_o16`.
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| E1 | listare NAK 25.0.7 | fără `-DO16`: `xent` și `xent_h16` recompilate = SHA-256 de azi (`44cc3536…`, `a232ea21…`); `xent_o16` = instrucțiunile lui `xent_h16` fără scrierea f32 (aceleași `mufu.*`, aceleași `fmul` / `fadd` / `ffma`, în aceeași ordine), ≤ 19 registre, 0 `ldl` / `stl` | 75 % |
+| E2 | SIMULARE (T347) | prin pushbuffer + QMD: pierderea și copia f16 = `xent_h16` **bit cu bit** (aceleași cazuri ca T345: subnormale f16, ținta în afară, v = 301 / 37); dY f32 (umplut înainte cu un tipar) **neatins**; aceleași refuzuri ca `xent_h16` fără nicio scriere | 95 % |
+| E3 | CALCUL, #513 lot 2 / 6 | legarea: 425 lansări (cu F3d 412) — aceleași ca F4d; în zonă **doar** câmpurile de program din QMD-ul `eroarea` (≤ 4 octeți), cbuf neatins, treptele SM păstrate; dY f32 = 64 / 192 MiB pe care nu le mai scrie și nu le citește nimeni (OS-ul le poate elibera mai târziu — nu acum, adresele planului rămân) | 90 % |
+| E4 | SIMULARE, modelul mic, 5 pași | = F4d **bit cu bit** (pierderi, gradientul pasului 1, greutățile finale), și sub F3d; dY f32 umplut cu NaN înainte de pasul 1 rămâne **NaN peste tot** după 5 pași (nimeni nu-l scrie, iar dacă l-ar citi cineva pierderile n-ar mai fi aceleași) | 90 % |
+| E5 | refuzuri | capul fără `dx`, o lansare în plus care numește dY f32, `eroarea` care nu e pe `xent_h16` (registre / cbuf fără `dl16`), program 0 / nealiniat, QMD în afara zonei → eroare, zona neatinsă | 90 % |
+| E6 | placa, lot 6 (DEDUS) | `xent_o16` față de `xent_h16`: −201 MB scriși → **−0,3…−0,5 ms pe pas** față de F4d (la ~450–550 GB/s efectivi) | 35 % |
+| E7 | placa | aceleași numere ca F4d (pierderi, norme): aceeași aritmetică, doar o scriere în minus | 90 % |
+
+Regula de citire (scrisă acum): dacă E1 arată altă aritmetică decât `xent_h16`, `xent_o16` nu se leagă până nu se compară biții pe
+placă; pe placă, dacă E6 > −0,15 ms, scrierea f32 era deja ascunsă → F4e rămâne doar ca economie de memorie (192 MiB la lot 6).
