@@ -1013,3 +1013,51 @@ Fără cod nou în bibliotecă: legarea e doar ordinea funcțiilor existente (§
 | P1 / P2 | placa: aceleași numere; −2,3…−3,0 ms | NOT TESTED |
 
 Limita SIMULĂRII: modelul plăcii calculează fiecare program din descrierea lui, nu din codul NAK — biții pe placă îi spune doar P1.
+
+## 39. Verdictul formal Q3 pentru `--pas-q8` (C-172, sesiunea 340, 2 dec 2026 ~20:15–20:45, în cloud, fără placă)
+
+Sursa: raportul Kronos S152 (`cyberspace/docs/rapoarte/2026-12-02_1828_S152_oracol_q3_att16.md`; oracolul Q3 pe #513 cu ieșirea
+atenției rotunjită la f16 înainte de `out_proj`, pe procesor, aceleași loturi și greutăți ca S144, verificarea de cinste fără opțiune
+= S144 exact) și rândurile plăcii lot 2 `--pas-q8` din os-551 (`ciclu-auto-20261202-0558` și repetat la `-0808`: **aceleași 10
+pierderi și norme**). Socoteala (CALCUL, reproductibilă): `tools/buget-antrenare/q3_att16_verdict.py <jurnale> <Q3 rezultat.json>
+<Q3f16 rezultat.json>`. Regula e cea din §35, **scrisă înainte** de răspunsul S152; nu am schimbat-o.
+
+**Pasul regulii.** Q3f16 mută pasul 1 cu **1,19·10⁻³ relativ** (≥ 3·10⁻⁴, de ~4 ori peste prag) → abaterea plăcii e în banda
+zgomotului pe 8 biți. B = |Q3f16 − Q3| la pasul 1 = 0,001288 → limita pasului 1 = 3B = 0,00386; pașii 2–10: 10B = 0,0129.
+
+| pas | placa q8 | Q3 | Q3f16 | \|placa − Q3\| | limita | în bandă | \|placa − Q3f16\| | cel mai aproape |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 1,0773 | 1,078878 | 1,077590 | 0,0016 | 0,0039 | da | **0,0003** | Q3f16 |
+| 2 | 0,6081 | 0,607312 | 0,609405 | 0,0008 | 0,0129 | da | 0,0013 | Q3 |
+| 3 | 1,4332 | 1,434918 | 1,432961 | 0,0017 | 0,0129 | da | 0,0002 | Q3f16 |
+| 4 | 0,8578 | 0,857471 | 0,858323 | 0,0003 | 0,0129 | da | 0,0005 | Q3 |
+| 5 | 1,3399 | 1,345660 | 1,341646 | 0,0058 | 0,0129 | da | 0,0017 | Q3f16 |
+| 6 | 2,6813 | 2,680844 | 2,684541 | 0,0005 | 0,0129 | da | 0,0032 | Q3 |
+| 7 | 2,4267 | 2,425912 | 2,425772 | 0,0008 | 0,0129 | da | 0,0009 | Q3 |
+| 8 | 1,1536 | 1,151759 | 1,151272 | 0,0018 | 0,0129 | da | 0,0023 | Q3 |
+| 9 | 1,8194 | 1,817498 | 1,820224 | 0,0019 | 0,0129 | da | 0,0008 | Q3f16 |
+| 10 | 1,1453 | 1,137447 | 1,141168 | 0,0079 | 0,0129 | da | 0,0041 | Q3f16 |
+
+**Verdictul formal Q3 (lot 2, 10 pași): ACELEAȘI NUMERE în banda pe 8 biți** — 10 / 10 pași în bandă; cel mai strâns: pasul 10, la
+0,61 din limită; pasul 1 la 0,41 din limită. Dovada în plus (nu face parte din regulă): la pasul 1, unde S152 e curat (doar înainte),
+placa stă de **5,4 ori mai aproape de Q3f16 decât de Q3** (0,0003 față de 0,0016) — adică exact rotunjirea atenției la f16 pe care o
+fac nucleele tensoriale explică abaterea din §33; norma pasului 1 e la +0,15 % de Q3 și −0,16 % de Q3f16. Pe pașii 2–10, cele două
+oracole de procesor diferă între ele cu până la 0,0040, iar placa de Q3 cu până la 0,0079 (raport 2,0): același ordin, cum spunea §35 R4.
+
+**Ce rămâne cinstit de spus.**
+- Banda pașilor 2–10 (×10) e largă — a fost aleasă înainte tocmai fiindcă AdamW umflă zgomotul (§35 R4: ×9,4 pe modelul mic). Un
+  verdict mai strâns ar cere mai multe „trageri” (alte loturi), nu un prag schimbat acum.
+- Întrebarea (a)/(b) a executantului Kronos: în S152 gradientul care trece înapoi prin `.half()` e și el rotunjit la f16. Asta nu
+  atinge pasul 1 (pierderea vine doar din înainte), deci regula — care se sprijină pe pasul 1 — e curată; pașii 2–10 trec cu marjă.
+  **Pentru verdict varianta (a) ajunge**; (b) ar fi doar informativă (cât din mutarea pașilor 2–10 vine din înainte).
+- Verdictul e pentru `--pas-q8` (lot 2). `--pas-q8-v2` și `--pas-q8-v10` dau aceleași pierderi și norme ca `--pas-q8` pe placă (lot 6, os-553 /
+  os-554, W1 CONFIRMAT) și aceleași calcule, deci verdictul se întinde la ele (pe lot 2 nerulate separat). `--pas-q8-cap` (F4q) nu e încă pe placă: P1 îl leagă de aceleași numere.
+- „Aceleași numere” = pasul pe 8 biți al plăcii face ce face oracolul pe 8 biți al lui Kronos. **Nu** spune nimic despre prețul pe
+  8 biți față de f32 (Q3 − S141 ≈ 1 % la pasul 1) — dacă acel preț e acceptabil pentru învățare (C-169: „aceeași învățare”) se judecă
+  pe antrenări lungi, la Kronos, nu aici.
+
+**Consecința.** Oprirea din §33 („`--pas-q8` nu devine implicit până la căutare”) cade: căutarea s-a încheiat fără greșeală găsită pe
+vreun Linear. Din partea Cyber-GPU nu mai e nicio piedică de numere pentru pasul pe 8 biți (`--pas-q8` + `-v2` + `-v10`, 83,86 ms =
+36 632 simb/s, os-554). Dacă devine **calea implicită de antrenare** e decizia centrului / a lui Adrian (schimbă rețeta, nu doar viteza);
+recomandarea mea: implicit doar după ce Kronos confirmă pe o antrenare mai lungă că prețul pe 8 biți e acceptabil.
+Nimic nou pentru placă; crate-urile neschimbate.

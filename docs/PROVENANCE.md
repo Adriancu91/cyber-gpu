@@ -809,3 +809,4 @@ dezasamblat, niciun firmware.
 `gpu_sim::cmdproc::xent_r_on_cpu`, testele T350 (socoteala pe cifrele os-553) și T351. Scrise de noi; ideea „rândul ținut în registre,
 o singură citire” e tehnica obișnuită a programelor softmax pe rânduri scurte (fără cod copiat). Binarul: Mesa NAK 25.0.7 (MIT),
 compilat pe gazdă, fără placă.
+- **C-172 — verdictul Q3 pentru `--pas-q8` (sesiunea 340):** `tools/buget-antrenare/q3_att16_verdict.py` (Python standard, scris de noi; refolosește cititorul de jurnale din `q8_os551.py`). Cifre luate, nu cod: oracolele Kronos S144 Q3 și S152 (`rezultat.json`, MĂSURAT pe procesor de Kronos) și jurnalele OS os-551 (MĂSURAT pe placă). Regula benzii: `docs/C-169_PAS_8BITI_PLAN.md` §35, scrisă de noi înainte de S152. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.

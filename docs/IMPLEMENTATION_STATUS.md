@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 340 — 2 decembrie 2026, ~20:11–21:55 (ora României), în cloud, FĂRĂ placă — **C-172: verdictul formal Q3 pentru `--pas-q8` = ACELEAȘI NUMERE (în banda pe 8 biți)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (20:03), l-am pus `ocupat`. Rândurile os-555 / os-556 n-au rulat încă (S151 ține placa
+până ~21:15). Rezultatul S152 al lui Kronos (C-172, 18:28) aștepta verdictul nostru — are întâietate. Socoteala:
+`tools/buget-antrenare/q3_att16_verdict.py` (CALCUL, doar Python standard), rezultatul în `docs/C-169_PAS_8BITI_PLAN.md` §39,
+nota pentru OS `integration/cyber-universe/C-172_verdict-q3-pas-q8.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Regula §35 (scrisă înainte): Q3f16 mută pasul 1 cu ≥ 3·10⁻⁴ → banda | 1,19·10⁻³ | **BANDA** (CALCUL) |
+| Pasul 1: \|placa − Q3\| ≤ 3B (B = 0,001288) | 0,0016 ≤ 0,0039 (0,41 din limită) | **CONFIRMAT** |
+| Pașii 2–10: ≤ 10B | 9 / 9; cel mai rău pasul 10, 0,0079 ≤ 0,0129 | **CONFIRMAT** |
+| Cele două rânduri lot 2 ale plăcii (05:58, 08:08) | aceleași 10 pierderi și norme | MĂSURAT de OS |
+| Pasul 1, placa față de Q3f16 | 0,0003 (de 5,4 ori mai aproape decât de Q3) | CALCUL |
+| **Verdictul Q3 `--pas-q8` (și `-v2`, `-v10`)** | **ACELEAȘI NUMERE în banda pe 8 biți** | **PASS** |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 757 PASS**, 0 FAIL (crate-urile neschimbate) | **PASS** |
+
+**Ce e nou pentru placă:** nimic. Interfața publică neschimbată.
+
+**Pasul următor:** rândul os-556 (q8 implicit cu `-v2`; aștept ~84 ms) și os-557 (`--pas-v10-cap-r`, R5 / R6), apoi `--pas-q8-cap`
+când îl leagă OS-ul (P1 / P2). Fără ele: S2c (`q8_cols_t` v3) — plan + predicții întâi.
+
 ## Sesiunea 339 — 2 decembrie 2026, ~18:11–20:10 (ora României), în cloud, FĂRĂ placă — **os-554 comparat (C-157 p.2): pasul pe 8 biți cu capul înainte pe v10 pe placa reală; apoi F4q (capul înapoi + eroarea pe f16 peste pasul pe 8 biți) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:56), l-am pus `ocupat`. Rândul os-555 (implicitele) n-a rulat încă; dar centrul a
@@ -2618,7 +2640,7 @@ când decide OS-ul/centrul): un program nou mic cu adunări atomice pe un contor
 **Următorul pas:** comparația pasului mixt rapid (`--mixt-rapid` / `--mixt-513-rapid`) când rulează; apoi proba barierei când o rulează OS-ul
 (B1–B5); altfel `token.comp` cu `token_cbuf_for` în lista de generare (SIMULARE) ca pregătire.
 
-## Sesiunea 236 — 25 noiembrie 2026, ~20:11–20:50 (ora României), în cloud, FĂRĂ placă — **os-438 comparat + studiul „programului persistent” pe un strat (nota centrului 11:55, cererea 2): la antrenare nu merită acum (≤ 3,6 % singur; rezultatele stratului nu încap în memoria rapidă), partea bună = lansarea dublă dX + dW (+3 % peste alegerea pe formă); la generare merită (31 % din placă = cost de lansare) → întâi proba barierei**
+## Sesiunea 236 — 25 noiembrie 2026, ~20:11–21:55 (ora României), în cloud, FĂRĂ placă — **os-438 comparat + studiul „programului persistent” pe un strat (nota centrului 11:55, cererea 2): la antrenare nu merită acum (≤ 3,6 % singur; rezultatele stratului nu încap în memoria rapidă), partea bună = lansarea dublă dX + dW (+3 % peste alegerea pe formă); la generare merită (31 % din placă = cost de lansare) → întâi proba barierei**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 235), l-am pus `ocupat`. Niciun test nou pe placă (os-438 încă nerulat) → am luat
 ultimul punct din ordinea centrului 11:55. Copiile locale vechi erau rămase în urmă; am lucrat pe clone proaspete (nimic șters, nimic
