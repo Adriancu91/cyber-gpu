@@ -231,6 +231,40 @@ impl StepProfile {
         Ok(self)
     }
 
+    /// C-168 v10 F3d (`docs/C-168_V10_F16_PROPUNERE.md` §22): the same profile after `v10_opt::finish` (`kinds` = its
+    /// `OptLists::kinds`, one per QMD it was given). A [`OptKind::Startup`] must be a copy of the weights
+    /// ([`F16_COPY_TAG`], `f16_copy`) and leaves the step; [`OptKind::OptH16`] renames `opt_step` to `opt_step_h16`.
+    /// Refused when the counts differ or a kind falls on another launch.
+    ///
+    /// [`OptKind::Startup`]: crate::v10_opt::OptKind::Startup
+    /// [`OptKind::OptH16`]: crate::v10_opt::OptKind::OptH16
+    pub fn with_v10_opt(mut self, kinds: &[crate::v10_opt::OptKind]) -> GpuResult<Self> {
+        use crate::v10_opt::OptKind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: opt v10 se adauga inaintea pasilor"));
+        }
+        if kinds.len() != self.names.len() {
+            return Err(bad(
+                "profil: opt v10 cu alt numar de lansari decat profilul",
+            ));
+        }
+        let mut names = Vec::with_capacity(kinds.len());
+        for (k, (tag, prog)) in kinds.iter().zip(&self.names) {
+            match k {
+                K::Same => names.push((*tag, *prog)),
+                K::Startup if *tag == F16_COPY_TAG && *prog == F16_COPY_PROG => {}
+                K::OptH16 if *prog == "opt_step" => names.push((*tag, "opt_step_h16")),
+                _ => {
+                    return Err(bad(
+                        "profil: opt v10 schimba alt program decat cel asteptat",
+                    ));
+                }
+            }
+        }
+        self.names = names;
+        Ok(self)
+    }
+
     /// C-169 S4b (`docs/C-169_PAS_8BITI_PLAN.md` §20): the same profile after `q8_train::finish` rewrote the step
     /// (`kinds` = what `finish` returned, one per QMD sent). A [`Q8Kind::Weight`] becomes a launch ([`Q8_COPY_TAG`], its
     /// program); a [`Q8Kind::Round`] becomes a launch with the tag of the product right after it (its time is that

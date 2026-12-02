@@ -4207,3 +4207,453 @@ fn t343_n4_refusals() {
     refused += 8;
     println!("kt c343 N4: {refused} refuzuri, zona neatinsa la fiecare");
 }
+
+// --- T344 (session 332, `docs/C-168_V10_F16_PROPUNERE.md` §22, C-168 v10 F3d): `opt:pas` on `opt_step_h16` (it writes
+// the f16 copies of the weights), the 13 `f16_copy` of F3b out of the step and sent once at start-up —
+// `nvidia_ga104::v10_opt`. CALCUL + SIMULARE; nothing here reached a board.
+
+use nvidia_ga104::v10_opt::{self as vo, OptKind};
+
+const POH: u64 = PROGS + 0x1_0000 * 132;
+const _: () = assert!(POH + 0x1_0000 <= HEAP);
+
+static RUN_OH: AtomicUsize = AtomicUsize::new(0);
+
+fn c_oh(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_OH.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::opt_step_h16_on_cpu(l)
+}
+
+/// [`board_head`] + `opt_step_h16` at [`POH`].
+fn board_opt() -> CommandProcessor {
+    use nvidia_ga104::opt_step_h16 as oh;
+    let mut cp = board_head();
+    cp.register_program(oh::OPT_STEP_H16, c_oh);
+    cp.mem.write(POH, oh::OPT_STEP_H16);
+    cp
+}
+
+/// T344 O1 + O2 + O5, CALCUL: on #513 lot 2 and lot 6, over F3b and over F3b + the head (F4c): one `opt:pas` over the
+/// whole buffer, a table of 13 entries; the zone = the F3b one except ≤ 12 bytes of the `opt:pas` cbuf (0x78..0x84) and
+/// the program address of its QMD, + 256 B; the step list = the F3b one without the 13 copies (425 → 412, 426 → 413);
+/// the start-up list = the 13 copies; every SM step kept; the profile has as many names as the step's QMDs.
+#[test]
+fn t344_o1_o2_o5_513() {
+    use nvidia_ga104::opt_step_h16 as oh;
+    use nvidia_ga104::train_profile::StepProfile;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+        let o = vo::plan(&l, &v, w).unwrap();
+        // O1
+        assert_eq!(l[o.index].tag(), "opt:pas");
+        assert_eq!(o.step.n as usize, plan.n_params);
+        assert_eq!(o.entries.len(), 13, "O1 lot {bsz}");
+        assert_eq!(oh::table_bytes(&o.entries).len(), 208);
+        assert_eq!(
+            o.entries,
+            oh::entries_from_copies(plan.w, o.step.n, &v.copies).unwrap(),
+            "O1: tabelul = T335e"
+        );
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let (qv, kv) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+        for head in [false, true] {
+            let (mut zb, qb, kh) = if head {
+                let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+                let mut zh = z.clone();
+                let first = qv.len() - l.len();
+                let (qh, kh) = vh::finish(&mut zh, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+                (zh, qh, Some(kh))
+            } else {
+                (z.clone(), qv.clone(), None)
+            };
+            let before = zb.clone();
+            let out = vo::finish(&mut zb, ZONE, &l, &qmds, 0, &qb, &o, &v, POH).unwrap();
+            // O2: the lists
+            assert_eq!(out.startup, &qb[..13], "O2: pornirea = cele 13 copii");
+            assert_eq!(out.step.len(), qb.len() - 13);
+            assert_eq!(&out.step[..], &qb[13..]);
+            assert_eq!(
+                out.step.len(),
+                qmds.len() + usize::from(head),
+                "O2: = P3p (+ capul)"
+            );
+            assert_eq!(out.kinds.len(), qb.len());
+            assert_eq!(
+                out.kinds.iter().filter(|k| **k == OptKind::OptH16).count(),
+                1
+            );
+            // O2: the bytes that may change
+            let qo = (qmds[o.index] - ZONE) as usize;
+            assert_eq!(zb.len(), before.len().div_ceil(256) * 256 + 256);
+            let changed: Vec<usize> = (0..before.len()).filter(|i| zb[*i] != before[*i]).collect();
+            let in_cb = changed
+                .iter()
+                .filter(|i| (qo - 0x100 + 0x78..qo - 0x100 + 0x84).contains(*i))
+                .count();
+            let in_q = changed
+                .iter()
+                .filter(|i| (qo..qo + 0x100).contains(*i))
+                .count();
+            assert_eq!(
+                in_cb + in_q,
+                changed.len(),
+                "O2 lot {bsz}: alti octeti schimbati"
+            );
+            assert!(in_cb <= 12 && in_q <= 8);
+            let qq = &zb[qo..][..0x100];
+            assert_eq!(
+                qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+                POH & 0xffff_ffff
+            );
+            for va in &qb {
+                let at = (va - ZONE) as usize;
+                assert_eq!(
+                    step_fields(&zb, at),
+                    step_fields(&before, at),
+                    "O2: treapta"
+                );
+            }
+            let tab = ZONE + before.len().div_ceil(256) as u64 * 256;
+            let cb = &zb[qo - 0x100..qo];
+            assert_eq!(&cb[0x78..0x80], &tab.to_le_bytes());
+            assert_eq!(&cb[0x80..0x84], &13u32.to_le_bytes());
+            let at = (tab - ZONE) as usize;
+            assert_eq!(&zb[at..at + 208], &oh::table_bytes(&o.entries)[..]);
+            // O5: the profile
+            let mut pr = StepProfile::from_mixed(&l, &picks)
+                .unwrap()
+                .with_v10(&kv)
+                .unwrap();
+            if let Some(kh) = &kh {
+                pr = pr.with_v10_head(kh).unwrap();
+            }
+            let pr = pr.with_v10_opt(&out.kinds).unwrap();
+            assert_eq!(pr.launches(), out.step.len(), "O5 lot {bsz}");
+            let progs = {
+                let mut p = pr.clone();
+                p.add_step(&vec![1; out.step.len()]).unwrap();
+                p.by_prog()
+            };
+            let cnt = |n: &str| progs.iter().find(|g| g.name == n).map_or(0, |g| g.launches);
+            assert_eq!(
+                (cnt("opt_step_h16") as usize, cnt("opt_step") as usize),
+                (1, 0)
+            );
+            assert_eq!(
+                cnt("f16_copy") as usize,
+                usize::from(head),
+                "O5: doar copia dY in pas"
+            );
+            lines.push(format!(
+                "lot {bsz}{}: {} lansari / pas (F3b {}), pornire {}, {} octeti schimbati (cbuf {in_cb}, QMD {in_q}) + {} adaugati",
+                if head { " + cap" } else { "" },
+                out.step.len(),
+                qb.len(),
+                out.startup.len(),
+                changed.len(),
+                zb.len() - before.len()
+            ));
+        }
+    }
+    println!("kt c344 O1/O2/O5 CALCUL: {}", lines.join("; "));
+}
+
+/// The mini model, 5 fast mixed steps: F3b (+ the head when `head`), then (with `opt`) finished by `v10_opt`; the
+/// start-up list is sent once before step 1 unless `startup` is false (the negative control).
+fn run_f3d(opt: bool, head: bool, startup: bool) -> Out {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_opt();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt_w = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let mut first = 0x7000u32;
+    let mut out = Out {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        weights: Vec::new(),
+        picks: Vec::new(),
+        launches: 0,
+    };
+    for step_no in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt_w, step_no, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (mut zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+        let (mut q, _) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        if head {
+            let h = vh::plan(&list, &v, up_mib(base + v.f16_bytes), true).unwrap();
+            let first_i = q.len() - list.len();
+            q = vh::finish(&mut zone, ZONE, &list, &q, first_i, &picks, &h, HP)
+                .unwrap()
+                .0;
+        }
+        if opt {
+            let o = vo::plan(&list, &v, w).unwrap();
+            let r = vo::finish(&mut zone, ZONE, &list, &qmds, 0, &q, &o, &v, POH).unwrap();
+            if step_no == 1 {
+                if startup {
+                    submit(&mut cp, &mut first, &zone, &r.startup).unwrap();
+                } else {
+                    // the simulated memory is unmapped until written: the copies start as zeros
+                    cp.mem.write(base, &vec![0u8; v.f16_bytes as usize]);
+                }
+            }
+            q = r.step;
+        }
+        out.picks = picks;
+        out.launches = q.len();
+        submit(&mut cp, &mut first, &zone, &q).unwrap();
+        out.losses
+            .push(cp.mem.read_f32s(plan.loss_rows, B * T).unwrap());
+        if step_no == 1 {
+            out.grad1 = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+        }
+    }
+    out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
+    out
+}
+
+/// T344 O3, SIMULARE: the mini model, 5 steps: F3d = F3b **bit for bit** (losses, step-1 gradients, final weights),
+/// also over the head (F4c); `f16_copy` of the weights ran only at start-up, `opt_step_h16` once per step. Negative
+/// control: without the start-up list the copies start as zeros and step 1's loss changes.
+#[test]
+fn t344_o3_mini_same_bits() {
+    // The f16_copy counter (`RUN_FC`) is shared with T331 J3 / T342 V5 / T343 N3: one at a time.
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lines = Vec::new();
+    for head in [false, true] {
+        let a = run_f3d(false, head, true);
+        let before = [&RUN_FC, &RUN_OH].map(|c| c.load(Ordering::SeqCst));
+        let c = run_f3d(true, head, true);
+        let after = [&RUN_FC, &RUN_OH].map(|c| c.load(Ordering::SeqCst));
+        same(
+            &a,
+            &c,
+            if head {
+                "F3d + cap = F3b + cap"
+            } else {
+                "F3d = F3b"
+            },
+        );
+        let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+        // the mini model: 3 copies of weights (F3b J3), + 1 dY copy per step with the head
+        let fc_want = 3 + if head { STEPS as usize } else { 0 };
+        assert_eq!(
+            ran,
+            [fc_want, STEPS as usize],
+            "O3: f16_copy la pornire, opt_step_h16 pe pas"
+        );
+        assert_eq!(c.launches, a.launches - 3, "O3: 3 copii scoase din pas");
+        lines.push(format!(
+            "{}: {} lansari / pas (F3b {}), f16_copy {} in 5 pasi, opt_step_h16 {}",
+            if head { "cu capul" } else { "fara cap" },
+            c.launches,
+            a.launches,
+            ran[0],
+            ran[1]
+        ));
+    }
+    let a = run_f3d(false, false, true);
+    let z = run_f3d(true, false, false);
+    assert_ne!(
+        bits(&a.losses[0]),
+        bits(&z.losses[0]),
+        "O3: fara pornire pierderea pasului 1 trebuie sa difere"
+    );
+    println!(
+        "kt c344 O3 SIMULARE: F3d = F3b bit cu bit (pierderi, gradientul pasului 1, greutatile), si peste cap; {}; fara lista de pornire pierderea pasului 1 difera (martor negativ)",
+        lines.join("; ")
+    );
+}
+
+/// T344 O4: refusals leave the zone as it was.
+#[test]
+fn t344_o4_refusals() {
+    let (inputs, _) = batch();
+    let plan = plan_mini(&inputs, true);
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let l = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let l = ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+    let o = vo::plan(&l, &v, w).unwrap();
+    let (mut z0, qmds, picks) =
+        pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let (qv, _) = vs::finish(&mut z0, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+    let mut n = 0;
+    // plan: no opt:pas / two / not the whole buffer / a cbuf with more in it / no copies
+    let no_opt: Vec<MixedLaunch> = l.iter().filter(|x| x.tag() != "opt:pas").cloned().collect();
+    let mut two = l.clone();
+    two.push(l[o.index].clone());
+    let mut hidden = l.clone();
+    if let MixedLaunch::Std(x) = &mut hidden[o.index] {
+        x.cbuf[0x80] = 1;
+    }
+    let empty = vs::V10Plan {
+        copies: Vec::new(),
+        ..v.clone()
+    };
+    for r in [
+        vo::plan(&no_opt, &v, w),
+        vo::plan(&two, &v, w),
+        vo::plan(&l, &v, (w.0, w.1 - 4)),
+        vo::plan(&l, &v, (w.0 + 4, w.1)),
+        vo::plan(&hidden, &v, w),
+        vo::plan(&l, &empty, w),
+    ] {
+        assert!(r.is_err());
+        n += 1;
+    }
+    // finish
+    let check = |q: &[u64], p: &vo::OptPlan, list: &[MixedLaunch], prog: u64, n_in: usize| {
+        let mut z = z0.clone();
+        let r = vo::finish(&mut z, ZONE, list, &qmds, n_in, q, p, &v, prog);
+        assert!(r.is_err());
+        assert_eq!(z, z0, "O4: zona neatinsa");
+    };
+    let mut q_no_copies = qv.clone();
+    q_no_copies.drain(..v.copies.len());
+    check(&q_no_copies, &o, &l, POH, 0); // the copies are not at n_in
+    let mut q_swapped = qv.clone();
+    q_swapped.swap(0, 1);
+    check(&q_swapped, &o, &l, POH, 0); // another copy at a place
+    let mut q_two = qv.clone();
+    q_two.push(qmds[o.index]);
+    check(&q_two, &o, &l, POH, 0); // opt:pas twice
+    let mut q_out = qv.clone();
+    q_out.retain(|x| *x != qmds[o.index]);
+    check(&q_out, &o, &l, POH, 0); // opt:pas missing
+    check(&qv, &o, &l, 0, 0); // no program
+    check(&qv, &o, &l, POH + 4, 0); // misaligned program
+    check(&qv, &o, &hidden, POH, 0); // the list's opt:pas is not the plan's
+    let mut o2 = o.clone();
+    o2.index = 0;
+    check(&qv, &o2, &l, POH, 0); // another launch at the index
+    let mut o3 = o.clone();
+    o3.entries.pop();
+    check(&qv, &o3, &l, POH, 0); // the table is not the copies'
+    n += 9;
+    // a QMD outside the zone
+    let mut z = z0.clone();
+    let mut qm = qmds.clone();
+    qm[o.index] = ZONE + z0.len() as u64;
+    let mut qv2 = qv.clone();
+    let at = qv2.iter().position(|x| *x == qmds[o.index]).unwrap();
+    qv2[at] = qm[o.index];
+    assert!(vo::finish(&mut z, ZONE, &l, &qm, 0, &qv2, &o, &v, POH).is_err());
+    assert_eq!(z, z0);
+    n += 1;
+    // and the good one passes
+    let mut z = z0.clone();
+    assert!(vo::finish(&mut z, ZONE, &l, &qmds, 0, &qv, &o, &v, POH).is_ok());
+    // the profile refuses a kind on another launch
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks).unwrap();
+    let mut bad_k = vec![OptKind::Same; qmds.len()];
+    bad_k[0] = OptKind::OptH16;
+    assert!(pr.clone().with_v10_opt(&bad_k).is_err());
+    assert!(pr.with_v10_opt(&bad_k[1..]).is_err());
+    n += 2;
+    println!("kt c344 O4: {n} refuzuri, zona neatinsa la fiecare");
+}
+
+/// T344 O2 on the RAM path (CALCUL): the batch copies stay at the start of the step (they bring the batch, not the
+/// weights — the weights stay in VRAM), the 13 copies after them go to the start-up list, the copies back stay; the
+/// profile follows.
+#[test]
+fn t344_o2_via_ram() {
+    use nvidia_ga104::batch_ram as br;
+    let (inputs, targets) = batch();
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let plan = plan_mini(&inputs, true).resident().unwrap();
+    let rv = br::via_ram(&plan, &inputs, &targets, VA + 0x80_0000).unwrap();
+    let ml = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let ml =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(ml).unwrap()).unwrap()).unwrap();
+    let (zone, qmds, picks) = br::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(
+        &ml,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        Some(P8_V8N),
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        V8R,
+        Some(GFF),
+        Some(RF),
+        Some(ALL9),
+        AT,
+        FV4,
+        A0,
+        P3P,
+        TC,
+        ZONE,
+        &rv,
+    )
+    .unwrap();
+    let n_in = rv.copies_in.len();
+    let n_out = rv.copies_out.len();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let v = vs::plan(&ml, w, up_mib(HEAP + plan.bytes()), vs::narrow_os535).unwrap();
+    for c in &v.copies {
+        assert!(
+            rv.copies_in
+                .iter()
+                .all(|b| b.dst + b.bytes <= c.src || c.src + 4 * u64::from(c.n) <= b.dst),
+            "O2: copiile lotului nu ating greutatile"
+        );
+    }
+    let mut z = zone.clone();
+    let (qv, kv) = vs::finish(&mut z, ZONE, &ml, &qmds, n_in, &picks, &v, V10P).unwrap();
+    let k = v.copies.len();
+    let o = vo::plan(&ml, &v, w).unwrap();
+    let r = vo::finish(&mut z, ZONE, &ml, &qmds, n_in, &qv, &o, &v, POH).unwrap();
+    assert_eq!(&r.startup[..], &qv[n_in..n_in + k]);
+    assert_eq!(
+        &r.step[..n_in],
+        &qmds[..n_in],
+        "O2: copiile lotului raman primele"
+    );
+    assert_eq!(
+        &r.step[n_in..],
+        &qmds[n_in..],
+        "O2: lista pasului = P3p prin RAM"
+    );
+    use nvidia_ga104::train_profile::StepProfile;
+    let pr = StepProfile::from_mixed(&ml, &picks)
+        .unwrap()
+        .with_copies(n_in, n_out)
+        .unwrap()
+        .with_v10(&kv)
+        .unwrap()
+        .with_v10_opt(&r.kinds)
+        .unwrap();
+    assert_eq!(pr.launches(), r.step.len());
+    println!(
+        "kt c344 O2 prin RAM CALCUL: {n_in} copii ale lotului raman in pas, {k} f16_copy la pornire, {} lansari / pas = P3p prin RAM",
+        r.step.len()
+    );
+}

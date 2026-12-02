@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 332 — 2 decembrie 2026, ~01:12–03:20 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3d: `opt:pas` scrie copiile f16, în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (00:25), l-am pus `ocupat`. Nicio cifră nouă de pe placă de la sesiunea 331 (`--pas-q8`
+așteaptă bufferul mărit în OS) → pasul scris de sesiunea 331: F3d. Planul + predicțiile O1–O7 urcate **înainte** de cod (`8d7bebc`,
+`docs/C-168_V10_F16_PROPUNERE.md` §22); rezultatul în §23.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::v10_opt` (nou, doar adăugare) + `StepProfile::with_v10_opt` | `plan` / `finish` peste zona F3b (și peste capul F4c): `opt:pas` → `opt_step_h16` cu tabelul celor 13 bucăți; cele 13 `f16_copy` → lista de pornire (o singură dată) | PASS |
+| T344 O1 (CALCUL, #513 lot 2 / 6) | un `opt:pas` pe tot bufferul, tabel 13 intrări (= T335e), 208 B, pornirea = cele 13 copii | **CONFIRMAT** |
+| T344 O2 (CALCUL) | 5 octeți schimbați în zona F3b + 256 B; lansări pe pas 425 → **412**, cu capul 426 → **413**; treptele păstrate; prin RAM copiile lotului rămân primele | **CONFIRMAT** |
+| T344 O3 (SIMULARE, modelul mic, 5 pași) | F3d = F3b **bit cu bit**, și peste cap; `f16_copy` al greutăților doar la pornire (3, nu 15), `opt_step_h16` 5; martorul negativ (fără pornire) schimbă pierderea pasului 1 | **CONFIRMAT** |
+| T344 O4 / O5 | 18 refuzuri, zona neatinsă; profilul = QMD-urile pasului, `opt_step_h16` o dată | **CONFIRMAT** |
+| O6 / O7 (timpul și biții pe placă) | — | **NETESTAT** |
+| Nota pentru OS `integration/cyber-universe/C-168_V10_F3d_opt-h16.md` | legarea după `v10_step::finish` (și `v10_head::finish`), pornirea o dată, rândul `--pas-v10-opt` cu martorul `--pas-v10`; −13 QMD = −156 cuvinte pe pas în bufferul de comenzi | gata |
+| `tools/check.sh` | format, clippy, teste pe gazdă (release), build no_std (ținta `x86_64-unknown-none` reinstalată în mediul nou) | **1 716 PASS**, 0 FAIL (+4 noi: T344) |
+
+**Ce e nou pentru placă:** nimic trimis acum. Când OS-ul leagă rândul: `opt_step_h16` (nerulat pe placă) + un tabel de 208 B; cele
+13 `f16_copy` (deja rulate în os-538) mutate la pornire. Fără registre ale plăcii, fără firmware. Interfața publică doar crește.
+
+**Pasul următor:** comparația `--pas-q8` când OS-ul îl rerulează cu bufferul mărit (Q1–Q8, are întâietate). Fără el: `xent_h16` (xent
+scrie și copia f16 a lui dY, fără lansarea în plus a capului F4c), cu planul + predicțiile întâi.
+
 ## Sesiunea 331 — 1 decembrie 2026, ~22:11–00:30 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4c-a: capul legat înapoi pe f16, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:38), l-am pus `ocupat`. Rândul `--pas-q8` (os-547) e pe stick, încă nerulat (placa la

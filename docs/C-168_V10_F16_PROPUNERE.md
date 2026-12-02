@@ -575,3 +575,29 @@ pasului următor).
 
 Regula de citire (scrisă acum): dacă O7 pică → F3d scos, F3b rămâne; dacă O6 iese > −0,1 ms → `opt:pas` costă mai mult decât
 copiile (L6 > 0,3 ms) → tabel pe blocuri sau F3d renunțat.
+
+## 23. Rezultat F3d (sesiunea 332, 2 dec 2026, ~01:30–03:00, în cloud, fără placă)
+
+Planul și O1–O7 (§22) urcate înainte de cod (`8d7bebc`). Modulul nou `nvidia_ga104::v10_opt` (doar adăugare: `plan`, `finish`,
+`opt_args`, `OptPlan`, `OptLists`, `OptKind`, `TAG_OPT`, `aux_bytes`) și `StepProfile::with_v10_opt`. Nimic schimbat în `v10_step`,
+`v10_head`, `opt_step_h16`, programe sau modelele `gpu-sim`. Testele T344 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **O1** (T344, CALCUL) | lot 2 / 6: un singur `opt:pas`, pe tot bufferul (n = numărul parametrilor); tabelul = 13 intrări = cel din T335e, 208 B; lista de pornire = cele 13 `f16_copy` ale F3b | **CONFIRMAT** |
+| **O2** (T344, CALCUL) | zona F3b: **5 octeți** schimbați (4 în cbuf-ul `opt:pas` la 0x78..0x84, 1 în adresa programului din QMD) + 256 B adăugați; lansări pe pas **425 → 412**, cu capul **426 → 413**; treptele SM neschimbate; prin RAM (modelul mic): cele 5 copii ale lotului rămân primele, 3 `f16_copy` la pornire, lista pasului = P3p prin RAM | **CONFIRMAT** |
+| **O3** (T344, SIMULARE) | modelul mic, 5 pași: F3d = F3b **bit cu bit** (pierderi, gradientul pasului 1, greutățile finale), și peste capul F4c; `f16_copy` al greutăților rulat de 3 ori în total (pornirea), nu de 15; `opt_step_h16` de 5 ori; 82 lansări / pas (F3b 85), cu capul 83 (86). Martorul negativ: fără lista de pornire pierderea pasului 1 diferă | **CONFIRMAT** |
+| **O4** (T344) | 18 refuzuri (6 la `plan`, 10 la `finish`, 2 la profil), zona neatinsă la fiecare | **CONFIRMAT** |
+| **O5** (T344, CALCUL) | profilul `with_v10_opt`: 412 / 413 nume = QMD-urile pasului; `opt_step_h16` o dată, `opt_step` 0; nicio copie `f16` a greutăților în pas (cu capul: doar copia dY) | **CONFIRMAT** |
+| O6, O7 (placa) | timpul și biții pe placă | NOT TESTED |
+
+Ce a ieșit altfel decât credeam: în O3 am scris „copiile pornesc din zerouri”; în SIMULARE memoria nescrisă e nemapată (citirea ei e
+o eroare), deci martorul negativ scrie el zerourile peste copii înainte de pasul 1. Limita SIMULĂRII: modelul `opt_step_h16` și modelul
+`f16_copy` folosesc aceeași conversie f16 (`f32_to_f16`), deci O3 nu poate vedea o diferență între conversia programului de pe placă și
+cea a lui `f16_copy`; legătura cu placa e listarea L2 (aceeași instrucțiune `f2f.f16.f32.re` ca `ln_fwd_h16`).
+
+**Ce e nou pentru placă (când va fi):** `opt_step_h16` (nerulat pe placă) + tabelul de 208 B; cele 13 `f16_copy` mutate la pornire.
+Nota pentru OS: `integration/cyber-universe/C-168_V10_F3d_opt-h16.md` (rândul `--pas-v10-opt`, martorul `--pas-v10` în aceeași pornire).
+
+**Pasul următor:** comparația `--pas-q8` (os-547 rerulat cu bufferul mărit) când vine; altfel `xent_h16` (xent scrie și copia f16 a
+lui dY, fără lansarea în plus a capului F4c), cu planul + predicțiile întâi.
