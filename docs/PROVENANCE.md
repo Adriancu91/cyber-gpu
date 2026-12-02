@@ -802,3 +802,10 @@ citește produsul următor” e o fuziune obișnuită (llm.c, MIT: doar ideea). 
 scrie un rezultat pe care nu-l citește nimeni” e generală (eliminarea scrierilor moarte). Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe
 gazdă, reconstruită în cloud (`xent` și `xent_h16` au ieșit identice, SHA-256 `44cc3536…`, `a232ea21…`). Nimic GPL, nimic
 dezasamblat, niciun firmware.
+
+### C-168 v10 F4f — `xent_r` și `v10_xent_r` (sesiunea 338)
+`tools/nak/xent.comp` cu `-DH16 -DO16 -DR64` (încă o variabilă de compilare în sursa noastră: rândul în 64 de registre pe fir),
+`crates/nvidia-ga104/src/xent_r.rs`, `crates/nvidia-ga104/src/v10_xent_r.rs`, `StepProfile::with_v10_xent_r`,
+`gpu_sim::cmdproc::xent_r_on_cpu`, testele T350 (socoteala pe cifrele os-553) și T351. Scrise de noi; ideea „rândul ținut în registre,
+o singură citire” e tehnica obișnuită a programelor softmax pe rânduri scurte (fără cod copiat). Binarul: Mesa NAK 25.0.7 (MIT),
+compilat pe gazdă, fără placă.

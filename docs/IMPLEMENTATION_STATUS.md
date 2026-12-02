@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 338 — 2 decembrie 2026, ~14:11–15:00 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): capul pe f16 (F4c, F4d, F4e) pe placa reală**
+## Sesiunea 338 — 2 decembrie 2026, ~14:11–17:55 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): capul pe f16 (F4c, F4d, F4e) pe placa reală; apoi F4f (`xent_r`) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:16), l-am pus `ocupat`. Rândurile (2) F4c + F4d și (3) F4e din os-553 au rulat
 (plus umplutura de confirmare 13:19–13:48); OS-ul așteaptă de la noi verdictul „devin implicite?” pentru Release-ul următor. Comparația:
@@ -22,8 +22,21 @@ Semnul `in-lucru/cyber-gpu.md` era `liber` (13:16), l-am pus `ocupat`. Rânduril
 
 **Ce e nou pentru placă:** nimic. Fără cod de driver nou, fără registre, fără firmware; interfața publică neschimbată.
 
-**Pasul următor:** două căi, plan + predicții întâi: S2c (`q8_cols_t` v3, ~4 ms posibili pe calea pe 8 biți, record-candidat) sau
-F4f (`xent` cu o citire, ~0,7 ms pe calea corectă, implicită). Prima aleasă: F4f (câștigul ajunge în pasul implicit).
+**Partea a doua — F4f (`xent_r`: rândul de logit-uri în registre, o citire în loc de trei)**, planul + R1–R6 urcate înainte de cod
+(`1b14bc1`, `docs/C-168_V10_F16_PROPUNERE.md` §30); rezultatul în §31; nota pentru OS `integration/cyber-universe/C-168_V10_F4f_xent-r.md`.
+Unealta NAK 25.0.7 refăcută în cloud (`xent`, `xent_h16`, `xent_o16` = aceleași sume).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| R1: `xent_r` fără registre vărsate, ≤ 128 registre | 0 `ldl` / `stl`, dar **199 de registre** (un bloc pe SM) | **RATAT** (registrele) |
+| R2: aceleași operații pe element, 64 de citiri pe fir | da; `exp` calculat o dată și păstrat (în `xent_o16` de două ori, din aceeași valoare). Sursa reparată de două ori după listare (citiri fără ramuri, înlocuirea abia la max / sumă) | **CONFIRMAT** (CALCUL) |
+| R3: = `xent_o16` bit cu bit, rândul 16 385 refuzat | 5 forme, subnormale f16, țintă NaN; modelul e al lui `xent_o16` (limita SIMULĂRII: nu vede codul din registre) | **CONFIRMAT** (SIMULARE) |
+| R4: legarea (425 / 412 lansări, 2 octeți în QMD-ul `eroarea`), modelul mic 5 pași = F4e bit cu bit, 8 refuzuri | da | **CONFIRMAT** |
+| R5 / R6: placa (−0,45…−0,75 ms, aceleași numere) | — | NOT TESTED |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 751 PASS**, 0 FAIL (+7 noi: T351 + verificarea sumei lui `xent_r`); CI pe `1b14bc1` verde | **PASS** |
+
+**Pasul următor:** rândul OS după Release-ul cu implicitele (aștept 105,2–105,8 ms, aceleași numere); rândul `--pas-v10-cap-r` când îl
+leagă OS-ul (R5 / R6). Fără ele: S2c (`q8_cols_t` v3) — plan + predicții întâi.
 
 ## Sesiunea 337 — 2 decembrie 2026, ~11:13–13:15 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): `q8_cols_t` v2 și F3d pe placa reală**
 

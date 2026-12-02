@@ -764,3 +764,33 @@ logit-urile f32 de fiecare dată; un rând = 16 384 × 4 B = 64 KiB, iar rândur
 
 Regula de citire (scrisă acum): dacă R1 arată registre vărsate → `xent_r` nu se leagă (variantă: 512 fire pe rând, 32 de valori pe fir,
 plan nou); dacă R3 pică → oprit. Pe placă: dacă R5 > −0,25 ms → rămâne doar opțiune; altfel devine implicit împreună cu capul f16.
+
+## 31. Rezultat F4f (sesiunea 338, 2 dec 2026, ~14:50–17:00, în cloud, fără placă)
+
+Planul și R1–R6 (§30) urcate înainte de cod (`1b14bc1`). Unealta NAK 25.0.7 refăcută în cloud (~12 min). Modulele noi (doar adăugare):
+`nvidia_ga104::xent_r` (programul, `cbuf` cu verificarea v ≤ 16 384), `nvidia_ga104::v10_xent_r` (`finish`, `RKind`),
+`StepProfile::with_v10_xent_r`, `gpu_sim::cmdproc::xent_r_on_cpu` (+ `XENT_R_MAX_V`). Teste T351 în
+`crates/nvidia-ga104/tests/sim_c168_v10_f4f.rs` și `sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **R1** | `xent`, `xent_h16`, `xent_o16` recompilate = aceleași sume SHA-256; `xent_r` (SHA-256 `24365753…`) **fără** `ldl` / `stl`, dar **199 de registre** (prezis ≤ 128) | **RATAT** (registrele) |
+| **R2** | 64 de citiri globale pe fir (+ ținta + logit-ul țintei), fără ramuri între ele; pe element aceleași operații ca `xent_o16` (`fadd` z − m, `fmul` cu log₂e, `mufu.ex2`, suma, `fmul` cu 1/s și cu scala, `f2f.f16.f32.re`); deosebirea: NAK calculează `exp(z − m)` **o dată** și îl păstrează pentru scriere (în `xent_o16` de două ori, din aceeași valoare → aceeași valoare) | **CONFIRMAT** |
+| **R3** (SIMULARE) | = `xent_o16` bit cu bit pe 6 × 16 384, 8 × 1 000 (scala 1/16 384, 4 592 subnormale f16), 5 × 301 cu țintă în afară (NaN), 4 × 300, 1 × 37; grila scurtă = doar rândurile lansate; 16 385 → refuz la lansator și în model, nimic scris | **CONFIRMAT** |
+| **R4** | lot 2 / 6: 425 lansări (cu F3d 412) = F4e; **2 octeți** schimbați (program + registre, QMD-ul `eroarea`), cbuf neatins, treptele SM păstrate, profilul `xent_o16` → `xent_r`; modelul mic, 5 pași = F4e **bit cu bit**, `xent_r` 5 / 5, `xent_o16` 0; 8 refuzuri, zona neatinsă | **CONFIRMAT** |
+| R5, R6 | placa | NOT TESTED |
+
+Ce a ieșit altfel decât credeam:
+- **Două abateri de la sursa din plan, găsite în listare înainte de orice test:** (1) cu o ramură în jurul fiecărei citiri („k ≥ v →
+  nu se citește”), NAK așteaptă fiecare citire înainte de următoarea (64 de citiri una după alta); (2) cu alegerea valorii imediat după
+  citire, la fel. Sursa finală citește toate cele 64 de valori fără ramuri (indicele trecut de capătul rândului e adus la v − 1, o
+  valoare din același rând, citită din nou) și le înlocuiește abia la maxim (−max) și la sumă (0,0): max(m, −max) = m și s + 0,0 = s
+  exact → aceiași biți ca „sărit”. Așa NAK lasă până la 5 citiri în zbor pe warp (are 6 tabele de așteptare).
+- **R1 ratat (199 de registre):** 64 de valori + cele 64 de `exp` păstrate pentru scriere. Un singur bloc de 256 de fire pe SM (8 warp-uri):
+  citirea și calculul unui rând nu se mai suprapun cu ale altui bloc. Pentru R5 asta e riscul principal (DEDUS): dacă pe placă
+  câștigul e sub 0,25 ms, următorul pas ar fi 512 fire pe rând × 32 de valori (plan nou).
+- **Limita SIMULĂRII:** modelul `xent_r_on_cpu` e modelul lui `xent_o16` + refuzul rândului lung; R3 / R4 verifică drumul (QMD, cbuf,
+  registre, lista, refuzurile), **nu** codul din registre. Biții programului real se văd doar pe placă (R6).
+
+**Ce e nou pentru placă (când va fi):** `xent_r` (nerulat pe placă), peste `-o16`. Nota pentru OS:
+`integration/cyber-universe/C-168_V10_F4f_xent-r.md` (rândul `--pas-v10-cap-r`, martorul `-o16`).

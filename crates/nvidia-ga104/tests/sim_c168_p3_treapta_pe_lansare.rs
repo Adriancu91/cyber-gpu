@@ -5289,3 +5289,242 @@ fn t347_e5_refusals() {
     check("alte registre", r, &zr, &keep);
     println!("kt c347 E5 legare: {n} refuzuri, zona neatinsa la fiecare");
 }
+
+// T351 — C-168 v10 F4f (`docs/C-168_V10_F16_PROPUNERE.md` §30, session 338): `eroarea` on `xent_r` (the row read once
+// into registers; the same bits as `xent_o16`).
+
+use nvidia_ga104::v10_xent_r::{self as vr, RKind};
+
+const PXR: u64 = PROGS + 0x1_0000 * 135;
+const _: () = assert!(PXR + 0x1_0000 <= HEAP);
+
+static RUN_XR: AtomicUsize = AtomicUsize::new(0);
+
+fn c_xr(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_XR.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::xent_r_on_cpu(l)
+}
+
+/// [`board_xent_o16`] + `xent_r` at [`PXR`].
+fn board_xent_r() -> CommandProcessor {
+    use nvidia_ga104::xent_r as xr;
+    let mut cp = board_xent_o16();
+    cp.register_program_with_needs(xr::XENT_R, c_xr, XENT_NEEDS);
+    cp.mem.write(PXR, xr::XENT_R);
+    cp
+}
+
+/// T351 R4 (CALCUL): #513 lot 2 / 6 over F4e, then under F3d: the list does not change (425 / 412 launches); in the
+/// zone only the program fields + register count of the `eroarea` QMD; its cbuf untouched; the SM steps kept; the
+/// profile renames `xent_o16` → `xent_r`.
+#[test]
+fn t351_r4_513() {
+    use nvidia_ga104::train_profile::StepProfile;
+    use nvidia_ga104::xent_r as xr;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+        let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let (qv, kv) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+        let first = qv.len() - l.len();
+        let (qh, kh) = vh::finish(&mut z, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+        let (qx, kx) = vx::finish(&mut z, ZONE, &l, &qh, &kh, first, &h, PXH).unwrap();
+        let ko = vo16::finish(&mut z, ZONE, &l, &qx, first, &h, PXO).unwrap();
+        let before = z.clone();
+        let kr = vr::finish(&mut z, ZONE, &l, &qx, first, &h, PXO, PXR).unwrap();
+        let xi = first + h.xent;
+        assert_eq!(kr.len(), qx.len());
+        assert_eq!(kr[xi], RKind::XentR);
+        assert_eq!(kr.iter().filter(|k| **k != RKind::Same).count(), 1);
+        let xo_ = (qx[xi] - ZONE) as usize;
+        let changed: Vec<usize> = (0..z.len()).filter(|i| z[*i] != before[*i]).collect();
+        assert!(
+            !changed.is_empty() && changed.iter().all(|i| (xo_..xo_ + 0x100).contains(i)),
+            "R4 lot {bsz}: doar QMD-ul eroarea"
+        );
+        assert!(changed.len() <= 5, "R4 lot {bsz}: {} octeti", changed.len());
+        let qq = &z[xo_..xo_ + 0x100];
+        assert_eq!(
+            qmd_field(qq, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+            PXR & 0xffff_ffff
+        );
+        assert_eq!(
+            qmd_field(qq, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V),
+            u64::from(xr::REGISTERS)
+        );
+        for va in &qx {
+            assert_eq!(
+                step_fields(&z, (va - ZONE) as usize),
+                step_fields(&before, (va - ZONE) as usize),
+                "R4: treapta pastrata"
+            );
+        }
+        let o = vo::plan(&l, &v, w).unwrap();
+        let mut zo = z.clone();
+        let out = vo::finish(&mut zo, ZONE, &l, &qmds, 0, &qx, &o, &v, POH).unwrap();
+        assert_eq!(out.step.len(), qmds.len(), "R4: cu F3d = P3p");
+        let pv = StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_v10(&kv)
+            .unwrap()
+            .with_v10_head(&kh)
+            .unwrap()
+            .with_v10_xent16(&kx)
+            .unwrap()
+            .with_v10_xent_o16(&ko)
+            .unwrap()
+            .with_v10_xent_r(&kr)
+            .unwrap();
+        assert_eq!(pv.launches(), qx.len(), "R4: profilul = QMD-urile");
+        lines.push(format!(
+            "lot {bsz}: {} lansari / pas (= F4e), cu F3d {}; {} octeti schimbati (program + registre in QMD-ul eroarea), cbuf neatins",
+            qx.len(),
+            out.step.len(),
+            changed.len()
+        ));
+    }
+    println!("kt c351 R4 CALCUL: {}", lines.join("; "));
+}
+
+/// The mini model, 5 fast mixed steps over F4e (`xent_o16`), with `r` the `eroarea` QMD moved to `xent_r`.
+fn run_r(r: bool) -> Out {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_xent_r();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt_w = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let mut first = 0x7000u32;
+    let mut out = Out {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        weights: Vec::new(),
+        picks: Vec::new(),
+        launches: 0,
+    };
+    for step_no in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt_w, step_no, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (mut zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+        let (q, _) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        let h = vh::plan(&list, &v, up_mib(base + v.f16_bytes), true).unwrap();
+        let first_i = q.len() - list.len();
+        let (q, kh) = vh::finish(&mut zone, ZONE, &list, &q, first_i, &picks, &h, HP).unwrap();
+        let (q, _) = vx::finish(&mut zone, ZONE, &list, &q, &kh, first_i, &h, PXH).unwrap();
+        vo16::finish(&mut zone, ZONE, &list, &q, first_i, &h, PXO).unwrap();
+        if r {
+            vr::finish(&mut zone, ZONE, &list, &q, first_i, &h, PXO, PXR).unwrap();
+        }
+        out.picks = picks;
+        out.launches = q.len();
+        submit(&mut cp, &mut first, &zone, &q).unwrap();
+        out.losses
+            .push(cp.mem.read_f32s(plan.loss_rows, B * T).unwrap());
+        if step_no == 1 {
+            out.grad1 = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+        }
+    }
+    out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
+    out
+}
+
+/// T351 R4 (SIMULARE): the mini model, 5 steps: F4e with `eroarea` on `xent_r` = F4e **bit for bit** (losses, step-1
+/// gradients, final weights); `xent_r` ran once per step, `xent_o16` not at all.
+#[test]
+fn t351_r4_mini_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let a = run_r(false);
+    let before = [&RUN_XO, &RUN_XR].map(|c| c.load(Ordering::SeqCst));
+    let c = run_r(true);
+    let after = [&RUN_XO, &RUN_XR].map(|c| c.load(Ordering::SeqCst));
+    same(&a, &c, "F3b + cap + xent_r = F3b + cap + xent_o16");
+    let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+    assert_eq!(
+        ran,
+        [0, STEPS as usize],
+        "R4: xent_r pe pas, xent_o16 deloc"
+    );
+    assert_eq!(c.launches, a.launches, "R4: aceleasi lansari");
+    println!(
+        "kt c351 R4 SIMULARE: modelul mic, 5 pasi, xent_r = F4e bit cu bit (pierderi, gradientul pasului 1, greutatile); {} lansari / pas, xent_r {} in 5 pasi",
+        c.launches, ran[1]
+    );
+}
+
+/// T351 (binding): refusals leave the zone as it was.
+#[test]
+fn t351_r4_refusals() {
+    let (inputs, _) = batch();
+    let plan = plan_mini(&inputs, true);
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let l = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+    let l = ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+    let (mut zone, qmds, picks) =
+        pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let (qv, _) = vs::finish(&mut zone, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+    let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+    let first = qv.len() - l.len();
+    let (qh, kh) = vh::finish(&mut zone, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+    let (qx, _) = vx::finish(&mut zone, ZONE, &l, &qh, &kh, first, &h, PXH).unwrap();
+    let zone_f4d = zone.clone();
+    vo16::finish(&mut zone, ZONE, &l, &qx, first, &h, PXO).unwrap();
+    let mut n = 0;
+    let mut check =
+        |what: &str, r: Result<Vec<RKind>, gpu_core::error::GpuError>, z: &[u8], want: &[u8]| {
+            assert!(r.is_err(), "{what}");
+            assert_eq!(z, want, "{what}: zona atinsa");
+            n += 1;
+        };
+    for (from, p) in [(PXO, 0u64), (PXO, PXR + 4), (0, PXR), (PXO, PXO)] {
+        let mut z = zone.clone();
+        let r = vr::finish(&mut z, ZONE, &l, &qx, first, &h, from, p);
+        check("program", r, &z, &zone);
+    }
+    // eroarea still on xent_h16 (the F4d zone: same cbuf, another program address)
+    let mut z = zone_f4d.clone();
+    let r = vr::finish(&mut z, ZONE, &l, &qx, first, &h, PXO, PXR);
+    check("eroarea pe xent_h16 (F4d)", r, &z, &zone_f4d);
+    // another xent index in the plan
+    let mut h2 = h.clone();
+    h2.xent -= 1;
+    let mut z = zone.clone();
+    let r = vr::finish(&mut z, ZONE, &l, &qx, first, &h2, PXO, PXR);
+    check("alt index", r, &z, &zone);
+    // a QMD outside the zone
+    let mut qo = qx.clone();
+    qo[first + h.xent] = ZONE + zone.len() as u64;
+    let mut z = zone.clone();
+    let r = vr::finish(&mut z, ZONE, &l, &qo, first, &h, PXO, PXR);
+    check("QMD in afara", r, &z, &zone);
+    // the cbuf of eroarea changed in the zone
+    let xo_ = (qx[first + h.xent] - ZONE) as usize;
+    let mut zb = zone.clone();
+    zb[xo_ - 0x100 + 0x50] ^= 1;
+    let keep = zb.clone();
+    let r = vr::finish(&mut zb, ZONE, &l, &qx, first, &h, PXO, PXR);
+    check("cbuf", r, &zb, &keep);
+    println!("kt c351 legare: {n} refuzuri, zona neatinsa la fiecare");
+}

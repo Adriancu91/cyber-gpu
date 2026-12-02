@@ -1799,6 +1799,22 @@ pub fn xent_o16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-168 v10 F4f: the longest row `xent_r.sm86.sass` takes — 64 values per thread in registers, 256 threads.
+pub const XENT_R_MAX_V: u64 = 64 * 256;
+
+/// C-168 v10 F4f: the CPU stand-in for `xent_r.sm86.sass` (`tools/nak/xent.comp` with `-DH16 -DO16 -DR64`, first NAK
+/// tool): the row is read once into registers, then the same max / sum / f16 write as `xent_o16` in the same order →
+/// the same bits as [`xent_o16_on_cpu`]. The program has no room for a row longer than [`XENT_R_MAX_V`]: such a launch
+/// is refused here before anything is written (the launcher refuses it before building the cbuf). Otherwise the same
+/// refusals as [`xent_o16_on_cpu`]. Needs = [`XENT_NEEDS`].
+pub fn xent_r_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let v = u64::from(l.mem.read_u32(l.cbuf0 + 0x48)?);
+    if v > XENT_R_MAX_V {
+        return Err(bad("SIM: xent_r: randul are peste 16 384 de valori"));
+    }
+    xent_o16_on_cpu(l)
+}
+
 /// C-160 point 4, program 4 (`dx` half): what `tools/nak/out/ln_back.sm86.sass` needs — 64 bytes of shared memory
 /// (the 8 warp results of both sums) and one barrier.
 pub const LN_BACK_NEEDS: Needs = Needs {

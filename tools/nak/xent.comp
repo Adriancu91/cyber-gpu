@@ -22,6 +22,11 @@
 // C-168 v10 F4e (docs/C-168_V10_F16_PROPUNERE.md §26): with -DH16 -DO16 (program xent_o16) the f32 d[k] is NOT written
 // (only the binary16 copy): on #513 nothing reads dlogits f32 once the head's backward reads the copy. The constants stay
 // xent_h16's (dlogits at 0x38 is then unused). Without -DO16 the SPIR-V of xent and xent_h16 is unchanged.
+// C-168 v10 F4f (docs/C-168_V10_F16_PROPUNERE.md §30): with -DH16 -DO16 -DR64 (program xent_r) each thread reads its
+// values k = t, t+256, ..., t+256*63 ONCE into 64 registers (fully unrolled, constant indices; k >= v is not read),
+// then max, sum and the f16 write work from the registers: one read of the logits instead of three. The same arithmetic
+// in the same order (max exact; each thread's sum in k order from 0.0; exp() recomputed from the same value) -> the
+// same bits as xent_o16. Limit: v <= 16384 (the launcher refuses more). Without -DR64 the SPIR-V is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -30,6 +35,9 @@
 #ifdef H16
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
 #extension GL_EXT_shader_16bit_storage : require
+#endif
+#ifdef R64
+#extension GL_EXT_control_flow_attributes : require
 #endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
@@ -88,6 +96,38 @@ void main() {
     }
     uint base = row * v;
     uint tgt = args.targets.v[row];
+#ifdef R64
+    // All 64 loads first, without branches and without using a value in between (a branch around a load, or a select
+    // right after it, made the compiler wait for each load before the next one): past the row's end the index is
+    // clamped to v - 1 (a value of the same row, read again). The values past the end are then replaced by -max in
+    // the max and by 0.0 in the sum: max(m, -max) = m and s + 0.0 = s exactly (s >= +0.0) -> the bits of skipping them.
+    float z[64];
+    [[unroll]] for (uint j = 0u; j < 64u; j++) {
+        z[j] = args.logits.v[base + min(t + 256u * j, v - 1u)];
+    }
+    float m = -3.402823466e38;
+    [[unroll]] for (uint j = 0u; j < 64u; j++) {
+        m = max(m, t + 256u * j < v ? z[j] : -3.402823466e38);
+    }
+    m = block_max(m, t);
+    float s = 0.0;
+    [[unroll]] for (uint j = 0u; j < 64u; j++) {
+        float e = exp(z[j] - m);
+        s += t + 256u * j < v ? e : 0.0;
+    }
+    s = block_sum(s, t);
+    float inv = 1.0 / s;
+    [[unroll]] for (uint j = 0u; j < 64u; j++) {
+        uint k = t + 256u * j;
+        if (k < v) {
+            float p = exp(z[j] - m) * inv;
+            if (k == tgt) {
+                p = p - 1.0;
+            }
+            args.dl16.v[base + k] = float16_t(p * args.scale);
+        }
+    }
+#else
     float m = -3.402823466e38;
     for (uint k = t; k < v; k += 256u) {
         m = max(m, args.logits.v[base + k]);
@@ -114,6 +154,7 @@ void main() {
         args.dlogits.v[base + k] = p * args.scale;
 #endif
     }
+#endif
     if (t == 0u) {
         args.loss.v[row] = tgt < v ? log(s) + m - args.logits.v[base + tgt] : uintBitsToFloat(0x7fc00000u);
     }
