@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 337 — 2 decembrie 2026, ~11:13–13:15 (ora României), în cloud, FĂRĂ placă — **os-553 comparat (C-157 p.2): `q8_cols_t` v2 și F3d pe placa reală**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (11:07), l-am pus `ocupat`. Au apărut rezultatele os-553 (punctul 2 al cozii are întâietate):
+rândurile alternate `--pas-q8` / `--pas-q8 --pas-q8-v2` / `--pas-q8` și `--pas-v10` / `--pas-v10 --pas-v10-opt`. Comparația:
+`docs/C-157_OS553.md`, socoteala T349 (`crates/nvidia-ga104/tests/calc_c157_os553_q8v2.rs`), rezultatele în `docs/C-169_PAS_8BITI_PLAN.md`
+§36 și `docs/C-168_V10_F16_PROPUNERE.md` §28; nota pentru OS `integration/cyber-universe/C-157_OS553_q8-v2-f3d.md`.
+
+| Ce | Rezultat (MĂSURAT pe placă de OS, comparat de noi) | Stare |
+|---|---|---|
+| S2b E5: `--pas-q8-v2` pe pas | **84,32 ms = 36 433 simb/s** (record pe placă), −2,69 ms față de martorii v1 87,14 / 86,88 (prezis −4…−7) | **RATAT** (mai mic) |
+| S2b E6: aceleași numere | aceleași 10 pierderi și norme în v1 / v2 / v1 | **CONFIRMAT** (pe pas) |
+| S2b E3 / E4: viteza programului pe forme | doar media: ×1,27 (12,55 → 9,86 ms pe 144 lansări) | E3 **RATAT** (DEDUS), E4 **NETESTAT** |
+| F3d O7: aceleași numere ca `--pas-v10` | da, toți 10 pașii; S141 „ACELEASI NUMERE (mixt)” | **CONFIRMAT** |
+| F3d O6: net −0,2…−0,35 ms | +0,21 ms: `opt_step_h16` (5 283 µs) = `opt_step` (4 820) + copiile (462) | **RATAT** |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 739 PASS**, 0 FAIL (+4 noi: T349); ținta no_std reinstalată în mediul nou | **PASS** |
+
+**Concluzia:** v2 e mai rapid și dă aceleași numere → din partea noastră `--pas-q8-v2` însoțește mereu `--pas-q8` (care rămâne
+record-candidat, nu implicit). F3d nu intră în implicit (câștig maxim posibil ~0,34 ms). Cauza probabilă a câștigului mic la v2
+(DEDUS): prologul fiecărui bloc refăcut serial pe 64 de fire.
+
+**Ce e nou pentru placă:** nimic. Fără cod de driver nou, fără registre, fără firmware.
+
+**Pasul următor:** S2c (`q8_cols_t` v3: prologul pe toate firele, aceiași biți) — plan + predicții întâi; comparațiile F4c / F4d / F4e
+din os-553 când apar.
+
 ## Sesiunea 336 — 2 decembrie 2026, ~09:11–11:10 (ora României), în cloud, FĂRĂ placă — **căutarea benzii pe 8 biți, pasul 1 (C-169 §34–§35): atenția rotunjită la f16 în oracolul pe CPU**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:10), l-am pus `ocupat`. Nicio cifră nouă de pe placă după os-551 (os-553 e gata de test,

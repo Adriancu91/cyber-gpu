@@ -945,3 +945,20 @@ zgomotului și verdictul se dă cu banda „pasul 1 ≤ 3 × \|Q3f16 − Q3\|, p
 se caută o greșeală pe un Linear al pasului (`--q8-s2` pe tensorii pasului 1, cerere către OS).
 
 Nimic nou pentru placă; interfața publică doar crește.
+
+## 36. Rezultat S2b pe placă (os-553, sesiunea 337, 2 dec 2026 ~11:15): `q8_cols_t` v2 — mai rapid, aceleași numere, sub predicție
+
+Detalii și cifre: `docs/C-157_OS553.md` §1; socoteala T349 (`crates/nvidia-ga104/tests/calc_c157_os553_q8v2.rs`). Rândurile alternate
+în aceeași pornire: v1 87,14 ms, **v2 84,32 ms = 36 433 simb/s**, v1 86,88 ms (lot 6, date reale).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| E5 | −2,69 ms pe pas (prezis −4…−7); tot câștigul e în `q8_cols_t` (12,55 → 9,86 ms), restul pasului neschimbat | **RATAT** (mai mic) |
+| E6 | aceleași 10 pierderi și norme în v1 / v2 / v1 (rândul `--q8-s2` n-a rulat) | **CONFIRMAT** (pe pas) |
+| E3 | doar media pe 144 de lansări: ×1,27 (~252 GB/s, DEDUS), departe de ×1,69–2,37 | **RATAT** (DEDUS din medie) |
+| E4 | nemăsurat pe forme | **NETESTAT** |
+
+Cauza probabilă (DEDUS, din sursă): prologul fiecărui bloc — maximul celor `rows/64` parțiale pe coloană, citite de 64 din 256 de fire
+una după alta (48 la T = 3 072, 12 KiB din L2 pe bloc), refăcut de toate blocurile aceleiași coloane. Următorul pas: **S2c** (v3 cu
+prologul pe toate firele; maximul e exact în orice ordine → aceiași biți), plan + predicții întâi. Pentru OS: `--pas-q8-v2` poate
+însoți mereu `--pas-q8`; `--pas-q8` rămâne record-candidat, nu implicit (§33).

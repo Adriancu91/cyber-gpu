@@ -720,3 +720,11 @@ singur octet, registrele sunt aceleași). Limita SIMULĂRII: modelul `xent_o16` 
 **Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` din os-551 întâi, Q1–Q8). Fără ele: lanțul capului pe f16 are acum
 patru trepte nerulate (F4b set mic → F4c → F4d → F4e); următorul pas fără placă ar fi același cap peste pasul pe 8 biți (inserția cu
 indicii lui `q8_train::finish`), dar el are sens doar dacă `--pas-q8` trece Q1–Q4 — deci întâi rezultatul os-551.
+
+## 28. Rezultat F3d pe placă (os-553, sesiunea 337, 2 dec 2026 ~11:15): aceleași numere, fără câștig
+
+Detalii: `docs/C-157_OS553.md` §2; socoteala T349. Martorul `--pas-v10` 108,11 ms, `--pas-v10 --pas-v10-opt` 108,32 ms (aceeași
+pornire, lot 6, date reale). **O7 CONFIRMAT** (aceleași pierderi și norme la toți 10 pașii); **O6 RATAT**: net +0,21 ms (prezis
+−0,2…−0,35). `opt_step_h16` 5 283 µs = `opt_step` 4 820 + exact cât costau copiile (462). `opt_step` e deja la ~569 GB/s; cei 2 B
+f16 pe parametru copiat ar costa ~119 µs, restul (~344 µs) e căutarea în tabel făcută de fiecare fir (DEDUS). După regula din nota
+F3d (> 0,3 ms): **F3d nu intră în implicit**; tabelul pe blocuri ar aduce cel mult ~0,34 ms și trece după S2c (C-169 §36).
