@@ -787,7 +787,7 @@ pub fn finish(
     plan: &Plan,
     progs: Q8Programs,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
-    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, false)
+    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, 1)
 }
 
 /// [`finish`] with every `q8_cols_t` launch on [`crate::q8_step::COLS_T_V2`] (C-169 S2b, §28): the same QMD list and
@@ -804,7 +804,25 @@ pub fn finish_cols_t_v2(
     plan: &Plan,
     progs: Q8Programs,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
-    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, true)
+    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, 2)
+}
+
+/// [`finish`] with every `q8_cols_t` launch on [`crate::q8_step::COLS_T_V3`] (C-169 S2c, §40): v2 with the column
+/// maximum spread over all 256 threads. The same QMD list and the same bits; only the program at `progs.cols_t` (load
+/// `COLS_T_V3.code` there) and, in those QMDs, the shared memory (4 608 B, as v2) and the register count change.
+/// SIMULARE only (T355).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_cols_t_v3(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, 3)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -817,14 +835,13 @@ fn finish_with(
     picks: &[Option<TcPick>],
     plan: &Plan,
     progs: Q8Programs,
-    v2: bool,
+    cols_t: u8,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
-    let v2l = |l: Launch| {
-        if v2 {
-            crate::q8_linear::with_cols_t_v2(l)
-        } else {
-            l
-        }
+    // which q8_cols_t: 1 = v1 (as planned), 2 = v2 (S2b), 3 = v3 (S2c)
+    let v2l = |l: Launch| match cols_t {
+        2 => crate::q8_linear::with_cols_t_v2(l),
+        3 => crate::q8_linear::with_cols_t_v3(l),
+        _ => l,
     };
     if progs
         .all()

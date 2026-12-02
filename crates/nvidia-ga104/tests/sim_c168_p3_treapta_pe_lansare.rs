@@ -2453,6 +2453,7 @@ q8_counted!(c_q8_rows, 0, gpu_sim::cmdproc::q8_rows_on_cpu);
 q8_counted!(c_q8_colmax, 1, gpu_sim::cmdproc::q8_colmax_on_cpu);
 q8_counted!(c_q8_cols_t, 2, gpu_sim::cmdproc::q8_cols_t_on_cpu);
 q8_counted!(c_q8_ln, 3, gpu_sim::cmdproc::ln_fwd_q8_on_cpu);
+q8_counted!(c_q8_cols_t_v3, 2, gpu_sim::cmdproc::q8_cols_t_v3_on_cpu);
 q8_counted!(c_q8_rs, 4, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_on_cpu);
 q8_counted!(c_q8_res, 5, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_res_on_cpu);
 q8_counted!(
@@ -5925,5 +5926,93 @@ fn t353_q4_through_ram() {
         qo.len(),
         pr.launches(),
         mean(&rows_ram)
+    );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T355c — C-169 S2c (`docs/C-169_PAS_8BITI_PLAN.md` §40, session 342): one step of the mini model finished by
+// `q8_train::finish_cols_t_v3` (v3's code at `Q8P.cols_t`; its stand-in takes the column maximum in v3's order) = the
+// same step with v1, bit for bit (Y4). Against v2's zone only the q8_cols_t QMDs may differ, and only in the register
+// count (the shared memory stays 4 608 B). SIMULARE; nothing here reached a board.
+
+#[test]
+fn t355c_mini_step_cols_t_v3() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    use gpu_sim::cmdproc::{Q8_COLS_T_V2_NEEDS, Q8_COLS_T_V3_NEEDS};
+    use nvidia_ga104::q8_step::{COLS_T, COLS_T_V2, COLS_T_V3};
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut a = mini_step1();
+    let pa = q8_mini(&a);
+    let mut za = a.zone.clone();
+    let (qa, ka) = qt::finish(&mut za, ZONE, &a.list, &a.qmds, 0, &a.picks, &pa, Q8P).unwrap();
+    let mut first = 0x7000u32;
+    submit(&mut a.cp, &mut first, &za, &qa).unwrap();
+
+    let mut b = mini_step1();
+    b.cp.register_program_with_needs(COLS_T_V2.code, c_q8_cols_t, Q8_COLS_T_V2_NEEDS);
+    let pb = q8_mini(&b);
+    let mut zb = b.zone.clone();
+    let (qb, kb) =
+        qt::finish_cols_t_v2(&mut zb, ZONE, &b.list, &b.qmds, 0, &b.picks, &pb, Q8P).unwrap();
+
+    let mut c = mini_step1();
+    c.cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    assert!(COLS_T_V3.code.len() <= 0x1_0000);
+    c.cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    let pc = q8_mini(&c);
+    let mut zc = c.zone.clone();
+    let (qc, kc) =
+        qt::finish_cols_t_v3(&mut zc, ZONE, &c.list, &c.qmds, 0, &c.picks, &pc, Q8P).unwrap();
+    assert_eq!((&qa, &ka), (&qc, &kc), "aceeasi lista de QMD-uri ca v1");
+    assert_eq!((&qb, &kb), (&qc, &kc), "aceeasi lista de QMD-uri ca v2");
+    let n = nvidia_rm570::QMD_SIZE;
+    let want = ka
+        .iter()
+        .filter(|k| {
+            matches!(k, Q8Kind::Weight { prog } | Q8Kind::Round { prog } if *prog == COLS_T.name)
+        })
+        .count();
+    let (mut d1, mut d2) = (0, 0);
+    for va in &qa {
+        let at = (va - ZONE) as usize;
+        if za[at..at + n] != zc[at..at + n] {
+            assert_eq!(
+                qmd_field(&zc[at..at + n], q::NVC6C0_QMDV03_00_SHARED_MEMORY_SIZE),
+                4608
+            );
+            d1 += 1;
+        }
+        if zb[at..at + n] != zc[at..at + n] {
+            // v2 -> v3: the same shared memory; only the register count may differ
+            for f in [
+                q::NVC6C0_QMDV03_00_SHARED_MEMORY_SIZE,
+                q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+            ] {
+                assert_eq!(qmd_field(&zb[at..at + n], f), qmd_field(&zc[at..at + n], f));
+            }
+            d2 += 1;
+        }
+    }
+    assert_eq!(d1, want, "fata de v1: exact QMD-urile lui q8_cols_t");
+    assert!(
+        d2 == 0 || d2 == want,
+        "fata de v2: niciunul sau toate q8_cols_t"
+    );
+    // the zones outside the QMDs are identical
+    assert_eq!(za.len(), zc.len());
+    let before = RUN_Q8[2].load(Ordering::SeqCst);
+    let mut first = 0x7000u32;
+    submit(&mut c.cp, &mut first, &zc, &qc).unwrap();
+    assert_eq!(RUN_Q8[2].load(Ordering::SeqCst) - before, want);
+    let la = a.cp.mem.read_f32s(a.plan.loss_rows, B * T).unwrap();
+    let lc = c.cp.mem.read_f32s(c.plan.loss_rows, B * T).unwrap();
+    assert_eq!(bits(&la), bits(&lc), "pierderile");
+    let ga = a.cp.mem.read_f32s(a.plan.g, a.plan.n_params).unwrap();
+    let gc = c.cp.mem.read_f32s(c.plan.g, c.plan.n_params).unwrap();
+    assert_eq!(bits(&ga), bits(&gc), "gradientul");
+    println!(
+        "kt c355c SIMULARE: pasul mic cu q8_cols_t_v3: aceleasi {} QMD, {want} QMD-uri q8_cols_t schimbate fata de v1 ({d2} fata de v2, doar registrele), pierderea {:.6} si gradientul = v1 bit cu bit",
+        qa.len(),
+        mean(&lc)
     );
 }

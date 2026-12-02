@@ -1,0 +1,78 @@
+// C-169 S2c (docs/C-169_PAS_8BITI_PLAN.md §40): q8_cols_t_v2 with the prologue (the column maximum) spread over all
+// 256 threads. Same grid, push constants, scale, rounding and row-wise store as q8_cols_t_v2.comp.
+// v1 / v2: threads 0..63 each read the rows/64 partial maxima of their column one after the other (each read waits on
+// L2: the running max chains them), the other 192 threads wait at the barrier. v3: thread t takes column t % 64 and
+// group j = t / 64 (0..3), reads the partials g = j, j+4, j+8, ... four at a time (independent maxima), puts its
+// maximum in shared memory; after a barrier threads 0..63 take the maximum of the four. The partials (q8_colmax) are
+// all >= +0 and never NaN, so the maximum is the same in any order or grouping: the same scale, the same bits as v1.
+// The 256 group maxima live in the first 256 words of qt (written only after the second barrier): still 4 608 B.
+// Grid: x = cols/64, y = rows/64 (rows % 64 == 0, cols % 64 == 0).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+layout(push_constant) uniform Args { In x; In part; OutW q; OutF s; uint rows; uint cols; } args;
+
+#include "q8_div.glsl"
+
+shared float sc[64];
+shared uint qt[64 * 17];
+
+void main() {
+    uint t = gl_LocalInvocationID.x;
+    uint rows = args.rows;
+    uint cols = args.cols;
+    uint c0 = gl_WorkGroupID.x * 64u;
+    uint r0 = gl_WorkGroupID.y * 64u;
+    uint c = t % 64u;
+    // Prologue: group j of column c over the partials g = j (mod 4), four loads in flight per turn.
+    {
+        uint ng = rows / 64u;
+        uint g = t / 64u;
+        float m = 0.0;
+        for (; g + 12u < ng; g += 16u) {
+            float a = args.part.v[g * cols + c0 + c];
+            float b = args.part.v[(g + 4u) * cols + c0 + c];
+            float d = args.part.v[(g + 8u) * cols + c0 + c];
+            float e = args.part.v[(g + 12u) * cols + c0 + c];
+            m = max(m, max(max(a, b), max(d, e)));
+        }
+        for (; g < ng; g += 4u) {
+            m = max(m, args.part.v[g * cols + c0 + c]);
+        }
+        qt[t] = floatBitsToUint(m);
+    }
+    barrier();
+    if (t < 64u) {
+        float m = max(max(uintBitsToFloat(qt[t]), uintBitsToFloat(qt[t + 64u])),
+                      max(uintBitsToFloat(qt[t + 128u]), uintBitsToFloat(qt[t + 192u])));
+        float s = q8_scale(m);
+        sc[t] = s;
+        if (gl_WorkGroupID.y == 0u) {
+            args.s.v[c0 + t] = s;
+        }
+    }
+    barrier();
+    // Phase 1: round, as v1 / v2 (reads coalesced along c), into shared memory.
+    float s = sc[c];
+    for (uint i = 0u; i < 4u; i++) {
+        uint wd = t / 64u + 4u * i; // word 0..15 of the 64 rows
+        uint r = r0 + wd * 4u;
+        uint word = 0u;
+        for (uint j = 0u; j < 4u; j++) {
+            word |= (uint(q8_round(q8_div(args.x.v[(r + j) * cols + c0 + c], s))) & 0xffu) << (8u * j);
+        }
+        qt[c * 17u + wd] = word;
+    }
+    barrier();
+    // Phase 2: along the rows of q, as v2: thread t writes word t % 16 of column t / 16 (+ 16 i).
+    uint w2 = t % 16u;
+    for (uint i = 0u; i < 4u; i++) {
+        uint cc = t / 16u + 16u * i;
+        args.q.v[((c0 + cc) * rows + r0) / 4u + w2] = qt[cc * 17u + w2];
+    }
+}

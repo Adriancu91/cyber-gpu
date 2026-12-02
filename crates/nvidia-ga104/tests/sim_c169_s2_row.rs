@@ -7,13 +7,14 @@
 use gpu_compute::q8_step::{self as q8, Order};
 use gpu_sim::cmdproc::{
     CommandProcessor, MM_S8_V9N_NEEDS, MM_S8_V9N_RS_NEEDS, Needs, Q8_COLS_T_NEEDS,
-    Q8_COLS_T_V2_NEEDS, Q8_ROWS_NEEDS, mm_s8_v9n_nt_on_cpu, mm_s8_v9n_nt_rs_on_cpu,
-    q8_colmax_on_cpu, q8_cols_t_on_cpu, q8_rescale_on_cpu, q8_rows_on_cpu,
+    Q8_COLS_T_V2_NEEDS, Q8_COLS_T_V3_NEEDS, Q8_ROWS_NEEDS, mm_s8_v9n_nt_on_cpu,
+    mm_s8_v9n_nt_rs_on_cpu, q8_colmax_on_cpu, q8_colmax_v3_order, q8_cols_t_on_cpu,
+    q8_cols_t_v3_on_cpu, q8_rescale_on_cpu, q8_rows_on_cpu,
 };
 use nvidia_ga104::mm_s8_v9::{V9N_NT, V9N_NT_RS};
 use nvidia_ga104::push::{self, PushBuf};
 use nvidia_ga104::q8_linear::{self as ql, Bufs, Ending, Launch, Product, Shape, Sizes};
-use nvidia_ga104::q8_step::{COLMAX, COLS_T, COLS_T_V2, RESCALE, ROWS};
+use nvidia_ga104::q8_step::{COLMAX, COLS_T, COLS_T_V2, COLS_T_V3, RESCALE, ROWS};
 use nvidia_ga104::qmd::{ComputeQmd, SM_CONFIG_STEP_100K};
 use nvidia_rm570::regs::clc7c0 as c;
 
@@ -38,6 +39,7 @@ impl Sim {
         cp.register_program_with_needs(COLMAX.code, q8_colmax_on_cpu, Needs::default());
         cp.register_program_with_needs(COLS_T.code, q8_cols_t_on_cpu, Q8_COLS_T_NEEDS);
         cp.register_program_with_needs(COLS_T_V2.code, q8_cols_t_on_cpu, Q8_COLS_T_V2_NEEDS);
+        cp.register_program_with_needs(COLS_T_V3.code, q8_cols_t_v3_on_cpu, Q8_COLS_T_V3_NEEDS);
         cp.register_program_with_needs(RESCALE.code, q8_rescale_on_cpu, Needs::default());
         cp.register_program_with_needs(V9N_NT.code, mm_s8_v9n_nt_on_cpu, MM_S8_V9N_NEEDS);
         cp.register_program_with_needs(V9N_NT_RS.code, mm_s8_v9n_nt_rs_on_cpu, MM_S8_V9N_RS_NEEDS);
@@ -50,6 +52,7 @@ impl Sim {
             V9N_NT.code,
             V9N_NT_RS.code,
             COLS_T_V2.code,
+            COLS_T_V3.code,
         ]
         .into_iter()
         .enumerate()
@@ -165,11 +168,11 @@ fn bufs() -> Bufs {
 
 /// All three products of one Linear, both endings, against the oracle.
 fn linear(s: Shape, seed: u64) {
-    linear_with(s, seed, false);
+    linear_with(s, seed, 1);
 }
 
-/// [`linear`], with `q8_cols_t` on v2 (C-169 S2b) when `v2`.
-fn linear_with(s: Shape, seed: u64, v2: bool) {
+/// [`linear`], with `q8_cols_t` on v1, v2 (C-169 S2b) or v3 (C-169 S2c) as `ver` says.
+fn linear_with(s: Shape, seed: u64, ver: u8) {
     let (t, k, n) = (s.t as usize, s.k as usize, s.n as usize);
     let mut rng = Rng(seed);
     let x = rng.mat(t, k, 2.0);
@@ -203,15 +206,21 @@ fn linear_with(s: Shape, seed: u64, v2: bool) {
         for (p, want) in &want {
             // the result buffer is filled with a pattern first: every value must be written
             sim.put(bf.out, &vec![f32::from_bits(0x7fff_fff7); want.len()]);
-            let l = if v2 {
-                ql::launches_cols_t_v2(*p, e, s, &bf).unwrap()
-            } else {
-                ql::launches(*p, e, s, &bf).unwrap()
+            let l = match ver {
+                2 => ql::launches_cols_t_v2(*p, e, s, &bf).unwrap(),
+                3 => ql::launches_cols_t_v3(*p, e, s, &bf).unwrap(),
+                _ => ql::launches(*p, e, s, &bf).unwrap(),
             };
-            if v2 {
+            if ver >= 2 {
                 assert!(
                     l.iter().all(|x| x.code != COLS_T.code),
-                    "v2: niciun q8_cols_t vechi"
+                    "v2 / v3: niciun q8_cols_t vechi"
+                );
+            }
+            if ver == 3 {
+                assert!(
+                    l.iter().all(|x| x.code != COLS_T_V2.code),
+                    "v3: niciun q8_cols_t v2"
                 );
             }
             for one in l.iter() {
@@ -349,7 +358,7 @@ fn t341a_cols_t_v2_the_four_sets() {
                 n: s.2,
             },
             11 + i as u64,
-            true,
+            2,
         );
     }
     let v2 = ql::with_cols_t_v2(
@@ -375,5 +384,97 @@ fn t341a_cols_t_v2_the_four_sets() {
     );
     println!(
         "kt c341a SIMULARE: q8_cols_t_v2 pe cele 4 seturi T336 (fwd / dX / dW, ambele capete) = oracolul bit cu bit"
+    );
+}
+
+// T355a — C-169 S2c (`docs/C-169_PAS_8BITI_PLAN.md` §40, session 342), SIMULARE: the four T336 sets plus one with
+// t = 1 024 (16 partials per column: v3's four-loads-per-turn path runs) with every `q8_cols_t` on `q8_cols_t_v3`,
+// whose CPU stand-in takes the column maximum in v3's order: still bit for bit against the oracle (Y3, first half).
+#[test]
+fn t355a_cols_t_v3_the_sets() {
+    for (i, s) in [
+        (128, 128, 256),
+        (256, 768, 128),
+        (128, 512, 128),
+        (256, 768, 2304),
+        (1024, 128, 256),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        linear_with(
+            Shape {
+                t: s.0,
+                k: s.1,
+                n: s.2,
+            },
+            31 + i as u64,
+            3,
+        );
+    }
+    for from in [COLS_T, COLS_T_V2] {
+        let l = ql::launches(
+            Product::Dw,
+            Ending::Fused,
+            Shape {
+                t: 128,
+                k: 128,
+                n: 256,
+            },
+            &bufs(),
+        )
+        .unwrap()
+        .iter()
+        .copied()
+        .find(|l| l.code == COLS_T.code)
+        .unwrap();
+        let l = if from.code == COLS_T_V2.code {
+            ql::with_cols_t_v2(l)
+        } else {
+            l
+        };
+        let v3 = ql::with_cols_t_v3(l);
+        assert_eq!(
+            (v3.code, v3.shared.bytes, v3.registers, v3.name),
+            (COLS_T_V3.code, 4608, COLS_T_V3.registers, "q8_cols_t")
+        );
+    }
+    println!(
+        "kt c355a SIMULARE: q8_cols_t_v3 (maximul in ordinea v3) pe cele 4 seturi T336 + t = 1 024 (fwd / dX / dW, ambele capete) = oracolul bit cu bit"
+    );
+}
+
+// T355b — Y3, second half (CALCUL): the column maximum in v3's order (4 groups with step 4, four loads per turn, then
+// the tree) = the running maximum of v1 / v2, bit for bit, on 10^5 random columns of partials >= +0 (with +0,
+// subnormals, normals across 2^±100 and +inf), rows/64 in {1, 2, 3, 5, 12, 13, 16, 17, 48}.
+#[test]
+fn t355b_v3_order_is_the_v1_maximum() {
+    let mut rng = Rng(0x5eed_355b);
+    let mut n = 0;
+    for ng in [1usize, 2, 3, 5, 12, 13, 16, 17, 48] {
+        let cols = 64;
+        for _ in 0..(100_000 / 9 / cols + 1) {
+            let pv: Vec<f32> = (0..ng * cols)
+                .map(|_| {
+                    let u = rng.unit().abs();
+                    match (u * 16.0) as u32 {
+                        0 => 0.0,
+                        1 => f32::from_bits(1 + (u * 8_000_000.0) as u32), // subnormal
+                        2 if u < 0.13 => f32::INFINITY,
+                        _ => u * 2f32.powi(((u * 1e6) as i32 % 200) - 100),
+                    }
+                })
+                .collect();
+            for c in 0..cols {
+                let v1 = (0..ng).fold(0f32, |m, g| m.max(pv[g * cols + c]));
+                let v3 = q8_colmax_v3_order(&pv, cols, ng, c);
+                assert_eq!(v1.to_bits(), v3.to_bits(), "ng {ng} coloana {c}");
+                n += 1;
+            }
+        }
+    }
+    assert!(n >= 100_000);
+    println!(
+        "kt c355b CALCUL: maximul in ordinea v3 = maximul lui v1 bit cu bit pe {n} coloane (ng 1..48, +0, subnormale, +inf)"
     );
 }

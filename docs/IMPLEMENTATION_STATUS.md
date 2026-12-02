@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 342 — 3 decembrie 2026, ~00:11–02:30 (ora României), în cloud, FĂRĂ placă — **C-169 S2c: `q8_cols_t` v3 (prologul pe toate firele) gata de legat în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (2 dec 23:31), l-am pus `ocupat`. os-557 / os-558 n-au rulat încă pe placă (ultimele
+rezultate din hub sunt tot os-556) → punctul următor din coadă: S2c. Planul + predicțiile Y1–Y7 scrise și puse în commit **înainte** de
+cod (`docs/C-169_PAS_8BITI_PLAN.md` §40, commit `f62792a`); rezultatul în §41; nota pentru OS
+`integration/cyber-universe/C-169_S2c_q8-cols-t-v3.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK reconstruită în cloud (Mesa 26.3.1) | v1 / v2 recompilate dau aceleași sume (`cefc5361…`, `533fd020…`) | PASS |
+| `q8_cols_t_v3.comp` → 16 480 B, `18b73bac…f829`; 24 registre, 0 memorie locală, 4 608 B comună, 3 bariere (Y1) | ca prezis | **CONFIRMAT** (listare) |
+| Prologul: 4 citiri pornite deodată (Y2) | NAK pornește câte 2; totuși 6 așteptări L2 pe fir în loc de 48 | **RATAT** (parțial) |
+| 4 seturi T336 + t = 1 024 cu v3 = oracolul bit cu bit; maximul în ordinea v3 = v1 pe 100 224 de coloane (Y3, T355a/b) | da | **CONFIRMAT** (SIMULARE + CALCUL) |
+| Pasul mic cu `finish_cols_t_v3` = v1 bit cu bit, aceleași 150 QMD (Y4, T355c) | da | **CONFIRMAT** (SIMULARE) |
+| Timpul și biții pe placă (Y5–Y7) | — | **NETESTAT** (fără placă) |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 763 PASS**, 0 FAIL (+3 noi: T355a–c); build no_std OK | **PASS** |
+
+**Ce e nou pentru placă:** programul `q8_cols_t_v3` (nerulat), doar prin rândul `--pas-q8-v3` propus OS-ului, cu `-v2` martor în
+aceeași pornire. Interfața publică: doar adăugări (`q8_step::COLS_T_V3`, `q8_linear::with_cols_t_v3` / `launches_cols_t_v3`,
+`q8_train::finish_cols_t_v3`, `gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, q8_cols_t_v3_on_cpu, q8_colmax_v3_order}`).
+
+**Pasul următor:** os-557 (`--pas-v10-cap-r`: R5 / R6), os-558 (`--pas-q8-cap`: P1 / P2) și `--pas-q8-v3` (Y5–Y7) când rulează —
+comparațiile au întâietate. Fără ele: tabelul pe blocuri pentru `opt_step_h16` (F3d, ≤ 0,34 ms, §2 din `docs/C-157_OS553.md`) sau
+faza 1 a lui `q8_cols_t` (16 citiri f32 pe fir) dacă Y6 iese sub −0,5 ms — plan + predicții întâi.
+
 ## Sesiunea 341 — 2 decembrie 2026, ~22:11–23:30 (ora României), în cloud, FĂRĂ placă — **os-556 comparat (C-157 p.2): implicitele de azi merg pe placă exact ca opțiunile explicite**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:53), l-am pus `ocupat`. Rezultatul os-556 (3 rânduri, K2 20:11) apăruse în hub

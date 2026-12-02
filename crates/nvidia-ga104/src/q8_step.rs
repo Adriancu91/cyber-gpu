@@ -78,6 +78,19 @@ pub const COLS_T_V2: Program = Program {
     registers: 24,
     shared: shared(4608, 1),
 };
+/// C-169 S2c (`docs/C-169_PAS_8BITI_PLAN.md` §40, session 342): [`COLS_T_V2`] with the column-maximum prologue spread
+/// over all 256 threads (4 per column, then the maximum of the 4 from shared memory) instead of 64 threads reading
+/// the `rows/64` partials one after the other. The partials are >= +0 and never NaN, so the maximum is the same in
+/// any order: same push constants, grid, block, arithmetic and bits as [`COLS_T`]; same shared memory as v2 (4 608 B;
+/// the 256 group maxima reuse the first 256 words of the int8 block). Keeps the name `q8_cols_t`. Listed and
+/// SIMULATED only; not yet run on a board.
+pub const COLS_T_V3: Program = Program {
+    name: "q8_cols_t",
+    code: include_bytes!("../../../tools/nak/out2/q8_cols_t_v3.sm86.sass"),
+    sha256: "18b73bacebcab05530173c379ebb0b90f304aacc7859b945df0276a41addf829",
+    registers: 24,
+    shared: shared(4608, 1),
+};
 /// All four.
 pub const PROGRAMS: [Program; 4] = [ROWS, COLMAX, COLS_T, RESCALE];
 /// Threads per block (all four).
@@ -233,7 +246,7 @@ mod tests {
 
     #[test]
     fn programs_are_the_compiled_ones() {
-        for p in PROGRAMS.iter().chain([&COLS_T_V2]) {
+        for p in PROGRAMS.iter().chain([&COLS_T_V2, &COLS_T_V3]) {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)
                 .iter()

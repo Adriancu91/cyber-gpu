@@ -4735,6 +4735,56 @@ pub fn q8_colmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 /// The CPU stand-in for `q8_cols_t.sm86.sass`: the column scales from the partial maxima (`scale_gpu_order`, `ulps` =
 /// 0), `q [cols, rows]` = round(x[r, c] / s[c]) with the GPU division, `s [cols]`.
 pub fn q8_cols_t_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    q8_cols_t_with(l, |pv, cols, ng, c| {
+        (0..ng).fold(0f32, |m, g| m.max(pv[g * cols + c]))
+    })
+}
+
+/// What `q8_cols_t_v3` (C-169 S2c) needs: the same 4 608 B as v2 (the 256 group maxima reuse the first 256 words of
+/// the int8 block), one barrier resource. Its CPU stand-in is [`q8_cols_t_v3_on_cpu`].
+pub const Q8_COLS_T_V3_NEEDS: Needs = Needs {
+    shared_bytes: 4608,
+    barriers: 1,
+};
+
+/// The maximum of the `ng` partial maxima of column `c` (`pv[g * cols + c]`) in the order of `q8_cols_t_v3.comp`
+/// (C-169 S2c): group `j` (0..3) takes `g = j, j + 4, …`, four loads per turn (`max(m, max(max(a, b), max(d, e)))`)
+/// and then one at a time, starting from 0; then `max(max(m0, m1), max(m2, m3))`. The partials are all >= +0 and
+/// never NaN (`q8_colmax`), so this equals the running maximum of v1 / v2 bit for bit; T355 checks it.
+pub fn q8_colmax_v3_order(pv: &[f32], cols: usize, ng: usize, c: usize) -> f32 {
+    let mut gm = [0f32; 4];
+    for (j, gmj) in gm.iter_mut().enumerate() {
+        let mut m = 0f32;
+        let mut g = j;
+        while g + 12 < ng {
+            let (a, b, d, e) = (
+                pv[g * cols + c],
+                pv[(g + 4) * cols + c],
+                pv[(g + 8) * cols + c],
+                pv[(g + 12) * cols + c],
+            );
+            m = m.max(a.max(b).max(d.max(e)));
+            g += 16;
+        }
+        while g < ng {
+            m = m.max(pv[g * cols + c]);
+            g += 4;
+        }
+        *gmj = m;
+    }
+    gm[0].max(gm[1]).max(gm[2].max(gm[3]))
+}
+
+/// The CPU stand-in for `q8_cols_t_v3.sm86.sass` (C-169 S2c): [`q8_cols_t_on_cpu`] with the column maximum taken in
+/// v3's order ([`q8_colmax_v3_order`]); the rounding and the transposed copy are the same arithmetic.
+pub fn q8_cols_t_v3_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    q8_cols_t_with(l, q8_colmax_v3_order)
+}
+
+fn q8_cols_t_with(
+    l: &mut Launch<'_>,
+    colmax: impl Fn(&[f32], usize, usize, usize) -> f32,
+) -> GpuResult<()> {
     use gpu_compute::q8_step::{div_gpu, scale_gpu_order};
     let base = l.cbuf0 + MMA16_PUSH_BASE;
     let x = l.mem.read_u64(base)?;
@@ -4759,7 +4809,7 @@ pub fn q8_cols_t_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     let pv = q8_f32s(l, part, rows / 64 * cols)?;
     let xv = q8_f32s(l, x, rows * cols)?;
     let sc: Vec<f32> = (0..cols)
-        .map(|c| scale_gpu_order((0..rows / 64).fold(0f32, |m, g| m.max(pv[g * cols + c])), 0))
+        .map(|c| scale_gpu_order(colmax(&pv, cols, rows / 64, c), 0))
         .collect();
     let mut qb = alloc::vec![0u8; rows * cols];
     for c in 0..cols {

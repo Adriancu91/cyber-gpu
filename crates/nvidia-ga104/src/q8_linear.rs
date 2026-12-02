@@ -377,6 +377,32 @@ pub fn launches_cols_t_v2(p: Product, e: Ending, s: Shape, b: &Bufs) -> Option<L
     Some(l)
 }
 
+/// C-169 S2c: `l` with [`p8::COLS_T_V3`] in place of [`COLS_T`] (or of [`p8::COLS_T_V2`]): same constants, grid and
+/// block; only the code, its registers and its shared memory change. Any other launch is returned as it is.
+pub fn with_cols_t_v3(l: Launch) -> Launch {
+    if l.code == COLS_T.code || l.code == p8::COLS_T_V2.code {
+        Launch {
+            name: p8::COLS_T_V3.name,
+            code: p8::COLS_T_V3.code,
+            sha256: p8::COLS_T_V3.sha256,
+            registers: p8::COLS_T_V3.registers,
+            shared: p8::COLS_T_V3.shared,
+            ..l
+        }
+    } else {
+        l
+    }
+}
+
+/// [`launches`] with every `q8_cols_t` on [`p8::COLS_T_V3`] (C-169 S2c): the same list, the same bits.
+pub fn launches_cols_t_v3(p: Product, e: Ending, s: Shape, b: &Bufs) -> Option<Launches> {
+    let mut l = launches(p, e, s, b)?;
+    for x in l.items.iter_mut().flatten() {
+        *x = with_cols_t_v3(*x);
+    }
+    Some(l)
+}
+
 /// The three Linears of the S2 row at lot 6 of #513 (t = 3 072 tokens, CALCUL from `train_step::layer_forward`):
 /// `qkv`, `fc` (MLP up) and `proj` (MLP down). `out` (768 × 768) is the smallest; it is left out of the row.
 pub const S2_SHAPES: [(&str, Shape); 3] = [

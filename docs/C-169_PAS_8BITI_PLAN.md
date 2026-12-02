@@ -1093,3 +1093,22 @@ operandul care nu e NaN; `abs(-0) = +0`). Maximul unor numere ≥ +0, fără NaN
 Regula, scrisă înainte: dacă Y6 iese sub −0,5 ms, v3 rămâne opțiune și prologul nu era frâna (următoarea bănuială: cele 16 citiri
 f32 pe fir din faza 1, câte una pe rând de 4 octeți); peste −1,0 ms cu Y7 → v3 poate lua locul lui v2 implicit (decizia OS-ului).
 Limită cinstită: modelul plăcii n-are timp; Y5–Y7 doar pe placă, cu v2 ca martor în aceeași pornire.
+
+## 41. Rezultat S2c în cloud (sesiunea 342: listarea NAK + SIMULARE); Y5–Y7 așteaptă placa
+
+Sursa `tools/nak/q8_cols_t_v3.comp` (unealta a doua, Mesa 26.3.1, `FMA_EXACT=1`; reconstruită azi în cloud — v1 și v2 recompilate dau
+aceleași sume `cefc5361…` / `533fd020…`, deci unealta e aceeași). Binarul `out2/q8_cols_t_v3.sm86.sass`: 16 480 B, SHA-256
+`18b73bac…f829`. Codul (doar adăugări): `q8_step::COLS_T_V3`, `q8_linear::with_cols_t_v3` / `launches_cols_t_v3`,
+`q8_train::finish_cols_t_v3`, `gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, q8_cols_t_v3_on_cpu, q8_colmax_v3_order}`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| Y1 | listarea: registrele până la r15 (ca v2 → 24 în QMD), 0 memorie locală, memoria comună 4 608 B (scările la 0x1100, ca v2), 3 `bar.sync` (v2: 2); 21 citiri globale (v2: 17: +4 din prologul desfăcut), 5 scrieri globale (ca v2) | **CONFIRMAT** (listare) |
+| Y2 | în prolog NAK pornește **câte 2** citiri, apoi `FMNMX` (care așteaptă amândouă), apoi următoarele 2 — nu 4 deodată. Totuși: pe T = 3 072, firul face 12 citiri în 6 așteptări L2, față de 48 la v2 (de 8 ori mai puține pe drumul lung) | **RATAT** (2 în zbor, nu 4) |
+| Y3 | SIMULARE: cele 4 seturi T336 + un set cu t = 1 024 (16 parțiale pe coloană: calea desfăcută rulează) cu v3 = oracolul bit cu bit (T355a); maximul în ordinea v3 = maximul lui v1 pe 100 224 de coloane (ng 1…48, +0, subnormale, +∞; T355b) | **CONFIRMAT** (SIMULARE + CALCUL) |
+| Y4 | pasul mic cu `finish_cols_t_v3`: aceleași 150 QMD; față de v1 exact cele 24 `q8_cols_t` schimbate, față de v2 **0** (aceeași adresă, aceleași registre, aceeași memorie comună — se schimbă doar codul încărcat la `Q8Programs::cols_t`); pierderea și gradientul = v1 bit cu bit (T355c) | **CONFIRMAT** (SIMULARE) |
+| Y5–Y7 | timpul și biții pe placă | **NETESTAT** (fără placă) |
+
+Limită cinstită: înlocuitorul de procesor face aceeași socoteală în ordinea lui v3 — verifică legarea și ordinea maximului, nu programul
+compilat; programul se verifică pe placă (Y7). Cu Y2 ratat, Y5 / Y6 rămân cum au fost scrise (banda nu se mută după listare).
+Pentru OS: `integration/cyber-universe/C-169_S2c_q8-cols-t-v3.md` (rândul `--pas-q8-v3`, martorul `-v2` în aceeași pornire).
