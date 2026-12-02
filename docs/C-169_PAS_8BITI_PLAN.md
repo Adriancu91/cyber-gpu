@@ -962,3 +962,39 @@ Cauza probabilă (DEDUS, din sursă): prologul fiecărui bloc — maximul celor 
 una după alta (48 la T = 3 072, 12 KiB din L2 pe bloc), refăcut de toate blocurile aceleiași coloane. Următorul pas: **S2c** (v3 cu
 prologul pe toate firele; maximul e exact în orice ordine → aceiași biți), plan + predicții întâi. Pentru OS: `--pas-q8-v2` poate
 însoți mereu `--pas-q8`; `--pas-q8` rămâne record-candidat, nu implicit (§33).
+
+## 37. Rezultat S4e pe placă (os-554, sesiunea 339) + F4q: capul înapoi și eroarea pe f16 peste pasul pe 8 biți — plan și predicții (scrise ÎNAINTE de cod, sesiunea 339, 2 dec 2026 ~18:30)
+
+**Rezultatul S4e** (detalii `docs/C-157_OS554.md` §1, socoteala T352): `--pas-q8 --pas-q8-v2 --pas-q8-v10` 83,861 / 83,944 ms
+(**36 632 simb/s**, două porniri). W1 **CONFIRMAT** (aceleași 10 pierderi ca `--pas-q8`), W3 **CONFIRMAT** (capul 2,41 ms pe v10,
+copia 171 µs), W2 **CONFIRMAT pe bucăți** (−0,29 ms), pe pas NETESTAT (martorul `--pas-q8` n-a rulat în aceeași pornire).
+
+**Ce arată profilul.** Pe calea f16, capul înapoi și eroarea au trecut pe f16 în sesiunile 331–335 (F4c / F4d / F4e, −2,82 ms pe
+placă, aceleași numere). Pe pasul pe 8 biți au rămas pe programele vechi: cap-dX `mm_tc_v7` ~4,0 ms, cap-dW `mm_tc_v9_tn` 3,1 ms,
+`xent` 1,45 ms = **8,54–8,61 ms**, față de 5,87–5,89 ms pe calea f16 (MĂSURAT, ambele în os-554).
+
+**F4q = legarea lanțului capului (F4c + F4d + F4e) peste pasul pe 8 biți cu capul înainte pe v10.** Fără program nou, fără modul nou
+în bibliotecă: doar ordinea în care se aplică funcțiile existente pe aceeași zonă, toate **înaintea** lui `q8_train::finish` (care
+inserează rotunjiri și ar muta indicii):
+1. `q8_train::plan` (ca azi) și `q8_train::plan_v10_head` → planul v10 al capului (`lnf` → `ln_fwd_h16`, copia f16 a tabelului);
+2. `v10_step::finish` (ca azi la `--pas-q8-v10`);
+3. `v10_head::plan(list, &v, baza_copiei_dY, true)` + `v10_head::finish` (cap-dW → `mm_tc_v10_tn`, cap-dX → `mm_tc_v10n_nn_t2`,
+   copia dY f16 după `eroarea`);
+4. `v10_xent16::finish` (eroarea scrie copia, copia iese din listă), apoi `v10_xent_o16::finish` (dY f32 nu mai e scris);
+5. `q8_train::finish` (sau `finish_cols_t_v2`) pe lista rezultată, cu `n_in + v.copies.len()`, ca azi.
+
+Memoria nouă: doar copia f16 a lui dY, **96 MiB la lot 6** (32 la lot 2), pusă după copiile v10 ale capului; nimic peste zona pe 8 biți.
+
+Predicțiile (scrise înainte; Q = în SIMULARE / CALCUL aici, P = pe placă):
+
+| # | Ce | Prag | Încredere |
+|---|---|---|---|
+| Q1 | #513 lot 2 / 6: lanțul trece fără refuz; QMD-uri pe pas = cele ale lui `--pas-q8-v10` (821 la lot 2 / 6 fără copiile lotului), aceleași programe pe 8 biți de același număr de ori; în profil `mm_tc_v10_tn` 1, `mm_tc_v10n_nn_t2` 1, `xent_o16` 1, 0 `mm_tc_v7`, 0 `mm_tc_v9_tn`, 0 `xent` | exact | 75 % |
+| Q2 | zona: față de `--pas-q8-v10` se schimbă doar cbuf-urile / QMD-urile `cap-dW`, `cap-dX`, `eroarea` (+ zona adăugată a copiei, nefolosită după F4d); copia dY la 32 / 96 MiB, fără suprapunere cu zona pe 8 biți sau cu copiile v10 | exact | 80 % |
+| Q3 | modelul mic, 5 pași prin procesorul de comenzi: = `--pas-q8-v10` **bit cu bit** (pierderi, gradientul pasului 1, greutățile după 5 pași); `mm_tc_v10_tn` / `mm_tc_v10n_nn` / `xent_o16` rulate o dată pe pas, `xent` deloc | exact | 80 % |
+| Q4 | același pas prin RAM (cum îl leagă OS-ul) = fără RAM, bit cu bit; profilul (`with_copies` → `with_v10` → `with_v10_head` → `with_v10_xent16` → `with_v10_xent_o16` → `with_q8`) are atâtea nume câte QMD-uri | exact | 65 % |
+| P1 | placa: aceleași 10 pierderi și norme ca `--pas-q8-v10` | da | 85 % |
+| P2 | placa: net **−2,3…−3,0 ms** pe pas față de `--pas-q8-v10` în aceeași pornire (~81,2 ms, ~37 800 simb/s) | în bandă | 55 % |
+
+**Regula de citire (scrisă înainte).** Q3 ratat → nu se predă (greșeală de legare). P1 ratat → oprire, căutarea. P2 sub −1,5 ms →
+căutăm de ce (alt program sau ordinea rândurilor); peste −1,5 ms → `--pas-q8` aduce și capul f16 (ca `--pas-v10`).
