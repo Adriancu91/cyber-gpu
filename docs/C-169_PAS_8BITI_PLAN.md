@@ -1061,3 +1061,35 @@ vreun Linear. Din partea Cyber-GPU nu mai e nicio piedică de numere pentru pasu
 36 632 simb/s, os-554). Dacă devine **calea implicită de antrenare** e decizia centrului / a lui Adrian (schimbă rețeta, nu doar viteza);
 recomandarea mea: implicit doar după ce Kronos confirmă pe o antrenare mai lungă că prețul pe 8 biți e acceptabil.
 Nimic nou pentru placă; crate-urile neschimbate.
+
+## 40. S2c — `q8_cols_t` v3: prologul (maximul coloanei) pe toate cele 256 de fire (plan și predicții scrise ÎNAINTE de cod, sesiunea 342, 3 dec 2026 ~00:25)
+
+**De ce (§36, os-553).** v2 a câștigat doar ×1,27 (−2,69 ms pe pas, prezis −4…−7). Rămâne prologul fiecărui bloc: înainte de
+rotunjire, firele 0–63 citesc, **una după alta**, cele `rows/64` maxime parțiale ale coloanei lor (48 la T = 3 072) și le iau maximul;
+cele 192 de fire rămase stau la barieră. Fiecare citire așteaptă L2 (bucla nu e desfăcută, `m = max(m, …)` leagă pașii), deci
+~48 de așteptări L2 pe bloc, refăcute de toate cele 48 de blocuri ale aceleiași coloane. `q8_rows` n-are prolog și merge la ~409 GB/s.
+
+**Ce face v3 (`q8_cols_t_v3.comp`, doar adăugare; v1 și v2 rămân neatinse).** Aceeași grilă, aceleași argumente, aceeași fază de
+rotunjire și aceeași scriere pe rânduri ca v2. Doar prologul se schimbă: firul `t` ia coloana `t % 64` și grupul `j = t / 64` (0–3),
+citește parțialele `g = j, j + 4, j + 8, …` cu **4 citiri pornite deodată** pe tur (patru maxime independente), scrie maximul lui în
+memoria comună; după o barieră, firele 0–63 iau maximul celor 4 și fac scara exact ca v1 / v2. Memoria comună pentru cele 256 de
+maxime = primele 256 de cuvinte ale blocului `qt` (folosit abia după a doua barieră) → tot **4 608 B**. O barieră în plus (3 în loc de 2).
+
+**Aceiași biți — de ce e sigur.** Parțialele vin din `q8_colmax`: `max(0, |x|, …)` → toate ≥ +0, niciodată NaN (`FMNMX` întoarce
+operandul care nu e NaN; `abs(-0) = +0`). Maximul unor numere ≥ +0, fără NaN, e exact același în orice ordine și grupare, deci scara
+(`q8_scale(m)`) și tot ce urmează sunt bit cu bit ale lui v1. Înlocuitorul de procesor nou (`q8_cols_t_v3_on_cpu`) face maximul
+**în ordinea lui v3** (4 grupuri cu pas 4, apoi arborele), ca SIMULAREA să verifice chiar ordinea nouă, nu pe a lui v1.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| Y1 | listarea NAK: registre ≤ 32, memoria comună 4 608 B, 0 memorie locală, 3 bariere | da | 75 % |
+| Y2 | listarea: în prolog ≥ 4 citiri globale pornite înainte de primul `FMNMX` care le folosește (citirile nu mai sunt legate una de alta) | da | 65 % |
+| Y3 | SIMULARE: cele 4 seturi T336 (fwd / dX / dW, ambele capete) cu v3 = oracolul bit cu bit; plus maximul în ordinea v3 = maximul în ordinea v1 pe 10⁵ coloane aleatoare cu +0, subnormale, +∞ și `rows/64` ∈ {1, 2, 3, 5, 12, 48} | da | 95 % |
+| Y4 | SIMULARE: pasul mic cu `finish_cols_t_v3` = pasul cu v1 bit cu bit, aceleași QMD-uri, doar cele `q8_cols_t` cu v3 | da | 90 % |
+| Y5 | pe placă: `q8_cols_t` în profil (144 lansări, lot 6) **6,8–8,6 ms** (v2: 9,86 ms, os-553) | în bandă | 45 % |
+| Y6 | pe placă: pasul `--pas-q8` (cu `-v2` → `-v3`, `-v10`) lot 6: **−1,0…−3,0 ms** față de același pas cu v2 în aceeași pornire (os-556: 84,15 ms → ~81,2–83,2 ms) | în bandă | 45 % |
+| Y7 | pe placă: aceleași 10 pierderi și norme ca martorul v2 | da | 95 % |
+
+Regula, scrisă înainte: dacă Y6 iese sub −0,5 ms, v3 rămâne opțiune și prologul nu era frâna (următoarea bănuială: cele 16 citiri
+f32 pe fir din faza 1, câte una pe rând de 4 octeți); peste −1,0 ms cu Y7 → v3 poate lua locul lui v2 implicit (decizia OS-ului).
+Limită cinstită: modelul plăcii n-are timp; Y5–Y7 doar pe placă, cu v2 ca martor în aceeași pornire.
