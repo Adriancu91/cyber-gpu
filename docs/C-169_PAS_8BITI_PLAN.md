@@ -810,3 +810,68 @@ martorul `--pas-v10` 108,12 ms (normal). **Q1–Q8, E3–E6, W1–W3 rămân NET
   orice notă care crește numărul de lansări pe pas scrie și `sequence_words_fresh` (pentru F4c: +1 QMD = +12 cuvinte, neglijabil).
 - Remediul e la OS (bufferul mai mare sau pasul în două trimiteri, cum cere centrul); de la noi nu trebuie nimic nou. Când rulează,
   regula de citire din §26 rămâne neschimbată.
+
+## 33. Rezultat os-551 (`--pas-q8`, zona de comenzi 128 KiB; sesiunea 335, 2 dec 2026 ~07:15–08:30): comparația cu predicțiile §26
+
+Sursa: `rezultate/2026-12-02-workstation-os551-pas-q8/REZULTAT.md` și jurnalele `rezultate/os-automat/2026-12-02/ciclu-auto-20261202-0558`
+(lot 2, `--pas-q8`), `-0613` (martorul `--pas-v10`, lot 6), `-0628` (`--pas-q8`, lot 6), aceeași pornire. Socoteala (CALCUL, reproductibilă):
+`tools/buget-antrenare/q8_os551.py <jurnale> <hub>/integrare/kronos/ORACOL_Q8/S144_Q3_l2_f32/rezultat.json`. Placa scrie 4 zecimale (±5·10⁻⁵).
+
+| pas | placa q8 | Q3 (S144) | S141 | \|placa − Q3\| | relativ | \|placa − S141\| | mai aproape | norma placă / Q3 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 1,0773 | 1,078878 | 1,067867 | 0,0016 | 1,5·10⁻³ | 0,0094 | Q3 | +0,15 % |
+| 2 | 0,6081 | 0,607312 | 0,595912 | 0,0008 | 1,3·10⁻³ | 0,0122 | Q3 | 0,00 % |
+| 3 | 1,4332 | 1,434918 | 1,426418 | 0,0017 | 1,2·10⁻³ | 0,0068 | Q3 | +1,25 % |
+| 4 | 0,8578 | 0,857471 | 0,846728 | 0,0003 | 3,8·10⁻⁴ | 0,0111 | Q3 | −2,48 % |
+| 5 | 1,3399 | 1,345660 | 1,336231 | 0,0058 | 4,3·10⁻³ | 0,0037 | **S141** | −0,53 % |
+| 6 | 2,6813 | 2,680844 | 2,682398 | 0,0005 | 1,7·10⁻⁴ | 0,0011 | Q3 | +0,34 % |
+| 7 | 2,4267 | 2,425912 | 2,421172 | 0,0008 | 3,2·10⁻⁴ | 0,0055 | Q3 | +0,70 % |
+| 8 | 1,1536 | 1,151759 | 1,150661 | 0,0018 | 1,6·10⁻³ | 0,0029 | Q3 | +0,62 % |
+| 9 | 1,8194 | 1,817498 | 1,808648 | 0,0019 | 1,0·10⁻³ | 0,0108 | Q3 | +0,19 % |
+| 10 | 1,1453 | 1,137447 | 1,136150 | 0,0079 | 6,9·10⁻³ | 0,0091 | Q3 | +0,22 % |
+
+| # | Prezis (§26) | Pe placă | Stare |
+|---|---|---|---|
+| Q1 | pasul 1 la ≤ 2·10⁻⁴ de Q3 | **1,46·10⁻³** (de 7 ori peste) | **RATAT** |
+| Q2 | pașii 2–10 la ≤ 2·10⁻³ | 7 / 9 în bandă; pasul 5: 4,3·10⁻³, pasul 10: 6,9·10⁻³ | **RATAT** |
+| Q3 | la pasul 1 de ≥ 10 ori mai aproape de Q3 decât de S141 | **de 6,0 ori**; mai aproape de Q3 la 9 / 10 pași | **RATAT** |
+| Q4 | norma pasului 1 la ≤ 1 % de Q3 | +0,15 % (pașii 2–10: −2,5 … +1,3 %) | **CONFIRMAT** |
+| Q5 | 820 + copiile lotului | 827 la lot 2 și la lot 6 | **CONFIRMAT** |
+| Q6 | lot 6: 96–103 ms pe pas | **86,80 ms** (35 391 simb/s) | **RATAT** (în bine) |
+| Q7 | lot 6 față de `--pas-v10`: −5…−12 ms | **−21,43 ms** (108,23 → 86,80) | **RATAT** (în bine) |
+| Q8 | grupul copiilor de greutăți 4–7 ms; `q8_cols_t` cel mai scump ajutător | 4,33 ms; `q8_cols_t` 12,5 ms pe 144 lansări (ajutătoarele împreună 24,2 ms = 28 % din pas) | **CONFIRMAT** |
+
+**Ce e sigur.** (1) Pasul rulează pe 8 biți: lot 2 e mai aproape de Q3 la 9 / 10 pași, iar la lot 6 pierderea e peste martorul f16
+la **toți cei 10 pași** (+0,001 … +0,010; Q3 − S141 la lot 2: +0,011 la pasul 1) — prețul rotunjirii, în semnul așteptat. (2) Nicio
+valoare care nu e număr (98 032 128 citite). (3) Calea f16 pe aceeași placă și aceleași date stă la ±1,2·10⁻⁴ de S141 pe toți cei 10 pași
+(os-530) — deci **abaterea de 1,5·10⁻³ de la Q3 nu vine din restul pasului** (atenția, capul, LayerNorm), ci din cele 48 de Linear.
+
+**De ce am greșit Q6 / Q7 (CALCUL pe profiluri, aceeași pornire).** Cele 48 de Linear (toate cele trei produse + ajutătoarele) costă
+pe 8 biți **47,9 ms**, în banda mea (39–47, la capătul de sus). Greșeala a fost la martor: pe v10 aceleași Linear costă **66,2 ms**
++ 2,9 ms de `mm_tc_v7` care ies din pas = 69,1 ms, nu ~55 cum am socotit în §23 (am pus dW-ul pe `mm_tc_v9n_tn`, 22,3 ms, prea ieftin).
+Diferența −21,2 ms se potrivește cu −21,4 măsurat.
+
+**De ce au picat Q1–Q3 — ce știu și ce nu (cinstit).** Predicția Q1 (≤ 2·10⁻⁴) s-a sprijinit doar pe abaterea atenției pe nucleele
+tensoriale (C7: ~1 % din valorile int8 ale lui `out` mutate cu o treaptă la stratul 0) și a uitat că fiecare valoare mutată schimbă
+intrarea stratului următor, deci în 12 straturi „tragerea la sorți” a rotunjirii se reface pe tot mai multe valori. Pentru pașii 2–10
+am uitat AdamW: la primii pași actualizarea ≈ lr × semnul gradientului, iar pe 8 biți multe componente mici ale gradientului cad pe 0
+sau ±1 — o componentă care la Q3 iese 0 și la placă ±1 primește o actualizare întreagă de lr într-o parte și zero în cealaltă. Ambele
+spun că banda reală e mai largă decât am scris. **Dar asta e o explicație DEDUSĂ, nu o dovadă**, iar regula de citire scrisă înainte
+(§26) cere: Q1 sau Q3 ratat → nu se lărgesc pragurile, se caută. Deci:
+
+- **Verdictul formal Q3: NU** (nu „aceleași numere”). 35 391 simb/s rămâne **record-candidat** (cum a scris centrul), iar pasul pe 8 biți
+  **nu devine implicit** până la căutare.
+- **Ce s-a verificat deja bit cu bit:** fiecare Linear pe placă (os-542 / os-543: 36 / 36 rânduri = oracolul); pasul întreg în SIMULARE
+  față de oracolul nostru pe 8 biți (T339 / T340: în banda zgomotului, nu bit cu bit, §25). Neverificat: pasul întreg pe date reale
+  față de un oracol care face aceleași rotunjiri pe aceleași intrări.
+
+**Căutarea (în ordine, fără nimic nou pe placă la pașii 1–2).**
+1. *Noi, în cloud (SIMULARE / CPU):* banda zgomotului pe un model care chiar a învățat ceva — oracolul nostru `loss_and_grad_q8` pe
+   modelul mic antrenat câteva sute de pași, de două ori: cu atenția exactă și cu intrările atenției rotunjite la f16 (ca nucleele
+   tensoriale); câte procente din „prețul pe 8 biți” mută asta la pasul 1 și cât cresc după 10 pași AdamW. Plan și predicții înainte.
+2. *Kronos, pe Windows, fără placă (cerere prin hub, nu comandă):* aceeași probă pe #513 — oracolul Q3 cu ieșirea atenției rotunjită la
+   f16 înainte de `out_proj` (o linie). Dacă pasul 1 se mută cu ~10⁻³, abaterea plăcii e banda zgomotului și verdictul se poate da cu o
+   bandă scrisă înainte; dacă se mută cu ≲ 2·10⁻⁴, căutăm o greșeală reală pe un Linear al pasului (atunci: rândul `--q8-s2` pe tensorii
+   pasului 1 de pe date reale — cerere nouă către OS).
+3. Între timp viteza se poate măsura mai departe (nu schimbă biții): `q8_cols_t` v2 (§28–§29: E3–E6; 12,5 ms → DEDUS −4…−7 ms) și
+   capul pe v10 (§30–§31: W1–W3) — rânduri deja predate, ordinea în nota pentru OS.

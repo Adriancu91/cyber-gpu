@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 335 — 2 decembrie 2026, ~07:13–08:40 (ora României), în cloud, FĂRĂ placă — **comparația os-551 (`--pas-q8` pe placa reală): viteza peste prezis, numerele NU în pragurile scrise înainte**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. A apărut os-551 (punctul 2 al cozii C-157 are întâietate):
+pasul întreg pe 8 biți a rulat pe placă (zona de comenzi 128 KiB rezolvă os-547). Comparația cu predicțiile Q1–Q8 scrise înainte
+(`docs/C-169_PAS_8BITI_PLAN.md` §26) în §33; socoteala reproductibilă `tools/buget-antrenare/q8_os551.py` (CALCUL pe jurnale + oracolul Q3).
+
+| Ce | Rezultat (MĂSURAT pe placă de OS, comparat de noi) | Stare |
+|---|---|---|
+| Q5 lansări pe pas | 827 la lot 2 și 6 | **CONFIRMAT** |
+| Q6 / Q7 viteza lot 6 | 86,80 ms pe pas (35 391 simb/s), −21,4 ms față de `--pas-v10` (prezis 96–103 / −5…−12); cauza greșelii: martorul v10 socotit prea ieftin (Linear pe v10 69,1 ms, nu ~55) | **RATAT** (în bine) |
+| Q8 profilul | copiile greutăților 4,33 ms; `q8_cols_t` cel mai scump (12,5 ms) | **CONFIRMAT** |
+| Q4 norma pasului 1 față de Q3 | +0,15 % | **CONFIRMAT** |
+| Q1 pierderea pasului 1 față de Q3 | 1,5·10⁻³ (prezis ≤ 2·10⁻⁴) | **RATAT** |
+| Q2 pașii 2–10 | 7 / 9 sub 2·10⁻³ (pasul 5: 4,3·10⁻³, pasul 10: 6,9·10⁻³) | **RATAT** |
+| Q3 discriminarea | de 6 ori mai aproape de Q3 decât de S141 la pasul 1 (cerut ≥ 10); mai aproape de Q3 la 9 / 10 pași; la lot 6 peste martorul f16 la 10 / 10 pași | **RATAT** |
+| Nota pentru OS `integration/cyber-universe/C-169_OS551_pas-q8.md` | verdictul (NU „aceleași numere”, `--pas-q8` nu devine implicit) + ordinea rândurilor de viteză deja predate (`q8_cols_t` v2, apoi capul pe v10) | gata |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 733 PASS**, 0 FAIL (niciun test nou: doar documente + unealta Python) | **PASS** |
+
+**Concluzia cinstită:** pasul rulează pe 8 biți și e mult mai rapid decât am prezis, dar regula scrisă înainte spune că Q1 / Q3 ratate
+→ nu lărgesc pragurile, caut. Explicația probabilă (zgomotul pe 8 biți „tras din nou” în 12 straturi + AdamW ≈ semnul gradientului la
+primii pași) e DEDUSĂ, nedovedită. 35 391 simb/s rămâne record-candidat.
+
+**Ce e nou pentru placă:** nimic. Fără registre ale plăcii, fără firmware; interfața publică neschimbată (doar o unealtă Python nouă).
+
+**Pasul următor:** căutarea benzii (§33): (1) noi, pe CPU — oracolul `loss_and_grad_q8` pe modelul mic antrenat, cu atenția exactă față
+de atenția cu intrări rotunjite la f16, plan + predicții înainte; (2) cerere către Kronos prin hub: Q3 pe #513 cu ieșirea atenției
+rotunjită la f16. Viteza poate merge înainte pe placă (`q8_cols_t` v2, capul pe v10) fără să schimbe biții.
+
 ## Sesiunea 334 — 2 decembrie 2026, ~05:10–06:45 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F4e: `xent_o16` (eroarea scrie DOAR copia f16 a lui dY), în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (05:00), l-am pus `ocupat`. Nicio cifră nouă de pe placă (os-551 publicat 04:44, încă

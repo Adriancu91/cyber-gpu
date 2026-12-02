@@ -798,3 +798,17 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   la pașii 3–4 care au durat 108 ms) → citirea pe pas = „ultima valoare a paginii”, nu pasul.
 - **Tai:** legarea ceasului / puterii de un pas anume. Nimic nou pentru placă. Nota întreagă: `docs/C-157_OS545.md`; pentru OS:
   `integration/cyber-universe/C-157_OS545_tablou-pe-pas.md`.
+
+## os-551 `--pas-q8` (2 dec 2026, ciclurile 05:58 / 06:13 / 06:28) — sesiunea 335 (C-169 S4d)
+- **Viteza:** lot 6 **86,80 ms** pe pas (35 391 simb/s, 90 % din Windows + PyTorch), martorul `--pas-v10` 108,23 → **−21,4 ms**; prezis
+  96–103 ms / −5…−12 (Q6, Q7 RATATE în bine). Cauza greșelii (CALCUL pe profiluri): Linear pe 8 biți 47,9 ms (în bandă), dar pe v10
+  costau 69,1 ms, nu ~55 cum am socotit (dW-ul pe `mm_tc_v9n_tn` subestimat). Q5 (827 lansări) și Q8 CONFIRMATE.
+- **Numerele, lot 2 față de oracolul Q3 al lui Kronos:** pasul 1 1,0773 față de 1,078878 (1,5·10⁻³; prezis ≤ 2·10⁻⁴ — Q1 RATAT); mai
+  aproape de Q3 decât de S141 la 9 / 10 pași, dar la pasul 1 doar de 6 ori (Q3 RATAT, cerut ≥ 10); pașii 5 și 10 peste 2·10⁻³ (Q2
+  RATAT); norma +0,15 % (Q4 CONFIRMAT). Lot 6: pierderea peste martorul f16 la 10 / 10 pași (+0,001…+0,010) — rulează pe 8 biți.
+- **Verdictul formal: NU „aceleași numere”** → 35 391 rămâne record-candidat; pasul pe 8 biți nu devine implicit. Explicația probabilă
+  (DEDUS, nedovedită): banda zgomotului pe 8 biți e mai largă decât am prezis (rotunjirea „trasă din nou” în 12 straturi; AdamW ≈ semnul
+  gradientului la primii pași). Regula scrisă înainte: nu lărgesc pragurile, caut.
+- **Tai / urmează:** proba benzii (noi pe CPU; Kronos pe #513 cu atenția rotunjită la f16 — cerere prin hub); viteza merge înainte cu
+  `q8_cols_t` v2 (12,5 ms azi) și capul pe v10. Nimic nou pe placă. Nota întreagă: `docs/C-169_PAS_8BITI_PLAN.md` §33; pentru OS:
+  `integration/cyber-universe/C-169_OS551_pas-q8.md`.
