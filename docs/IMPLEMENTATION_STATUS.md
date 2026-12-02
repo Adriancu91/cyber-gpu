@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 336 — 2 decembrie 2026, ~09:11–10:45 (ora României), în cloud, FĂRĂ placă — **căutarea benzii pe 8 biți, pasul 1 (C-169 §34–§35): atenția rotunjită la f16 în oracolul pe CPU**
+## Sesiunea 336 — 2 decembrie 2026, ~09:11–11:10 (ora României), în cloud, FĂRĂ placă — **căutarea benzii pe 8 biți, pasul 1 (C-169 §34–§35): atenția rotunjită la f16 în oracolul pe CPU**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:10), l-am pus `ocupat`. Nicio cifră nouă de pe placă după os-551 (os-553 e gata de test,
 încă nerulat) → pasul 1 al căutării scrise în §33. Planul + predicțiile R1–R8 urcate **înainte** de cod (`b6cb9c4`, §34); rezultatul în §35.
