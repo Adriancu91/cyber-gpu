@@ -928,12 +928,37 @@ fn lin_back(
 struct Mode {
     mix: Option<f32>,
     q8: bool,
+    /// C-169 §34: the f16 rounding of the attention (none = as before).
+    att: AttF16,
 }
 
 impl Mode {
     const F32: Mode = Mode {
         mix: None,
         q8: false,
+        att: AttF16::NONE,
+    };
+}
+
+/// C-169 §34 (the search for the 8-bit noise band): where the step rounds the attention to binary16, as the board's
+/// tensor cores do. `inputs` = Q, K, V rounded before the attention (scores, softmax and the weighted sum stay in f64
+/// on the rounded values); `output` = the attention's output rounded before the `out` Linear. The backward pass uses
+/// the same rounded values (the `out` dW sees the rounded output, the attention backward the rounded Q, K, V); the
+/// gradient flowing back through a rounding is passed unchanged (straight-through). A probe of the CPU oracle only —
+/// it is not a model of the board's attention programs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttF16 {
+    /// Round Q, K, V to f16 before the attention.
+    pub inputs: bool,
+    /// Round the attention's output to f16 before `out`.
+    pub output: bool,
+}
+
+impl AttF16 {
+    /// No rounding: the step as [`loss_and_grad_q8`] / [`loss_and_grad_mixed`].
+    pub const NONE: AttF16 = AttF16 {
+        inputs: false,
+        output: false,
     };
 }
 
@@ -1033,7 +1058,17 @@ fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Mode) -> GpuResult
         let w = |off: usize| &params[a.at(l, off)][..];
         let (h1, ln1) = layernorm(&x, n, c, w(LN1_W), w(LN1_B));
         let qkv = lin_l(mix, &h1, n, c, w(IN_W), 3 * c, Some(w(IN_B)))?;
+        let qkv = if mix.att.inputs {
+            qkv.iter().map(|&v| crate::mm_tc::round_f16(v)).collect()
+        } else {
+            qkv
+        };
         let (att, p) = attention(a, &qkv, bsz, t);
+        let att = if mix.att.output {
+            att.iter().map(|&v| crate::mm_tc::round_f16(v)).collect()
+        } else {
+            att
+        };
         let y = lin_l(mix, &att, n, c, w(OUT_W), c, Some(w(OUT_B)))?;
         for (xi, yi) in x.iter_mut().zip(&y) {
             *xi += *yi;
@@ -1136,6 +1171,18 @@ pub fn loss_and_grad_mixed(
     batch: &Batch,
     loss_scale: f32,
 ) -> GpuResult<(f32, Vec<Vec<f32>>)> {
+    loss_and_grad_mixed_att(a, params, batch, loss_scale, AttF16::NONE)
+}
+
+/// C-169 §34: [`loss_and_grad_mixed`] with the attention rounded to f16 as `att` says (the witness of the 8-bit probe:
+/// what the f16 rounding of the attention moves without the 8-bit products). `AttF16::NONE` = [`loss_and_grad_mixed`].
+pub fn loss_and_grad_mixed_att(
+    a: &Arch,
+    params: &[Vec<f32>],
+    batch: &Batch,
+    loss_scale: f32,
+    att: AttF16,
+) -> GpuResult<(f32, Vec<Vec<f32>>)> {
     need(
         loss_scale.is_finite() && loss_scale > 0.0 && loss_scale.to_bits() & 0x007f_ffff == 0,
         "pasul mixt: scara erorii trebuie sa fie o putere a lui 2",
@@ -1147,6 +1194,7 @@ pub fn loss_and_grad_mixed(
         Mode {
             mix: Some(loss_scale),
             q8: false,
+            att,
         },
     )?;
     need(
@@ -1172,6 +1220,19 @@ pub fn loss_and_grad_q8(
     batch: &Batch,
     loss_scale: f32,
 ) -> GpuResult<(f32, Vec<Vec<f32>>)> {
+    loss_and_grad_q8_att(a, params, batch, loss_scale, AttF16::NONE)
+}
+
+/// C-169 §34: [`loss_and_grad_q8`] with the attention rounded to f16 as `att` says — how much the f16 inside the
+/// board's attention alone moves the 8-bit step (the rounding to 8 bits of the next `out` / `fc` inputs is redrawn).
+/// `AttF16::NONE` = [`loss_and_grad_q8`] bit for bit.
+pub fn loss_and_grad_q8_att(
+    a: &Arch,
+    params: &[Vec<f32>],
+    batch: &Batch,
+    loss_scale: f32,
+    att: AttF16,
+) -> GpuResult<(f32, Vec<Vec<f32>>)> {
     need(
         loss_scale.is_finite() && loss_scale > 0.0 && loss_scale.to_bits() & 0x007f_ffff == 0,
         "pasul pe 8 biti: scara erorii trebuie sa fie o putere a lui 2",
@@ -1183,6 +1244,7 @@ pub fn loss_and_grad_q8(
         Mode {
             mix: Some(loss_scale),
             q8: true,
+            att,
         },
     )?;
     need(

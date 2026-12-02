@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 336 — 2 decembrie 2026, ~09:11–10:45 (ora României), în cloud, FĂRĂ placă — **căutarea benzii pe 8 biți, pasul 1 (C-169 §34–§35): atenția rotunjită la f16 în oracolul pe CPU**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (09:10), l-am pus `ocupat`. Nicio cifră nouă de pe placă după os-551 (os-553 e gata de test,
+încă nerulat) → pasul 1 al căutării scrise în §33. Planul + predicțiile R1–R8 urcate **înainte** de cod (`b6cb9c4`, §34); rezultatul în §35.
+
+| Ce | Rezultat (CPU, nimic pe placă) | Stare |
+|---|---|---|
+| `gpu_compute::train::AttF16` + `loss_and_grad_q8_att` + `loss_and_grad_mixed_att` (noi, doar adăugare) | R7: cu `AttF16::NONE` = `loss_and_grad_q8` / `loss_and_grad_mixed` **bit cu bit** | **CONFIRMAT** |
+| R8: rețeta de antrenare din plan învață | 0,996 (n-a învățat); am schimbat **doar datele și lr-ul antrenării** (lanț determinist + copie, lr 3·10⁻³) → 0,501 | **RATAT** (rețeta), abatere scrisă |
+| R1: pe modelul antrenat, atenția f16 mută pasul 1 pe 8 biți cu 0,05–0,5 din „prețul pe 8 biți” | **0,169** (mediana pe 8 loturi 0,26; placa ≈ 0,15) | **CONFIRMAT** |
+| R2 / R4 / R6 | martorul mixt 0 (trivial: intrările lui `out` sunt deja f16); mutarea crește de 9,4 ori în 10 pași AdamW; prețul mai mare pe modelul antrenat | **CONFIRMAT** |
+| R3 / R5 | la gradient mutarea e doar 0,14 × prețul (prezis ≥ 0,5); Q,K,V f16 mută de 4 ori mai puțin decât ieșirea f16 la proba principală | **RATAT** |
+| Propunerea către Kronos `idei/2026-12-02-gpu-q3-atentia-f16.md` (hub) | oracolul Q3 cu ieșirea atenției la f16, banda de citire scrisă înainte (≥ 3·10⁻⁴ → zgomot; < 1·10⁻⁴ → căutăm un Linear) | **propus** (așteaptă „da”-ul lui Adrian) |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 735 PASS**, 0 FAIL (+2 noi: T348) | **PASS** |
+
+**Concluzia cinstită:** pe un model mic care a învățat, doar rotunjirea atenției la f16 produce o abatere de același ordin cu cea de pe
+placă (1,5·10⁻³ la pasul 1) și care crește prin AdamW ca la pașii 5 și 10 de pe placă. Ipoteza „banda zgomotului” e **plauzibilă, nu
+dovedită** (2 straturi, nu 12). `--pas-q8` rămâne record-candidat, nu implicit.
+
+**Ce e nou pentru placă:** nimic. Fără registre ale plăcii, fără firmware; interfața publică doar crește.
+
+**Pasul următor:** comparațiile de pe placă când vin (os-553: F3d / F4d / F4e, apoi `q8_cols_t` v2 și capul pe v10); răspunsul lui
+Kronos la propunere, dacă Adrian o aprobă. Fără ele: viteza `q8_cols_t` (cel mai scump ajutător, 12,5 ms) sau o probă pe CPU cu mai
+multe straturi (4) ca să văd cum crește mutarea cu adâncimea — plan + predicții întâi.
+
 ## Sesiunea 335 — 2 decembrie 2026, ~07:13–08:40 (ora României), în cloud, FĂRĂ placă — **comparația os-551 (`--pas-q8` pe placa reală): viteza peste prezis, numerele NU în pragurile scrise înainte**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. A apărut os-551 (punctul 2 al cozii C-157 are întâietate):

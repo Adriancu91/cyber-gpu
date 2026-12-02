@@ -911,3 +911,37 @@ mixt + ieșirea atenției f16 (MO). Aceeași probă și din starea neantrenată 
 abaterii plăcii: cererea către Kronos (pasul 2, oracolul Q3 cu ieșirea atenției la f16) devine proba decisivă pe #513. R1 sub 0,02 →
 ipoteza slăbește: căutăm o greșeală pe un Linear al pasului pe date reale (`--q8-s2` pe tensorii pasului 1, cerere nouă către OS).
 Între 0,02 și 0,05 → neconcludent, tot pasul 2 decide. Pragurile nu se lărgesc după măsurare; ce se asertează după e scris ca regresie.
+
+## 35. Rezultat §34 (sesiunea 336: CPU, fără placă) — atenția rotunjită la f16 mută pasul pe 8 biți cu ~15–25 % din „prețul pe 8 biți”
+
+Codul (doar adăugări în interfața publică): `gpu_compute::train::AttF16`, `loss_and_grad_q8_att`, `loss_and_grad_mixed_att`
+(intern, `Mode` primește `att`). Testul T348 în `crates/gpu-compute/tests/c169_banda_q8.rs` (CPU, ~70 s în release).
+
+**Abatere de la plan (scrisă cinstit).** Rețeta din §34 (prima jumătate aleatoare, lr 1·10⁻³, 300 de pași) **n-a învățat**: media
+ultimilor 20 de pași = 0,996 × primii 20 (R8 RATAT); nici 800 de pași cu lr 3·10⁻³ (0,989). Copia la distanța fixă 32 pe un vocabular
+de 512 cu 128 de simboluri pe pas e prea grea pentru atâția pași. Am schimbat **doar datele de antrenare și lr-ul antrenării** (nu
+proba și nu pragurile): prima jumătate e acum un lanț determinist (s → 167·s + 13 mod 512, start aleator), a doua o copiază; lr 3·10⁻³.
+Atunci modelul învață (0,501, pierderea 6,14 → 3,08). Ca adăugare: pasul 1 și pe alte 8 loturi (o singură probă e o singură „tragere”).
+
+| # | Prezis | Rezultat (proba principală; în paranteză mediana pe 8 loturi) | Stare |
+|---|---|---|---|
+| R1 | antrenat: mutarea QO / preț în [0,05; 0,5] | **0,169** (mediana 0,259; întinderea 0,073 … 2,96); prețul 8,5·10⁻⁵, mutarea 1,4·10⁻⁵ | **CONFIRMAT** |
+| R2 | MO mută < 0,1 × prețul | **0** — dar trivial: pasul mixt rotunjește deja la f16 intrările lui `out`, deci ieșirea atenției f16 nu schimbă nimic acolo | **CONFIRMAT** (trivial) |
+| R3 | gradientul: QO față de Q ≥ 0,5 × (Q față de M) | **0,141 ×** pe modelul antrenat (5,6·10⁻³ față de 4,0·10⁻²); pe cel neantrenat 0,989 × (ca C5) | **RATAT** |
+| R4 | pașii 2–10: mutarea maximă ≥ 2 × pasul 1 | **9,4 ×** (1,4·10⁻⁴ ≈ jumătate din prețul maxim 2,8·10⁻⁴) | **CONFIRMAT** |
+| R5 | QI / QO între 1/3 și 3 | **0,246** (pe mediane 0,365 / 0,259 = 1,4) | **RATAT** (la proba principală) |
+| R6 | prețul mai mare pe modelul antrenat | 8,5·10⁻⁵ față de 4,9·10⁻⁵ (mediane 6,7·10⁻⁵ / 3,3·10⁻⁵) | **CONFIRMAT** |
+| R7 | `AttF16::NONE` = pasul vechi bit cu bit | da, pe 8 biți și pe mixt; QO diferă | **CONFIRMAT** |
+| R8 | rețeta din plan învață (< 0,6) | 0,996 (rețeta din plan); 0,501 după schimbarea datelor | **RATAT** (rețeta) |
+
+**Ce înseamnă (după regula scrisă înainte).** R1 în bandă și R2 trecut → **rotunjirea atenției singură produce, pe un model care a
+învățat, o abatere de același ordin cu cea a plăcii** (placa: 1,5·10⁻³ / 1,0·10⁻² ≈ 0,15 din preț la pasul 1; aici 0,17, mediana 0,26,
+cu întinderea mare de la un lot la altul), iar după 10 pași AdamW abaterea crește de ~9 ori, până la jumătate din preț — exact forma
+abaterilor de la pașii 5 și 10 pe placă. Deci ipoteza „banda zgomotului” e **plauzibilă, nu dovedită**: modelul nostru are 2 straturi,
+#513 are 12, iar R3 / R5 arată că la gradient efectul e mai mic decât am crezut. Proba decisivă rămâne **pasul 2 (cererea către
+Kronos)**: oracolul Q3 pe #513 cu ieșirea atenției rotunjită la f16 înainte de `out_proj`. Banda scrisă acum, înainte de răspunsul lui:
+dacă Q3-cu-f16 se mută la pasul 1 cu **≥ 3·10⁻⁴ relativ** (≥ 0,03 din preț, sub mediana noastră de ~8 ori), abaterea plăcii e în banda
+zgomotului și verdictul se dă cu banda „pasul 1 ≤ 3 × \|Q3f16 − Q3\|, pașii 2–10 ≤ 10 × aceeași mărime”; dacă se mută cu **< 1·10⁻⁴**,
+se caută o greșeală pe un Linear al pasului (`--q8-s2` pe tensorii pasului 1, cerere către OS).
+
+Nimic nou pentru placă; interfața publică doar crește.
