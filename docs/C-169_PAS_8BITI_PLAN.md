@@ -875,3 +875,39 @@ spun că banda reală e mai largă decât am scris. **Dar asta e o explicație D
    pasului 1 de pe date reale — cerere nouă către OS).
 3. Între timp viteza se poate măsura mai departe (nu schimbă biții): `q8_cols_t` v2 (§28–§29: E3–E6; 12,5 ms → DEDUS −4…−7 ms) și
    capul pe v10 (§30–§31: W1–W3) — rânduri deja predate, ordinea în nota pentru OS.
+
+## 34. Căutarea benzii, pasul 1 (§33): atenția rotunjită la f16 în oracolul pe 8 biți — plan și predicții (scrise ÎNAINTE de cod, sesiunea 336, 2 dec 2026 ~09:30)
+
+**Întrebarea.** Pe placă, pasul pe 8 biți stă la 1,5·10⁻³ de Q3 la pasul 1, adică la ~15 % din „prețul pe 8 biți” (Q3 − S141 =
+1,0·10⁻² relativ). Ipoteza DEDUSĂ (§33): diferența vine din atenția pe nucleele tensoriale (f16 înăuntru), pe care rotunjirea pe 8 biți
+o „trage din nou la sorți” în fiecare strat. Proba de aici (CPU, fără placă, fără nimic nou pentru placă): cât mută doar rotunjirea
+atenției la f16 pierderea și gradientul oracolului pe 8 biți, pe un model mic care **chiar a învățat ceva**.
+
+**Codul (doar adăugare în interfața publică).** `gpu_compute::train::loss_and_grad_q8_att(a, params, batch, loss_scale, AttF16 {
+inputs, output })` = `loss_and_grad_q8`, plus: `inputs` rotunjește Q, K, V la f16 înainte de atenție (cum le încarcă nucleele
+tensoriale), `output` rotunjește ieșirea atenției la f16 înainte de `out` (proba propusă lui Kronos la pasul 2). Înapoi, atenția
+folosește aceleași valori rotunjite (dW-ul lui `out` vede ieșirea rotunjită). Cu ambele `false` = `loss_and_grad_q8` bit cu bit.
+Aceeași rotunjire și peste pasul mixt (`loss_and_grad_mixed_att`, martorul R2). Intern, `Mode` primește câmpul `att`.
+
+**Proba (T348, CPU, `crates/gpu-compute/tests/c169_banda_q8.rs`).** Modelul mic cu vocabular de 512 (2 straturi, c = 128, 2 capete,
+ctx 64), date sintetice cu structură pe care doar atenția o poate învăța (a doua jumătate a fiecărui rând copiază prima jumătate),
+antrenat 300 de pași în F32 (AdamW, lr 1·10⁻³, lot 2 × 64, loturi noi la fiecare pas). Din starea antrenată: 10 pași AdamW noi (aceleași
+10 loturi pentru toate variantele, clip 1,0) cu: mixt (M), 8 biți (Q), 8 biți + ieșirea atenției f16 (QO), 8 biți + Q,K,V f16 (QI),
+mixt + ieșirea atenției f16 (MO). Aceeași probă și din starea neantrenată (ca §25), pentru R6.
+„Preț” = |Q − M| / M; „mutare” = |QO − Q| / Q (pierderea, relativ); gradientul: cel mai rău tensor (fără `in_proj_bias`) ‖Δ‖ / ‖g‖.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| R1 | antrenat, pasul 1: mutarea QO / prețul în **[0,05; 0,5]** (pe placă ~0,15 dacă ipoteza e bună) | da | 55 % |
+| R2 | martorul MO: \|MO − M\| / M < 0,1 × prețul (f16 singur, fără 8 biți, nu mută aproape nimic) | da | 75 % |
+| R3 | gradientul pasului 1: cel mai rău tensor QO față de Q ≥ 0,5 × cel mai rău Q față de M („tragere nouă” a zgomotului, ca C5) | da | 65 % |
+| R4 | pașii 2–10: cea mai mare mutare QO față de Q ≥ 2 × mutarea de la pasul 1 (crește prin AdamW) | da | 60 % |
+| R5 | QI (Q,K,V f16) mută pasul 1 în același ordin cu QO (raportul între 1/3 și 3) | da | 50 % |
+| R6 | prețul relativ la pasul 1 e mai mare pe modelul antrenat decât pe cel neantrenat | da | 60 % |
+| R7 | cu `AttF16 { false, false }` = `loss_and_grad_q8` bit cu bit (pierderea și toate gradientele) | da | 95 % |
+| R8 | pierderea antrenării scade clar (ultimii 20 de pași sub 60 % din primii 20) — modelul chiar a învățat | da | 85 % |
+
+**Regula de citire (scrisă înainte).** R1 în bandă (sau peste) și R2 trecut → rotunjirea atenției singură explică ordinul de mărime al
+abaterii plăcii: cererea către Kronos (pasul 2, oracolul Q3 cu ieșirea atenției la f16) devine proba decisivă pe #513. R1 sub 0,02 →
+ipoteza slăbește: căutăm o greșeală pe un Linear al pasului pe date reale (`--q8-s2` pe tensorii pasului 1, cerere nouă către OS).
+Între 0,02 și 0,05 → neconcludent, tot pasul 2 decide. Pragurile nu se lărgesc după măsurare; ce se asertează după e scris ca regresie.
