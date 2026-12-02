@@ -16,16 +16,28 @@
 // (gpu_compute::layer::xent_gpu256) follows the order of the sums, and both are compared with the f64 training oracle
 // (gpu_compute::train::softmax_xent) within a margin written before the measurement.
 // A target outside 0..V-1 is a caller bug: the row's loss is written as NaN (visible), no one-hot is subtracted.
+// C-168 v10 F4d (docs/C-168_V10_F16_PROPUNERE.md §24): with -DH16 (program xent_h16, FIRST NAK tool, the same compiler
+// as xent) every d[k] is also written as binary16 (to nearest, ties to even) at dl16 + 2*(row*V + k): the copy the
+// head's backward products read on v10, without a separate f16_copy launch. Without -DH16 the SPIR-V is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_shuffle : require
+#ifdef H16
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_shader_16bit_storage : require
+#endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InU { uint v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#ifdef H16
+layout(buffer_reference, std430, buffer_reference_align = 2) writeonly buffer Half { float16_t v[]; };
+layout(push_constant) uniform Args { In logits; InU targets; Out dlogits; Out loss; uint v; float scale; Half dl16; } args;
+#else
 layout(push_constant) uniform Args { In logits; InU targets; Out dlogits; Out loss; uint v; float scale; } args;
+#endif
 shared float parts[8];
 
 float block_max(float x, uint t) {
@@ -89,7 +101,13 @@ void main() {
         if (k == tgt) {
             p = p - 1.0;
         }
+#ifdef H16
+        float d = p * args.scale;
+        args.dlogits.v[base + k] = d;
+        args.dl16.v[base + k] = float16_t(d);
+#else
         args.dlogits.v[base + k] = p * args.scale;
+#endif
     }
     if (t == 0u) {
         args.loss.v[row] = tgt < v ? log(s) + m - args.logits.v[base + tgt] : uintBitsToFloat(0x7fc00000u);

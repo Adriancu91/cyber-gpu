@@ -786,3 +786,11 @@ niciun octet de firmware NVIDIA.
   comună” = instrucțiunea `ldmatrix … .trans` din PTX ISA (documentația publică NVIDIA), citită ca specificație; în GLSL e doar
   `coopMatLoad` pe așezarea opusă (`GL_KHR_cooperative_matrix`, Khronos). Ce instrucțiuni ies (`ldsm … .trans`, `movm … .trans`) se vede
   în listarea Mesa 26.3.1 (MIT, unealtă pe gazdă). Niciun cod străin, nimic dezasamblat.
+
+### C-168 v10 F4d — `xent_h16` și `v10_xent16` (sesiunea 333)
+`tools/nak/xent.comp` cu `-DH16` (o variabilă de compilare în sursa noastră, ca `opt_step_h16`), `crates/nvidia-ga104/src/xent_h16.rs`,
+`crates/nvidia-ga104/src/v10_xent16.rs`, `StepProfile::with_v10_xent16`, `gpu_sim::cmdproc::xent_h16_on_cpu`, testele T345
+(`tests/sim_c168_v10_f4d.rs`) și T346 — scrise de noi. Ideea „funcția de pierdere scrie gradientul direct în formatul pe care îl
+citește produsul următor” e o fuziune obișnuită (llm.c, MIT: doar ideea). Conversia f16 = `float16_t(x)` din
+`GL_EXT_shader_explicit_arithmetic_types_float16` (Khronos). Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe gazdă, reconstruită în cloud
+(`xent` a ieșit identic, SHA-256 `44cc3536…`). Nimic GPL, nimic dezasamblat, niciun firmware.

@@ -32,6 +32,7 @@
 #   sh tools/nak/build.sh gnorm          # C-160 point 4, program 9: total gradient norm + clipping factor, no atomics (session 152)
 #   sh tools/nak/build.sh opt_step       # C-160 point 4, program 10: SGD / AdamW step over all parameters (session 152)
 #   sh tools/nak/build.sh opt_step_h16   # C-168 v10 F3c: opt_step.comp with -DH16, w also written as f16 on a table's pieces (session 322)
+#   sh tools/nak/build.sh xent_h16       # C-168 v10 F4d: xent.comp with -DH16, d also written as f16 at dl16 (session 333)
 #   sh tools/nak/build.sh attn_fwd128    # C-160 point 7: attn_fwd with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_back128   # C-160 point 7: attn_back with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_fwd_tile  # C-160 point 7: attention forward on 64-row tiles, 4x4 per thread (session 163)
@@ -235,6 +236,10 @@ gnorm)
     ;;
 opt_step)
     exec sh "$0" kernel opt_step 80
+    ;;
+xent_h16)
+    GLSL_DEFS=-DH16; KSRC=xent; export GLSL_DEFS KSRC
+    exec sh "$0" kernel xent_h16 48
     ;;
 opt_step_h16)
     GLSL_DEFS=-DH16; KSRC=opt_step; export GLSL_DEFS KSRC

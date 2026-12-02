@@ -633,3 +633,30 @@ Regula de citire (scrisă acum): dacă X1 pică (unealta refăcută nu e aceeaș
 xent, `xent_h16` nu se leagă până nu se compară biții pe placă; pe placă, dacă X6 > −0,15 ms față de F4c-a, scrierea a doua nu e
 ascunsă → copia rămâne. Următorul pas posibil după F4d (nu acum): xent **fără** dY f32 când nimic nu-l mai citește (capul pe f16,
 cu `dx`): −201 MB scriși pe pas la lot 6 — întâi verific în listă cine mai citește dY f32.
+
+## 25. Rezultat F4d-a + F4d-b (sesiunea 333, 2 dec 2026, ~03:25–05:05, în cloud, fără placă)
+
+Planul și X1–X8 (§24) urcate înainte de cod (`b147b6a`). Unealta NAK întâi (Mesa 25.0.7) refăcută în cloud. `tools/nak/build.sh`
+primește `xent_h16` (`GLSL_DEFS=-DH16`, `KSRC=xent`, 48 B de constante) → SHA-256 `a232ea21…481ccdf55`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **X1** | SPIR-V fără `-DH16` identic octet cu octet cu cel de dinainte; `xent` recompilat = SHA-256 `44cc3536…` (fișierul neschimbat) → unealta e aceeași | **CONFIRMAT** (CALCUL) |
+| **X2** | listarea `xent_h16` = cele 184 de operații ale lui `xent.sm86` în aceeași ordine (aceleași `mufu.exp2` / `mufu.rcp` / `mufu.log2`, aceleași 24 `fmul` / `fadd` / `ffma`), + 6 instrucțiuni după scrierea f32: `f2f.f16.f32.re`, 2 × `shf`, 2 × `iadd3`, `st.global…u16`; **19 registre** (= `xent`), 0 `ldl` / `stl`; 236 instrucțiuni (`xent` 230) | **CONFIRMAT** (CALCUL) |
+| **X3** (T345) | prin pushbuffer + QMD: dY f32 și pierderea = `xent` **bit cu bit**; copia = `to_f16(dY)` = `xent` + `f16_copy` (drumul F4c-a) **bit cu bit**; cazuri: 16 × 512 cu scala 1/16, 8 × 1 000 cu scala 1/16 384 (sute de subnormale f16), 5 × 301 cu o țintă în afară (NaN), 1 × 37; după copie nimic scris; grilă scurtă = doar rândurile lansate | **CONFIRMAT** (SIMULARE) |
+| **X4** (T345, T346) | 6 refuzuri ale programului (`dl16` 0 / impar / peste logits / ținte / dY / pierdere: `Args::cbuf` = `None`, modelul refuză fără nicio scriere) + 8 ale legării (zona neatinsă) | **CONFIRMAT** |
+| **X5** (T346, CALCUL) | #513 lot 2 / 6: copia dY 32 / 96 MiB la **aceeași adresă** ca F4c-a, 0 B noi | **CONFIRMAT** |
+| **X8** (T346) | CALCUL: lot 2 / 6: 426 → **425** = lista F3b QMD cu QMD; cu F3d **412** (= P3p); în zonă **4 octeți** schimbați (3 în cbuf-ul xent la 0x50, 1 în adresa programului; registrele 19 = 19), nimic adăugat, treptele SM păstrate; profilul = QMD-urile. SIMULARE: modelul mic, 5 pași: = F4c-a **bit cu bit** (pierderi, gradientul pasului 1, greutățile), și sub F3d; `xent_h16` 5 / 5, copia dY 0 (85 / 82 lansări pe pas față de 86 / 83) | **CONFIRMAT** |
+| X6, X7 (placa) | timpul și biții pe placă | NOT TESTED |
+
+Ce a ieșit altfel decât credeam: nimic din X1–X5 / X8; registrele au rămas 19, deci rescrierea câmpului de registre din QMD nu
+schimbă niciun octet. Martorul negativ al lui X8 e implicit: copia dY nu mai e scrisă de nimeni altcineva în rularea cu `xent_h16`,
+iar în SIMULARE memoria nescrisă e nemapată (citirea ei ar fi o eroare). Limita SIMULĂRII: modelul `xent_h16` și modelul
+`f16_copy` folosesc aceeași conversie (`f32_to_f16`); legătura cu placa e listarea (aceeași `f2f.f16.f32.re` ca `opt_step_h16` /
+`ln_fwd_h16`; `f16_copy` e compilat de Mesa 26.3.1 cu `f16vec4(vec4)`, deci X7 se vede doar pe placă).
+
+**Ce e nou pentru placă (când va fi):** `xent_h16` (nerulat pe placă), peste capul F4c. Nota pentru OS:
+`integration/cyber-universe/C-168_V10_F4d_xent-h16.md` (rândul `--pas-v10-cap-x16`, martorul `--pas-v10-cap`).
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8` întâi). Fără ele: xent **fără** dY f32 când capul e pe f16 cu
+`dx` (întâi: cine mai citește dY f32 în lista #513), cu planul + predicțiile întâi.

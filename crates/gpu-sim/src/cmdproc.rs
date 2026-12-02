@@ -1698,6 +1698,51 @@ pub fn xent_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-168 v10 F4d: the CPU stand-in for `xent_h16.sm86.sass` (`tools/nak/xent.comp` with `-DH16`, first NAK tool):
+/// [`xent_on_cpu`] (the same cbuf up to 0x50) + every `dlogits` number also written as binary16 (to nearest, ties to
+/// even, `gpu_compute::mma::f32_to_f16`) at `dl16 + 2·(row·v + k)`, dl16 at cbuf0 0x50 (NAK dump). Needs = [`XENT_NEEDS`].
+/// `dl16` missing, odd, or over logits / targets / dlogits / loss: REFUSED before anything is written.
+pub fn xent_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: xent_h16 cere blocuri de 256x1x1, grila = randuri",
+        ));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (z, tg, d, loss, h) = (
+        r(l, 0x28)?,
+        r(l, 0x30)?,
+        r(l, 0x38)?,
+        r(l, 0x40)?,
+        r(l, 0x50)?,
+    );
+    let v = u64::from(l.mem.read_u32(l.cbuf0 + 0x48)?);
+    if v == 0 {
+        return Ok(()); // the program returns at once
+    }
+    let rows = u64::from(l.grid[0]);
+    let n = rows * v;
+    if h == 0
+        || !h.is_multiple_of(2)
+        || ranges_overlap(z, 4 * n, h, 2 * n)
+        || ranges_overlap(tg, 4 * rows, h, 2 * n)
+        || ranges_overlap(d, 4 * n, h, 2 * n)
+        || ranges_overlap(loss, 4 * rows, h, 2 * n)
+    {
+        return Err(bad(
+            "SIM: xent_h16: copia lipsa, impara sau peste logits / tinte / dY / pierdere",
+        ));
+    }
+    xent_on_cpu(l)?;
+    let dv = l.mem.read_f32s(d, n as usize)?;
+    let hb: Vec<u8> = dv
+        .iter()
+        .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+        .collect();
+    l.mem.write(h, &hb);
+    Ok(())
+}
+
 /// C-160 point 4, program 4 (`dx` half): what `tools/nak/out/ln_back.sm86.sass` needs — 64 bytes of shared memory
 /// (the 8 warp results of both sums) and one barrier.
 pub const LN_BACK_NEEDS: Needs = Needs {
