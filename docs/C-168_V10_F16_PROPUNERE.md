@@ -927,3 +927,39 @@ propusă pentru OS: `--pas-v10-cap-r2` (în locul lui `-r`, niciodată împreun�
 Regula de citire (scrisă acum): dacă G1 dă tot > 128 de registre → `xent_r2` nu se leagă; varianta următoare ar fi 512 fire × 32 de
 valori pe rând (plan nou). Dacă G3 pică → oprit. Pe placă: câștig > 0,25 ms față de `-cap-r` cu aceleași numere → implicit în locul lui
 `-r`; între 0,1 și 0,25 → doar opțiune; sub 0,1 → renunțat (cauza nu era numărul de blocuri pe SM).
+
+## 37. Rezultat F4g la listare (sesiunea 347, 3 dec 2026, ~11:25): `exp` recalculat, dar tot 199 de registre → F4g nu se leagă; cauza adevărată
+
+Unealta NAK 25.0.7 refăcută în cloud (~15 min). `xent`, `xent_h16`, `xent_o16`, `xent_r` recompilate = **aceleași sume** (G1, partea
+întâi: CONFIRMAT). `xent_r2` (SHA-256 `8c600aa0…377c`): **128 de `mufu.exp2`** (`xent_r`: 64) — compilatorul chiar recalculează `exp` la
+scriere (G2: CONFIRMAT) —, dar tot **199 de registre** (G1: **RATAT**). După regula din §36, `xent_r2` nu se leagă (programul nu intră în
+repo; sursa `-DRX` rămâne, fără efect asupra celorlalte).
+
+**Cauza adevărată (CALCUL, citit în listare):** registrele nu le țin `exp`-urile, ci **condiția „k < v” a fiecăreia din cele 64 de
+valori**: NAK calculează o dată indicii k = t + 256·j (64 de registre, folosiți la citire și la comparația cu ținta) și păstrează și
+rezultatele comparației ca măști 0 / −1 (`sel !p rZ 0xffffffff`: 58 în `xent_r`, 118 în `xent_r2`), refolosite în maxim, sumă și
+scriere. 64 valori + 64 indici + măștile ≈ 199. Explicația din §31 („64 de valori + 64 de `exp`”) era deci greșită pe jumătate. Și
+varianta „512 fire × 32 de valori” din §31 / §36 ar avea aceeași problemă (indici și măști pentru fiecare valoare).
+
+## 38. F4h — `xent_r3`: calea fără măști pentru rândurile pline (v = 16 384), bucla `xent_o16` pentru rest: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 347, ~11:30)
+
+**Ce schimbăm (doar adăugare):** `tools/nak/xent.comp` cu `-DH16 -DO16 -DR64 -DRX -DRFULL` → **`xent_r3`**. Programul alege o dată, pe
+`v` (același pentru toate firele, deci fără divergență): dacă **v = 16 384** (rândul umple exact 64 × 256; cazul #513), calea din
+registre **fără nicio condiție pe element**: adresele = baza rândului + 1 024·j (deplasări constante în instrucțiunea de citire, fără
+indici păstrați), maximul și suma peste toate cele 64 de valori, ținta comparată ca `tgt − t == 256·j` (o constantă), maximul recitit
+din `mrow` la scriere (ca F4g, ca `exp` să nu fie păstrat). Altfel (v < 16 384): **bucla lui `xent_o16`** (trei citiri), neschimbată.
+Aceiași biți pe ambele căi: calea plină e `xent_r` fără măștile care la v = 16 384 sunt toate „adevărat” (max(m, z) și s + e în aceeași
+ordine), iar bucla e chiar `xent_o16`, egal bit cu bit cu `xent_r` (T351).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| H1 | CALCUL (NAK 25.0.7) | cele patru vechi + `xent_r2` neschimbate; `xent_r3` **≤ 128 registre** (2 blocuri de 256 pe SM; ≤ 80 → 3), 0 `ldl` / `stl` | 55 % |
+| H2 | CALCUL (listarea) | pe calea plină: 64 de citiri cu deplasări constante față de o singură adresă, fără `sel` de măști, 128 `mufu.exp2`; bucla = cea din `xent_o16` | 65 % |
+| H3 | SIMULARE | `xent_r3` = `xent_r` = `xent_o16` **bit cu bit** pe seturile T351 (6 × 16 384 pe calea plină; 8 × 1 000, 5 × 301 cu țintă în afară, 4 × 300, 1 × 37 pe buclă); v > 16 384 → refuz | 90 % |
+| H4 | CALCUL + SIMULARE | #513 lot 2 / 6: zona = zona F4f cu 2 octeți schimbați (program + registre în QMD-ul `eroarea`); aceleași liste; modelul mic 5 pași = F4f bit cu bit (acolo v < 16 384 → bucla) | 85 % |
+| H5 | placa, lot 6 (DEDUS) | `xent_r3` **0,54–0,70 ms** (azi `xent_r` 0,887) → pasul **−0,19…−0,35 ms** față de `-cap-r` | 40 % |
+| H6 | placa | aceleași pierderi și norme ca `-cap-r` (10 pași) | 90 % |
+
+Regula de citire (scrisă acum): H1 > 128 de registre → F4h oprit (pe `eroarea` nu mai merg mai departe fără o idee nouă; câștigul
+posibil e mic, ~0,3 ms din 104,7). H3 pică → oprit. Pe placă: câștig > 0,25 ms față de `-cap-r` → implicit în locul lui `-r`; 0,1–0,25 →
+opțiune; sub 0,1 → renunțat.

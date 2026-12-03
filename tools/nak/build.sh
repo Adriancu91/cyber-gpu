@@ -36,6 +36,7 @@
 #   sh tools/nak/build.sh xent_h16       # C-168 v10 F4d: xent.comp with -DH16, d also written as f16 at dl16 (session 333)
 #   sh tools/nak/build.sh xent_o16       # C-168 v10 F4e: xent.comp with -DH16 -DO16, d written ONLY as f16 at dl16 (session 334)
 #   sh tools/nak/build.sh xent_r         # C-168 v10 F4f: xent_o16 with the row in 64 registers per thread, one read (session 338)
+#   sh tools/nak/build.sh xent_r2        # C-168 v10 F4g: xent_r with exp() recomputed at the write (m re-read from shared) (session 347)
 #   sh tools/nak/build.sh attn_fwd128    # C-160 point 7: attn_fwd with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_back128   # C-160 point 7: attn_back with blocks of 128 (session 162)
 #   sh tools/nak/build.sh attn_fwd_tile  # C-160 point 7: attention forward on 64-row tiles, 4x4 per thread (session 163)
@@ -251,6 +252,10 @@ xent_o16)
 xent_r)
     GLSL_DEFS="-DH16 -DO16 -DR64"; KSRC=xent; export GLSL_DEFS KSRC
     exec sh "$0" kernel xent_r 48
+    ;;
+xent_r2)
+    GLSL_DEFS="-DH16 -DO16 -DR64 -DRX"; KSRC=xent; export GLSL_DEFS KSRC
+    exec sh "$0" kernel xent_r2 48
     ;;
 opt_step_h16)
     GLSL_DEFS=-DH16; KSRC=opt_step; export GLSL_DEFS KSRC

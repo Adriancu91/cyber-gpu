@@ -27,6 +27,11 @@
 // then max, sum and the f16 write work from the registers: one read of the logits instead of three. The same arithmetic
 // in the same order (max exact; each thread's sum in k order from 0.0; exp() recomputed from the same value) -> the
 // same bits as xent_o16. Limit: v <= 16384 (the launcher refuses more). Without -DR64 the SPIR-V is unchanged.
+// C-168 v10 F4g (docs/C-168_V10_F16_PROPUNERE.md §36): with -DH16 -DO16 -DR64 -DRX (program xent_r2) thread 0 also keeps
+// the row maximum in a separate shared cell (mrow) and the write pass reads m from there: the compiler can no longer
+// reuse the sum pass's exp() values (it cannot prove the two m are equal), so it recomputes them as xent_o16 does, from
+// the same z[j] and the same m bits -> the same bits as xent_r, without 64 more live registers (two blocks per SM).
+// Without -DRX the SPIR-V of xent_r (and of the other three) is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -50,6 +55,9 @@ layout(push_constant) uniform Args { In logits; InU targets; Out dlogits; Out lo
 layout(push_constant) uniform Args { In logits; InU targets; Out dlogits; Out loss; uint v; float scale; } args;
 #endif
 shared float parts[8];
+#ifdef RX
+shared float mrow;
+#endif
 
 float block_max(float x, uint t) {
     x = max(x, subgroupShuffleXor(x, 16u));
@@ -110,6 +118,11 @@ void main() {
         m = max(m, t + 256u * j < v ? z[j] : -3.402823466e38);
     }
     m = block_max(m, t);
+#ifdef RX
+    if (t == 0u) {
+        mrow = m; // visible to every thread after block_sum's first barrier
+    }
+#endif
     float s = 0.0;
     [[unroll]] for (uint j = 0u; j < 64u; j++) {
         float e = exp(z[j] - m);
@@ -117,10 +130,16 @@ void main() {
     }
     s = block_sum(s, t);
     float inv = 1.0 / s;
+#ifdef RX
+    float mw = mrow; // the same bits as m (written by thread 0 from the same block_max result)
+#define XENT_MW mw
+#else
+#define XENT_MW m
+#endif
     [[unroll]] for (uint j = 0u; j < 64u; j++) {
         uint k = t + 256u * j;
         if (k < v) {
-            float p = exp(z[j] - m) * inv;
+            float p = exp(z[j] - XENT_MW) * inv;
             if (k == tgt) {
                 p = p - 1.0;
             }
