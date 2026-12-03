@@ -1261,3 +1261,54 @@ Codul (doar adăugări): `q8_train::{Plan::dy_pairs, Plan::job_launches_dy_cm, f
 Limită cinstită (ca la §44): înlocuitorul pe procesor al lui `q8_rows_cm` face socoteala cerută; verifică legarea, ordinea și
 că nimic nu atinge dY / `part` între dX și dW, nu programul compilat. Programul se verifică pe placă (D6, și S5 la `--pas-q8-rcm`).
 Pentru OS: `integration/cyber-universe/C-169_S6_q8-dy-cm.md` (rândul `--pas-q8-dy`).
+
+## 48. S7 — capătul celor patru `mm_s8_v9n_nt_rs*` cu citirile pornite înainte (`-DPF`, aceiași biți): plan și predicții (scrise ÎNAINTE de cod, sesiunea 349, 3 dec 2026 ~15:20)
+
+**De ce acum.** Nicio comparație nouă de pe placă (ultimul rând: `ciclu-auto-20261203-1111`); S6-B așteaptă D5. Următorul din
+coadă: `mm_s8_v9n_nt_rs` (11,85 ms, cel mai scump program al pasului pe 8 biți).
+
+**Unde se duce timpul (CALCUL / DEDUS).** Profilul os-561 (rândul `-v3`, `ciclu-auto-20261203-0745`, MĂSURAT): `mm_s8_v9n_nt_rs`
+11 849 µs / 96 (123 µs pe lansare), `_geluf` 3 809 / 12 (317), `_gelu` 3 586 / 12 (299), `_res` 3 048 / 24 (127) = **22,3 ms**
+pe pas. Cele 96 de lansări simple pe strat, lot 6 (t = 3 072), blocuri 128 × 64, 3 pe SM (30 720 B partajați) = 144 de locuri:
+qkv înainte 6 valuri × 12 felii K; dX pe qkv / out / fc1 câte 2 valuri × 36 / 12 / 48 felii; dW pe qkv / fc1 / fc2 2 valuri
+× 48 felii, pe out 1 val (72 de blocuri) × 48 → 19 valuri și 600 valuri·felii pe strat. Un model cu două numere (timp pe felie
+Ts, timp fix pe val e) potrivit pe I3 (os-531, t = 6 144, ieșire i32: dW 0,268 ms, dX 0,242 ms) dă Ts = 1,22 µs, e = 16,4 µs și
+prezice pentru cele 96 de lansări din pas **12,56 ms** față de 11,85 MĂSURAT (+6 %, fără nicio potrivire pe pas). În el, partea
+fixă (pornirea și capătul fiecărui val) e **~3,5 ms din 11,85** — cât costă de ~4 ori mai multe felii. DEDUS (modelul e
+grosier, cele 3 blocuri de pe SM se suprapun parțial).
+
+**Ce face capătul azi (din sursă, `tools/nak/mm_s8_v9.comp`):** cele 16 bucăți 16 × 8 ale fiecărui grup de fire se scriu una câte
+una (memoria comună → `subgroupBarrier` → citire → scriere). Pentru fiecare bucată, firul citește din memoria plăcii **în lanț**,
+după bariera bucății: `sa[gr]` (4 B), `sb[gq]` (16 B), `bias[gq]` (16 B, dacă BIAS), plus coada: `res` (16 B, `_res`) sau `u`
+(16 B, `_gelu`). Nimic nu pornește citirea bucății următoare → 16 așteptări pe memorie una după alta în fiecare grup. Exact boala
+vindecată pe f16 de P5e (`-DPF`, §15–§18 din `C-168_P5_LIPIRE_PLAN.md`): pe placă (os-516, aceeași formă t = 3 072 × 3 072)
+`mm_tc_v8n_gelu` **−96 µs pe lansare**, `mm_tc_v8n_res` **−26 µs pe lansare**, aceleași numere (MĂSURAT). Programele pe 8 biți
+au fost scrise după P5e, dar fără el.
+
+**S7 (doar adăugare, opțiune):** aceeași sursă cu fanionul nou `-DPF`, doar împreună cu `-DRESCALE`: valorile citite de bucata
+următoare (`sa`, `sb`, `bias` dacă BIAS, `res` / `u`) pornesc **înainte** de lucrul bucății curente (bucata 0 înaintea buclei;
+după ultima se recitesc valorile ultimei — adrese valide, fără ramificație: `fits_rs` cere deja m % 128, n % 64). Aritmetica pe
+element: literă cu literă aceeași, pe aceleași valori → aceiași biți. Programe noi: `mm_s8_v9n_nt_rs_pf`, `_res_pf`, `_geluf_pf`,
+`_gelu_pf` (doar îngust, singurul folosit în pas). Aceleași `Args`, bloc, grilă, memorie partajată. În bibliotecă doar adăugări:
+constantele în `mm_s8_v9` și o legare `q8_train::finish_pf` care pune adresele `_pf` în QMD-urile celor 144 de produse (și
+numărul de registre, dacă diferă).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| G1 | CALCUL: fără `-DPF` cele 6 programe de azi (`mm_s8_v9_nt_rs`, `mm_s8_v9n_nt_rs`, `_res`, `_geluf`, `_gelu`, plus `mm_s8_v9n_nt`) ies cu **aceleași SHA-256** | da | 95 % |
+| G2 | CALCUL: registrele celor 4 `_pf` ≤ 168 (rămân 3 blocuri pe SM, ca azi; memoria partajată 30 720 B neschimbată); = 128 (aceleași QMD-uri în afara adresei) | ≤ 168 / = 128 | 75 % / 45 % |
+| G3 | CALCUL pe listare: operațiile în virgulă mobilă ale capătului = ale programului de azi, în aceeași ordine; citirile capătului bucății următoare stau înaintea scrierii în memoria comună a bucății curente | da | 80 % |
+| G4 | SIMULARE: modelul mic 5 pași cu `finish_pf` = pasul pe 8 biți de azi **bit cu bit** (v3, cu și fără S5-B / S6); #513 lot 2 și 6: aceeași listă, doar adresele programelor (și eventual registrele) diferă; refuzuri fără scriere | da | 90 % |
+| G5 | placa: `_gelu` 3,59 → 2,4–3,0 ms; `_res` 3,05 → 2,1–2,7; `mm_s8_v9n_nt_rs` 11,85 → 10,7–11,55; `_geluf` 3,81 → 3,6–3,78 | da | 35 % |
+| G6 | placa: pasul **−1,0…−3,0 ms** față de martorul din aceeași pornire | da | 35 % |
+| G7 | placa: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,8 ms și G7 → `-pf` devine implicit sub `--pas-q8`; 0,3–0,8 ms → opțiune; sub 0,3 →
+nu intră. Dacă `_gelu` câștigă < 0,3 ms, cauza „așteptarea citirilor” e greșită pentru 8 biți (cum s-a întâmplat la jumătate din
+GELU' pe f16) și următorul pas e o probă de despărțire (capătul fără scriere), nu altă variantă.
+
+**Respins prin socoteală (CALCUL, ca să nu se reia):** (a) împărțirea lui K în două pentru formele cu un val și jumătate / jumătate
+de val (dW pe qkv: 216 blocuri, pe out: 72): câștigul ≤ 0,03 ms pe lansare, dar sumele parțiale cer o trecere în plus peste C
+(dW pe qkv: 2 × 7,1 MB citiți + 7,1 scriși ≈ 0,05 ms) → câștig net ≤ 0; (b) blocul lat 128 × 128: deja măsurat mai lent (os-531,
+qkv 0,391 față de 0,320 ms). Nimic nou pentru placă în afara celor 4 programe `_pf` (aceeași instrucțiune `imma`, aceleași citiri,
+în altă ordine); niciun registru al plăcii, niciun firmware.
