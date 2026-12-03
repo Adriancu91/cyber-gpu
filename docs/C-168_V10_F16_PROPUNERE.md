@@ -983,7 +983,7 @@ verificarea v ≤ 16 384), `nvidia_ga104::v10_xent_r3` (`finish`, `R3Kind`), `St
 registre, lista, refuzurile). Biții și timpul programului real se văd doar pe placă (H5, H6). **Ce e nou pentru placă (când va fi):**
 programul `xent_r3` (nerulat). Nota pentru OS: `integration/cyber-universe/C-168_V10_F4h_xent-r3.md`.
 
-## 40. Rezultat F4h pe placă (os-566 rândul c, sesiunea 352, 3 dec 2026 ~21:30): aceleași numere, −0,314 ms → implicit
+## 40. Rezultat F4h pe placă (os-566 rândul c, sesiunea 352, 3 dec 2026 ~21:15): aceleași numere, −0,314 ms → implicit
 
 Ciclurile `ciclu-auto-20261203-1859 / -1915 / -1931` (martor `--pas-v10` cu `-r` / `--pas-v10-cap-r3` / martor). `xent_r3` **576 µs**
 față de `xent_r` 890 µs (H5 program **CONFIRMAT**, banda 0,54–0,70); pasul: programul singur −0,314 ms (H5 pas **CONFIRMAT**, banda

@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:50 (ora României), în cloud, FĂRĂ placă — **os-566 (c), os-567, os-568 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră; `--pas-q8-pf` −0,185 ms din programe → nu intră; C-173 (2) planul atenției proprii scris**
+## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:22 (ora României), în cloud, FĂRĂ placă — **os-566 (c), os-567, os-568 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră; `--pas-q8-pf` −0,185 ms din programe → nu intră; C-173 (2) planul atenției proprii scris**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:08), l-am pus `ocupat`. În hub veniseră 7 rânduri noi de pe placă (ciclurile 18:59–20:54)
 → comparațiile au întâietate (C-157 p.2). Note: `docs/C-157_OS567.md`, `C-168_V10_F16_PROPUNERE.md` §40, `C-169_PAS_8BITI_PLAN.md` §54,

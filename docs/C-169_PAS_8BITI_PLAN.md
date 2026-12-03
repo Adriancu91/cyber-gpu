@@ -1463,7 +1463,7 @@ Plan::weight_launches_wq, WqArea, WqPrograms, finish_wq}`, `gpu_sim::cmdproc::{q
 Q8_WMAX_NEEDS, Q8_WQ_NEEDS}`. Nota pentru OS: `integration/cyber-universe/C-173_1b_q8-wq.md` (`--pas-q8-wq`). Nou pentru placă: cele
 trei programe + un tabel de 3 KiB și ~8 MB de parțiale în VRAM; nicio scriere în registre, niciun firmware.
 
-## 54. Rezultat S6 pe placă (os-567, sesiunea 352, 3 dec 2026 ~21:30): +2,94 ms (mai lent), aceleași numere → nu intră
+## 54. Rezultat S6 pe placă (os-567, sesiunea 352, 3 dec 2026 ~21:15): +2,94 ms (mai lent), aceleași numere → nu intră
 
 Ciclurile `ciclu-auto-20261203-1959 / -2015 / -2031` (martor `--pas-q8` / `-rcm -dy` / martor; toate trei după fereastra de 600 s a
 vitezei maxime, aceeași condiție). 81,005 ms față de martorii 78,127 / 77,997 → **+2,94 ms** (D5 **RATAT**, mai lent; nota os-566 §3
@@ -1473,7 +1473,7 @@ Profilul: `q8_rows` −4 390 µs, `q8_colmax` −3 497 µs, `q8_rows_cm` +10 817
 intră; **S6-B nu se mai face în forma asta**. Ideea „o singură citire” trăiește doar prin C-173 (1b) (`--pas-q8-wq`, mii de blocuri).
 Socoteala T370, nota `docs/C-157_OS567.md`.
 
-## 55. Rezultat S7 pe placă (os-568, sesiunea 352, 3 dec 2026 ~21:40): −0,185 ms din programe, aceleași numere → nu intră
+## 55. Rezultat S7 pe placă (os-568, sesiunea 352, 3 dec 2026 ~21:18): −0,185 ms din programe, aceleași numere → nu intră
 
 Ciclurile `ciclu-auto-20261203-2054 / -2110` (martor / `--pas-q8-pf`; al treilea rând încă neajuns). Pasul 78,186 → **77,724 ms**
 (−0,462 pe mediane); cele 4 programe schimbate **−0,185 ms** (`_gelu` −239 µs, `_res` −53, `rs` +13, `_geluf` +94): G5 **RATAT** pe
