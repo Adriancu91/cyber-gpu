@@ -1126,3 +1126,42 @@ socoteala T357; nota `docs/C-157_OS558.md`): 83,99 / **81,13** / 83,94 ms.
 
 Câștigul: cap-dX −1,53 ms, cap-dW −1,00, eroarea −0,20 (−2,73 din −2,84). După regula de citire de mai sus: **`--pas-q8` aduce și
 capul f16** (`--pas-q8-cap` implicit sub `--pas-q8`, ca `-v2` și `-v10`).
+
+## 43. S5 — studiul etapei `q8:copie-greutati` (CALCUL, sesiunea 345, 3 dec 2026 ~07:25; plan și predicții scrise ÎNAINTE de cod)
+
+**Ce e etapa.** La începutul fiecărui pas (după `opt_step`-ul pasului trecut) se refac copiile pe 8 biți ale celor **48 de matrici**
+de greutăți ale lui #513 (4 Linear × 12 straturi): pentru fiecare, `q8_rows` (W↔ + scările rândurilor, pentru înainte), `q8_colmax` +
+`q8_cols_t` (W↕ᵀ + scările coloanelor, pentru dX) = **144 de lansări**, MĂSURAT pe placă **3 852 µs** pe pas (os-558, rândul cu cap).
+Nu depind de lot (aceleași la lot 2 și 6). Socoteala: testul **T358** (`crates/nvidia-ga104/tests/calc_c169_s5_copie_greutati.rs`).
+
+| # | Ce (CALCUL pe planul #513) | Rezultat |
+|---|---|---|
+| C1 | 48 Linear, formele unui strat (n, k) = (2304, 768), (768, 768), (3072, 768), (768, 3072); 84 934 656 ponderi = 86,6 % din parametri; aceleași la lot 2 și 6 | CALCUL |
+| C2 | cele 48 de matrici stau în bufferul plat al greutăților în **48 de bucăți separate** (între ele LayerNorm și bias-uri) → `opt_step` (o singură lansare pe tot bufferul) n-ar ști unde e o matrice fără un tabel (ca F3e) | CALCUL |
+| C3 | azi ~**1 200 MB** pe pas citiți + scriși (W f32 citit de 3 ori) → minim 2 136 µs la viteza copierii plăcii (561 862 MB/s trafic, MĂSURAT); măsurat 3 852 → **eficiența 0,55** | CALCUL |
+| C4 | 147 456 de scări pe pas (576 KiB) | CALCUL |
+
+**Variantele (aceiași biți: maximul unor valori ≥ 0 nu depinde de ordine, aceeași împărțire `q8_div`):**
+- **S5-B — două programe în loc de trei** (`opt_step` neatins): programul nou `q8_rows_cm` face într-o trecere ce fac azi `q8_rows` +
+  `q8_colmax`: un bloc = 64 de rânduri (8 warp-uri × 8 rânduri), maximele celor 8 rânduri ale warp-ului în registre, maximele parțiale
+  ale coloanelor (pe cele 64 de rânduri) adunate în memoria comună cu `atomicMax` pe biții valorii absolute (corect pentru numere ≥ 0
+  fără NaN), apoi scrie W↔ (rândurile recitite din L1 / L2) și `part` exact în forma lui `q8_colmax`. `q8_cols_t` (v2 sau v3)
+  rămâne neschimbat. **96 de lansări**, ~861 MB → câștig 1,1 ms la eficiența de azi … 2,3 ms la viteza copierii (CALCUL).
+- **S5-A — maximele luate în `opt_step`** (mai târziu, doar după S5-B măsurat): `opt_step` scrie W nou și, cu un tabel de 48 de
+  intrări, `atomicMax` în scările rândurilor și coloanelor; apoi un singur program scrie ambele copii. **48 de lansări**, ~510 MB →
+  câștig 2,2…2,9 ms (CALCUL), dar atinge `opt_step` (care merge deja la viteza memoriei, 4,79 ms), cere o golire a scărilor înaintea
+  fiecărui pas și o listă de pornire pentru pasul 1 (ca F3d). Risc mai mare → al doilea.
+
+**Predicțiile pentru S5-B (scrise înainte de cod):**
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| S1 | listare `q8_rows_cm`: ≤ 32 de registre, 0 memorie locală, memoria comună ≤ 12 352 B (k ≤ 3 072 de maxime + 8 scări) | da | 75 % |
+| S2 | SIMULARE: pe formele #513 micșorate (n multiplu de 64, k ∈ {768, 3 072} și mici) W↔ + scările = `q8_rows` **bit cu bit**, `part` = `q8_colmax` **bit cu bit** (și cu +0, subnormale, rânduri nule) | da | 90 % |
+| S3 | legarea (`q8_train`, doar adăugare): lansări pe pas −48 (828 → 780 cu cap); modelul mic 5 pași = pasul pe 8 biți de azi **bit cu bit** (SIMULARE) | da | 85 % |
+| S4 | pe placă: `q8:copie-greutati` 3,85 → **2,4–3,0 ms**; pasul **−0,8…−1,5 ms** față de martor în aceeași pornire | da | 40 % |
+| S5 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,8 ms și S5 → `q8_rows_cm` devine implicit sub `--pas-q8`; 0,3–0,8 ms → opțiune;
+sub 0,3 ms → nu intră, iar S5-A nu se mai încearcă (ar fi aceeași frână: lansările mici, nu octeții). Nimic nou pentru placă până la
+rândul de comparat; niciun registru al plăcii, niciun firmware.
