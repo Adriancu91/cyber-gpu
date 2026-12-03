@@ -819,3 +819,11 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   rândurile explicite; profilul exact cel scris înainte (432 lansări după F4d, 13 `f16_copy`, capul pe v10, `xent_o16`).
 - Corecție: pierderile f16 se tipăresc 10106 / 19417 (×1e4), nu 1,0107 / 1,9418 cum scrisesem. Martorul +0,21…+0,34 ms față de cei
   vechi = zgomot (DEDUS). Nimic de tăiat, nimic nou pe placă. Nota: `docs/C-157_OS556.md`, socoteala T354.
+
+## os-558 `--pas-q8-cap` (3 dec 2026, ciclurile 03:49 / 04:05 / 04:20) — sesiunea 344
+- Martor `--pas-q8 -v2 -v10` 83,99 ms / **cu cap 81,13 ms = 37 865 simb/s** (record) / martor 83,94 ms → **−2,84 ms** (prezis
+  −2,3…−3,0: P2 CONFIRMAT); aceleași 10 pierderi și norme (P1 CONFIRMAT); 828 lansări, 39 872 B de comenzi pe toate rândurile.
+- Câștigul: cap-dX `mm_tc_v7` 4,02 → `mm_tc_v10n_nn_t2` 2,49 ms, cap-dW `mm_tc_v9_tn` 3,11 → `mm_tc_v10_tn` 2,11, `xent` 1,45 →
+  `xent_o16` 1,25. Al treilea rând nu e mai lent (−54 µs; os-554 avusese +0,27 / +0,81). Mediana „pasului întreg” a OS-ului (109,2 ms la
+  rândul cu cap) e un artefact al trimiterii în avans; media pașilor 2–10 dă −2,43 ms. → `--pas-q8-cap` implicit sub `--pas-q8`.
+  Nota: `docs/C-157_OS558.md`, socoteala T357.

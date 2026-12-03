@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 344 — 3 decembrie 2026, ~05:10–06:55 (ora României), în cloud, FĂRĂ placă — **os-558 comparat: `--pas-q8-cap` −2,84 ms, aceleași numere, 37 865 simb/s (record)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (04:30), l-am pus `ocupat`. os-558 a rulat pe placă (K2 după S154, 03:49 / 04:05 / 04:20,
+`gpu-jurnal-389/390/391`) → comparația are întâietate (C-157 p.2). Nota: `docs/C-157_OS558.md`; `C-169_PAS_8BITI_PLAN.md` §42;
+`C-157_P2_COMPARATII.md`; pentru OS `integration/cyber-universe/C-157_OS558_q8-cap.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| P1: aceleași 10 pierderi și norme ca martorul `--pas-q8 -v2 -v10` (MĂSURAT de placă) | identice pe toate trei rândurile | **CONFIRMAT** |
+| P2: −2,3…−3,0 ms pe pas (MĂSURAT de placă) | 83,99 / **81,13** / 83,94 ms → **−2,84 ms**; 37 865 simb/s | **CONFIRMAT** |
+| Q1 pe placă: aceleași QMD-uri, profilul scris înainte | 828 lansări, 39 872 B de comenzi pe toate rândurile; cap pe `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2`, `xent_o16` | **CONFIRMAT** |
+| Unde e câștigul (CALCUL pe profil) | cap-dX −1 527, cap-dW −999, eroarea −200 µs (−2,73 din −2,84) | — |
+| Mediana „pasului întreg” a OS-ului (109,2 ms la rândul cu cap) | artefact al trimiterii în avans; media pașilor 2–10: −2,43 ms | CALCUL |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 775 PASS**, 0 FAIL (+4 noi: T357) | **PASS** |
+
+**Ce înseamnă:** după regula scrisă înainte (§37) `--pas-q8-cap` poate deveni implicit sub `--pas-q8`; `--pas-q8` rămâne opțiunea
+record, nu calea implicită de antrenare. **Ce e nou pentru placă:** nimic.
+
+**Pasul următor:** os-560 (`--pas-q8-v3`: Y5–Y7), os-557 (`--pas-v10-cap-r`: R5 / R6), `--pas-v10-opt2` (Z7 / Z8) când rulează —
+comparațiile au întâietate. Fără ele: studiul etapei `q8:copie-greutati` (3,85 ms, 144 lansări pe pas: se poate scrie copia pe 8 biți chiar din `opt_step`?) sau faza 1 a lui
+`q8_cols_t` după Y6 — plan + predicții întâi.
+
 ## Sesiunea 343 — 3 decembrie 2026, ~02:13–04:30 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3e: `opt_step_h16_v2` (tabelul citit o dată pe warp, fără buclă) gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (01:44), l-am pus `ocupat`. os-557 / os-558 / `--pas-q8-v3` n-au rulat încă pe placă (sesiunea

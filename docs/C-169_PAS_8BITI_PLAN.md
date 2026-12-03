@@ -1112,3 +1112,17 @@ aceleași sume `cefc5361…` / `533fd020…`, deci unealta e aceeași). Binarul 
 Limită cinstită: înlocuitorul de procesor face aceeași socoteală în ordinea lui v3 — verifică legarea și ordinea maximului, nu programul
 compilat; programul se verifică pe placă (Y7). Cu Y2 ratat, Y5 / Y6 rămân cum au fost scrise (banda nu se mută după listare).
 Pentru OS: `integration/cyber-universe/C-169_S2c_q8-cols-t-v3.md` (rândul `--pas-q8-v3`, martorul `-v2` în aceeași pornire).
+
+## 42. Rezultat F4q pe placă (os-558, sesiunea 344, 3 dec 2026 ~05:15)
+
+Rândurile martor `--pas-q8 --pas-q8-v2 --pas-q8-v10` / `… --pas-q8-cap` / martor, aceeași pornire, lot 6, date reale (MĂSURAT;
+socoteala T357; nota `docs/C-157_OS558.md`): 83,99 / **81,13** / 83,94 ms.
+
+| # | Stare |
+|---|---|
+| P1 aceleași 10 pierderi și norme | **CONFIRMAT** (identice pe toate trei rândurile) |
+| P2 −2,3…−3,0 ms | **CONFIRMAT** (−2,84 ms față de media martorilor; 37 865 simb/s) |
+| Q1 pe placă (aceleași QMD-uri, profilul) | **CONFIRMAT** (828 lansări, 39 872 B de comenzi pe toate rândurile; `mm_tc_v10_tn` / `mm_tc_v10n_nn_t2` / `xent_o16` câte 1, 0 `mm_tc_v7` / `mm_tc_v9_tn` / `xent`) |
+
+Câștigul: cap-dX −1,53 ms, cap-dW −1,00, eroarea −0,20 (−2,73 din −2,84). După regula de citire de mai sus: **`--pas-q8` aduce și
+capul f16** (`--pas-q8-cap` implicit sub `--pas-q8`, ca `-v2` și `-v10`).
