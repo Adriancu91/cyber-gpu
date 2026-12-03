@@ -855,3 +855,25 @@ registre; votul și schimbul între fire pe placă se văd doar în rândul `--p
 
 **Ce e nou pentru placă (când va fi):** programul `opt_step_h16_v2` (nerulat), prin rândul `--pas-v10-opt2`. Nota pentru OS:
 `integration/cyber-universe/C-168_V10_F3e_opt-h16-v2.md`.
+
+## 34. Rezultat F4f pe placă (os-557, sesiunea 346, 3 dec 2026 ~10:15): aceleași numere, −0,37…−0,42 ms pe pas → implicit
+
+Patru rânduri, două porniri (`ciclu-auto-20261203-0845 / -0900` și `-0934 / -1005`; OS `63948a3`; lot 6, datele reale): martor
+`--pas-v10` (capul f16 implicit), `--pas-v10-cap-r`, martor, `--pas-v10-cap-r`. Socoteala: T361 (`calc_c157_os557.rs`); nota
+`docs/C-157_OS557.md`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **R6** | aceleași 10 pierderi și norme pe toate cele 4 rânduri (1,0107 … 1,9418 / 2,1885 … 2,8721), „ACELEAȘI NUMERE” față de S141 | **CONFIRMAT** (MĂSURAT) |
+| **R5** (programul) | `xent_r` **887 µs** pe ambele porniri (`xent_o16` 1 254 / 1 256) — prezis 0,50–0,80 ms | **RATAT** (mai lent, cu ~0,09 ms) |
+| **R5** (pasul) | medianele: 105 224 / 105 158 față de 105 510 / 105 711 → **−0,42 ms** în medie (−0,29 / −0,55 pe perechi); în profil exact −0,37 ms, restul programelor ±30 µs | **RATAT** (sub banda −0,45…−0,75), **peste pragul de 0,25** |
+
+Ce a ieșit altfel (DEDUS, CALCUL în T361): `xent_o16` mergea la ~561 GB/s cu trei citiri; `xent_r` merge la **~340 GB/s** cu una —
+dacă ar fi ținut viteza lui `xent_o16` ar fi luat ~0,54 ms (în bandă). Banda presupunea aceeași viteză a memoriei; cele 199 de
+registre lasă un singur bloc pe SM (64 de rânduri unul după altul pe fiecare SM, ~13,9 µs fiecare), deci citirile unui rând nu se
+suprapun cu calculul și scrierea altuia — exact riscul scris în §31.
+
+**Hotărârea, după regula din §30:** câștigul trece de 0,25 ms → `xent_r` **devine implicit** împreună cu capul f16 (`--pas-v10` aduce
+`-cap -x16 -o16 -r`); `--pas-v10-cap-o16` rămâne martorul. Pasul următor posibil (plan + predicții întâi, nimic scris încă): `xent_r`
+cu **două blocuri pe SM** (≤ 128 de registre: `exp` recalculat la scriere în loc de păstrat, sau 512 fire × 32 de valori), țintă
+~0,54–0,65 ms, încă −0,25…−0,35 ms pe pas, aceiași biți.

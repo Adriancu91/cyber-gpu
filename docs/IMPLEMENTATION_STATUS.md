@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 346 — 3 decembrie 2026, ~10:11–10:45 (ora României), în cloud, FĂRĂ placă — **os-557 comparat: `xent_r` −0,42 ms pe pas, aceleași numere → implicit sub `--pas-v10`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (09:52), l-am pus `ocupat`. os-557 a rulat de două ori, cu martori, în două porniri
+(`ciclu-auto-20261203-0845 / -0900 / -0934 / -1005`) → comparația are întâietate (C-157 punctul 2). Note: `docs/C-157_OS557.md`,
+`docs/C-168_V10_F16_PROPUNERE.md` §34; pentru OS `integration/cyber-universe/C-157_OS557_xent-r.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| R6: aceleași 10 pierderi și norme (`-cap-r` / martor, 4 rânduri) | identice | **CONFIRMAT** (MĂSURAT) |
+| R5 programul: `xent_r` 0,50–0,80 ms | **0,887 ms** (`xent_o16` 1,255) | **RATAT** (mai lent) |
+| R5 pasul: −0,45…−0,75 ms | **−0,42 ms** (105,19 față de 105,61; profil −0,37), restul programelor ±30 µs | **RATAT** (puțin), peste pragul 0,25 |
+| T361 (CALCUL): de ce — ~340 GB/s față de ~561 la `xent_o16`; 199 registre = 1 bloc pe SM, 64 de rânduri unul după altul | explicat (DEDUS) | CALCUL |
+| fmt, clippy (testul nou), T361, build no_std | trec; codul bibliotecilor neschimbat (doar un test nou) | **PASS** |
+
+**Ce înseamnă:** după regula scrisă înainte (§30) **`xent_r` devine implicit sub `--pas-v10`** (împreună cu `-cap -x16 -o16`). Pasul pe
+16 biți: 105,19 ms = 29 204 simb/s. **Ce e nou pentru placă:** nimic. Interfața publică: neschimbată.
+
+**Pasul următor:** `--pas-v10-opt2` (Z7 / Z8), `--pas-q8-rcm` (S4 / S5) și os-562 când rulează — comparațiile au întâietate. Fără ele:
+următorul cel mai scump din profilul pe 8 biți (`mm_s8_v9n_nt_rs` 11,8 ms / `q8_rows` pe activări 6,2 ms) sau `xent_r` pe două
+blocuri pe SM (~−0,3 ms) — plan + predicții întâi.
+
 ## Sesiunea 345 — 3 decembrie 2026, ~07:11–10:10 (ora României), în cloud, FĂRĂ placă — **os-561 comparat: `q8_cols_t` v3 −3,39 ms, 39 461 simb/s (peste Windows + PyTorch); C-169 S5-B `q8_rows_cm` gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:55), l-am pus `ocupat`. os-561 rula pe placă (07:08–08:00), deci întâi studiul etapei
