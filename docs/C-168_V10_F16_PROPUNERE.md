@@ -794,3 +794,41 @@ Ce a ieșit altfel decât credeam:
 
 **Ce e nou pentru placă (când va fi):** `xent_r` (nerulat pe placă), peste `-o16`. Nota pentru OS:
 `integration/cyber-universe/C-168_V10_F4f_xent-r.md` (rândul `--pas-v10-cap-r`, martorul `-o16`).
+
+## 32. F3e — `opt_step_h16_v2`: căutarea în tabel o dată pe warp, nu 13 citiri una după alta: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 343, 3 dec 2026, ~02:30)
+
+**De ce:** pe placă (os-553, §28) `opt_step_h16` a costat cât copiile pe care le înlocuia (5 283 µs față de `opt_step` 4 820 + 13
+`f16_copy` 462). Scrierea celor 2 B f16 pe parametru copiat ar costa ~119 µs (CALCUL); restul de ~344 µs e, după listare (§19), bucla
+tabelului: fiecare fir citește intrările una după alta (`ld.global.constant.b128`, apoi așteaptă rezultatul înaintea comparației,
+până la 13 ori pe fir) — DEDUS. Regula din nota F3d (> 0,3 ms) a cerut „tabel pe blocuri sau F3d renunțat”.
+
+**Ce schimbăm (doar adăugare, F3e):** aceeași sursă `tools/nak/opt_step.comp`, cu `-DH16 -DWARP` → programul **`opt_step_h16_v2`**
+(aceeași unealtă întâi, Mesa 25.0.7, ca aritmetica AdamW să rămână a lui `opt_step`). Aceleași constante (tabelul la 0x78, `nr` la
+0x80), același tabel de 16 B pe intrare. În loc de buclă: **la începutul programului**, înaintea lui `i < n` (toate cele 32 de fire
+ale warp-ului sunt încă vii), firul cu numărul `k` din warp (k < nr) citește **o singură** intrare, `tab[k]`; fiecare fir spune dacă
+intrarea lui conține începutul warp-ului (`lo ≤ i0 < hi`, i0 = i − k); `subgroupBallot` + cel mai mic bit → intrarea bună, adusă la
+toate firele cu 4 `subgroupShuffle`. Apoi pasul AdamW neschimbat; la sfârșit, dacă `lo ≤ i < hi`, aceeași scriere f16. O citire a
+tabelului pe fir (toate deodată, din aceleași 208 B), fără buclă. Fără `-DWARP` sursa dă exact SPIR-V-ul lui `opt_step_h16`.
+
+**Condiția nouă** (verificată de driver și de model, altfel refuz fără nicio scriere): cel mult **32** de intrări; marginile pe
+multipli de 32 (`lo % 32 = 0`, `hi % 32 = 0` sau `hi = n`) — un warp nu atinge două bucăți. La #513 toate marginile sunt pe
+multipli de 256 (T335e), deci tabelul F3d trece neschimbat.
+
+**Legarea:** `v10_opt::finish_v2` = `finish` cu programul `opt_step_h16_v2` (în QMD se schimbă adresa programului și, dacă NAK dă
+alt număr de registre, câmpul registrelor; cbuf-ul și tabelul ca la F3d). Profilul: `StepProfile::with_v10_opt_v2` (numele
+`opt_step_h16_v2`). Modulele noi: `nvidia_ga104::opt_step_h16_v2`, `gpu_sim::cmdproc::opt_step_h16_v2_on_cpu` (modelul urmează
+algoritmul: citirea pe fir, votul pe warp, intrarea aleasă).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| Z1 | listare NAK 25.0.7 | `opt_step`, `opt_step_h16` recompilate = aceleași SHA-256; partea AdamW a lui `_v2` = cele 20 de operații ale lui `opt_step`, aceeași ordine, nicio fuziune nouă | 85 % |
+| Z2 | listare | **nicio buclă** (niciun salt înapoi); exact o citire `b128` a tabelului pe fir, un `vote` (ballot), ≤ 4 `shfl`; ≤ 24 registre; 0 `ldl` / `stl` | 60 % |
+| Z3 | SIMULARE | pe seturile T335 cu margini pe 32: w, m, v și umbra = `opt_step_h16` **bit cu bit** (deci = `opt_step` + `f16_copy`); golurile neatinse; `nr = 0` = `opt_step` | 95 % |
+| Z4 | refuzuri | cele ale lui `opt_step_h16` + 33 de intrări + `lo` / `hi` care nu sunt pe 32 (și `hi ≠ n`) → eroare, nimic scris (driver și model) | 90 % |
+| Z5 | CALCUL, #513 lot 2 / 6 | tabelul F3d trece condiția; zona `finish_v2` = zona `finish` (F3d) cu excepția adresei programului (+ registrele, dacă diferă); 412 / 413 lansări, ca F3d | 90 % |
+| Z6 | SIMULARE, modelul mic 5 pași | = F3d (deci = F3b) **bit cu bit**, cu și fără cap; dacă marginile modelului mic nu sunt pe 32, refuz (atunci Z6 = refuzul + un model mic aliniat) | 80 % |
+| Z7 | placa, `opt:pas` (DEDUS) | `opt_step_h16_v2` ≤ `opt_step` + 0,18 ms (≤ ~5 000 µs, azi 5 283); pasul față de martorul `--pas-v10` în aceeași pornire: **net −0,25…−0,35 ms** | 35 % |
+| Z8 | placa | aceleași pierderi și norme ca martorul (10 pași) | 85 % |
+
+Regula de citire (scrisă acum): dacă Z1 pică, F3e se oprește (alt compilator = altă aritmetică). Dacă pe placă `opt_step_h16_v2`
+iese tot peste `opt_step` + 0,3 ms, cauza nu e bucla → **F3d / F3e renunțate** (copiile rămân în pas, cum sunt azi în implicit).
