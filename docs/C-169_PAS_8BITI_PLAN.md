@@ -1364,3 +1364,38 @@ socotit octeții, nu câte blocuri lucrează.
 
 **După regula din §43:** sub 0,3 ms → `q8_rows_cm` nu intră; S5-A nu se mai încearcă. **S6 (`--pas-q8-dy`)** rulează același program
 pe dY (48 de blocuri la t = 3 072) → aștept să piardă și el (DEDUS, ~75 %); propus OS-ului să nu-l mai pună în coadă.
+
+## 51. C-173 (1b) — copiile int8 ale greutăților în 3 lansări peste toate cele 48 de matrici (plan și predicții scrise ÎNAINTE de cod, sesiunea 350, 3 dec 2026 ~18:30)
+
+**Ce cere C-173 (1b):** „greutățile ținute gata aranjate pentru 8 biți, fără copiere la fiecare pas”. **Limita cinstită:** copiile int8
+(W↔ cu scara rândului, W↕ᵀ cu scara coloanei) depind de W de după fiecare pas AdamW, deci **nu pot fi sărite**; scările se schimbă la
+fiecare pas. Se pot doar face ieftin. Varianta „în `opt_step`” (S5-A) e închisă de regula din §43; nu o redeschid.
+
+**Lecția os-566 (§50):** octeții nu ajung; contează câte blocuri lucrează. Azi etapa = 144 de lansări mici (3 578 µs, ~25 µs pe lansare),
+`q8_rows_cm` a pierdut cu 12–48 de blocuri pe lansare.
+
+**Planul (doar programe noi, prin adăugare; `q8_rows`, `q8_colmax`, `q8_cols_t*` rămân pentru activări):** un tabel de 48 de intrări
+(adresa lui W, rânduri, coloane, adresele copiilor și scărilor — aceleași bufere ca azi), citit de trei programe, fiecare **o singură
+lansare pentru toate cele 48 de matrici**:
+1. `q8_wmax` — plăci de 64 de rânduri × 256 de coloane (**5 184 de blocuri**): maximele parțiale ale rândurilor (pe 256 de coloane) și
+   ale coloanelor (pe 64 de rânduri, exact forma lui `q8_colmax`). Fără `atomicMax`.
+2. `q8_wscale` — un fir pe rând și pe coloană (**576 de blocuri**): maximul parțialelor → scara rândului / coloanei, cu `q8_scale` de azi.
+3. `q8_wq` — plăci de 64 × 64 (**20 736 de blocuri**, ca `q8_cols_t`): citește placa o dată, scrie ambele copii (W↔ pe rânduri, W↕ᵀ prin
+   memoria comună ca `q8_cols_t_v3`), cu `q8_div` / `q8_round` de azi.
+
+Aceiași biți: maximul unor valori ≥ 0 fără NaN nu depinde de ordine sau grupare; scara și rotunjirea sunt aceleași funcții.
+Socoteala (T367, `crates/nvidia-ga104/tests/calc_c173_1b_plan.rs`): ~863 MB pe pas (azi ~1 200), minim 1,54 ms la viteza copierii;
+la eficiența de azi a etapei (0,55) 2,79 ms, la 0,70 2,19 ms; lansări 144 → 3 (828 → 687 cu capul, lot 6).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| B1 | listare: `q8_wmax` ≤ 32 registre, `q8_wq` ≤ 40 registre, `q8_wscale` ≤ 24; toate 0 memorie locală; `q8_wq` ≤ 4 608 B memorie comună | da | 70 % |
+| B2 | SIMULARE: pe cele 4 forme micșorate + valori de margine (±0, subnormale, rânduri / coloane nule) W↔ + scările = `q8_rows` **bit cu bit**, W↕ᵀ + scările = `q8_colmax` → `q8_cols_t_v3` **bit cu bit** | da | 90 % |
+| B3 | legarea (`q8_train`, doar adăugare): 144 → 3 lansări pe pas; modelul mic 5 pași = pasul pe 8 biți de azi **bit cu bit** (SIMULARE) | da | 85 % |
+| B4 | pe placă: `q8:copie-greutati` 3,58 → **2,0–2,8 ms**; pasul **−0,7…−1,6 ms** față de martor în aceeași pornire | da | 40 % |
+| B5 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,5 ms și B5 → devine implicit sub `--pas-q8`; 0,2–0,5 ms → opțiune; sub 0,2 ms → nu
+intră. Riscuri: tabelul citit de fiecare bloc (căutarea plăcii în tabel — ca la F3d, trebuie făcută fără buclă pe fir; o prefix-sumă a
+blocurilor în tabel, 48 de intrări); al doilea pas citește W din memorie, nu din L2 (339 MB nu încap). Nimic nou pentru placă până la
+rândul de comparat; niciun registru al plăcii, niciun firmware. Codul: sesiunea următoare.
