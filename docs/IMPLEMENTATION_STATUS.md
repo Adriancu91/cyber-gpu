@@ -17,7 +17,7 @@ recompilat = aceiași octeți).
 | B3 T368c: #513 lot 2 / 6 | 48 de matrici; 10 368 / 576 / 20 736 blocuri; 820 → 679 QMD (828 → 687 cu capul); tabel 3 072 B, parțiale 7,96 MB | **CONFIRMAT** (CALCUL) |
 | B4 / B5 pe placă (−0,7…−1,6 ms; aceleași numere) | — | **NETESTAT** (fără placă) |
 | C-174 T369: 0x20 sub 60 °C → a doua citire la +0,5 s; restul opririlor imediate; `observe` vechi neschimbat | 6 cazuri | **PASS** (SIMULARE) |
-| `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, build no_std; testele noi + șirul pe 8 biți (T338–T368) | curate; T368a–c, T369 PASS; suita întreagă rulată local până la 1 600+ PASS, 0 FAIL (cloud lent), restul în CI pe `c8a8915` | **PASS** (CI de verificat) |
+| `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, build no_std; testele noi + șirul pe 8 biți (T338–T368) | curate; `tools/check.sh` întreg: **1 810 PASS**, 0 FAIL (T368a–c, T369 noi) | **PASS** |
 
 **Ideea lui Adrian (copierea progresivă):** evaluată în §52 — „placa nu așteaptă între matrici” e exact ce face 1b (o lansare pentru
 toate); ordinea mic → mare prezisă < 0,02 ms (nu merită un rând pe placă); suprapunerea cu alt calcul cere a doua coadă de comenzi
