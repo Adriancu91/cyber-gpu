@@ -848,3 +848,9 @@ scrise de noi. Compilate cu Mesa NAK 26.3.1 (MIT) pe gazdă. Nimic copiat, nimic
 **C-174, sesiunea 351 — a doua citire pentru 0x20 sub 60 °C:** `gsp::rusd_watch::Watch::observe_c174` + rândurile `kw ceas termic
 0x20 …`, testul T369 — scrise de noi după regula lui Adrian (3 dec 19:05, `docs/C-157_OS545.md` §2). Bitul 0x20 = motivul de
 încetinire din pagina RUSD (antetele NVIDIA 570.144, MIT, deja notate la `rusd.rs`).
+
+**C-173 (2) treapta A1, sesiunea 353 — `attn_back_tile0_tc_v5`:** aceeași sursă a noastră `tools/nak/attn_back_tile0_tc_v4.comp`,
+cu bucla zerourilor sub `#ifndef V5`; `crates/nvidia-ga104/src/attn_back_tile0_tc_v5.rs`, `attn_back_tile0_tc_v5_on_cpu` în
+`crates/gpu-sim/src/cmdproc.rs`, testul T373 — scrise de noi. Ideea (să nu scrii ce nu citește nimeni) e a noastră, din socoteala
+T372; FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) citite doar ca idee pentru treptele următoare. Compilat cu Mesa
+NAK 26.3.1 (MIT), ca restul programelor a doua unelte. Nimic copiat.

@@ -2709,6 +2709,48 @@ pub fn attn_back_tile0_tc_v4_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     attn_back_tile0_tc_on_cpu(l)
 }
 
+/// C-173 (2) step A1 (session 353, `docs/C-173_ATENTIA_PROPRIE_PLAN.md`): what
+/// `tools/nak/out2/attn_back_tile0_tc_v5.sm86.sass` needs — v4's 33 792 bytes and one barrier (only a store loop less).
+pub const ATTN_BACK_TILE0_TC_V5_NEEDS: Needs = ATTN_BACK_TILE0_TC_V4_NEEDS;
+
+/// C-173 (2) step A1 (session 353, `docs/C-173_ATENTIA_PROPRIE_PLAN.md`): the CPU stand-in for
+/// `tools/nak/out2/attn_back_tile0_tc_v5.sm86.sass` — `attn_back_tile0_tc_v4` without its last loop (the zeros of the
+/// tiles right of the diagonal tile). The block `x` writes its rows `64·x ..` only at columns
+/// `j < min(T, 64·(x + 1))`: the words of every tile `jt > x` are LEFT AS THEY WERE (whatever was there: the program
+/// neither reads nor writes them). Everything else, including the refusals (unaligned shapes, no write), is
+/// [`attn_back_tile0_tc_v4_on_cpu`]: the model keeps those words, runs v4's model and puts them back.
+pub fn attn_back_tile0_tc_v5_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    // What v4's model would write past the diagonal tile: rows i < min(T, 64 gx) of every (b < gz, h < gy), columns
+    // from 64 (i / 64 + 1) to T. Read before, written back after (only when v4's model accepted the launch).
+    let mut kept: Vec<(u64, Vec<f32>)> = Vec::new();
+    if l.mem.read_u32(base + 0x38)? == 0 {
+        let ds = l.mem.read_u64(base + 0x18)?;
+        let t = l.mem.read_u32(base + 0x28)? as usize;
+        let heads = l.mem.read_u32(base + 0x30)? as usize;
+        let [gx, gy, gz] = l.grid.map(|g| g as usize);
+        if gy <= heads && gx <= t.div_ceil(64) {
+            for b in 0..gz {
+                for h in 0..gy {
+                    for i in 0..t.min(64 * gx) {
+                        let from = (64 * (i / 64 + 1)).min(t);
+                        if from < t {
+                            let at = (((b * heads + h) * t + i) * t + from) as u64;
+                            let a = ds + 4 * at;
+                            kept.push((a, l.mem.read_f32s(a, t - from)?));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    attn_back_tile0_tc_v4_on_cpu(l)?;
+    for (a, v) in &kept {
+        l.mem.write_f32s(*a, v);
+    }
+    Ok(())
+}
+
 /// The CPU stand-in for C-160 point 7's `attn_back_tile0.sm86.sass` (`docs/C-160_P7_ATENTIA_INAPOI_MOD0_PE_PLACI.md`):
 /// mode 0 (the rows of dS) of the attention backward on 64-row tiles, blocks of 256; the cbuf0 of `attn_back`
 /// (qkv/p/dout/ds at 0x28/0x30/0x38/0x40, T 0x50, C 0x54, H 0x58, d 0x5c, mode 0x60, scale 0x64). A mode other than 0

@@ -96,3 +96,33 @@ nota pentru OS. Nimic din plan nu atinge registrele plăcii sau firmware-ul.
 
 Sursele ideilor (citite ca specificație, nimic copiat): FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) — plăcile
 în memoria comună, recalcularea în loc de memorare. Programele noastre de azi sunt punctul de plecare.
+
+## 7. Treapta A1 făcută în cloud (sesiunea 353, 3 dec 2026, ~22:12–23:00, FĂRĂ placă)
+
+Planul și predicțiile de mai sus au fost urcate înainte de cod (`6ace9c3`). Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud;
+**`attn_back_tile0_tc_v4` recompilat = aceiași octeți** (SHA-256 `0bbe619e…d277d2ff`), deci sursa fără `-DV5` e neatinsă.
+
+**Codul:** `tools/nak/attn_back_tile0_tc_v4.comp` cu `-DV5` (bucla zerourilor pusă sub `#ifndef V5`, nimic altceva), `sh
+tools/nak/build2.sh attn_back_tile0_tc_v5`; modulul `nvidia_ga104::attn_back_tile0_tc_v5` (doar adăugare: `ATTN_BACK_TILE0_TC_V5`,
+`REGISTERS`, `fits` / `cbuf` / `grid` = cele ale lui v4, `bytes_not_written`); modelul `gpu_sim::cmdproc::attn_back_tile0_tc_v5_on_cpu`
+(doar adăugare: modelul lui v4, cu cuvintele de la dreapta plăcii diagonale păstrate cum erau). Testul **T373**
+(`crates/nvidia-ga104/tests/sim_c173_attn0_tc_v5.rs`) + testele din modul.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| A1-1 (SIMULARE) dS la j ≤ i = v4 bit cu bit; la dreapta plăcii diagonale bufferul neatins; `tc16_v4` aceiași biți | firele GLSL scrise în Rust: v5 scrie exact rândurile blocului la j < min(T, 64·(bx+1)), fiecare cuvânt un singur fir (291 088 cuvinte față de 444 688 la v4, 6 forme); prin procesorul de comenzi: aceleași 291 088 cuvinte = v4 bit cu bit, cele 153 600 de la dreapta păstrează NaN-ul pus înainte (aceiași biți); `tc16_v4` dă aceiași biți dQ/dK/dV din dS-ul lui v5 ca din al lui v4 (6 forme); un NaN pus la j ≤ i e prins; formele nealiniate refuzate fără scriere | **CONFIRMAT** (SIMULARE) |
+| A1-2 listare: registre ca v4 (±4), aceeași memorie comună, 0 memorie locală | **56 registre (= v4)**, 33 792 B memorie comună, 0 memorie locală, 0 vărsări; aceleași `hmma` / `ldsm` / `ffma.ftz` / bariere ca v4; 28 citiri de 128 biți (= v4), **12 scrieri** de 128 biți (v4: 16); 18 816 B de cod (v4: 20 240) | **CONFIRMAT** |
+| A1-3 placa: programul dS 6,39 → 5,5–6,1 ms; pasul −0,3…−0,9 ms; aceleași numere | — | **NOT TESTED** (de rulat) |
+
+**Diferența dintre predicția A1-1 și ce face programul (spusă cinstit):** „neatins deasupra diagonalei” e adevărat pentru **plăcile din
+dreapta plăcii diagonale** (cele 2 016 plăci de 16 KiB pe strat ale socotelii T372). Pe placa diagonală însăși v5 scrie ca v4: dP
+întreg, apoi 0 deasupra diagonalei (aceleași cuvinte ca azi).
+
+**Socoteala octeților (CALCUL, `bytes_not_written`):** la #513 lot 6, 33 030 144 B pe strat nescriși (2 016 plăci) = 0,396 GB pe pas.
+
+**Legarea (cea mai simplă):** v5 are aceleași argumente, bloc, grilă, memorie comună ca v4 și registre ≤ v4 → OS-ul încarcă v5 și dă
+adresa lui în `train_step::Attn0Programs::v4`; QMD-ul lui v4 e valid. Nota: `integration/cyber-universe/C-173_A1_attn0-v5.md`.
+**Riscul §6 rămâne:** o probă care compară tot bufferul dS (ex. `atentie-513`) păstrează v4 sau pune bufferul pe zero înainte.
+
+**Nou pentru placă:** un program, `attn_back_tile0_tc_v5` (18 816 B, SHA-256 `3dd861fd…20a7908b`), aceleași citiri ca v4, mai puține
+scrieri. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă.

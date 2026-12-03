@@ -14,6 +14,11 @@
 //  - dP on the diagonal tile is stored as a whole vector (also above the diagonal, only j < T); pass 2 then writes 0
 //    there, as today. The same thread writes and later reads those words, in its own block's rows.
 // Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
+// C-173 (2) step A1 (docs/C-173_ATENTIA_PROPRIE_PLAN.md, session 353; plan and predictions A1-1..A1-3 pushed before
+// this code, 6ace9c3): with -DV5 this source is attn_back_tile0_tc_v5 = v4 WITHOUT the last loop, the zeros written to
+// the tiles right of the diagonal tile (jt > bx). Nobody reads them: attn_back_tile_tc16 / _tc16_v4 read dS only at
+// j <= i. Everything else is byte for byte v4's source, so the same dS bits at j <= i and on the whole diagonal tile;
+// the words of the tiles jt > bx are left as they were. Without -DV5 the SPIR-V (and the program) is v4's, unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -222,6 +227,7 @@ void main() {
             }
         }
     }
+#ifndef V5
     for (uint jt = bx + 1u; jt < ntiles; jt++) {
         uint j = jt * 64u + x4;
         [[unroll]] for (uint a = 0u; a < 4u; a++) {
@@ -231,4 +237,5 @@ void main() {
             }
         }
     }
+#endif
 }
