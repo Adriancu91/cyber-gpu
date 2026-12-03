@@ -877,3 +877,21 @@ suprapun cu calculul și scrierea altuia — exact riscul scris în §31.
 `-cap -x16 -o16 -r`); `--pas-v10-cap-o16` rămâne martorul. Pasul următor posibil (plan + predicții întâi, nimic scris încă): `xent_r`
 cu **două blocuri pe SM** (≤ 128 de registre: `exp` recalculat la scriere în loc de păstrat, sau 512 fire × 32 de valori), țintă
 ~0,54–0,65 ms, încă −0,25…−0,35 ms pe pas, aceiași biți.
+
+## 35. Rezultat F3e pe placă (os-561, sesiunea 347, 3 dec 2026 ~11:30): aceleași numere, −0,30 ms în profil → implicit
+
+Rândurile: `ciclu-auto-20261203-0934` (martor `--pas-v10`) / `-0950` (`--pas-v10-opt2`) / `-1005` (`-cap-r`), aceeași pornire, OS
+`63948a3`; `-1111` (`-cap-r -opt2`, OS `e5c06d4`, altă pornire). Lot 6, datele reale. Socoteala: T362 (`calc_c157_os561_opt2.rs`);
+nota `docs/C-157_OS561_OPT2.md`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **Z7** (programul) | `opt_step_h16_v2` **4 953 µs** pe ambele porniri (≤ `opt_step` 4 788 + 180 = 4 968; v1 în os-553: 5 283) | **CONFIRMAT** (la limită) |
+| **Z7** (pasul) | în profil −0,29…−0,30 ms pe fiecare pereche (`opt_step` + 13 `f16_copy` → `_v2`); medianele −0,36 ms în aceeași pornire, −0,50 ms față de `-cap-r` din alte porniri; 432 → 419 lansări | **CONFIRMAT** |
+| **Z8** | aceleași 10 pierderi și norme pe toate rândurile, „ACELEAȘI NUMERE” față de S141 — votul și schimbul între fire scriu umbra corect pe placă | **CONFIRMAT** (MĂSURAT) |
+
+Ce a ieșit altfel: nimic important. Cauza bănuită în §32 (bucla tabelului) era cea bună: votul a scos 330 µs; ce rămâne peste `opt_step`
+(165 µs) ≈ scrierea umbrei (~119 µs CALCUL) + ~46 µs. Copiile o dată la pornire costă ~12,7 ms (o singură dată).
+
+**Hotărârea (regula din §30, folosită la `xent_r`):** câștig > 0,25 ms cu aceleași numere → `-opt2` **devine implicit**: `--pas-v10` =
+`-cap -x16 -o16 -r -opt2`. Pasul pe 16 biți: ~104,7 ms = 29 342 simb/s.

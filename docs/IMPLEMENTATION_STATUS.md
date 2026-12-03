@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 347 — 3 decembrie 2026, ~11:11–11:45 (ora României), în cloud, FĂRĂ placă — **`--pas-v10-opt2` comparat: `opt_step_h16_v2` −0,30 ms în profil (−0,36 / −0,50 pe mediane), aceleași numere → implicit sub `--pas-v10`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (10:45), l-am pus `ocupat`. `--pas-v10-opt2` (din os-561) a rulat de două ori
+(`ciclu-auto-20261203-0950`, în aceeași pornire cu martorul 0934; `-1111`, peste `-cap-r`) → comparația are întâietate (C-157 punctul 2).
+Note: `docs/C-157_OS561_OPT2.md`, `docs/C-168_V10_F16_PROPUNERE.md` §35; pentru OS `integration/cyber-universe/C-157_OS561_opt2.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Z8: aceleași 10 pierderi și norme (5 rânduri: martori, `-opt2`, `-cap-r`, `-cap-r -opt2`) | identice | **CONFIRMAT** (MĂSURAT) |
+| Z7 programul: `opt_step_h16_v2` ≤ `opt_step` + 0,18 ms (≤ ~5 000 µs) | **4 953 µs** pe ambele porniri (`opt_step` 4 788; v1 5 283) | **CONFIRMAT** (la limită) |
+| Z7 pasul: −0,25…−0,35 ms | profil −0,29…−0,30 ms; mediane −0,36 (aceeași pornire) / −0,50 (față de `-cap-r`); 432 → 419 lansări; 104,69 ms = 29 342 simb/s | **CONFIRMAT** |
+| T362 (CALCUL): votul scoate 330 µs din bucla F3d; restul de 165 µs ≈ umbra f16 (~119) + ~46; copiile la pornire ~12,7 ms o dată | explicat (DEDUS) | CALCUL |
+| fmt, clippy (testul nou), T362, build no_std | trec; codul bibliotecilor neschimbat (doar un test nou) | **PASS** |
+
+**Ce înseamnă:** după regula folosită la `xent_r` (§30: > 0,25 ms, aceleași numere) **`-opt2` devine implicit sub `--pas-v10`**
+(`--pas-v10` = `-cap -x16 -o16 -r -opt2`). Pasul pe 16 biți: ~104,7 ms. **Ce e nou pentru placă:** nimic. Interfața publică: neschimbată.
+
+**Pasul următor:** `--pas-q8-rcm` (S4 / S5) și os-562 când rulează — comparațiile au întâietate. Fără ele: `xent_r` pe două blocuri pe SM
+(~−0,25…−0,35 ms) sau următorul cel mai scump din profilul pe 8 biți (`mm_s8_v9n_nt_rs` 11,8 ms / `q8_rows` pe activări 6,2 ms) — plan +
+predicții întâi.
+
 ## Sesiunea 346 — 3 decembrie 2026, ~10:11–10:45 (ora României), în cloud, FĂRĂ placă — **os-557 comparat: `xent_r` −0,42 ms pe pas, aceleași numere → implicit sub `--pas-v10`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:52), l-am pus `ocupat`. os-557 a rulat de două ori, cu martori, în două porniri
