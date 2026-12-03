@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 348 — 3 decembrie 2026, ~12:10–14:25 (ora României), în cloud, FĂRĂ placă — **C-169 S6: dY citit o singură dată în pasul pe 8 biți (`q8_rows_cm` în jobul dX, fără `q8_colmax(dY)` în dW), gata de legat în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (11:45), l-am pus `ocupat`. Niciun rând nou de pe placă după `ciclu-auto-20261203-1111`
+(comparat în 347) → `--pas-q8-rcm`, os-562 și `--pas-v10-cap-r3` încă nerulate. Din coadă (C-157 / C-169): rotunjirile activărilor
+(~14,6 ms pe pas în os-561). Plan + predicții D1–D6 urcate înainte de cod (`3acea05`, `C-169_PAS_8BITI_PLAN.md` §46); rezultatul §47.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| D1: #513 lot 2 / 6 — 48 de perechi dX / dW unite, −48 QMD pe pas | 820 → 772 (cu cap 828 → 780); peste S5-B 772 → 724; zona −110 592 B | **CONFIRMAT** (CALCUL, T364b) |
+| D2: aceeași listă în rest | identică după scoaterea `q8_colmax(dY)` și numirea `q8_rows_cm` → `q8_rows` | **CONFIRMAT** (CALCUL) |
+| D3: modelul mic 5 pași = pasul fără S6 bit cu bit (v2 / v3 × cu / fără S5-B) | pierderi, gradientul pasului 1, greutățile identice; 150 → 142 QMD | **CONFIRMAT** (SIMULARE, T364a) |
+| D4: refuzuri fără scriere în zonă | 8 / 8 | **CONFIRMAT** |
+| D5 / D6: pe placă −0,8…−2,3 ms, aceleași pierderi | — | **NETESTAT** (fără placă) |
+| fmt, clippy, toate testele (**1 797 PASS**, 0 FAIL; +2 noi: T364a, T364b), build no_std | trec | **PASS** |
+
+**Ce e nou pentru placă:** nimic ca program (`q8_rows_cm` din S5-B, încă nerulat, acum folosit și pe dY). Nota pentru OS:
+`integration/cyber-universe/C-169_S6_q8-dy-cm.md` (rândul propus `--pas-q8-dy`, se combină cu `-rcm`). Interfața publică: doar adăugări.
+
+**Următorul pas:** comparațiile când rulează (`--pas-q8-rcm` S4 / S5, `--pas-v10-cap-r3` H5 / H6, `--pas-q8-dy` D5 / D6) — au întâietate.
+Fără ele: S6-B (aceeași unire pe X-urile lui `out` / `proj`, `part` păstrat între înainte și înapoi) doar după D5; altfel
+`mm_s8_v9n_nt_rs` (11,8 ms) — plan + predicții întâi.
+
 ## Sesiunea 347 — 3 decembrie 2026, ~11:11–12:15 (ora României), în cloud, FĂRĂ placă — **`--pas-v10-opt2` comparat: −0,30 ms în profil, aceleași numere → implicit; C-168 v10 F4h `xent_r3` (79 de registre în loc de 199) gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:45), l-am pus `ocupat`. `--pas-v10-opt2` (din os-561) a rulat de două ori

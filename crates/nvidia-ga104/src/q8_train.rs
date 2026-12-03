@@ -298,6 +298,33 @@ fn rows_cm_launches(c: &WeightCopy, part: u64) -> Option<[Launch; 2]> {
     ])
 }
 
+/// C-169 S6 (§46): `q8_rows_cm` on an activation x [rows, cols] f32 → q [rows, cols] int8 + s [rows] (as `q8_rows`)
+/// and the partial column maxima in `part` (as `q8_colmax`).
+fn rows_cm_launch(x: u64, q: u64, s: u64, part: u64, rows: u32, cols: u32) -> Option<Launch> {
+    let a = RowsCmArgs {
+        x,
+        q,
+        s,
+        part,
+        rows,
+        cols,
+    };
+    small(&ROWS_CM, a.cbuf(), a.grid())
+}
+
+/// `q8_cols_t` alone (the partial maxima already in `part`).
+fn cols_t_launch(x: u64, part: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<Launch> {
+    let t = ColsTArgs {
+        x,
+        part,
+        q,
+        s,
+        rows,
+        cols,
+    };
+    small(&COLS_T, t.cbuf(), t.grid())
+}
+
 /// `q8_colmax` then `q8_cols_t`: x [rows, cols] f32 → q [cols, rows] int8 + s [cols].
 fn cols_launches(x: u64, part: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<[Launch; 2]> {
     let m = ColmaxArgs {
@@ -450,6 +477,61 @@ impl Plan {
             }
         }
         Some(v)
+    }
+
+    /// C-169 S6 (§46): the dX / dW pairs of [`Plan::jobs`] whose dY can be read once — (dX job, dW job) with the same
+    /// layer and Linear, the dW launch right after the dX launch in the list, the same dY, t and n, the dX result clear
+    /// of dY, and dY a shape `q8_rows_cm` takes. In such a pair the dX job rounds dY with `q8_rows_cm` (its rows into
+    /// `qa` / `sa` as `q8_rows`, its partial column maxima into `part` as `q8_colmax`) and the dW job drops its
+    /// `q8_colmax(dY)`: only the dX product runs in between, and it touches neither dY nor `part`.
+    pub fn dy_pairs(&self) -> Vec<(usize, usize)> {
+        let s = &self.scratch;
+        let mut v = Vec::new();
+        for (j, a) in self.jobs.iter().enumerate() {
+            let Some(b) = self.jobs.get(j + 1) else {
+                continue;
+            };
+            let (t, k, n) = (u64::from(a.t), u64::from(a.k), u64::from(a.n));
+            let ok = a.product == Product::Dx
+                && b.product == Product::Dw
+                && b.index == a.index + 1
+                && a.layer == b.layer
+                && a.linear == b.linear
+                && a.dy != 0
+                && a.dy == b.dy
+                && a.t == b.t
+                && a.n == b.n
+                && !overlaps(a.out, 4 * t * k, a.dy, 4 * t * n)
+                && 4 * (t / u64::from(TILE)) * n <= s.part_bytes
+                && rows_cm_launch(a.dy, s.qa, s.sa, s.part, a.t, a.n).is_some();
+            if ok {
+                v.push((j, j + 1));
+            }
+        }
+        v
+    }
+
+    /// [`Plan::job_launches`] with the dY of the [`Plan::dy_pairs`] read once (C-169 S6, §46): a paired dX job has
+    /// `q8_rows_cm(dY)` in place of `q8_rows(dY)`, a paired dW job has no `q8_colmax(dY)`. Every other job is as in
+    /// [`Plan::job_launches`]. `pairs` must be [`Plan::dy_pairs`].
+    pub fn job_launches_dy_cm(&self, j: usize, pairs: &[(usize, usize)]) -> Option<Vec<Launch>> {
+        let f = self.jobs.get(j)?;
+        let s = &self.scratch;
+        if pairs.iter().any(|p| p.0 == j) {
+            let w = self.weight(f.layer, f.linear)?;
+            return Some(alloc::vec![
+                rows_cm_launch(f.dy, s.qa, s.sa, s.part, f.t, f.n)?,
+                product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?,
+            ]);
+        }
+        if pairs.iter().any(|p| p.1 == j) {
+            let mut v = Vec::with_capacity(4);
+            v.push(cols_t_launch(f.dy, s.part, s.qa, s.sa, f.t, f.n)?);
+            v.extend(cols_launches(f.x, s.part, s.qb, s.sb, f.t, f.k)?);
+            v.push(product_launch(f, s.qa, s.sa, s.qb, s.sb)?);
+            return Some(v);
+        }
+        self.job_launches(j)
     }
 
     /// The `ln_fwd_q8` launch of [`Plan::lns`] `i`.
@@ -897,6 +979,49 @@ pub fn finish_rows_cm(
         progs,
         cols_t,
         Some(rows_cm),
+        true,
+        false,
+    )
+}
+
+/// C-169 S6 (§46): the 8-bit step with `q8_cols_t` v2 (`cols_t` = 2) or v3 (`cols_t` = 3) and the dY of every
+/// [`Plan::dy_pairs`] pair read once — `q8_rows_cm` (loaded at `rows_cm`, 256-byte aligned) in the dX job, no
+/// `q8_colmax(dY)` in the dW job: one QMD fewer per pair (48 at #513). With `weights_cm` the weight copies are also made
+/// by `q8_rows_cm` (S5-B, [`finish_rows_cm`]). The same bits as the version without S6 (SIMULARE, T364). Any other
+/// `cols_t` or a missing / unaligned `rows_cm` is refused with `zone` untouched.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_dy_cm(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    rows_cm: u64,
+    cols_t: u8,
+    weights_cm: bool,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if !(cols_t == 2 || cols_t == 3) {
+        return Err(bad("q8: rows_cm doar cu q8_cols_t v2 sau v3"));
+    }
+    if rows_cm == 0 || !rows_cm.is_multiple_of(256) {
+        return Err(bad("q8: q8_rows_cm lipsa sau nealiniat"));
+    }
+    finish_inner(
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        picks,
+        plan,
+        progs,
+        cols_t,
+        Some(rows_cm),
+        weights_cm,
+        true,
     )
 }
 
@@ -913,7 +1038,7 @@ fn finish_with(
     cols_t: u8,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     finish_inner(
-        zone, zone_va, list, qmds, n_in, picks, plan, progs, cols_t, None,
+        zone, zone_va, list, qmds, n_in, picks, plan, progs, cols_t, None, false, false,
     )
 }
 
@@ -929,6 +1054,8 @@ fn finish_inner(
     progs: Q8Programs,
     cols_t: u8,
     rows_cm: Option<u64>,
+    weights_cm: bool,
+    dy_cm: bool,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     // which q8_cols_t: 1 = v1 (as planned), 2 = v2 (S2b), 3 = v3 (S2c)
     let v2l = |l: Launch| match cols_t {
@@ -1002,9 +1129,10 @@ fn finish_inner(
         kinds[n_in + j.index] = Q8Kind::LnQ8;
     }
     // 2. The weight copies.
-    let wl: Vec<Launch> = match rows_cm {
-        Some(_) => plan.weight_launches_rows_cm(),
-        None => plan.weight_launches(),
+    let wl: Vec<Launch> = if weights_cm {
+        plan.weight_launches_rows_cm()
+    } else {
+        plan.weight_launches()
     }
     .ok_or(bad("q8: copiile greutatilor refuzate"))?
     .into_iter()
@@ -1019,6 +1147,7 @@ fn finish_inner(
     }
     // 3. The products, in place, and their roundings in the appended area.
     let mut before: Vec<Vec<(u64, Q8Kind)>> = alloc::vec![Vec::new(); list.len()];
+    let pairs = if dy_cm { plan.dy_pairs() } else { Vec::new() };
     for (jn, f) in plan.jobs.iter().enumerate() {
         let l = list.get(f.index).ok_or(bad("q8: index in afara listei"))?;
         if read(f.index, l).as_ref() != Some(f) {
@@ -1028,7 +1157,7 @@ fn finish_inner(
             return Err(bad("q8: produsul nu e impachetat ca mm_tc"));
         }
         let v: Vec<Launch> = plan
-            .job_launches(jn)
+            .job_launches_dy_cm(jn, &pairs)
             .ok_or(bad("q8: lansarile produsului refuzate"))?
             .into_iter()
             .map(v2l)

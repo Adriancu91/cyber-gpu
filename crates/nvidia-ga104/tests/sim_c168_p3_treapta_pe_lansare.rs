@@ -6610,3 +6610,259 @@ fn t363_h4_refusals() {
     n += 1;
     println!("kt c363 H4 legare: {n} refuzuri, zona neatinsa la fiecare");
 }
+
+// T364 — C-169 S6 (`docs/C-169_PAS_8BITI_PLAN.md` §46, session 348): the dY of every dX / dW pair read once —
+// `q8_rows_cm(dY)` in the dX job (rows into qa / sa, partial column maxima into part), no `q8_colmax(dY)` in the dW job
+// (`q8_train::finish_dy_cm`). CALCUL + SIMULARE; nothing here reached a board.
+
+/// The simulated board on 5 steps of the 8-bit step: `cols_t` 2 or 3, the weight copies on `q8_rows_cm` (`wcm`) or
+/// not, the dY pairs on `q8_rows_cm` (`dcm`) or not. Returns the run, the QMDs of one step, the kinds of the last step
+/// and how many times `q8_rows_cm` ran.
+fn sim_run_q8_dy(cols_t: u8, wcm: bool, dcm: bool) -> (Run8, usize, Vec<Q8Kind>, usize) {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V2_NEEDS, Q8_COLS_T_V3_NEEDS, Q8_ROWS_CM_NEEDS};
+    use nvidia_ga104::q8_step::{COLS_T_V2, COLS_T_V3, ROWS_CM};
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    if cols_t == 3 {
+        cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+        cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    } else {
+        cp.register_program_with_needs(COLS_T_V2.code, c_q8_cols_t, Q8_COLS_T_V2_NEEDS);
+        cp.mem.write(Q8P.cols_t, COLS_T_V2.code);
+    }
+    cp.register_program_with_needs(ROWS_CM.code, c_rcm, Q8_ROWS_CM_NEEDS);
+    cp.mem.write(PRCM, ROWS_CM.code);
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let c0 = RUN_RCM.load(Ordering::SeqCst);
+    let (mut launches, mut kinds) = (0, Vec::new());
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let (qo, k) = match (wcm, dcm, cols_t) {
+            (_, true, v) => {
+                qt::finish_dy_cm(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, PRCM, v, wcm)
+                    .unwrap()
+            }
+            (true, false, v) => {
+                qt::finish_rows_cm(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, PRCM, v).unwrap()
+            }
+            (false, false, 3) => {
+                qt::finish_cols_t_v3(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P).unwrap()
+            }
+            (false, false, _) => {
+                qt::finish_cols_t_v2(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P).unwrap()
+            }
+        };
+        launches = qo.len();
+        kinds = k;
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    let ran = RUN_RCM.load(Ordering::SeqCst) - c0;
+    (run, launches, kinds, ran)
+}
+
+fn round_count(k: &[Q8Kind], name: &str) -> usize {
+    k.iter()
+        .filter(|x| matches!(x, Q8Kind::Round { prog } if *prog == name))
+        .count()
+}
+
+/// T364a D3 / D4, SIMULARE: the mini model, 5 steps — S6 = the 8-bit step without it, bit for bit (losses, step-1
+/// gradient, weights after 5 steps), with v2 and v3, with and without S5-B; one QMD fewer per dX / dW pair; refusals
+/// leave the zone as it was.
+#[test]
+fn t364a_mini_dy_cm() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let pairs = p.dy_pairs();
+    let dx = p
+        .jobs
+        .iter()
+        .filter(|f| f.product == nvidia_ga104::q8_linear::Product::Dx)
+        .count();
+    assert!(!pairs.is_empty(), "D3: modelul mic are perechi dX / dW");
+    assert_eq!(pairs.len(), dx, "D3: fiecare dX are perechea lui dW");
+    let s = STEPS as usize;
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let mut lines = Vec::new();
+    for (v, wcm) in [(2u8, false), (3, false), (2, true), (3, true)] {
+        let (a, na, ka, ra) = sim_run_q8_dy(v, wcm, false);
+        let (b, nb, kb, rb) = sim_run_q8_dy(v, wcm, true);
+        assert_eq!(nb + pairs.len(), na, "D3: un QMD mai putin pe pereche");
+        assert_eq!(
+            round_count(&kb, "q8_rows_cm"),
+            pairs.len(),
+            "D3: q8_rows_cm in locul lui q8_rows(dY)"
+        );
+        assert_eq!(
+            round_count(&ka, "q8_rows") - round_count(&kb, "q8_rows"),
+            pairs.len()
+        );
+        assert_eq!(
+            round_count(&ka, "q8_colmax") - round_count(&kb, "q8_colmax"),
+            pairs.len()
+        );
+        assert_eq!(
+            rb - ra,
+            s * pairs.len(),
+            "D3: q8_rows_cm rulat o data pe pereche si pas"
+        );
+        assert_eq!(lb(&a), lb(&b), "D3: pierderile (v{v}, S5-B {wcm})");
+        for (x, y) in a.grad1.iter().zip(&b.grad1) {
+            assert_eq!(
+                bits(x),
+                bits(y),
+                "D3: gradientul pasului 1 (v{v}, S5-B {wcm})"
+            );
+        }
+        for (x, y) in a.after.iter().zip(&b.after) {
+            assert_eq!(
+                bits(x),
+                bits(y),
+                "D3: greutatile dupa 5 pasi (v{v}, S5-B {wcm})"
+            );
+        }
+        // the profile takes the list
+        let m1 = mini_step1();
+        let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+            .unwrap()
+            .with_q8(&kb)
+            .unwrap();
+        assert_eq!(pr.launches(), nb);
+        lines.push(format!("v{v} S5-B {wcm}: {nb} QMD / pas (fara S6 {na})"));
+        if v == 2 && !wcm {
+            lines.push(format!(
+                "pierderi [{}]",
+                b.losses
+                    .iter()
+                    .map(|x| format!("{x:.6}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+    }
+    // D4: refusals (another cols_t, a missing / unaligned program); the zone is left as it was
+    for (va, v) in [(PRCM, 1u8), (PRCM, 4), (0, 2), (PRCM + 0x80, 3)] {
+        for wcm in [false, true] {
+            let mut z = m.zone.clone();
+            assert!(
+                qt::finish_dy_cm(
+                    &mut z, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P, va, v, wcm
+                )
+                .is_err()
+            );
+            assert_eq!(z, m.zone, "D4: refuzul nu atinge zona");
+        }
+    }
+    println!(
+        "kt c364a D3 SIMULARE: modelul mic, 5 pasi, {} perechi dX / dW: S6 = pasul pe 8 biti fara S6 bit cu bit (pierderi, gradientul pasului 1, greutatile); {}",
+        pairs.len(),
+        lines.join("; ")
+    );
+}
+
+/// T364b D1 / D2, CALCUL: #513 lot 2 and 6 — 48 pairs, 48 QMDs fewer (with and without S5-B), the same list otherwise:
+/// every QMD that is not `q8_rows(dY)` / `q8_colmax(dY)` appears in the same order, a `q8_rows_cm` in place of each
+/// `q8_rows(dY)`.
+#[test]
+fn t364b_513_dy_cm() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let pairs = p.dy_pairs();
+        assert_eq!(pairs.len(), 48, "D1: lot {bsz}: 48 perechi");
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut lines = Vec::new();
+        for wcm in [false, true] {
+            let mut za = zone.clone();
+            let (qa, ka) = if wcm {
+                qt::finish_rows_cm(&mut za, ZONE, &l, &qmds, 0, &picks, &p, Q8P, PRCM, 3).unwrap()
+            } else {
+                qt::finish_cols_t_v3(&mut za, ZONE, &l, &qmds, 0, &picks, &p, Q8P).unwrap()
+            };
+            let mut zb = zone.clone();
+            let (qb, kb) =
+                qt::finish_dy_cm(&mut zb, ZONE, &l, &qmds, 0, &picks, &p, Q8P, PRCM, 3, wcm)
+                    .unwrap();
+            assert_eq!(
+                qb.len() + 48,
+                qa.len(),
+                "D1: lot {bsz}: 48 QMD-uri mai putin"
+            );
+            assert_eq!(round_count(&kb, "q8_rows_cm"), 48);
+            assert_eq!(
+                round_count(&ka, "q8_colmax") - round_count(&kb, "q8_colmax"),
+                48
+            );
+            assert_eq!(
+                round_count(&kb, "q8_colmax"),
+                48,
+                "D1: q8_colmax ramane doar pe X"
+            );
+            // D2: drop from the old list the dY roundings S6 removes or replaces, rename q8_rows_cm -> q8_rows in the
+            // new one: the same sequence.
+            let strip = |k: &[Q8Kind]| -> Vec<Q8Kind> {
+                k.iter()
+                    .filter(|x| !matches!(x, Q8Kind::Round { prog } if *prog == "q8_colmax"))
+                    .map(|x| match x {
+                        Q8Kind::Round { prog } if *prog == "q8_rows_cm" => {
+                            Q8Kind::Round { prog: "q8_rows" }
+                        }
+                        o => *o,
+                    })
+                    .collect()
+            };
+            assert_eq!(strip(&ka), strip(&kb), "D2: aceeasi lista in rest");
+            lines.push(format!(
+                "S5-B {wcm}: {} QMD (fara S6 {}), zona {} B (fara S6 {} B)",
+                qb.len(),
+                qa.len(),
+                zb.len(),
+                za.len()
+            ));
+        }
+        println!(
+            "kt c364b CALCUL: #513 lot {bsz}: 48 perechi dX / dW; {}",
+            lines.join("; ")
+        );
+    }
+}

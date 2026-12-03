@@ -1244,3 +1244,20 @@ doar **48 de blocuri** (un val, un bloc pe SM), față de 3 072 la `q8_rows`; da
 greutățile 12–48), dar cu așteptarea coborâtă. Următorul, doar după D5: S6-B — aceeași unire pe X-urile lui `out` / `proj`
 (`q8_rows` în `inainte`, `q8_colmax` în `inapoi`; ~566 MB, cere `part` păstrat ~8,8 MB între înainte și înapoi). Nimic nou
 pentru placă în afară de folosirea lui `q8_rows_cm` (deja predat, nerulat) pe alte matrici; niciun registru, niciun firmware.
+
+## 47. Rezultat S6 în cloud (sesiunea 348: CALCUL + SIMULARE); D5 / D6 așteaptă placa
+
+Codul (doar adăugări): `q8_train::{Plan::dy_pairs, Plan::job_launches_dy_cm, finish_dy_cm}`; niciun program nou (folosește
+`q8_rows_cm` din S5-B, aceeași sumă `881073c6…a144`). Testele T364a / T364b (`tests/sim_c168_p3_treapta_pe_lansare.rs`).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| D1 | #513 lot 2 și 6: **48 de perechi**; 820 → **772** QMD fără cap (cu cap 828 → 780), peste S5-B 772 → **724**; `q8_colmax` rămâne 48 (doar pe X) fără S5-B; zona −110 592 B | **CONFIRMAT** (CALCUL) |
+| D2 | aceeași listă în rest: scoțând `q8_colmax`-urile rotunjirilor și numind `q8_rows_cm` → `q8_rows`, listele de tipuri sunt identice (cu și fără S5-B) | **CONFIRMAT** (CALCUL) |
+| D3 | modelul mic, 5 pași, 8 perechi: S6 = pasul fără S6 **bit cu bit** (pierderi 9,732143 … 8,073760, gradientul pasului 1, greutățile după 5 pași) pe 4 variante (v2 / v3 × cu / fără S5-B); 150 → 142 QMD / pas (142 → 134 cu S5-B); `q8_rows_cm` rulat o dată pe pereche și pas; profilul ia lista | **CONFIRMAT** (SIMULARE) |
+| D4 | 8 refuzuri (alt `cols_t`, program lipsă / nealiniat, cu și fără S5-B) fără nicio scriere în zonă | **CONFIRMAT** |
+| D5, D6 | timpul și biții pe placă | **NETESTAT** (fără placă) |
+
+Limită cinstită (ca la §44): înlocuitorul pe procesor al lui `q8_rows_cm` face socoteala cerută; verifică legarea, ordinea și
+că nimic nu atinge dY / `part` între dX și dW, nu programul compilat. Programul se verifică pe placă (D6, și S5 la `--pas-q8-rcm`).
+Pentru OS: `integration/cyber-universe/C-169_S6_q8-dy-cm.md` (rândul `--pas-q8-dy`).

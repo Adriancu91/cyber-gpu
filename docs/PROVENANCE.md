@@ -829,3 +829,7 @@ exact 16 384) — variabile de compilare în sursa noastră; `crates/nvidia-ga10
 `StepProfile::with_v10_xent_r3`, `gpu_sim::cmdproc::{xent_r3_on_cpu, XENT_R3_NEEDS}`, testele T362 (socoteala pe cifrele
 `--pas-v10-opt2`) și T363. Scrise de noi; cauza (indicii și măștile păstrate) găsită în listarea noastră NAK. Binarul: Mesa NAK 25.0.7
 (MIT), compilat pe gazdă, fără placă. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+**C-169 S6 (sesiunea 348, 3 dec 2026):** `q8_train::{Plan::dy_pairs, Plan::job_launches_dy_cm, finish_dy_cm}` și testele T364 —
+scrise de noi, din ordinea listei noastre (`train_step.rs`: dX imediat înaintea lui dW, același dY). Niciun program nou (folosește
+`q8_rows_cm` din S5-B). Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
