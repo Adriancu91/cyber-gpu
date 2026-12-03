@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 353 — 3 decembrie 2026, ~22:12–00:40 (ora României; verificarea completă ~1 h 40 pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (2) treapta A1: `attn_back_tile0_tc_v5` (programul dS fără zerourile inutile) gata de legat, în SIMULARE; os-568 al treilea rând citit**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:23), l-am pus `ocupat`. Din hub: al treilea rând os-568 (martorul 77,90) și întrebarea
+centrului „cauza diferenței față de predicție?” → răspuns în `docs/C-157_OS568.md` §4 (hotărârea neschimbată: `-pf` nu intră).
+`--pas-q8-wq` încă nerulat → am luat C-173 (2) treapta A1. Unealta NAK 26.3.1 refăcută în cloud. Note: `docs/C-173_ATENTIA_PROPRIE_PLAN.md`
+§7; pentru OS `integration/cyber-universe/C-173_A1_attn0-v5.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-568 al treilea rând (martorul 77,90) | media martorilor 78,045 → `-pf` −0,32 ms pe mediane, −0,185 din programe; cauza ratării = predicția (§2) | hotărârea **neschimbată** (nu intră) |
+| v4 recompilat cu unealta refăcută | aceiași octeți (SHA-256 `0bbe619e…`) | **PASS** |
+| A1-1 (SIMULARE): dS = v4 bit cu bit unde se citește, dreapta plăcii diagonale neatinsă, `tc16_v4` aceiași biți | firele GLSL: v5 scrie exact j < min(T, 64·(bx+1)); procesorul de comenzi: 291 088 cuvinte = v4, 153 600 neatinse (NaN păstrat); dQ/dK/dV identice; NaN la j ≤ i prins; nealiniat refuzat | **CONFIRMAT** (SIMULARE) |
+| A1-2 listare (registre ±4, aceeași memorie comună, 0 locală) | 56 registre (= v4), 33 792 B, 0 locală, 28 citiri / 12 scrieri de 128 biți (v4: 16) | **CONFIRMAT** |
+| A1-3 placa (dS 6,39 → 5,5–6,1 ms; pasul −0,3…−0,9 ms) | — | **NOT TESTED** |
+| T373 (5 teste) + 4 teste în modul; `tools/check.sh` (format, clippy `-D warnings`, toate testele, build `no_std`) | 1 831 PASS, 0 FAIL (8 ignorate); format, clippy, build `no_std` curate | **PASS** |
+
+**Ce e nou pentru placă:** un program, `attn_back_tile0_tc_v5` (18 816 B, SHA-256 `3dd861fd…20a7908b`), legat prin slotul lui v4
+(`Attn0Programs::v4`), rândul `--pas-atentie-v5`. Fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8-wq`, `--pas-atentie-v5`) au întâietate; fără ele C-173 (2) treapta A2
+(`tile0_tc_v6`: dP nescris, recalculat în trecerea 2 — cod + SIMULARE + nota), apoi (1a) lipirea comenzilor mici.
+
 ## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:22 (ora României), în cloud, FĂRĂ placă — **os-566 (c), os-567, os-568 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră; `--pas-q8-pf` −0,185 ms din programe → nu intră; C-173 (2) planul atenției proprii scris**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:08), l-am pus `ocupat`. În hub veniseră 7 rânduri noi de pe placă (ciclurile 18:59–20:54)
