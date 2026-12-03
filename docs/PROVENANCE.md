@@ -833,3 +833,8 @@ exact 16 384) — variabile de compilare în sursa noastră; `crates/nvidia-ga10
 **C-169 S6 (sesiunea 348, 3 dec 2026):** `q8_train::{Plan::dy_pairs, Plan::job_launches_dy_cm, finish_dy_cm}` și testele T364 —
 scrise de noi, din ordinea listei noastre (`train_step.rs`: dX imediat înaintea lui dW, același dY). Niciun program nou (folosește
 `q8_rows_cm` din S5-B). Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+**C-169 S7 (sesiunea 349, 3 dec 2026):** `tools/nak/mm_s8_v9.comp` cu `-DPF` (citirile capătului pornite cu o bucată înainte —
+ideea noastră din P5e, `mm_tc_v8.comp`), `nvidia_ga104::mm_s8_v9::{V9N_NT_RS_PF, V9N_NT_RS_RES_PF, V9N_NT_RS_GELUF_PF,
+V9N_NT_RS_GELU_PF, PF_PROGRAMS, pf_of}`, `tools/nak/compara_pf_s8.py`, testele T365 — scrise de noi. Binarele: Mesa NAK 26.3.1 (MIT),
+compilate pe gazdă, fără placă. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.

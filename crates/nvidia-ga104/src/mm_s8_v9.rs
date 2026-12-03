@@ -242,6 +242,69 @@ pub const V9N_NT_RS_GELU: Program = Program {
 /// The three tail programs, in [`Tail`] order.
 pub const TAIL_PROGRAMS: [Program; 3] = [V9N_NT_RS_RES, V9N_NT_RS_GELUF, V9N_NT_RS_GELU];
 
+// C-169 S7 (session 349, docs/C-169_PAS_8BITI_PLAN.md §48): the four step programs compiled with -DPF — the ending's
+// reads of the next 16x8 piece (sa, sb, bias, res / u) issued before the current piece is worked. The same Args, block,
+// grid, shared memory and registers (128) as the program each one replaces, the same arithmetic on the same values:
+// the OS loads the `_pf` code where it loads today's (or at a new address given in `q8_train::Q8Programs`) and
+// nothing else changes. Compiled (CALCUL); nothing here has run on a board.
+pub const MM_S8_V9N_NT_RS_PF: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_pf.sm86.sass");
+pub const MM_S8_V9N_NT_RS_RES_PF: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_res_pf.sm86.sass");
+pub const MM_S8_V9N_NT_RS_GELUF_PF: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_geluf_pf.sm86.sass");
+pub const MM_S8_V9N_NT_RS_GELU_PF: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_gelu_pf.sm86.sass");
+
+/// [`V9N_NT_RS`] with the ending's reads issued one piece ahead (S7).
+pub const V9N_NT_RS_PF: Program = Program {
+    name: "mm_s8_v9n_nt_rs_pf",
+    code: MM_S8_V9N_NT_RS_PF,
+    sha256: "bdcceab2da21df99b1877ea0e11cce0c0580b64d366121e4b1fda5271192d55d",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS_RES`] with the ending's reads (sa, sb, bias, res) issued one piece ahead (S7).
+pub const V9N_NT_RS_RES_PF: Program = Program {
+    name: "mm_s8_v9n_nt_rs_res_pf",
+    code: MM_S8_V9N_NT_RS_RES_PF,
+    sha256: "4e9c9abb5a9eb70e0a7b1f88c71d1b39ef3168b5ec00dcd2d36d6b1dcdc4de28",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS_GELUF`] with the ending's reads (sa, sb, bias) issued one piece ahead (S7).
+pub const V9N_NT_RS_GELUF_PF: Program = Program {
+    name: "mm_s8_v9n_nt_rs_geluf_pf",
+    code: MM_S8_V9N_NT_RS_GELUF_PF,
+    sha256: "3831b6e858fee413bdc66edcc0d16afd0849b94276db585a8174289e1e16e3a5",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS_GELU`] with the ending's reads (sa, sb, u) issued one piece ahead (S7).
+pub const V9N_NT_RS_GELU_PF: Program = Program {
+    name: "mm_s8_v9n_nt_rs_gelu_pf",
+    code: MM_S8_V9N_NT_RS_GELU_PF,
+    sha256: "761c5d1fd7aeae41cee10588992e8602595646a98e71317f362d2d62f02961a0",
+    registers: 128,
+    narrow: true,
+};
+/// The four S7 programs, in the order of the programs they replace: [`V9N_NT_RS`], then the [`TAIL_PROGRAMS`].
+pub const PF_PROGRAMS: [Program; 4] = [
+    V9N_NT_RS_PF,
+    V9N_NT_RS_RES_PF,
+    V9N_NT_RS_GELUF_PF,
+    V9N_NT_RS_GELU_PF,
+];
+
+/// The S7 twin of a step program (`None` for any other program): the same QMD fields, another code.
+pub fn pf_of(p: &Program) -> Option<Program> {
+    [V9N_NT_RS, V9N_NT_RS_RES, V9N_NT_RS_GELUF, V9N_NT_RS_GELU]
+        .iter()
+        .zip(PF_PROGRAMS)
+        .find(|(q, _)| q.name == p.name && q.code == p.code)
+        .map(|(_, pf)| pf)
+}
+
 /// Where `res` / `act` go in constant buffer 0 (after `sa`, `sb`). [`Tail::GeluBack`] puts u at the bias slot instead.
 pub const TAIL_AT: usize = tc::PUSH_BASE + 0x40;
 
@@ -538,6 +601,46 @@ mod tests {
         }
         assert_ne!(V9N_NT_RS_RES.code, V9N_NT_RS_GELUF.code);
         assert_ne!(V9N_NT_RS_GELUF.code, V9N_NT_RS_GELU.code);
+    }
+
+    /// G1 / G2 (CALCUL, S7): the `_pf` programs are the compiled ones, differ from today's, and keep today's QMD
+    /// fields (block, registers, shared memory → 3 blocks per SM at 100 KiB), so only the program address changes.
+    #[test]
+    fn pf_programs_are_the_compiled_ones_with_the_same_fields() {
+        let today = [V9N_NT_RS, V9N_NT_RS_RES, V9N_NT_RS_GELUF, V9N_NT_RS_GELU];
+        for (old, p) in today.iter().zip(PF_PROGRAMS) {
+            assert_eq!(pf_of(old), Some(p));
+            assert_eq!(p.code.len() % 16, 0, "{}", p.name);
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            assert_ne!(p.code, old.code, "{}", p.name);
+            assert_eq!(p.registers, old.registers, "{}", p.name);
+            assert_eq!(p.narrow, old.narrow, "{}", p.name);
+            assert_eq!(p.block(), old.block(), "{}", p.name);
+            assert_eq!(p.shared(), old.shared(), "{}", p.name);
+            assert_eq!(alloc::format!("{}_pf", old.name), p.name);
+            let k = Kernel {
+                name: p.name,
+                threads: p.block()[0],
+                registers: p.registers,
+                shared_bytes: p.shared().bytes,
+            };
+            let at100 = blocks_per_sm(&SM86, &k, crate::qmd::SM_CONFIG_STEP_100K, Reserve::None)
+                .unwrap()
+                .blocks;
+            assert_eq!(at100, 3, "{}", p.name);
+        }
+        for (i, a) in PF_PROGRAMS.iter().enumerate() {
+            assert_eq!(pf_of(a), None);
+            for b in &PF_PROGRAMS[i + 1..] {
+                assert_ne!(a.code, b.code);
+            }
+        }
+        assert_eq!(pf_of(&V9_NT_RS), None);
+        assert_eq!(pf_of(&V9N_NT), None);
     }
 
     #[test]

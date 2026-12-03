@@ -1312,3 +1312,35 @@ de val (dW pe qkv: 216 blocuri, pe out: 72): câștigul ≤ 0,03 ms pe lansare, 
 (dW pe qkv: 2 × 7,1 MB citiți + 7,1 scriși ≈ 0,05 ms) → câștig net ≤ 0; (b) blocul lat 128 × 128: deja măsurat mai lent (os-531,
 qkv 0,391 față de 0,320 ms). Nimic nou pentru placă în afara celor 4 programe `_pf` (aceeași instrucțiune `imma`, aceleași citiri,
 în altă ordine); niciun registru al plăcii, niciun firmware.
+
+## 49. Rezultat S7 în cloud (sesiunea 349: listarea NAK + CALCUL + SIMULARE); G5–G7 așteaptă placa
+
+Cod (doar adăugări): `tools/nak/mm_s8_v9.comp` `-DPF` (doar cu `-DRESCALE`), țintele `build2.sh` `mm_s8_v9n_nt_rs{,_res,_geluf,_gelu}_pf`,
+`nvidia_ga104::mm_s8_v9::{V9N_NT_RS_PF, V9N_NT_RS_RES_PF, V9N_NT_RS_GELUF_PF, V9N_NT_RS_GELU_PF, PF_PROGRAMS, pf_of}`, unealta
+`tools/nak/compara_pf_s8.py`, testele T365a / T365b și testul unitar `pf_programs_are_the_compiled_ones_with_the_same_fields`.
+Unealta NAK 26.3.1 refăcută în cloud.
+
+| Program | SHA-256 | Registre | Octeți |
+|---|---|---|---|
+| `mm_s8_v9n_nt_rs_pf` | `bdcceab2…192d55d` | 128 | 18 992 |
+| `mm_s8_v9n_nt_rs_res_pf` | `4e9c9abb…dcdc4de28` | 128 | 19 280 |
+| `mm_s8_v9n_nt_rs_geluf_pf` | `3831b6e8…2e16e3a5` | 128 | 39 760 |
+| `mm_s8_v9n_nt_rs_gelu_pf` | `761c5d1f…62f02961a0` | 128 | 37 152 |
+
+| # | Rezultat | Stare |
+|---|---|---|
+| G1 | recompilate cu unealta refăcută: `mm_s8_v9_nt`, `mm_s8_v9n_nt`, `mm_s8_v9_nt_rs`, `mm_s8_v9n_nt_rs`, `_res`, `_geluf`, `_gelu` = **aceiași octeți** ca în repo | **CONFIRMAT** (CALCUL) |
+| G2 | toate 4 `_pf`: **128 de registre**, fără memorie locală, aceeași memorie partajată → 3 blocuri pe SM, aceleași câmpuri QMD | **CONFIRMAT** (= 128) |
+| G3 | aceeași mulțime de operații în virgulă mobilă (256 / 320 / 1 344 / 1 408), aceleași scrieri; fără PF 16 / 16 bucăți citesc după drumul prin memoria comună, cu PF 0 / 16 (`compara_pf_s8.py`). Ordinea strictă: la `_rs` și `_res` aceeași (`compara_pf.py`), la `_geluf` / `_gelu` planificatorul NAK împletește altfel lanțurile independente ale elementelor | **CONFIRMAT**; forma strictă „aceeași ordine” doar la 2 din 4 (bitul nu depinde de ordinea lanțurilor independente) |
+| G4 | SIMULARE (T365a): modelul mic 5 pași, v3, cu cele 4 `_pf` = fără ele **bit cu bit** (pierderi 9,732143 … 8,073760, gradientul pasului 1, greutățile); fiecare produs a rulat pe geamănul `_pf` (80 / 20 / 10 / 10), niciunul pe programul de azi; 2 refuzuri fără scriere. CALCUL (T365b) #513 lot 2 și 6, v3 / +S5-B / +S5-B+S6: aceeași listă (820 / 772 / 724 QMD), diferă **exact cele 144 de QMD-uri ale produselor, doar octetul 194** (adresa programului) | **CONFIRMAT** |
+| G5–G7 | timpul și biții pe placă | **NETESTAT** (fără placă) |
+
+**Găsit în listare, după predicții (DEDUS, scris înainte de placă; benzile G5 nu se mută):** la programele de azi NAK deja
+refolosește `sa` și `sb` (citite o dată pe rând / coloană, nu pe bucată); în lanț, după bariera bucății, rămân doar `bias`
+(numai la qkv înainte: 12 din cele 96 de lansări simple), `res` (`_res`) și `u` (`_gelu`). Deci la `mm_s8_v9n_nt_rs` aștept
+un câștig mic (timpul spre marginea de sus a benzii, ~11,5 ms); câștigul vine din `_gelu` și `_res`, ca la P5e pe f16. La `_geluf` lanțul are
+`bias` pe fiecare bucată → câștig mic, cum era prezis.
+
+Limită cinstită: modelele pe procesor din `gpu-sim` sunt cele de azi, deci G4 verifică legarea (codul `_pf` la adresa lui, aceleași
+câmpuri, nimic altceva atins), nu programul compilat; programul e verificat pe listare (G1–G3) și se verifică pe placă (G7).
+Pentru OS: `integration/cyber-universe/C-169_S7_mm-s8-pf.md` (rândul `--pas-q8-pf`).

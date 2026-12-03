@@ -1,5 +1,36 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 349 — 3 decembrie 2026, ~15:11–17:35 (ora României), în cloud, FĂRĂ placă — **C-169 S7: capătul celor 4 înmulțiri pe 8 biți cu citirile pornite înainte (`-DPF`, aceiași biți), gata de legat în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (14:30), l-am pus `ocupat`. Niciun rând nou de pe placă după `ciclu-auto-20261203-1111`
+→ `--pas-q8-rcm`, `--pas-v10-cap-r3`, `--pas-q8-dy` încă nerulate; S6-B așteaptă D5. Din coadă: `mm_s8_v9n_nt_rs` (11,85 ms).
+Socoteala (CALCUL / DEDUS): un model cu timp pe felie + timp fix pe val, potrivit pe os-531, prezice 12,56 ms pentru cele 96 de
+lansări (MĂSURAT 11,85; +6 %) și ~3,5 ms din ele în pornirea / capătul valurilor; în capăt, citirile fiecărei bucăți (`bias`, `res`,
+`u`) așteaptă una după alta — boala vindecată pe f16 de P5e (os-516). Plan + predicții G1–G7 urcate înainte de cod (`6a84620`,
+`C-169_PAS_8BITI_PLAN.md` §48); rezultatul §49. Unealta NAK 26.3.1 refăcută în cloud (~10 min).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| G1: fără `-DPF`, 7 programe recompilate = aceiași octeți | identice | **CONFIRMAT** (CALCUL) |
+| G2: `_pf` ≤ 168 / = 128 registre | 128 pe toate 4, fără memorie locală, aceleași câmpuri QMD | **CONFIRMAT** |
+| G3: aceleași operații; citirile capătului înaintea drumului prin memoria comună | aceeași mulțime (256 / 320 / 1 344 / 1 408); 0 / 16 bucăți citesc după (fără PF 16 / 16); ordinea strictă la 2 din 4 | **CONFIRMAT** (`compara_pf_s8.py`) |
+| G4: modelul mic 5 pași bit cu bit; #513 doar adresele | T365a bit cu bit, fiecare produs pe `_pf`; T365b: 144 de QMD-uri diferă doar la octetul 194 (v3 / +S5-B / +S5-B+S6) | **CONFIRMAT** (SIMULARE / CALCUL) |
+| G5–G7: pe placă | — | **NETESTAT** (fără placă) |
+| fmt, clippy, toate testele (**1 800 PASS**, 0 FAIL; +3 noi: T365a, T365b, testul unitar `_pf`), build no_std | trec | **PASS** |
+
+**Găsit în listare (DEDUS, scris înainte de placă):** NAK refolosește deja `sa` / `sb` la programele de azi; în lanț rămân `bias`
+(doar la qkv înainte), `res` și `u` → câștigul vine din `_gelu` și `_res`; la `mm_s8_v9n_nt_rs` aștept puțin.
+**Ce e nou pentru placă:** 4 programe `_pf` (nerulate; aceleași instrucțiuni, citirile în altă ordine). Nota pentru OS:
+`integration/cyber-universe/C-169_S7_mm-s8-pf.md` (rândul `--pas-q8-pf`; legarea = adresele `_pf` în `Q8Programs`, nimic altceva).
+Interfața publică: doar adăugări.
+
+**C-173 (aprobată de Adrian 3 dec 13:21):** partea Cyber-GPU preluată în hub; ordinea: (1b) greutățile ținute gata aranjate pe 8 biți
+(copiile int8 făcute de `opt_step`, nu la începutul pasului — plan + predicții întâi), (2) planul programului propriu pentru atenție,
+(1a) lipirea comenzilor mici (continuare: S6-B după D5).
+
+**Următorul pas:** comparațiile când rulează (`--pas-q8-rcm`, `--pas-v10-cap-r3`, `--pas-q8-dy`, `--pas-q8-pf`) — au întâietate.
+Fără ele: C-173 (1b), plan + predicții întâi.
+
 ## Sesiunea 348 — 3 decembrie 2026, ~12:10–14:25 (ora României), în cloud, FĂRĂ placă — **C-169 S6: dY citit o singură dată în pasul pe 8 biți (`q8_rows_cm` în jobul dX, fără `q8_colmax(dY)` în dW), gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:45), l-am pus `ocupat`. Niciun rând nou de pe placă după `ciclu-auto-20261203-1111`

@@ -46,6 +46,7 @@
 #   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
 #   sh tools/nak/build2.sh mm_s8_v9_nt_rs / mm_s8_v9n_nt_rs  # C-169 S3a: -DRESCALE, the scale back (+ f32 bias) in the ending, f32 out (session 314)
 #   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_{res,geluf,gelu}  # C-169 S3b: -DRESCALE + today's tails (residual / GELU forward / GELU') after the scale (session 315)
+#   sh tools/nak/build2.sh mm_s8_v9n_nt_rs{,_res,_geluf,_gelu}_pf  # C-169 S7: -DPF, the ending's reads of the next piece issued ahead, same bits (session 349)
 #   sh tools/nak/build2.sh ln_fwd_h16  # C-168 v10 F3a: ln_fwd.comp with -DH16, y also written as an f16 copy (RN, as v9) (session 317)
 #   sh tools/nak/build2.sh f16_copy    # C-168 v10 F3a: dst = f16(src), 8 per thread, 128-bit loads / store (session 317)
 #   sh tools/nak/build2.sh ln_fwd_q8   # C-169 S3c: ln_fwd.comp with -DQ8, the LayerNorm row also rounded to 8 bits as q8_rows (session 316)
@@ -297,6 +298,22 @@ mm_s8_v9n_nt_rs_geluf)
 mm_s8_v9n_nt_rs_gelu)
     GLSL_DEFS="-DV9N -DRESCALE -DGELU"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel mm_s8_v9n_nt_rs_gelu 64
+    ;;
+mm_s8_v9n_nt_rs_pf)
+    GLSL_DEFS="-DV9N -DRESCALE -DPF"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_pf 64
+    ;;
+mm_s8_v9n_nt_rs_res_pf)
+    GLSL_DEFS="-DV9N -DRESCALE -DRES -DPF"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_res_pf 72
+    ;;
+mm_s8_v9n_nt_rs_geluf_pf)
+    GLSL_DEFS="-DV9N -DRESCALE -DGELU_FWD -DPF"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_geluf_pf 72
+    ;;
+mm_s8_v9n_nt_rs_gelu_pf)
+    GLSL_DEFS="-DV9N -DRESCALE -DGELU -DPF"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_gelu_pf 64
     ;;
 mm_s8_v9h_nt)
     GLSL_DEFS=-DHOLDB; KSRC=mm_s8_v9; export GLSL_DEFS KSRC

@@ -6866,3 +6866,300 @@ fn t364b_513_dy_cm() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// C-169 S7 (session 349, docs/C-169_PAS_8BITI_PLAN.md §48): the four step programs compiled with -DPF (the ending's
+// reads of the next piece issued ahead). The OS loads the `_pf` code and passes its addresses in `Q8Programs`; nothing
+// else changes. CALCUL + SIMULARE; nothing here reached a board (the CPU stand-ins are today's, so the bits are
+// guaranteed by construction here — what the test checks is the binding: the `_pf` code runs, at its address, with the
+// same QMD fields; the program itself is checked on the listing, G1–G3, and on the board, G5–G7).
+
+const Q8P_PF: Q8Programs = Q8Programs {
+    rs: PROGS + 0x1_0000 * 139,
+    rs_res: PROGS + 0x1_0000 * 140,
+    rs_geluf: PROGS + 0x1_0000 * 141,
+    rs_gelu: PROGS + 0x1_0000 * 142,
+    ..Q8P
+};
+const _: () = assert!(PROGS + 0x1_0000 * 143 <= HEAP);
+
+static RUN_PF: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+
+macro_rules! pf_counted {
+    ($name:ident, $i:expr, $f:path) => {
+        fn $name(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+            RUN_PF[$i].fetch_add(1, Ordering::SeqCst);
+            $f(l)
+        }
+    };
+}
+pf_counted!(c_pf_rs, 0, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_on_cpu);
+pf_counted!(c_pf_res, 1, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_res_on_cpu);
+pf_counted!(
+    c_pf_geluf,
+    2,
+    gpu_sim::cmdproc::mm_s8_v9n_nt_rs_geluf_on_cpu
+);
+pf_counted!(c_pf_gelu, 3, gpu_sim::cmdproc::mm_s8_v9n_nt_rs_gelu_on_cpu);
+
+/// The simulated board on 5 steps of the 8-bit step with `q8_cols_t` v3, the products on today's programs (`pf` =
+/// false) or on the `_pf` ones at [`Q8P_PF`]. Returns the run, the QMDs of one step, the kinds of the last step and how
+/// many times each of today's four products / each `_pf` program ran.
+fn sim_run_q8_pf(pf: bool) -> (Run8, usize, Vec<Q8Kind>, [usize; 4], [usize; 4]) {
+    use gpu_sim::cmdproc::{MM_S8_V9N_RS_NEEDS, MM_S8_V9N_TAIL_NEEDS, Q8_COLS_T_V3_NEEDS};
+    use nvidia_ga104::mm_s8_v9 as s9;
+    use nvidia_ga104::q8_step::COLS_T_V3;
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(s9::V9N_NT_RS_PF.code, c_pf_rs, MM_S8_V9N_RS_NEEDS);
+    cp.register_program_with_needs(s9::V9N_NT_RS_RES_PF.code, c_pf_res, MM_S8_V9N_TAIL_NEEDS);
+    cp.register_program_with_needs(
+        s9::V9N_NT_RS_GELUF_PF.code,
+        c_pf_geluf,
+        MM_S8_V9N_TAIL_NEEDS,
+    );
+    cp.register_program_with_needs(s9::V9N_NT_RS_GELU_PF.code, c_pf_gelu, MM_S8_V9N_TAIL_NEEDS);
+    for (va, p) in [Q8P_PF.rs, Q8P_PF.rs_res, Q8P_PF.rs_geluf, Q8P_PF.rs_gelu]
+        .into_iter()
+        .zip(s9::PF_PROGRAMS)
+    {
+        assert!(p.code.len() <= 0x1_0000);
+        cp.mem.write(va, p.code);
+    }
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let old0: [usize; 4] = core::array::from_fn(|i| RUN_Q8[4 + i].load(Ordering::SeqCst));
+    let pf0: [usize; 4] = core::array::from_fn(|i| RUN_PF[i].load(Ordering::SeqCst));
+    let progs = if pf { Q8P_PF } else { Q8P };
+    let (mut launches, mut kinds) = (0, Vec::new());
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let (qo, k) =
+            qt::finish_cols_t_v3(&mut z, ZONE, &list, &qmds, 0, &picks, &p, progs).unwrap();
+        launches = qo.len();
+        kinds = k;
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    let old: [usize; 4] = core::array::from_fn(|i| RUN_Q8[4 + i].load(Ordering::SeqCst) - old0[i]);
+    let pfr: [usize; 4] = core::array::from_fn(|i| RUN_PF[i].load(Ordering::SeqCst) - pf0[i]);
+    (run, launches, kinds, old, pfr)
+}
+
+/// The QMD bytes of each address in `qo` that lies in `zone` (at `ZONE`), in order.
+fn qmd_slices<'a>(zone: &'a [u8], qo: &[u64]) -> Vec<(u64, &'a [u8])> {
+    let n = nvidia_rm570::QMD_SIZE;
+    qo.iter()
+        .filter(|va| **va >= ZONE && **va + n as u64 <= ZONE + zone.len() as u64)
+        .map(|va| {
+            let o = (*va - ZONE) as usize;
+            (*va, &zone[o..o + n])
+        })
+        .collect()
+}
+
+/// G4 (CALCUL): the zone finished with `Q8P_PF` against the one finished with `Q8P`: the same QMD addresses and kinds,
+/// the same bytes everywhere except inside the QMDs of the products, and there only in the bytes of one field (the
+/// program address — the same few offsets in every such QMD). Returns (QMDs that differ, the differing offsets).
+fn pf_zone_diff(
+    za: &[u8],
+    qa: &[u64],
+    ka: &[Q8Kind],
+    zb: &[u8],
+    qb: &[u64],
+    kb: &[Q8Kind],
+) -> (usize, Vec<usize>) {
+    assert_eq!(qa, qb, "G4: aceleasi adrese de QMD");
+    assert_eq!(ka, kb, "G4: aceeasi lista de lansari");
+    assert_eq!(za.len(), zb.len(), "G4: aceeasi marime a zonei");
+    let products = ka
+        .iter()
+        .filter(|k| matches!(k, Q8Kind::Product { .. }))
+        .count();
+    let sa = qmd_slices(za, qa);
+    let sb = qmd_slices(zb, qb);
+    let mut offs = std::collections::BTreeSet::new();
+    let mut differ = 0;
+    let mut inside = vec![false; za.len()];
+    for ((va, a), (_, b)) in sa.iter().zip(&sb) {
+        let o0 = (*va - ZONE) as usize;
+        for i in 0..a.len() {
+            inside[o0 + i] = true;
+        }
+        if a != b {
+            differ += 1;
+            for i in 0..a.len() {
+                if a[i] != b[i] {
+                    offs.insert(i);
+                }
+            }
+        }
+    }
+    for i in 0..za.len() {
+        if !inside[i] {
+            assert_eq!(
+                za[i], zb[i],
+                "G4: in afara QMD-urilor zona e aceeasi (octetul {i})"
+            );
+        }
+    }
+    assert!(differ <= products, "G4: difera doar QMD-urile produselor");
+    let offs: Vec<usize> = offs.into_iter().collect();
+    assert!(
+        !offs.is_empty() && offs.len() <= 8 && offs[offs.len() - 1] - offs[0] < 8,
+        "G4: doar campul adresei programului difera: {offs:?}"
+    );
+    (differ, offs)
+}
+
+/// T365a G4, SIMULARE: the mini model, 5 steps — the 8-bit step (v3) with the four `_pf` programs = with today's, bit
+/// for bit (losses, step-1 gradient, weights after 5 steps); every product ran on its `_pf` program, none on today's;
+/// the zone differs only in the program address of the products' QMDs; a missing / unaligned `_pf` address is refused
+/// with the zone untouched.
+#[test]
+fn t365a_mini_pf() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (a, na, ka, olda, pfa) = sim_run_q8_pf(false);
+    let (b, nb, kb, oldb, pfb) = sim_run_q8_pf(true);
+    assert_eq!(na, nb, "G4: acelasi numar de QMD-uri");
+    assert_eq!(ka, kb, "G4: aceeasi lista");
+    assert_eq!(pfa, [0; 4], "fara PF nu ruleaza niciun _pf");
+    assert_eq!(oldb, [0; 4], "cu PF nu ruleaza niciun program de azi");
+    assert_eq!(
+        olda, pfb,
+        "G4: fiecare produs pe geamanul lui _pf, de tot atatea ori"
+    );
+    assert!(
+        pfb.iter().all(|x| *x > 0),
+        "G4: toate cele 4 _pf au rulat: {pfb:?}"
+    );
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "G4: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "G4: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "G4: greutatile dupa 5 pasi");
+    }
+    // the zone of one step: only the program addresses of the products differ
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let mut za = m.zone.clone();
+    let (qa, ka1) =
+        qt::finish_cols_t_v3(&mut za, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P).unwrap();
+    let mut zb = m.zone.clone();
+    let (qb, kb1) =
+        qt::finish_cols_t_v3(&mut zb, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P_PF).unwrap();
+    let (differ, offs) = pf_zone_diff(&za, &qa, &ka1, &zb, &qb, &kb1);
+    // refusals: a missing / unaligned `_pf` address
+    for bad in [
+        Q8Programs { rs: 0, ..Q8P_PF },
+        Q8Programs {
+            rs_gelu: Q8P_PF.rs_gelu + 0x80,
+            ..Q8P_PF
+        },
+    ] {
+        let mut z = m.zone.clone();
+        assert!(
+            qt::finish_cols_t_v3(&mut z, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, bad).is_err()
+        );
+        assert_eq!(z, m.zone, "G4: refuzul nu atinge zona");
+    }
+    println!(
+        "kt c365a G4 SIMULARE: modelul mic, 5 pasi, v3: cu cele 4 _pf = fara ele bit cu bit (pierderi [{}], gradientul pasului 1, greutatile); {nb} QMD / pas; rulari _pf {pfb:?} = rularile de azi {olda:?}; zona: {differ} QMD-uri difera, doar la octetii {offs:?}",
+        b.losses
+            .iter()
+            .map(|x| format!("{x:.6}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+}
+
+/// T365b G4, CALCUL: #513 lot 2 and 6 — with the `_pf` addresses the finished zone (v3, with and without S5-B / S6) has
+/// the same QMD list and kinds, and differs from today's only in the program address of the 144 products' QMDs.
+#[test]
+fn t365b_513_pf() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut lines = Vec::new();
+        for (wcm, dcm) in [(false, false), (true, false), (true, true)] {
+            let fin = |progs: Q8Programs| {
+                let mut z = zone.clone();
+                let (q, k) = match (wcm, dcm) {
+                    (false, false) => {
+                        qt::finish_cols_t_v3(&mut z, ZONE, &l, &qmds, 0, &picks, &p, progs)
+                    }
+                    (true, false) => {
+                        qt::finish_rows_cm(&mut z, ZONE, &l, &qmds, 0, &picks, &p, progs, PRCM, 3)
+                    }
+                    _ => qt::finish_dy_cm(
+                        &mut z, ZONE, &l, &qmds, 0, &picks, &p, progs, PRCM, 3, wcm,
+                    ),
+                }
+                .unwrap();
+                (z, q, k)
+            };
+            let (za, qa, ka) = fin(Q8P);
+            let (zb, qb, kb) = fin(Q8P_PF);
+            let products = kb
+                .iter()
+                .filter(|k| matches!(k, Q8Kind::Product { .. }))
+                .count();
+            assert_eq!(products, 144, "lot {bsz}: 144 de produse");
+            let (differ, offs) = pf_zone_diff(&za, &qa, &ka, &zb, &qb, &kb);
+            assert_eq!(
+                differ, 144,
+                "G4: lot {bsz}: exact QMD-urile celor 144 de produse"
+            );
+            lines.push(format!(
+                "S5-B {wcm} S6 {dcm}: {} QMD, {differ} difera la octetii {offs:?}",
+                qb.len()
+            ));
+        }
+        println!(
+            "kt c365b CALCUL: #513 lot {bsz}, v3, adresele _pf: aceeasi lista; {}",
+            lines.join("; ")
+        );
+    }
+}

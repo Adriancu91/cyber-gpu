@@ -1,0 +1,1994 @@
+NAK IR after calc_instr_deps:
+block.u 0 L2 [] -> {
+ b0        = bclear                                                      // delay=1
+ b0        = bssy b0 pT L0                                               // delay=1
+             bsync b0 pT                                                 // delay=1 yld
+             nop L0                                                      // delay=1
+ r0        = s2r sr[0x21]                                                // delay=2 wr:0
+ r3        = shf.r.w.u32.hi rZ r0 0x5                                    // delay=2 wt=000001
+ r1        = shf.r.w.u32.hi rZ r0 0x6                                    // delay=1
+ r2        = lop3.LUT[0x30] r0 0x3f rZ                                   // delay=1
+ r3        = lop3.LUT[0xc0] r3 0x1 rZ                                    // delay=1
+ ur0       = s2r sr[0x25]                                                // delay=1 wr:0
+ ur1       = s2r sr[0x26]                                                // delay=1 wr:1
+ ur3       = ldc.b32 c[0x0][+0x4]                                        // delay=2 wr:2
+ ur1       = iadd3 ur1 ur3 rZ                                            // delay=4 wt=000110
+ r4        = shf.r.w.u32.hi rZ r0 0x2                                    // delay=1
+ ur3       = ldc.b32 c[0x0][+0x728]                                      // delay=1 wr:1
+ r8        = mov ur1                                                     // delay=2
+ r6        = lop3.LUT[0xc0] r0 0x3 rZ                                    // delay=1
+ ur6       = shf.r.w.u32.hi rZ ur3 0x4                                   // delay=1 wt=000010
+ r8        = lea r8 7 r4                                                 // delay=5
+ r8        = imad r8 ur6 r6                                              // delay=5
+ r9        = prmt r8 [0xbbbb] rZ                                         // delay=2
+ ur4       = ldc.b32 c[0x0][+0x700]                                      // delay=1 wr:1
+ r10       = shf.l.w.u64 r8 rZ 0x4                                       // delay=1
+ r11       = shf.l.w.u64.hi r8 r9 0x4                                    // delay=3
+ ur5       = ldc.b32 c[0x0][+0x704]                                      // delay=2 wr:2
+ r12..16   = ld.global.a64.constant.b128 [r10..12+ur4..6], pT            // delay=2 wt=000110 rd:1 wr:2
+ r10       = iadd3 r0 0x80 rZ                                            // delay=3 wt=000010
+ r9        = mov ur1                                                     // delay=1
+ r11       = shf.r.w.u32.hi rZ r10 0x2                                   // delay=4
+ r9        = lea r9 7 r11                                                // delay=1
+ r10       = lop3.LUT[0xc0] r10 0x3 rZ                                   // delay=5
+ r9        = imad r9 ur6 r10                                             // delay=5
+ r17       = prmt r9 [0xbbbb] rZ                                         // delay=3
+ r16       = shf.l.w.u64 r9 rZ 0x4                                       // delay=1
+ r17       = shf.l.w.u64.hi r9 r17 0x4                                   // delay=5
+ r20..24   = ld.global.a64.constant.b128 [r16..18+ur4..6], pT            // delay=2 rd:1 wr:3
+ r17       = iadd3 r0 0x100 rZ                                           // delay=3 wt=000010
+ r16       = mov ur1                                                     // delay=1
+ r18       = shf.r.w.u32.hi rZ r17 0x2                                   // delay=4
+ r16       = lea r16 7 r18                                               // delay=1
+ r17       = lop3.LUT[0xc0] r17 0x3 rZ                                   // delay=5
+ r16       = imad r16 ur6 r17                                            // delay=5
+ r19       = prmt r16 [0xbbbb] rZ                                        // delay=3
+ r24       = shf.l.w.u64 r16 rZ 0x4                                      // delay=1
+ r25       = shf.l.w.u64.hi r16 r19 0x4                                  // delay=5
+ r28..32   = ld.global.a64.constant.b128 [r24..26+ur4..6], pT            // delay=2 rd:1 wr:4
+ r24       = iadd3 r0 0x180 rZ                                           // delay=3 wt=000010
+ r19       = mov ur1                                                     // delay=1
+ r25       = shf.r.w.u32.hi rZ r24 0x2                                   // delay=4
+ r19       = lea r19 7 r25                                               // delay=1
+ r24       = lop3.LUT[0xc0] r24 0x3 rZ                                   // delay=5
+ r19       = imad r19 ur6 r24                                            // delay=5
+ r27       = prmt r19 [0xbbbb] rZ                                        // delay=2
+ ur2       = ldc.b32 c[0x0][+0x0]                                        // delay=1 wr:1
+ r26       = shf.l.w.u64 r19 rZ 0x4                                      // delay=1
+ r27       = shf.l.w.u64.hi r19 r27 0x4                                  // delay=1
+ ur0       = iadd3 ur0 ur2 rZ                                            // delay=4 wt=000011
+ r32..36   = ld.global.a64.constant.b128 [r26..28+ur4..6], pT            // delay=2 rd:0 wr:1
+ r26       = mov ur0                                                     // delay=3 wt=000001
+ r5        = imad r4 0x5 rZ                                              // delay=1
+ r4        = lea r26 6 r4                                                // delay=5
+ r4        = imad r4 ur6 r6                                              // delay=5
+ r27       = prmt r4 [0xbbbb] rZ                                         // delay=2
+ ur8       = ldc.b32 c[0x0][+0x708]                                      // delay=1 wr:0
+ r26       = shf.l.w.u64 r4 rZ 0x4                                       // delay=1
+ r27       = shf.l.w.u64.hi r4 r27 0x4                                   // delay=3
+ ur9       = ldc.b32 c[0x0][+0x70c]                                      // delay=2 wr:5
+ r36..40   = ld.global.a64.constant.b128 [r26..28+ur8..10], pT           // delay=2 wt=100001 rd:0 wr:5
+ r26       = mov ur0                                                     // delay=4 wt=000001
+ r26       = lea r26 6 r11                                               // delay=5
+ r26       = imad r26 ur6 r10                                            // delay=5
+ r27       = prmt r26 [0xbbbb] rZ                                        // delay=3
+ r40       = shf.l.w.u64 r26 rZ 0x4                                      // delay=1
+ r41       = shf.l.w.u64.hi r26 r27 0x4                                  // delay=5
+ r44..48   = ld.global.a64.constant.b128 [r40..42+ur8..10], pT           // delay=1 wr:0
+ r7        = iadd3 r5 r6 rZ                                              // delay=2
+ r11       = imad r11 0x5 rZ                                             // delay=3
+             st.shared.strong.cta.b128 [r7.x16+rZ] r12..16               // delay=2 wt=000100 rd:2
+ r12       = iadd3 r11 r10 rZ                                            // delay=1 wt=000100
+ r13       = imad r18 0x5 r17                                            // delay=1
+ r14       = imad r25 0x5 r24                                            // delay=1
+ r5        = iadd3 r5 0x280 r6                                           // delay=1
+ r6        = iadd3 r11 0x280 r10                                         // delay=1
+             st.shared.strong.cta.b128 [r12.x16+rZ] r20..24              // delay=1 wt=001000 rd:2
+             st.shared.strong.cta.b128 [r13.x16+rZ] r28..32              // delay=1 wt=010000 rd:3
+             st.shared.strong.cta.b128 [r14.x16+rZ] r32..36              // delay=1 wt=000010 rd:1
+             st.shared.strong.cta.b128 [r5.x16+rZ] r36..40               // delay=1 wt=100000 rd:4
+             st.shared.strong.cta.b128 [r6.x16+rZ] r44..48               // delay=1 wt=000001 rd:0
+ ur2       = shf.l.w.i32 ur0 rZ 0x6                                      // delay=1
+             bar.sync                                                    // delay=6 yld
+             nop                                                         // delay=2
+ r10       = mov rZ                                                      // delay=1
+ r11       = mov rZ                                                      // delay=1
+ r15       = mov rZ                                                      // delay=1
+ r17       = mov rZ                                                      // delay=1
+ r18       = mov rZ                                                      // delay=1
+ r20       = mov rZ                                                      // delay=1 wt=000100
+ r21       = mov rZ                                                      // delay=1
+ r22       = mov rZ                                                      // delay=1
+ r23       = mov rZ                                                      // delay=1
+ r24       = mov rZ                                                      // delay=1
+ r25       = mov rZ                                                      // delay=1
+ r27       = mov rZ                                                      // delay=1
+ r28       = mov rZ                                                      // delay=1 wt=001000
+ r29       = mov rZ                                                      // delay=1
+ r30       = mov rZ                                                      // delay=1
+ r31       = mov rZ                                                      // delay=1
+ r32       = mov rZ                                                      // delay=1 wt=000010
+ r33       = mov rZ                                                      // delay=1
+ r34       = mov rZ                                                      // delay=1
+ r35       = mov rZ                                                      // delay=1
+ r36       = mov rZ                                                      // delay=1 wt=010000
+ r37       = mov rZ                                                      // delay=1
+ r38       = mov rZ                                                      // delay=1
+ r39       = mov rZ                                                      // delay=1
+ r40       = mov rZ                                                      // delay=1
+ r41       = mov rZ                                                      // delay=1
+ r42       = mov rZ                                                      // delay=1
+ r43       = mov rZ                                                      // delay=1
+ r44       = mov rZ                                                      // delay=1 wt=000001
+ r45       = mov rZ                                                      // delay=1
+ r46       = mov rZ                                                      // delay=1
+ r47       = mov rZ                                                      // delay=1
+ r48       = mov rZ                                                      // delay=1
+ r49       = mov rZ                                                      // delay=1
+ r50       = mov rZ                                                      // delay=1
+ r51       = mov rZ                                                      // delay=1
+ r52       = mov rZ                                                      // delay=1
+ r53       = mov rZ                                                      // delay=1
+ r54       = mov rZ                                                      // delay=1
+ r55       = mov rZ                                                      // delay=1
+ r56       = mov rZ                                                      // delay=1
+ r57       = mov rZ                                                      // delay=1
+ r58       = mov rZ                                                      // delay=1
+ r59       = mov rZ                                                      // delay=1
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r60       = mov rZ                                                      // delay=1
+ r61       = mov rZ                                                      // delay=1
+ r62       = mov rZ                                                      // delay=1
+ r63       = mov rZ                                                      // delay=1
+ r64       = mov rZ                                                      // delay=1
+ r65       = mov rZ                                                      // delay=1
+ r66       = mov rZ                                                      // delay=1
+ r67       = mov rZ                                                      // delay=1
+ r68       = mov rZ                                                      // delay=1
+ r69       = mov rZ                                                      // delay=1
+ r70       = mov rZ                                                      // delay=1
+ r71       = mov rZ                                                      // delay=1
+ r72       = mov rZ                                                      // delay=1
+ r73       = mov rZ                                                      // delay=1
+ r74       = mov rZ                                                      // delay=1
+ ur0       = shf.r.w.u32.hi rZ ur3 0x6                                   // delay=1
+ r75       = mov rZ                                                      // delay=1
+ r76       = mov rZ                                                      // delay=1
+ r77       = mov rZ                                                      // delay=1
+ r78       = mov rZ                                                      // delay=1
+ r79       = mov rZ                                                      // delay=1
+ ur3       = mov rZ                                                      // delay=1
+ ur6       = mov rZ                                                      // delay=1
+} -> [1]
+block.u 1 L1 [0, 85] -> {
+ up0       = isetp.ge.u32 ur3 ur0                                        // delay=9
+             bra !up0 L102                                               // delay=1
+} -> [2, 84]
+block.u 2 L5 [1] -> {
+} -> [3]
+block.u 3 L4 [2] -> {
+ r4        = mov ur1                                                     // delay=4
+ r2        = lea r4 7 r2                                                 // delay=1
+ r4        = lop3.LUT[0xc0] r0 0x1f rZ                                   // delay=4
+ r5        = shf.r.w.u32.hi rZ r4 0x1                                    // delay=4
+ r6        = iadd3 r2 r5 rZ                                              // delay=4
+ r7        = prmt r6 [0xbbbb] rZ                                         // delay=2
+ ur4       = ldc.b32 c[0x0][+0x730]                                      // delay=1 wr:0
+ r8        = shf.l.w.u64 r6 rZ 0x2                                       // delay=1
+ r9        = shf.l.w.u64.hi r6 r7 0x2                                    // delay=2
+ ur5       = ldc.b32 c[0x0][+0x734]                                      // delay=1 wr:1
+ r3        = lea r3 5 ur2                                                // delay=2
+ r7        = ld.global.a64.constant.b32 [r8..10+ur4..6], pT              // delay=2 wt=000011 rd:0 wr:1
+ r8        = shf.r.w.u32.hi rZ r3 0x2                                    // delay=1 wt=000001
+ r1        = lop3.LUT[0x30] r0 0x1f rZ                                   // delay=1
+ r0        = lop3.LUT[0xc0] r0 0x1 rZ                                    // delay=4
+ r8        = iadd3 r8 r0 rZ                                              // delay=4
+ r9        = prmt r8 [0xbbbb] rZ                                         // delay=2
+ ur6       = ldc.b32 c[0x0][+0x738]                                      // delay=1 wr:0
+ r12       = shf.l.w.u64 r8 rZ 0x4                                       // delay=1
+ r13       = shf.l.w.u64.hi r8 r9 0x4                                    // delay=3
+ ur7       = ldc.b32 c[0x0][+0x73c]                                      // delay=2 wr:2
+ r80..84   = ld.global.a64.constant.b128 [r12..14+ur6..8], pT            // delay=1 wt=000101 wr:0
+ ur1       = ldc.b32 c[0x0][+0x72c]                                      // delay=1 wr:2
+ ur0       = ldc.b32 c[0x0][+0x724]                                      // delay=1 wr:3
+ ur1       = lop3.LUT[0xc0] ur1 0x4 rZ                                   // delay=3 wt=000100
+ ur0       = shf.r.w.u32.hi rZ ur0 0x2                                   // delay=1 wt=001000
+ up0       = isetp.ne.i32 ur1 rZ                                         // delay=9
+             bra !up0 L6                                                 // delay=1 wt=000011
+} -> [4, 5]
+block.u 4 L8 [3] -> {
+ ur2       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur3       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r84..88   = ld.global.a64.constant.b128 [r12..14+ur2..4], pT            // delay=2 wt=000011 wr:0
+             bra pT L7                                                   // delay=1 wt=000001
+} -> [6]
+block.u 5 L6 [3] -> {
+ r84       = mov rZ                                                      // delay=1
+ r85       = mov rZ                                                      // delay=1
+ r86       = mov rZ                                                      // delay=1
+ r87       = mov rZ                                                      // delay=1
+} -> [6]
+block.u 6 L7 [4, 5] -> {
+ r9        = imad r6 ur0 r8                                              // delay=5
+ r14       = prmt r9 [0xbbbb] rZ                                         // delay=3
+ r88       = shf.l.w.u64 r9 rZ 0x4                                       // delay=1
+ r89       = shf.l.w.u64.hi r9 r14 0x4                                   // delay=1
+ r9        = iadd3 r3 0x8 rZ                                             // delay=4
+ r9        = shf.r.w.u32.hi rZ r9 0x2                                    // delay=4
+ r9        = iadd3 r9 r0 rZ                                              // delay=4
+ r14       = prmt r9 [0xbbbb] rZ                                         // delay=1
+ ur2       = ldc.b32 c[0x0][+0x740]                                      // delay=1 wr:0
+ ur3       = ldc.b32 c[0x0][+0x744]                                      // delay=1 wr:1
+ r90       = shf.l.w.u64 r9 rZ 0x4                                       // delay=1
+ r91       = shf.l.w.u64.hi r9 r14 0x4                                   // delay=4
+ r92..96   = ld.global.a64.constant.b128 [r88..90+ur2..4], pT            // delay=1 wt=000011 wr:0
+ r96..100  = ld.global.a64.constant.b128 [r90..92+ur6..8], pT            // delay=2 wr:1
+             bra !up0 L9                                                 // delay=1 wt=000011
+} -> [7, 8]
+block.u 7 L11 [6] -> {
+ ur8       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur9       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r100..104 = ld.global.a64.constant.b128 [r90..92+ur8..10], pT           // delay=2 wt=000011 wr:0
+             bra pT L10                                                  // delay=1 wt=000001
+} -> [9]
+block.u 8 L9 [6] -> {
+ r100      = mov rZ                                                      // delay=1
+ r101      = mov rZ                                                      // delay=1
+ r102      = mov rZ                                                      // delay=1
+ r103      = mov rZ                                                      // delay=1
+} -> [9]
+block.u 9 L10 [7, 8] -> {
+ r14       = imad r6 ur0 r9                                              // delay=5
+ r16       = prmt r14 [0xbbbb] rZ                                        // delay=3
+ r104      = shf.l.w.u64 r14 rZ 0x4                                      // delay=1
+ r105      = shf.l.w.u64.hi r14 r16 0x4                                  // delay=5
+ r108..112 = ld.global.a64.constant.b128 [r104..106+ur2..4], pT          // delay=1 wr:0
+ r14       = shf.l.w.i32 r1 rZ 0x4                                       // delay=1
+ r16       = s2r sr[0x0]                                                 // delay=2 wr:1
+ r19       = shf.r.w.u32.hi rZ r16 0x2                                   // delay=1 wt=000010
+ r16       = lop3.LUT[0xc0] r16 0x3 rZ                                   // delay=3
+ r19       = shf.l.w.i32 r19 rZ 0x5                                      // delay=1
+ r16       = shf.l.w.i32 r16 rZ 0x3                                      // delay=4
+ r14       = iadd3 r14 r19 r16                                           // delay=5
+             st.shared.strong.cta.b64 [r14+rZ] r76..78                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r78..80             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r1        = iadd3 r1 r4 rZ                                              // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r76..80   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r4        = i2f.f32.i32.re r76                                          // delay=1 wt=000010 wr:1
+ r16       = i2f.f32.i32.re r77                                          // delay=1 wr:2
+ r19       = i2f.f32.i32.re r78                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r79                                          // delay=1 wr:4
+ r4        = fmul.ftz r4 r7                                              // delay=1 wt=000010
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r7                                             // delay=1 wt=010000
+ r4        = fmul.ftz r4 r80                                             // delay=1
+ r16       = fmul.ftz r16 r81                                            // delay=1
+ r19       = fmul.ftz r19 r82                                            // delay=1
+ r26       = fmul.ftz r26 r83                                            // delay=1
+             bra !up0 L13                                                // delay=1 wt=000001
+} -> [10, 11]
+block.u 10 L14 [9] -> {
+ r4        = fadd.ftz r4 r84                                             // delay=1
+ r16       = fadd.ftz r16 r85                                            // delay=1
+ r19       = fadd.ftz r19 r86                                            // delay=1
+ r26       = fadd.ftz r26 r87                                            // delay=1
+} -> [11]
+block.u 11 L13 [9, 10] -> {
+ r76       = fadd.ftz r4 r92                                             // delay=1
+ r4        = iadd3 r3 0x10 rZ                                            // delay=2
+ ur8       = ldc.b32 c[0x0][+0x710]                                      // delay=1 wr:0
+ r77       = fadd.ftz r16 r93                                            // delay=1
+ r4        = shf.r.w.u32.hi rZ r4 0x2                                    // delay=1
+ r78       = fadd.ftz r19 r94                                            // delay=1
+ r79       = fadd.ftz r26 r95                                            // delay=1
+ ur9       = ldc.b32 c[0x0][+0x714]                                      // delay=1 wr:1
+ r4        = iadd3 r4 r0 rZ                                              // delay=3
+             st.global.a64.strong.gpu.b128 [r88..90+ur8..10] r76..80     // delay=1 wt=000011 rd:0
+ r16       = prmt r4 [0xbbbb] rZ                                         // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r76       = shf.l.w.u64 r4 rZ 0x4                                       // delay=1 wt=000001
+ r77       = shf.l.w.u64.hi r4 r16 0x4                                   // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r84..88   = ld.global.a64.constant.b128 [r76..78+ur6..8], pT            // delay=2 wr:0
+             bra !up0 L15                                                // delay=1 wt=000001
+} -> [12, 13]
+block.u 12 L17 [11] -> {
+ ur10      = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur11      = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r92..96   = ld.global.a64.constant.b128 [r76..78+ur10..12], pT          // delay=2 wt=000011 wr:0
+             bra pT L16                                                  // delay=1 wt=000001
+} -> [14]
+block.u 13 L15 [11] -> {
+ r92       = mov rZ                                                      // delay=1
+ r93       = mov rZ                                                      // delay=1
+ r94       = mov rZ                                                      // delay=1
+ r95       = mov rZ                                                      // delay=1
+} -> [14]
+block.u 14 L16 [12, 13] -> {
+ r16       = imad r6 ur0 r4                                              // delay=5
+ r19       = prmt r16 [0xbbbb] rZ                                        // delay=3
+ r78       = shf.l.w.u64 r16 rZ 0x4                                      // delay=1
+ r79       = shf.l.w.u64.hi r16 r19 0x4                                  // delay=5
+ r112..116 = ld.global.a64.constant.b128 [r78..80+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r72..74                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r74..76             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r72..76   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r16       = i2f.f32.i32.re r72                                          // delay=1 wt=000010 rd:1 wr:2
+ r19       = i2f.f32.i32.re r73                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r74                                          // delay=1 wr:4
+ r72       = i2f.f32.i32.re r75                                          // delay=1 wt=000010 wr:1
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r7                                             // delay=1 wt=010000
+ r72       = fmul.ftz r72 r7                                             // delay=1 wt=000010
+ r16       = fmul.ftz r16 r96                                            // delay=1
+ r19       = fmul.ftz r19 r97                                            // delay=1
+ r26       = fmul.ftz r26 r98                                            // delay=1
+ r72       = fmul.ftz r72 r99                                            // delay=1
+             bra !up0 L19                                                // delay=1 wt=000001
+} -> [15, 16]
+block.u 15 L20 [14] -> {
+ r16       = fadd.ftz r16 r100                                           // delay=1
+ r19       = fadd.ftz r19 r101                                           // delay=1
+ r26       = fadd.ftz r26 r102                                           // delay=1
+ r72       = fadd.ftz r72 r103                                           // delay=1
+} -> [16]
+block.u 16 L19 [14, 15] -> {
+ r3        = iadd3 r3 0x18 rZ                                            // delay=2
+ r100      = fadd.ftz r16 r108                                           // delay=1
+ r101      = fadd.ftz r19 r109                                           // delay=1
+ r3        = shf.r.w.u32.hi rZ r3 0x2                                    // delay=1
+ r102      = fadd.ftz r26 r110                                           // delay=1
+ r103      = fadd.ftz r72 r111                                           // delay=2
+ r0        = iadd3 r3 r0 rZ                                              // delay=3
+             st.global.a64.strong.gpu.b128 [r104..106+ur8..10] r100..104 // delay=1 rd:0
+ r3        = prmt r0 [0xbbbb] rZ                                         // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r72       = shf.l.w.u64 r0 rZ 0x4                                       // delay=1
+ r73       = shf.l.w.u64.hi r0 r3 0x4                                    // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r100..104 = ld.global.a64.constant.b128 [r72..74+ur6..8], pT            // delay=2 wt=000001 wr:0
+             bra !up0 L21                                                // delay=1 wt=000001
+} -> [17, 18]
+block.u 17 L23 [16] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r104..108 = ld.global.a64.constant.b128 [r72..74+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L22                                                  // delay=1 wt=000001
+} -> [19]
+block.u 18 L21 [16] -> {
+ r104      = mov rZ                                                      // delay=1
+ r105      = mov rZ                                                      // delay=1
+ r106      = mov rZ                                                      // delay=1
+ r107      = mov rZ                                                      // delay=1
+} -> [19]
+block.u 19 L22 [17, 18] -> {
+ r3        = imad r6 ur0 r0                                              // delay=5
+ r6        = prmt r3 [0xbbbb] rZ                                         // delay=3
+ r74       = shf.l.w.u64 r3 rZ 0x4                                       // delay=1
+ r75       = shf.l.w.u64.hi r3 r6 0x4                                    // delay=5
+ r108..112 = ld.global.a64.constant.b128 [r74..76+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r68..70                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r70..72             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r68..72   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r3        = i2f.f32.i32.re r68                                          // delay=1 wt=000010 wr:1
+ r6        = i2f.f32.i32.re r69                                          // delay=1 wr:2
+ r16       = i2f.f32.i32.re r70                                          // delay=1 wr:3
+ r19       = i2f.f32.i32.re r71                                          // delay=1 wr:4
+ r3        = fmul.ftz r3 r7                                              // delay=1 wt=000010
+ r6        = fmul.ftz r6 r7                                              // delay=1 wt=000100
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=001000
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=010000
+ r3        = fmul.ftz r3 r84                                             // delay=1
+ r6        = fmul.ftz r6 r85                                             // delay=1
+ r16       = fmul.ftz r16 r86                                            // delay=1
+ r19       = fmul.ftz r19 r87                                            // delay=1
+             bra !up0 L25                                                // delay=1 wt=000001
+} -> [20, 21]
+block.u 20 L26 [19] -> {
+ r3        = fadd.ftz r3 r92                                             // delay=1
+ r6        = fadd.ftz r6 r93                                             // delay=1
+ r16       = fadd.ftz r16 r94                                            // delay=1
+ r19       = fadd.ftz r19 r95                                            // delay=2
+} -> [21]
+block.u 21 L25 [19, 20] -> {
+ r69       = fadd.ftz r6 r113                                            // delay=1
+ r70       = fadd.ftz r16 r114                                           // delay=1
+ r71       = fadd.ftz r19 r115                                           // delay=1
+ r68       = fadd.ftz r3 r112                                            // delay=2
+ r3        = iadd3 r2 0x10 r5                                            // delay=3
+             st.global.a64.strong.gpu.b128 [r78..80+ur8..10] r68..72     // delay=1 rd:0
+ r6        = prmt r3 [0xbbbb] rZ                                         // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r68       = shf.l.w.u64 r3 rZ 0x2                                       // delay=1 wt=000001
+ r69       = shf.l.w.u64.hi r3 r6 0x2                                    // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r6        = ld.global.a64.constant.b32 [r68..70+ur4..6], pT             // delay=2 wr:0
+             bra !up0 L27                                                // delay=1 wt=000001
+} -> [22, 23]
+block.u 22 L29 [21] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r68..72   = ld.global.a64.constant.b128 [r12..14+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L28                                                  // delay=1 wt=000001
+} -> [24]
+block.u 23 L27 [21] -> {
+ r68       = mov rZ                                                      // delay=1
+ r69       = mov rZ                                                      // delay=1
+ r70       = mov rZ                                                      // delay=1
+ r71       = mov rZ                                                      // delay=1
+} -> [24]
+block.u 24 L28 [22, 23] -> {
+ r16       = imad r3 ur0 r8                                              // delay=5
+ r19       = prmt r16 [0xbbbb] rZ                                        // delay=3
+ r78       = shf.l.w.u64 r16 rZ 0x4                                      // delay=1
+ r79       = shf.l.w.u64.hi r16 r19 0x4                                  // delay=5
+ r92..96   = ld.global.a64.constant.b128 [r78..80+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r64..66                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r66..68             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r64..68   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r16       = i2f.f32.i32.re r64                                          // delay=1 wt=000010 rd:1 wr:2
+ r19       = i2f.f32.i32.re r65                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r66                                          // delay=1 wr:4
+ r64       = i2f.f32.i32.re r67                                          // delay=1 wt=000010 wr:1
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r7                                             // delay=1 wt=010000
+ r7        = fmul.ftz r64 r7                                             // delay=1 wt=000010
+ r16       = fmul.ftz r16 r100                                           // delay=1
+ r19       = fmul.ftz r19 r101                                           // delay=1
+ r26       = fmul.ftz r26 r102                                           // delay=1
+ r7        = fmul.ftz r7 r103                                            // delay=1
+             bra !up0 L31                                                // delay=1 wt=000001
+} -> [25, 26]
+block.u 25 L32 [24] -> {
+ r16       = fadd.ftz r16 r104                                           // delay=1
+ r19       = fadd.ftz r19 r105                                           // delay=1
+ r26       = fadd.ftz r26 r106                                           // delay=1
+ r7        = fadd.ftz r7 r107                                            // delay=1
+} -> [26]
+block.u 26 L31 [24, 25] -> {
+ r64       = fadd.ftz r16 r108                                           // delay=1
+ r65       = fadd.ftz r19 r109                                           // delay=1
+ r66       = fadd.ftz r26 r110                                           // delay=1
+ r67       = fadd.ftz r7 r111                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r74..76+ur8..10] r64..68     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L33                                                // delay=1 wt=000001
+} -> [27, 28]
+block.u 27 L35 [26] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r64..68   = ld.global.a64.constant.b128 [r90..92+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L34                                                  // delay=1 wt=000001
+} -> [29]
+block.u 28 L33 [26] -> {
+ r64       = mov rZ                                                      // delay=1
+ r65       = mov rZ                                                      // delay=1
+ r66       = mov rZ                                                      // delay=1
+ r67       = mov rZ                                                      // delay=1
+} -> [29]
+block.u 29 L34 [27, 28] -> {
+ r7        = imad r3 ur0 r9                                              // delay=5
+ r16       = prmt r7 [0xbbbb] rZ                                         // delay=3
+ r74       = shf.l.w.u64 r7 rZ 0x4                                       // delay=1
+ r75       = shf.l.w.u64.hi r7 r16 0x4                                   // delay=5
+ r104..108 = ld.global.a64.constant.b128 [r74..76+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r60..62                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r62..64             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r60..64   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r7        = i2f.f32.i32.re r60                                          // delay=1 wt=000010 wr:1
+ r16       = i2f.f32.i32.re r61                                          // delay=1 wr:2
+ r19       = i2f.f32.i32.re r62                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r63                                          // delay=1 wr:4
+ r7        = fmul.ftz r7 r6                                              // delay=1 wt=000010
+ r16       = fmul.ftz r16 r6                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r6                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r6                                             // delay=1 wt=010000
+ r7        = fmul.ftz r7 r80                                             // delay=1
+ r16       = fmul.ftz r16 r81                                            // delay=1
+ r19       = fmul.ftz r19 r82                                            // delay=1
+ r26       = fmul.ftz r26 r83                                            // delay=1
+             bra !up0 L37                                                // delay=1 wt=000001
+} -> [30, 31]
+block.u 30 L38 [29] -> {
+ r7        = fadd.ftz r7 r68                                             // delay=1
+ r16       = fadd.ftz r16 r69                                            // delay=1
+ r19       = fadd.ftz r19 r70                                            // delay=1
+ r26       = fadd.ftz r26 r71                                            // delay=1
+} -> [31]
+block.u 31 L37 [29, 30] -> {
+ r60       = fadd.ftz r7 r92                                             // delay=1
+ r61       = fadd.ftz r16 r93                                            // delay=1
+ r62       = fadd.ftz r19 r94                                            // delay=1
+ r63       = fadd.ftz r26 r95                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r78..80+ur8..10] r60..64     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L39                                                // delay=1 wt=000001
+} -> [32, 33]
+block.u 32 L41 [31] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r60..64   = ld.global.a64.constant.b128 [r76..78+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L40                                                  // delay=1 wt=000001
+} -> [34]
+block.u 33 L39 [31] -> {
+ r60       = mov rZ                                                      // delay=1
+ r61       = mov rZ                                                      // delay=1
+ r62       = mov rZ                                                      // delay=1
+ r63       = mov rZ                                                      // delay=1
+} -> [34]
+block.u 34 L40 [32, 33] -> {
+ r7        = imad r3 ur0 r4                                              // delay=5
+ r16       = prmt r7 [0xbbbb] rZ                                         // delay=3
+ r68       = shf.l.w.u64 r7 rZ 0x4                                       // delay=1
+ r69       = shf.l.w.u64.hi r7 r16 0x4                                   // delay=5
+ r92..96   = ld.global.a64.constant.b128 [r68..70+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r56..58                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r58..60             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r56..60   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r7        = i2f.f32.i32.re r56                                          // delay=1 wt=000010 wr:1
+ r16       = i2f.f32.i32.re r57                                          // delay=1 wr:2
+ r19       = i2f.f32.i32.re r58                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r59                                          // delay=1 wr:4
+ r7        = fmul.ftz r7 r6                                              // delay=1 wt=000010
+ r16       = fmul.ftz r16 r6                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r6                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r6                                             // delay=1 wt=010000
+ r7        = fmul.ftz r7 r96                                             // delay=1
+ r16       = fmul.ftz r16 r97                                            // delay=1
+ r19       = fmul.ftz r19 r98                                            // delay=1
+ r26       = fmul.ftz r26 r99                                            // delay=1
+             bra !up0 L43                                                // delay=1 wt=000001
+} -> [35, 36]
+block.u 35 L44 [34] -> {
+ r7        = fadd.ftz r7 r64                                             // delay=1
+ r16       = fadd.ftz r16 r65                                            // delay=1
+ r19       = fadd.ftz r19 r66                                            // delay=1
+ r26       = fadd.ftz r26 r67                                            // delay=1
+} -> [36]
+block.u 36 L43 [34, 35] -> {
+ r56       = fadd.ftz r7 r104                                            // delay=1
+ r57       = fadd.ftz r16 r105                                           // delay=1
+ r58       = fadd.ftz r19 r106                                           // delay=1
+ r59       = fadd.ftz r26 r107                                           // delay=5
+             st.global.a64.strong.gpu.b128 [r74..76+ur8..10] r56..60     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L45                                                // delay=1 wt=000001
+} -> [37, 38]
+block.u 37 L47 [36] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r56..60   = ld.global.a64.constant.b128 [r72..74+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L46                                                  // delay=1 wt=000001
+} -> [39]
+block.u 38 L45 [36] -> {
+ r56       = mov rZ                                                      // delay=1
+ r57       = mov rZ                                                      // delay=1
+ r58       = mov rZ                                                      // delay=1
+ r59       = mov rZ                                                      // delay=1
+} -> [39]
+block.u 39 L46 [37, 38] -> {
+ r3        = imad r3 ur0 r0                                              // delay=5
+ r7        = prmt r3 [0xbbbb] rZ                                         // delay=3
+ r64       = shf.l.w.u64 r3 rZ 0x4                                       // delay=1
+ r65       = shf.l.w.u64.hi r3 r7 0x4                                    // delay=5
+ r104..108 = ld.global.a64.constant.b128 [r64..66+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r52..54                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r54..56             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r52..56   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r3        = i2f.f32.i32.re r52                                          // delay=1 wt=000010 wr:1
+ r7        = i2f.f32.i32.re r53                                          // delay=1 wr:2
+ r16       = i2f.f32.i32.re r54                                          // delay=1 wr:3
+ r19       = i2f.f32.i32.re r55                                          // delay=1 wr:4
+ r3        = fmul.ftz r3 r6                                              // delay=1 wt=000010
+ r7        = fmul.ftz r7 r6                                              // delay=1 wt=000100
+ r16       = fmul.ftz r16 r6                                             // delay=1 wt=001000
+ r19       = fmul.ftz r19 r6                                             // delay=1 wt=010000
+ r3        = fmul.ftz r3 r84                                             // delay=1
+ r7        = fmul.ftz r7 r85                                             // delay=1
+ r16       = fmul.ftz r16 r86                                            // delay=1
+ r19       = fmul.ftz r19 r87                                            // delay=1
+             bra !up0 L49                                                // delay=1 wt=000001
+} -> [40, 41]
+block.u 40 L50 [39] -> {
+ r3        = fadd.ftz r3 r60                                             // delay=1
+ r7        = fadd.ftz r7 r61                                             // delay=1
+ r16       = fadd.ftz r16 r62                                            // delay=1
+ r19       = fadd.ftz r19 r63                                            // delay=2
+} -> [41]
+block.u 41 L49 [39, 40] -> {
+ r53       = fadd.ftz r7 r93                                             // delay=1
+ r54       = fadd.ftz r16 r94                                            // delay=1
+ r55       = fadd.ftz r19 r95                                            // delay=1
+ r52       = fadd.ftz r3 r92                                             // delay=2
+ r3        = iadd3 r2 0x20 r5                                            // delay=3
+             st.global.a64.strong.gpu.b128 [r68..70+ur8..10] r52..56     // delay=1 rd:0
+ r7        = prmt r3 [0xbbbb] rZ                                         // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r52       = shf.l.w.u64 r3 rZ 0x2                                       // delay=1 wt=000001
+ r53       = shf.l.w.u64.hi r3 r7 0x2                                    // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r7        = ld.global.a64.constant.b32 [r52..54+ur4..6], pT             // delay=2 wr:0
+             bra !up0 L51                                                // delay=1 wt=000001
+} -> [42, 43]
+block.u 42 L53 [41] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r52..56   = ld.global.a64.constant.b128 [r12..14+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L52                                                  // delay=1 wt=000001
+} -> [44]
+block.u 43 L51 [41] -> {
+ r52       = mov rZ                                                      // delay=1
+ r53       = mov rZ                                                      // delay=1
+ r54       = mov rZ                                                      // delay=1
+ r55       = mov rZ                                                      // delay=1
+} -> [44]
+block.u 44 L52 [42, 43] -> {
+ r16       = imad r3 ur0 r8                                              // delay=5
+ r19       = prmt r16 [0xbbbb] rZ                                        // delay=3
+ r60       = shf.l.w.u64 r16 rZ 0x4                                      // delay=1
+ r61       = shf.l.w.u64.hi r16 r19 0x4                                  // delay=5
+ r68..72   = ld.global.a64.constant.b128 [r60..62+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r48..50                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r50..52             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r48..52   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r16       = i2f.f32.i32.re r48                                          // delay=1 wt=000010 rd:1 wr:2
+ r19       = i2f.f32.i32.re r49                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r50                                          // delay=1 wr:4
+ r48       = i2f.f32.i32.re r51                                          // delay=1 wt=000010 wr:1
+ r16       = fmul.ftz r16 r6                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r6                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r6                                             // delay=1 wt=010000
+ r6        = fmul.ftz r48 r6                                             // delay=1 wt=000010
+ r16       = fmul.ftz r16 r100                                           // delay=1
+ r19       = fmul.ftz r19 r101                                           // delay=1
+ r26       = fmul.ftz r26 r102                                           // delay=1
+ r6        = fmul.ftz r6 r103                                            // delay=1
+             bra !up0 L55                                                // delay=1 wt=000001
+} -> [45, 46]
+block.u 45 L56 [44] -> {
+ r16       = fadd.ftz r16 r56                                            // delay=1
+ r19       = fadd.ftz r19 r57                                            // delay=1
+ r26       = fadd.ftz r26 r58                                            // delay=1
+ r6        = fadd.ftz r6 r59                                             // delay=1
+} -> [46]
+block.u 46 L55 [44, 45] -> {
+ r48       = fadd.ftz r16 r104                                           // delay=1
+ r49       = fadd.ftz r19 r105                                           // delay=1
+ r50       = fadd.ftz r26 r106                                           // delay=1
+ r51       = fadd.ftz r6 r107                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r64..66+ur8..10] r48..52     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L57                                                // delay=1 wt=000001
+} -> [47, 48]
+block.u 47 L59 [46] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r48..52   = ld.global.a64.constant.b128 [r90..92+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L58                                                  // delay=1 wt=000001
+} -> [49]
+block.u 48 L57 [46] -> {
+ r48       = mov rZ                                                      // delay=1
+ r49       = mov rZ                                                      // delay=1
+ r50       = mov rZ                                                      // delay=1
+ r51       = mov rZ                                                      // delay=1
+} -> [49]
+block.u 49 L58 [47, 48] -> {
+ r6        = imad r3 ur0 r9                                              // delay=5
+ r16       = prmt r6 [0xbbbb] rZ                                         // delay=3
+ r56       = shf.l.w.u64 r6 rZ 0x4                                       // delay=1
+ r57       = shf.l.w.u64.hi r6 r16 0x4                                   // delay=5
+ r64..68   = ld.global.a64.constant.b128 [r56..58+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r44..46                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r46..48             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r44..48   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r6        = i2f.f32.i32.re r44                                          // delay=1 wt=000010 wr:1
+ r16       = i2f.f32.i32.re r45                                          // delay=1 wr:2
+ r19       = i2f.f32.i32.re r46                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r47                                          // delay=1 wr:4
+ r6        = fmul.ftz r6 r7                                              // delay=1 wt=000010
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r7                                             // delay=1 wt=010000
+ r6        = fmul.ftz r6 r80                                             // delay=1
+ r16       = fmul.ftz r16 r81                                            // delay=1
+ r19       = fmul.ftz r19 r82                                            // delay=1
+ r26       = fmul.ftz r26 r83                                            // delay=1
+             bra !up0 L61                                                // delay=1 wt=000001
+} -> [50, 51]
+block.u 50 L62 [49] -> {
+ r6        = fadd.ftz r6 r52                                             // delay=1
+ r16       = fadd.ftz r16 r53                                            // delay=1
+ r19       = fadd.ftz r19 r54                                            // delay=1
+ r26       = fadd.ftz r26 r55                                            // delay=1
+} -> [51]
+block.u 51 L61 [49, 50] -> {
+ r44       = fadd.ftz r6 r68                                             // delay=1
+ r45       = fadd.ftz r16 r69                                            // delay=1
+ r46       = fadd.ftz r19 r70                                            // delay=1
+ r47       = fadd.ftz r26 r71                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r60..62+ur8..10] r44..48     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L63                                                // delay=1 wt=000001
+} -> [52, 53]
+block.u 52 L65 [51] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r44..48   = ld.global.a64.constant.b128 [r76..78+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L64                                                  // delay=1 wt=000001
+} -> [54]
+block.u 53 L63 [51] -> {
+ r44       = mov rZ                                                      // delay=1
+ r45       = mov rZ                                                      // delay=1
+ r46       = mov rZ                                                      // delay=1
+ r47       = mov rZ                                                      // delay=1
+} -> [54]
+block.u 54 L64 [52, 53] -> {
+ r6        = imad r3 ur0 r4                                              // delay=5
+ r16       = prmt r6 [0xbbbb] rZ                                         // delay=3
+ r52       = shf.l.w.u64 r6 rZ 0x4                                       // delay=1
+ r53       = shf.l.w.u64.hi r6 r16 0x4                                   // delay=5
+ r60..64   = ld.global.a64.constant.b128 [r52..54+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r40..42                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r42..44             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r40..44   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r6        = i2f.f32.i32.re r40                                          // delay=1 wt=000010 wr:1
+ r16       = i2f.f32.i32.re r41                                          // delay=1 wr:2
+ r19       = i2f.f32.i32.re r42                                          // delay=1 wr:3
+ r26       = i2f.f32.i32.re r43                                          // delay=1 wr:4
+ r6        = fmul.ftz r6 r7                                              // delay=1 wt=000010
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=000100
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=001000
+ r26       = fmul.ftz r26 r7                                             // delay=1 wt=010000
+ r6        = fmul.ftz r6 r96                                             // delay=1
+ r16       = fmul.ftz r16 r97                                            // delay=1
+ r19       = fmul.ftz r19 r98                                            // delay=1
+ r26       = fmul.ftz r26 r99                                            // delay=1
+             bra !up0 L67                                                // delay=1 wt=000001
+} -> [55, 56]
+block.u 55 L68 [54] -> {
+ r6        = fadd.ftz r6 r48                                             // delay=1
+ r16       = fadd.ftz r16 r49                                            // delay=1
+ r19       = fadd.ftz r19 r50                                            // delay=1
+ r26       = fadd.ftz r26 r51                                            // delay=1
+} -> [56]
+block.u 56 L67 [54, 55] -> {
+ r40       = fadd.ftz r6 r64                                             // delay=1
+ r41       = fadd.ftz r16 r65                                            // delay=1
+ r42       = fadd.ftz r19 r66                                            // delay=1
+ r43       = fadd.ftz r26 r67                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r56..58+ur8..10] r40..44     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L69                                                // delay=1 wt=000001
+} -> [57, 58]
+block.u 57 L71 [56] -> {
+ ur6       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur7       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r40..44   = ld.global.a64.constant.b128 [r72..74+ur6..8], pT            // delay=2 wt=000011 wr:0
+             bra pT L70                                                  // delay=1 wt=000001
+} -> [59]
+block.u 58 L69 [56] -> {
+ r40       = mov rZ                                                      // delay=1
+ r41       = mov rZ                                                      // delay=1
+ r42       = mov rZ                                                      // delay=1
+ r43       = mov rZ                                                      // delay=1
+} -> [59]
+block.u 59 L70 [57, 58] -> {
+ r3        = imad r3 ur0 r0                                              // delay=5
+ r6        = prmt r3 [0xbbbb] rZ                                         // delay=3
+ r48       = shf.l.w.u64 r3 rZ 0x4                                       // delay=1
+ r49       = shf.l.w.u64.hi r3 r6 0x4                                    // delay=5
+ r56..60   = ld.global.a64.constant.b128 [r48..50+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r36..38                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r38..40             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r36..40   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r3        = i2f.f32.i32.re r36                                          // delay=1 wt=000010 wr:1
+ r6        = i2f.f32.i32.re r37                                          // delay=1 wr:2
+ r16       = i2f.f32.i32.re r38                                          // delay=1 wr:3
+ r19       = i2f.f32.i32.re r39                                          // delay=1 wr:4
+ r3        = fmul.ftz r3 r7                                              // delay=1 wt=000010
+ r6        = fmul.ftz r6 r7                                              // delay=1 wt=000100
+ r16       = fmul.ftz r16 r7                                             // delay=1 wt=001000
+ r19       = fmul.ftz r19 r7                                             // delay=1 wt=010000
+ r3        = fmul.ftz r3 r84                                             // delay=1
+ r6        = fmul.ftz r6 r85                                             // delay=1
+ r16       = fmul.ftz r16 r86                                            // delay=1
+ r19       = fmul.ftz r19 r87                                            // delay=1
+             bra !up0 L73                                                // delay=1 wt=000001
+} -> [60, 61]
+block.u 60 L74 [59] -> {
+ r3        = fadd.ftz r3 r44                                             // delay=1
+ r6        = fadd.ftz r6 r45                                             // delay=1
+ r16       = fadd.ftz r16 r46                                            // delay=1
+ r19       = fadd.ftz r19 r47                                            // delay=1
+} -> [61]
+block.u 61 L73 [59, 60] -> {
+ r36       = fadd.ftz r3 r60                                             // delay=1
+ r37       = fadd.ftz r6 r61                                             // delay=1
+ r38       = fadd.ftz r16 r62                                            // delay=1
+ r39       = fadd.ftz r19 r63                                            // delay=2
+ r2        = iadd3 r2 0x30 r5                                            // delay=3
+             st.global.a64.strong.gpu.b128 [r52..54+ur8..10] r36..40     // delay=1 rd:0
+ r3        = prmt r2 [0xbbbb] rZ                                         // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r36       = shf.l.w.u64 r2 rZ 0x2                                       // delay=1 wt=000001
+ r37       = shf.l.w.u64.hi r2 r3 0x2                                    // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r3        = ld.global.a64.constant.b32 [r36..38+ur4..6], pT             // delay=2 wr:0
+             bra !up0 L75                                                // delay=1 wt=000001
+} -> [62, 63]
+block.u 62 L77 [61] -> {
+ ur4       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur5       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r36..40   = ld.global.a64.constant.b128 [r12..14+ur4..6], pT            // delay=2 wt=000011 wr:0
+             bra pT L76                                                  // delay=1 wt=000001
+} -> [64]
+block.u 63 L75 [61] -> {
+ r36       = mov rZ                                                      // delay=1
+ r37       = mov rZ                                                      // delay=1
+ r38       = mov rZ                                                      // delay=1
+ r39       = mov rZ                                                      // delay=1
+} -> [64]
+block.u 64 L76 [62, 63] -> {
+ r5        = imad r2 ur0 r8                                              // delay=5
+ r6        = prmt r5 [0xbbbb] rZ                                         // delay=3
+ r12       = shf.l.w.u64 r5 rZ 0x4                                       // delay=1
+ r13       = shf.l.w.u64.hi r5 r6 0x4                                    // delay=5
+ r44..48   = ld.global.a64.constant.b128 [r12..14+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r32..34                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r34..36             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r32..36   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r5        = i2f.f32.i32.re r32                                          // delay=1 wt=000010 wr:1
+ r6        = i2f.f32.i32.re r33                                          // delay=1 wr:2
+ r8        = i2f.f32.i32.re r34                                          // delay=1 wr:3
+ r16       = i2f.f32.i32.re r35                                          // delay=1 wr:4
+ r5        = fmul.ftz r5 r7                                              // delay=1 wt=000010
+ r6        = fmul.ftz r6 r7                                              // delay=1 wt=000100
+ r8        = fmul.ftz r8 r7                                              // delay=1 wt=001000
+ r7        = fmul.ftz r16 r7                                             // delay=1 wt=010000
+ r5        = fmul.ftz r5 r100                                            // delay=1
+ r6        = fmul.ftz r6 r101                                            // delay=1
+ r8        = fmul.ftz r8 r102                                            // delay=1
+ r7        = fmul.ftz r7 r103                                            // delay=1
+             bra !up0 L79                                                // delay=1 wt=000001
+} -> [65, 66]
+block.u 65 L80 [64] -> {
+ r5        = fadd.ftz r5 r40                                             // delay=1
+ r6        = fadd.ftz r6 r41                                             // delay=1
+ r8        = fadd.ftz r8 r42                                             // delay=1
+ r7        = fadd.ftz r7 r43                                             // delay=1
+} -> [66]
+block.u 66 L79 [64, 65] -> {
+ r32       = fadd.ftz r5 r56                                             // delay=1
+ r33       = fadd.ftz r6 r57                                             // delay=1
+ r34       = fadd.ftz r8 r58                                             // delay=1
+ r35       = fadd.ftz r7 r59                                             // delay=5
+             st.global.a64.strong.gpu.b128 [r48..50+ur8..10] r32..36     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L81                                                // delay=1 wt=000001
+} -> [67, 68]
+block.u 67 L83 [66] -> {
+ ur4       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur5       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r32..36   = ld.global.a64.constant.b128 [r90..92+ur4..6], pT            // delay=2 wt=000011 wr:0
+             bra pT L82                                                  // delay=1 wt=000001
+} -> [69]
+block.u 68 L81 [66] -> {
+ r32       = mov rZ                                                      // delay=1
+ r33       = mov rZ                                                      // delay=1
+ r34       = mov rZ                                                      // delay=1
+ r35       = mov rZ                                                      // delay=1
+} -> [69]
+block.u 69 L82 [67, 68] -> {
+ r5        = imad r2 ur0 r9                                              // delay=5
+ r7        = prmt r5 [0xbbbb] rZ                                         // delay=3
+ r6        = shf.l.w.u64 r5 rZ 0x4                                       // delay=1
+ r7        = shf.l.w.u64.hi r5 r7 0x4                                    // delay=5
+ r40..44   = ld.global.a64.constant.b128 [r6..8+ur2..4], pT              // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r28..30                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r30..32             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r28..32   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000110 wr:1
+ r5        = i2f.f32.i32.re r28                                          // delay=1 wt=000010 wr:1
+ r8        = i2f.f32.i32.re r29                                          // delay=1 wr:2
+ r9        = i2f.f32.i32.re r30                                          // delay=1 wr:3
+ r16       = i2f.f32.i32.re r31                                          // delay=1 wr:4
+ r5        = fmul.ftz r5 r3                                              // delay=1 wt=000010
+ r8        = fmul.ftz r8 r3                                              // delay=1 wt=000100
+ r9        = fmul.ftz r9 r3                                              // delay=1 wt=001000
+ r16       = fmul.ftz r16 r3                                             // delay=1 wt=010000
+ r5        = fmul.ftz r5 r80                                             // delay=1
+ r8        = fmul.ftz r8 r81                                             // delay=1
+ r9        = fmul.ftz r9 r82                                             // delay=1
+ r16       = fmul.ftz r16 r83                                            // delay=1
+             bra !up0 L85                                                // delay=1 wt=000001
+} -> [70, 71]
+block.u 70 L86 [69] -> {
+ r5        = fadd.ftz r5 r36                                             // delay=1
+ r8        = fadd.ftz r8 r37                                             // delay=1
+ r9        = fadd.ftz r9 r38                                             // delay=1
+ r16       = fadd.ftz r16 r39                                            // delay=1
+} -> [71]
+block.u 71 L85 [69, 70] -> {
+ r28       = fadd.ftz r5 r44                                             // delay=1
+ r29       = fadd.ftz r8 r45                                             // delay=1
+ r30       = fadd.ftz r9 r46                                             // delay=1
+ r31       = fadd.ftz r16 r47                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r12..14+ur8..10] r28..32     // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L87                                                // delay=1 wt=000001
+} -> [72, 73]
+block.u 72 L89 [71] -> {
+ ur4       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur5       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r28..32   = ld.global.a64.constant.b128 [r76..78+ur4..6], pT            // delay=2 wt=000011 wr:0
+             bra pT L88                                                  // delay=1 wt=000001
+} -> [74]
+block.u 73 L87 [71] -> {
+ r28       = mov rZ                                                      // delay=1
+ r29       = mov rZ                                                      // delay=1
+ r30       = mov rZ                                                      // delay=1
+ r31       = mov rZ                                                      // delay=1
+} -> [74]
+block.u 74 L88 [72, 73] -> {
+ r4        = imad r2 ur0 r4                                              // delay=5
+ r5        = prmt r4 [0xbbbb] rZ                                         // delay=4
+ r9        = shf.l.w.u64.hi r4 r5 0x4                                    // delay=1
+ r5        = mov r24                                                     // delay=1
+ r8        = shf.l.w.u64 r4 rZ 0x4                                       // delay=1
+ r4        = mov r23                                                     // delay=4
+ r36..40   = ld.global.a64.constant.b128 [r8..10+ur2..4], pT             // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r4..6                     // delay=2 rd:1
+ r5        = mov r27                                                     // delay=1 wt=000010
+ r4        = mov r25                                                     // delay=5
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r4..6               // delay=1 rd:1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r24..28   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wr:2
+ r4        = i2f.f32.i32.re r24                                          // delay=1 wt=000110 wr:1
+ r5        = i2f.f32.i32.re r25                                          // delay=1 wr:2
+ r12       = i2f.f32.i32.re r26                                          // delay=1 wr:3
+ r13       = i2f.f32.i32.re r27                                          // delay=1 wr:4
+ r4        = fmul.ftz r4 r3                                              // delay=1 wt=000010
+ r5        = fmul.ftz r5 r3                                              // delay=1 wt=000100
+ r12       = fmul.ftz r12 r3                                             // delay=1 wt=001000
+ r13       = fmul.ftz r13 r3                                             // delay=1 wt=010000
+ r4        = fmul.ftz r4 r96                                             // delay=1
+ r5        = fmul.ftz r5 r97                                             // delay=1
+ r12       = fmul.ftz r12 r98                                            // delay=1
+ r13       = fmul.ftz r13 r99                                            // delay=1
+             bra !up0 L91                                                // delay=1 wt=000001
+} -> [75, 76]
+block.u 75 L92 [74] -> {
+ r4        = fadd.ftz r4 r32                                             // delay=1
+ r5        = fadd.ftz r5 r33                                             // delay=1
+ r12       = fadd.ftz r12 r34                                            // delay=1
+ r13       = fadd.ftz r13 r35                                            // delay=1
+} -> [76]
+block.u 76 L91 [74, 75] -> {
+ r24       = fadd.ftz r4 r40                                             // delay=1
+ r25       = fadd.ftz r5 r41                                             // delay=1
+ r26       = fadd.ftz r12 r42                                            // delay=1
+ r27       = fadd.ftz r13 r43                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r6..8+ur8..10] r24..28       // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             bra !up0 L93                                                // delay=1 wt=000001
+} -> [77, 78]
+block.u 77 L95 [76] -> {
+ ur4       = ldc.b32 c[0x0][+0x718]                                      // delay=1 wr:0
+ ur5       = ldc.b32 c[0x0][+0x71c]                                      // delay=2 wr:1
+ r4..8     = ld.global.a64.constant.b128 [r72..74+ur4..6], pT            // delay=2 wt=000011 wr:0
+             bra pT L94                                                  // delay=1 wt=000001
+} -> [79]
+block.u 78 L93 [76] -> {
+ r4        = mov rZ                                                      // delay=1
+ r5        = mov rZ                                                      // delay=1
+ r6        = mov rZ                                                      // delay=1
+ r7        = mov rZ                                                      // delay=1
+} -> [79]
+block.u 79 L94 [77, 78] -> {
+ r0        = imad r2 ur0 r0                                              // delay=5
+ r2        = prmt r0 [0xbbbb] rZ                                         // delay=3
+ r12       = shf.l.w.u64 r0 rZ 0x4                                       // delay=1
+ r13       = shf.l.w.u64.hi r0 r2 0x4                                    // delay=1
+ r33       = mov r20                                                     // delay=1
+ r19       = mov r22                                                     // delay=1
+ r32       = mov r18                                                     // delay=1
+ r18       = mov r21                                                     // delay=3
+ r24..28   = ld.global.a64.constant.b128 [r12..14+ur2..4], pT            // delay=1 wr:0
+             st.shared.strong.cta.b64 [r14+rZ] r32..34                   // delay=1 rd:1
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r18..20             // delay=1 rd:2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r20..24   = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wr:3
+ r0        = i2f.f32.i32.re r20                                          // delay=1 wt=001000 wr:3
+ r2        = i2f.f32.i32.re r21                                          // delay=1 wr:4
+ r16       = i2f.f32.i32.re r22                                          // delay=1 wr:5
+ r18       = i2f.f32.i32.re r23                                          // delay=1 wt=000100 wr:2
+ r0        = fmul.ftz r0 r3                                              // delay=1 wt=001000
+ r2        = fmul.ftz r2 r3                                              // delay=1 wt=010000
+ r16       = fmul.ftz r16 r3                                             // delay=1 wt=100000
+ r18       = fmul.ftz r18 r3                                             // delay=1 wt=000100
+ r0        = fmul.ftz r0 r84                                             // delay=1
+ r2        = fmul.ftz r2 r85                                             // delay=1
+ r16       = fmul.ftz r16 r86                                            // delay=1
+ r18       = fmul.ftz r18 r87                                            // delay=1
+             bra !up0 L97                                                // delay=1 wt=000011
+} -> [80, 81]
+block.u 80 L98 [79] -> {
+ r0        = fadd.ftz r0 r28                                             // delay=1
+ r2        = fadd.ftz r2 r29                                             // delay=1
+ r16       = fadd.ftz r16 r30                                            // delay=1
+ r18       = fadd.ftz r18 r31                                            // delay=1
+} -> [81]
+block.u 81 L97 [79, 80] -> {
+ r20       = fadd.ftz r0 r36                                             // delay=1
+ r21       = fadd.ftz r2 r37                                             // delay=1
+ r22       = fadd.ftz r16 r38                                            // delay=1
+ r23       = fadd.ftz r18 r39                                            // delay=5
+             st.global.a64.strong.gpu.b128 [r8..10+ur8..10] r20..24      // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+ r9        = mov r17                                                     // delay=1 wt=000001
+ r8        = mov r15                                                     // delay=1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             st.shared.strong.cta.b64 [r14+rZ] r10..12                   // delay=1 rd:0
+             st.shared.strong.cta.b64 [r14+rZ+0x100] r8..10              // delay=1 rd:1
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+ r8..12    = ld.shared.strong.cta.b128 [r1.x16+rZ], pT                   // delay=2 wt=000011 wr:0
+ r0        = i2f.f32.i32.re r8                                           // delay=1 wt=000001 rd:0 wr:1
+ r1        = i2f.f32.i32.re r9                                           // delay=1 wr:2
+ r2        = i2f.f32.i32.re r10                                          // delay=1 wr:3
+ r8        = i2f.f32.i32.re r11                                          // delay=1 wt=000001 wr:0
+ r0        = fmul.ftz r0 r3                                              // delay=1 wt=000010
+ r1        = fmul.ftz r1 r3                                              // delay=1 wt=000100
+ r2        = fmul.ftz r2 r3                                              // delay=1 wt=001000
+ r3        = fmul.ftz r8 r3                                              // delay=1 wt=000001
+ r0        = fmul.ftz r0 r100                                            // delay=1
+ r1        = fmul.ftz r1 r101                                            // delay=1
+ r2        = fmul.ftz r2 r102                                            // delay=1
+ r3        = fmul.ftz r3 r103                                            // delay=1
+             bra !up0 L100                                               // delay=1
+} -> [82, 83]
+block.u 82 L101 [81] -> {
+ r0        = fadd.ftz r0 r4                                              // delay=1
+ r1        = fadd.ftz r1 r5                                              // delay=1
+ r2        = fadd.ftz r2 r6                                              // delay=1
+ r3        = fadd.ftz r3 r7                                              // delay=1
+} -> [83]
+block.u 83 L100 [81, 82] -> {
+ r4        = fadd.ftz r0 r24                                             // delay=1
+ r5        = fadd.ftz r1 r25                                             // delay=1
+ r6        = fadd.ftz r2 r26                                             // delay=1
+ r7        = fadd.ftz r3 r27                                             // delay=5
+             st.global.a64.strong.gpu.b128 [r12..14+ur8..10] r4..8       // delay=1 rd:0
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+             cctl.global.a64                                             // delay=11
+             nop                                                         // delay=2
+             exit                                                        // delay=1 wt=000001
+} -> []
+block.u 84 L102 [1] -> {
+ ur3       = iadd3 ur3 0x1 rZ                                            // delay=4
+ up0       = isetp.lt.u32 ur3 ur0                                        // delay=4
+ ur10      = sel !up0 rZ 0x4                                             // delay=6
+ r8        = iadd3 r8 ur10 rZ                                            // delay=4
+ r80       = prmt r8 [0xbbbb] rZ                                         // delay=3
+ r82       = shf.l.w.u64 r8 rZ 0x4                                       // delay=1
+ r83       = shf.l.w.u64.hi r8 r80 0x4                                   // delay=1
+ r9        = iadd3 r9 ur10 rZ                                            // delay=4
+ r80       = prmt r9 [0xbbbb] rZ                                         // delay=1
+ r84..88   = ld.global.a64.constant.b128 [r82..84+ur4..6], pT            // delay=2 rd:0 wr:1
+ r82       = shf.l.w.u64 r9 rZ 0x4                                       // delay=1 wt=000001
+ r83       = shf.l.w.u64.hi r9 r80 0x4                                   // delay=1
+ r16       = iadd3 r16 ur10 rZ                                           // delay=4
+ r80       = prmt r16 [0xbbbb] rZ                                        // delay=1
+ r88..92   = ld.global.a64.constant.b128 [r82..84+ur4..6], pT            // delay=2 rd:0 wr:2
+ r82       = shf.l.w.u64 r16 rZ 0x4                                      // delay=1 wt=000001
+ r83       = shf.l.w.u64.hi r16 r80 0x4                                  // delay=1
+ r19       = iadd3 r19 ur10 rZ                                           // delay=4
+ r80       = prmt r19 [0xbbbb] rZ                                        // delay=1
+ r92..96   = ld.global.a64.constant.b128 [r82..84+ur4..6], pT            // delay=2 rd:0 wr:3
+ r82       = shf.l.w.u64 r19 rZ 0x4                                      // delay=1 wt=000001
+ r83       = shf.l.w.u64.hi r19 r80 0x4                                  // delay=1
+ r4        = iadd3 r4 ur10 rZ                                            // delay=4
+ r80       = prmt r4 [0xbbbb] rZ                                         // delay=1
+ r96..100  = ld.global.a64.constant.b128 [r82..84+ur4..6], pT            // delay=2 rd:0 wr:4
+ r82       = shf.l.w.u64 r4 rZ 0x4                                       // delay=1 wt=000001
+ r83       = shf.l.w.u64.hi r4 r80 0x4                                   // delay=1
+ r26       = iadd3 r26 ur10 rZ                                           // delay=4
+ r80       = prmt r26 [0xbbbb] rZ                                        // delay=1
+ r100..104 = ld.global.a64.constant.b128 [r82..84+ur8..10], pT           // delay=1 rd:0 wr:5
+ r81       = mov ur6                                                     // delay=2
+ r83       = shf.l.w.u64.hi r26 r80 0x4                                  // delay=1 wt=000001
+ r80       = mov ur6                                                     // delay=1
+ r82       = shf.l.w.u64 r26 rZ 0x4                                      // delay=1
+ r81       = imad r3 0xa0 r81                                            // delay=2
+ ur7       = mov rZ                                                      // delay=1
+ r80       = imad r1 0x140 r80                                           // delay=1
+ r104..108 = ld.global.a64.constant.b128 [r82..84+ur8..10], pT           // delay=1 wt=000010 rd:0 wr:1
+ r81       = shf.l.w.i32 r81 rZ 0x4                                      // delay=1
+ r82       = s2r sr[0x0]                                                 // delay=2 wt=000001 wr:0
+ r83       = lop3.LUT[0xc0] r82 0x7 rZ                                   // delay=2 wt=000001
+ r108      = lop3.LUT[0xc0] r82 0x8 rZ                                   // delay=3
+ r83       = imad r83 0x50 rZ                                            // delay=1
+ r108      = shf.l.w.i32 r108 rZ 0x1                                     // delay=4
+ r81       = iadd3 r83 r108 r81                                          // delay=1
+ r83       = lop3.LUT[0xc0] r82 0xf rZ                                   // delay=4
+ r80       = shf.l.w.i32 r80 rZ 0x4                                      // delay=1
+ r83       = imad r83 0x50 rZ                                            // delay=1
+ r82       = lop3.LUT[0xc0] r82 0x10 rZ                                  // delay=4
+ r80       = iadd3 r83 r82 r80                                           // delay=1
+ r108..110 = ldsm.16.m8n8.x2 [r81+0x2800]                                // delay=1 wr:0
+ r110..112 = ldsm.16.m8n8.x2 [r81+0x2a80]                                // delay=1 wt=000100 wr:2
+ r112..114 = ldsm.16.m8n8.x2 [r81+0x2d00]                                // delay=1 wt=001000 wr:3
+ r114..116 = ldsm.16.m8n8.x2 [r81+0x2f80]                                // delay=1 wt=010000 wr:4
+ r116..120 = ldsm.16.m8n8.x4 [r80]                                       // delay=2 wt=100000 wr:5
+ r76..80   = imma.m16n8k32.i8.i8 r116..120 r108..110 r76..80             // delay=1 wt=100001 rd:0 wr:5
+ r72..76   = imma.m16n8k32.i8.i8 r116..120 r110..112 r72..76             // delay=1 wt=000110 rd:2 wr:1
+ r68..72   = imma.m16n8k32.i8.i8 r116..120 r112..114 r68..72             // delay=1 wt=011000 rd:3 wr:4
+ r64..68   = imma.m16n8k32.i8.i8 r116..120 r114..116 r64..68             // delay=2 wt=100001 rd:0 wr:5
+ r116..120 = ldsm.16.m8n8.x4 [r80+0x500]                                 // delay=2 wt=001101 wr:0
+ r60..64   = imma.m16n8k32.i8.i8 r116..120 r108..110 r60..64             // delay=1 wt=000001 rd:0 wr:2
+ r56..60   = imma.m16n8k32.i8.i8 r116..120 r110..112 r56..60             // delay=1 wt=000010 rd:3 wr:1
+ r52..56   = imma.m16n8k32.i8.i8 r116..120 r112..114 r52..56             // delay=1 wt=110000 rd:4 wr:5
+ r48..52   = imma.m16n8k32.i8.i8 r116..120 r114..116 r48..52             // delay=2 wt=000101 rd:0 wr:2
+ r116..120 = ldsm.16.m8n8.x4 [r80+0xa00]                                 // delay=2 wt=011001 wr:0
+ r44..48   = imma.m16n8k32.i8.i8 r116..120 r108..110 r44..48             // delay=1 wt=000001 rd:0 wr:3
+ r40..44   = imma.m16n8k32.i8.i8 r116..120 r110..112 r40..44             // delay=1 wt=000010 rd:4 wr:1
+ r36..40   = imma.m16n8k32.i8.i8 r116..120 r112..114 r36..40             // delay=1 wt=100100 rd:5 wr:2
+ r32..36   = imma.m16n8k32.i8.i8 r116..120 r114..116 r32..36             // delay=2 wt=001001 rd:0 wr:3
+ r116..120 = ldsm.16.m8n8.x4 [r80+0xf00]                                 // delay=1 wt=110001 wr:0
+ r123      = mov r27                                                     // delay=1
+ r122      = mov r25                                                     // delay=1
+ r121      = mov r24                                                     // delay=1
+ r120      = mov r23                                                     // delay=5
+ r28..32   = imma.m16n8k32.i8.i8 r116..120 r108..110 r28..32             // delay=2 wt=000001 rd:0 wr:4
+ r120..124 = imma.m16n8k32.i8.i8 r116..120 r110..112 r120..124           // delay=5 wt=000010 rd:5 wr:1
+ r108      = mov r18                                                     // delay=1 wt=000001
+ r23       = mov r17                                                     // delay=1
+ r111      = mov r22                                                     // delay=1 wt=100000
+ r22       = mov r15                                                     // delay=1
+ r110      = mov r21                                                     // delay=1
+ r21       = mov r11                                                     // delay=1
+ r109      = mov r20                                                     // delay=1
+ r20       = mov r10                                                     // delay=3
+ r10..12   = ldsm.16.m8n8.x2 [r81+0x2820]                                // delay=1 wr:0
+ r24..26   = ldsm.16.m8n8.x2 [r81+0x2aa0]                                // delay=1 wr:5
+ r82..84   = ldsm.16.m8n8.x2 [r81+0x2d20]                                // delay=1 wt=000100 wr:2
+ r108..112 = imma.m16n8k32.i8.i8 r116..120 r112..114 r108..112           // delay=1 wt=011000 rd:3 wr:4
+ r20..24   = imma.m16n8k32.i8.i8 r116..120 r114..116 r20..24             // delay=1 wt=000011 rd:1 wr:0
+ r112..114 = ldsm.16.m8n8.x2 [r81+0x2fa0]                                // delay=1 wt=001000 wr:3
+ r116..120 = ldsm.16.m8n8.x4 [r80+0x20]                                  // delay=2 wt=000010 wr:1
+ r76..80   = imma.m16n8k32.i8.i8 r116..120 r10..12 r76..80               // delay=1 wt=100010 rd:1 wr:5
+ r72..76   = imma.m16n8k32.i8.i8 r116..120 r24..26 r72..76               // delay=1 wt=010100 rd:2 wr:4
+ r68..72   = imma.m16n8k32.i8.i8 r116..120 r82..84 r68..72               // delay=1 wt=001001 rd:0 wr:3
+ r64..68   = imma.m16n8k32.i8.i8 r116..120 r112..114 r64..68             // delay=2 wt=100010 rd:1 wr:5
+ r116..120 = ldsm.16.m8n8.x4 [r80+0x520]                                 // delay=2 wt=000111 wr:0
+ r60..64   = imma.m16n8k32.i8.i8 r116..120 r10..12 r60..64               // delay=1 wt=000001 rd:0 wr:1
+ r56..60   = imma.m16n8k32.i8.i8 r116..120 r24..26 r56..60               // delay=1 wt=010000 rd:2 wr:4
+ r52..56   = imma.m16n8k32.i8.i8 r116..120 r82..84 r52..56               // delay=1 wt=101000 rd:3 wr:5
+ r48..52   = imma.m16n8k32.i8.i8 r116..120 r112..114 r48..52             // delay=2 wt=000011 rd:0 wr:1
+ r116..120 = ldsm.16.m8n8.x4 [r80+0xa20]                                 // delay=2 wt=001101 wr:0
+ r44..48   = imma.m16n8k32.i8.i8 r116..120 r10..12 r44..48               // delay=1 wt=000001 rd:0 wr:2
+ r40..44   = imma.m16n8k32.i8.i8 r116..120 r24..26 r40..44               // delay=1 wt=010000 rd:3 wr:4
+ r36..40   = imma.m16n8k32.i8.i8 r116..120 r82..84 r36..40               // delay=1 wt=100010 rd:5 wr:1
+ r32..36   = imma.m16n8k32.i8.i8 r116..120 r112..114 r32..36             // delay=2 wt=000101 rd:0 wr:2
+ r116..120 = ldsm.16.m8n8.x4 [r80+0xf20]                                 // delay=2 wt=101001 wr:0
+ r28..32   = imma.m16n8k32.i8.i8 r116..120 r10..12 r28..32               // delay=7 wt=000001 rd:0 wr:3
+ r10       = iadd3 r7 -ur6 rZ                                            // delay=5 wt=000001
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r84..88       // delay=2 rd:0
+ r10       = iadd3 r12 -ur6 rZ                                           // delay=5 wt=000001
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r88..92       // delay=2 rd:0
+ r10       = iadd3 r13 -ur6 rZ                                           // delay=5 wt=000001
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r92..96       // delay=2 rd:0
+ r10       = iadd3 r14 -ur6 rZ                                           // delay=5 wt=000001
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r96..100      // delay=2 rd:0
+ r10       = iadd3 r5 -ur6 rZ                                            // delay=5 wt=000001
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r100..104     // delay=2 rd:0
+ r10       = iadd3 r6 -ur6 rZ                                            // delay=1 wt=000001
+ r120..124 = imma.m16n8k32.i8.i8 r116..120 r24..26 r120..124             // delay=3 wr:0
+ r108..112 = imma.m16n8k32.i8.i8 r116..120 r82..84 r108..112             // delay=1 wr:5
+ r20..24   = imma.m16n8k32.i8.i8 r116..120 r112..114 r20..24             // delay=6 wt=010000 wr:4
+ ur7       = iadd3 -ur6 0x3c0 rZ                                         // delay=1
+             st.shared.strong.cta.b128 [r10.x16+rZ+0x3c00] r104..108     // delay=1 wt=000010 rd:1
+             bar.sync                                                    // delay=6 yld
+             nop                                                         // delay=2
+             membar.sc..cta                                              // delay=6
+             nop                                                         // delay=2
+} -> [85]
+block.u 85 L103 [84] -> {
+ r27       = mov r123                                                    // delay=1 wt=000001
+ r25       = mov r122                                                    // delay=1
+ r24       = mov r121                                                    // delay=1
+ r18       = mov r108                                                    // delay=1 wt=100000
+ r17       = mov r23                                                     // delay=1 wt=010000
+ r23       = mov r120                                                    // delay=1
+ r15       = mov r22                                                     // delay=1
+ r22       = mov r111                                                    // delay=1
+ r11       = mov r21                                                     // delay=1
+ r21       = mov r110                                                    // delay=1
+ r10       = mov r20                                                     // delay=1 wt=000010
+ r20       = mov r109                                                    // delay=1
+ ur6       = mov ur7                                                     // delay=1
+             bra pT L1                                                   // delay=1 wt=001100
+} -> [1]
+
+Stage: compute
+Instruction count: 1205
+Static cycle count: 9547
+Max warps/SM: 16
+Spills to mem: 0
+Spills to reg: 0
+Fills from mem: 0
+Fills from reg: 0
+Num GPRs: 128
+SLM size: 0
+Shared size: 30720
+Encoded shader:
+  00ff7355 00000000 00100000 000fc200 00007945 00000010 03800000 000fc200
+  00007941 00000000 03800000 000fe200 00007918 00000000 00000000 000fc200
+  00007919 00000000 00002100 000e0400 ff037819 00000005 00011e00 001fc400
+  ff017819 00000006 00011e00 000fc200 00027812 0000003f 078e30ff 000fc200
+  03037812 00000001 078ec0ff 000fc200 000079c3 00000000 00002500 000e0200
+  000179c3 00000000 00002600 000e4200 00037ab9 00000100 00000800 000e8400
+  01017290 00000003 0fffe03f 006fc800 ff047819 00000002 00011e00 000fc200
+  00037ab9 0001ca00 00000800 000e4200 00087c02 00000001 08000f00 000fc400
+  00067812 00000003 078ec0ff 000fc200 3f067899 00000004 08011e03 002fc200
+  08087211 00000004 000e38ff 000fca00 08087c24 00000006 080e0006 000fca00
+  08097816 0000bbbb 000000ff 000fc400 00047ab9 0001c000 00000800 000e4200
+  080a7819 00000004 00000aff 000fc200 080b7819 00000004 00010a09 000fc600
+  00057ab9 0001c100 00000800 000e8400 0a0c7981 00000004 0c1e8d00 00628400
+  000a7810 00000080 07ffe0ff 002fc600 00097c02 00000001 08000f00 000fc200
+  ff0b7819 00000002 00011e0a 000fc800 09097211 0000000b 000e38ff 000fc200
+  0a0a7812 00000003 078ec0ff 000fca00 09097c24 00000006 080e000a 000fca00
+  09117816 0000bbbb 000000ff 000fc600 09107819 00000004 00000aff 000fc200
+  09117819 00000004 00010a11 000fca00 10147981 00000004 0c1e8d00 0002c400
+  00117810 00000100 07ffe0ff 002fc600 00107c02 00000001 08000f00 000fc200
+  ff127819 00000002 00011e11 000fc800 10107211 00000012 000e38ff 000fc200
+  11117812 00000003 078ec0ff 000fca00 10107c24 00000006 080e0011 000fca00
+  10137816 0000bbbb 000000ff 000fc600 10187819 00000004 00000aff 000fc200
+  10197819 00000004 00010a13 000fca00 181c7981 00000004 0c1e8d00 00030400
+  00187810 00000180 07ffe0ff 002fc600 00137c02 00000001 08000f00 000fc200
+  ff197819 00000002 00011e18 000fc800 13137211 00000019 000e38ff 000fc200
+  18187812 00000003 078ec0ff 000fca00 13137c24 00000006 080e0018 000fca00
+  131b7816 0000bbbb 000000ff 000fc400 00027ab9 00000000 00000800 000e4200
+  131a7819 00000004 00000aff 000fc200 131b7819 00000004 00010a1b 000fc200
+  00007290 00000002 0fffe03f 003fc800 1a207981 00000004 0c1e8d00 00004400
+  001a7c02 00000000 08000f00 001fc600 04057824 00000005 000e00ff 000fc200
+  1a047211 00000004 000e30ff 000fca00 04047c24 00000006 080e0006 000fca00
+  041b7816 0000bbbb 000000ff 000fc400 00087ab9 0001c200 00000800 000e0200
+  041a7819 00000004 00000aff 000fc200 041b7819 00000004 00010a1b 000fc600
+  00097ab9 0001c300 00000800 000f4400 1a247981 00000008 0c1e8d00 02114400
+  001a7c02 00000000 08000f00 001fc800 1a1a7211 0000000b 000e30ff 000fca00
+  1a1a7c24 00000006 080e000a 000fca00 1a1b7816 0000bbbb 000000ff 000fc600
+  1a287819 00000004 00000aff 000fc200 1a297819 00000004 00010a1b 000fca00
+  282c7981 00000008 0c1e8d00 000e0200 05077210 00000006 07ffe0ff 000fc400
+  0b0b7824 00000005 000e00ff 000fc600 07007988 0000000c 0800cc3f 0045c400
+  0b0c7210 0000000a 07ffe0ff 004fc200 120d7824 00000005 000e0011 000fc200
+  190e7824 00000005 000e0018 000fc200 05057810 00000280 07ffe006 000fc200
+  0b067810 00000280 07ffe00a 000fc200 0c007988 00000014 0800cc3f 0085c200
+  0d007988 0000001c 0800cc3f 0107c200 0e007988 00000020 0800cc3f 0023c200
+  05007988 00000024 0800cc3f 0209c200 06007988 0000002c 0800cc3f 0011c200
+  00027899 00000006 08000c3f 000fc200 00007b1d 00000000 00000000 000fec00
+  00007918 00000000 00000000 000fc400 000a7202 000000ff 00000f00 000fc200
+  000b7202 000000ff 00000f00 000fc200 000f7202 000000ff 00000f00 000fc200
+  00117202 000000ff 00000f00 000fc200 00127202 000000ff 00000f00 000fc200
+  00147202 000000ff 00000f00 004fc200 00157202 000000ff 00000f00 000fc200
+  00167202 000000ff 00000f00 000fc200 00177202 000000ff 00000f00 000fc200
+  00187202 000000ff 00000f00 000fc200 00197202 000000ff 00000f00 000fc200
+  001b7202 000000ff 00000f00 000fc200 001c7202 000000ff 00000f00 008fc200
+  001d7202 000000ff 00000f00 000fc200 001e7202 000000ff 00000f00 000fc200
+  001f7202 000000ff 00000f00 000fc200 00207202 000000ff 00000f00 002fc200
+  00217202 000000ff 00000f00 000fc200 00227202 000000ff 00000f00 000fc200
+  00237202 000000ff 00000f00 000fc200 00247202 000000ff 00000f00 010fc200
+  00257202 000000ff 00000f00 000fc200 00267202 000000ff 00000f00 000fc200
+  00277202 000000ff 00000f00 000fc200 00287202 000000ff 00000f00 000fc200
+  00297202 000000ff 00000f00 000fc200 002a7202 000000ff 00000f00 000fc200
+  002b7202 000000ff 00000f00 000fc200 002c7202 000000ff 00000f00 001fc200
+  002d7202 000000ff 00000f00 000fc200 002e7202 000000ff 00000f00 000fc200
+  002f7202 000000ff 00000f00 000fc200 00307202 000000ff 00000f00 000fc200
+  00317202 000000ff 00000f00 000fc200 00327202 000000ff 00000f00 000fc200
+  00337202 000000ff 00000f00 000fc200 00347202 000000ff 00000f00 000fc200
+  00357202 000000ff 00000f00 000fc200 00367202 000000ff 00000f00 000fc200
+  00377202 000000ff 00000f00 000fc200 00387202 000000ff 00000f00 000fc200
+  00397202 000000ff 00000f00 000fc200 003a7202 000000ff 00000f00 000fc200
+  003b7202 000000ff 00000f00 000fc200 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 003c7202 000000ff 00000f00 000fc200
+  003d7202 000000ff 00000f00 000fc200 003e7202 000000ff 00000f00 000fc200
+  003f7202 000000ff 00000f00 000fc200 00407202 000000ff 00000f00 000fc200
+  00417202 000000ff 00000f00 000fc200 00427202 000000ff 00000f00 000fc200
+  00437202 000000ff 00000f00 000fc200 00447202 000000ff 00000f00 000fc200
+  00457202 000000ff 00000f00 000fc200 00467202 000000ff 00000f00 000fc200
+  00477202 000000ff 00000f00 000fc200 00487202 000000ff 00000f00 000fc200
+  00497202 000000ff 00000f00 000fc200 004a7202 000000ff 00000f00 000fc200
+  3f007899 00000006 08011e03 000fc200 004b7202 000000ff 00000f00 000fc200
+  004c7202 000000ff 00000f00 000fc200 004d7202 000000ff 00000f00 000fc200
+  004e7202 000000ff 00000f00 000fc200 004f7202 000000ff 00000f00 000fc200
+  00037c82 0000003f 08000000 000fc200 00067c82 0000003f 08000000 000fc200
+  0300728c 00000000 0bf06070 000fd200 08007547 00003861 0b800000 000fc200
+  00047c02 00000001 08000f00 000fc800 04027211 00000002 000e38ff 000fc200
+  00047812 0000001f 078ec0ff 000fc800 ff057819 00000001 00011e04 000fc800
+  02067210 00000005 07ffe0ff 000fc800 06077816 0000bbbb 000000ff 000fc400
+  00047ab9 0001cc00 00000800 000e0200 06087819 00000002 00000aff 000fc200
+  06097819 00000002 00010a07 000fc400 00057ab9 0001cd00 00000800 000e4200
+  03037c11 00000002 080e28ff 000fc400 08077981 00000004 0c1e8900 00304400
+  ff087819 00000002 00011e03 001fc200 00017812 0000001f 078e30ff 000fc200
+  00007812 00000001 078ec0ff 000fc800 08087210 00000000 07ffe0ff 000fc800
+  08097816 0000bbbb 000000ff 000fc400 00067ab9 0001ce00 00000800 000e0200
+  080c7819 00000004 00000aff 000fc200 080d7819 00000004 00010a09 000fc600
+  00077ab9 0001cf00 00000800 000e8400 0c507981 00000006 0c1e8d00 005e0200
+  00017ab9 0001cb00 00000800 000e8200 00007ab9 0001c900 00000800 000ec200
+  01017892 00000004 0f8ec03f 004fc600 3f007899 00000002 08011e00 008fc200
+  0100728c 0000003f 0bf05270 000fd200 08007547 00000041 0b800000 003fc200
+  00027ab9 0001c600 00000800 000e0200 00037ab9 0001c700 00000800 000e4400
+  0c547981 00000002 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00547202 000000ff 00000f00 000fc200 00557202 000000ff 00000f00 000fc200
+  00567202 000000ff 00000f00 000fc200 00577202 000000ff 00000f00 000fc200
+  06097c24 00000000 080e0008 000fca00 090e7816 0000bbbb 000000ff 000fc600
+  09587819 00000004 00000aff 000fc200 09597819 00000004 00010a0e 000fc200
+  03097810 00000008 07ffe0ff 000fc800 ff097819 00000002 00011e09 000fc800
+  09097210 00000000 07ffe0ff 000fc800 090e7816 0000bbbb 000000ff 000fc200
+  00027ab9 0001d000 00000800 000e0200 00037ab9 0001d100 00000800 000e4200
+  095a7819 00000004 00000aff 000fc200 095b7819 00000004 00010a0e 000fc800
+  585c7981 00000002 0c1e8d00 003e0200 5a607981 00000006 0c1e8d00 000e4400
+  08007547 00000041 0b800000 003fc200 00087ab9 0001c600 00000800 000e0200
+  00097ab9 0001c700 00000800 000e4400 5a647981 00000008 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00647202 000000ff 00000f00 000fc200
+  00657202 000000ff 00000f00 000fc200 00667202 000000ff 00000f00 000fc200
+  00677202 000000ff 00000f00 000fc200 060e7c24 00000000 080e0009 000fca00
+  0e107816 0000bbbb 000000ff 000fc600 0e687819 00000004 00000aff 000fc200
+  0e697819 00000004 00010a10 000fca00 686c7981 00000002 0c1e8d00 000e0200
+  010e7819 00000004 00000cff 000fc200 00107919 00000000 00000000 000e4400
+  ff137819 00000002 00011e10 002fc200 10107812 00000003 078ec0ff 000fc600
+  13137819 00000005 00000cff 000fc200 10107819 00000003 00000cff 000fc800
+  0e0e7210 00000013 07ffe010 000fca00 0e007988 0000004c 08000a3f 0003c200
+  0e007988 0001004e 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 01017210 00000004 07ffe0ff 000fc200
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  014c7984 0000003f 0800cc00 006e4400 00047306 0000004c 00201400 002e4200
+  00107306 0000004d 00201400 000e8200 00137306 0000004e 00201400 000ec200
+  001a7306 0000004f 00201400 000f0200 04047220 00000007 004100ff 002fc200
+  10107220 00000007 004100ff 004fc200 13137220 00000007 004100ff 008fc200
+  1a1a7220 00000007 004100ff 010fc200 04047220 00000050 004100ff 000fc200
+  10107220 00000051 004100ff 000fc200 13137220 00000052 004100ff 000fc200
+  1a1a7220 00000053 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  04047221 00000054 00010000 000fc200 10107221 00000055 00010000 000fc200
+  13137221 00000056 00010000 000fc200 1a1a7221 00000057 00010000 000fc200
+  044c7221 0000005c 00010000 000fc200 03047810 00000010 07ffe0ff 000fc400
+  00087ab9 0001c400 00000800 000e0200 104d7221 0000005d 00010000 000fc200
+  ff047819 00000002 00011e04 000fc200 134e7221 0000005e 00010000 000fc200
+  1a4f7221 0000005f 00010000 000fc200 00097ab9 0001c500 00000800 000e4200
+  04047210 00000000 07ffe0ff 000fc600 58007986 0000004c 0c10ed08 0031c200
+  04107816 0000bbbb 000000ff 000fc200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 044c7819 00000004 00000aff 001fc200
+  044d7819 00000004 00010a10 000fc200 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 4c547981 00000006 0c1e8d00 000e0400
+  08007547 00000041 0b800000 001fc200 000a7ab9 0001c600 00000800 000e0200
+  000b7ab9 0001c700 00000800 000e4400 4c5c7981 0000000a 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 005c7202 000000ff 00000f00 000fc200
+  005d7202 000000ff 00000f00 000fc200 005e7202 000000ff 00000f00 000fc200
+  005f7202 000000ff 00000f00 000fc200 06107c24 00000000 080e0004 000fca00
+  10137816 0000bbbb 000000ff 000fc600 104e7819 00000004 00000aff 000fc200
+  104f7819 00000004 00010a13 000fca00 4e707981 00000002 0c1e8d00 000e0200
+  0e007988 00000048 08000a3f 0003c200 0e007988 0001004a 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01487984 0000003f 0800cc00 006e4400 00107306 00000048 00201400 00228200
+  00137306 00000049 00201400 000ec200 001a7306 0000004a 00201400 000f0200
+  00487306 0000004b 00201400 002e4200 10107220 00000007 004100ff 004fc200
+  13137220 00000007 004100ff 008fc200 1a1a7220 00000007 004100ff 010fc200
+  48487220 00000007 004100ff 002fc200 10107220 00000060 004100ff 000fc200
+  13137220 00000061 004100ff 000fc200 1a1a7220 00000062 004100ff 000fc200
+  48487220 00000063 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  10107221 00000064 00010000 000fc200 13137221 00000065 00010000 000fc200
+  1a1a7221 00000066 00010000 000fc200 48487221 00000067 00010000 000fc200
+  03037810 00000018 07ffe0ff 000fc400 10647221 0000006c 00010000 000fc200
+  13657221 0000006d 00010000 000fc200 ff037819 00000002 00011e03 000fc200
+  1a667221 0000006e 00010000 000fc200 48677221 0000006f 00010000 000fc400
+  03007210 00000000 07ffe0ff 000fc600 68007986 00000064 0c10ed08 0001c200
+  00037816 0000bbbb 000000ff 000fc200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 00487819 00000004 00000aff 000fc200
+  00497819 00000004 00010a03 000fc200 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 48647981 00000006 0c1e8d00 001e0400
+  08007547 00000041 0b800000 001fc200 00067ab9 0001c600 00000800 000e0200
+  00077ab9 0001c700 00000800 000e4400 48687981 00000006 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00687202 000000ff 00000f00 000fc200
+  00697202 000000ff 00000f00 000fc200 006a7202 000000ff 00000f00 000fc200
+  006b7202 000000ff 00000f00 000fc200 06037c24 00000000 080e0000 000fca00
+  03067816 0000bbbb 000000ff 000fc600 034a7819 00000004 00000aff 000fc200
+  034b7819 00000004 00010a06 000fca00 4a6c7981 00000002 0c1e8d00 000e0200
+  0e007988 00000044 08000a3f 0003c200 0e007988 00010046 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01447984 0000003f 0800cc00 006e4400 00037306 00000044 00201400 002e4200
+  00067306 00000045 00201400 000e8200 00107306 00000046 00201400 000ec200
+  00137306 00000047 00201400 000f0200 03037220 00000007 004100ff 002fc200
+  06067220 00000007 004100ff 004fc200 10107220 00000007 004100ff 008fc200
+  13137220 00000007 004100ff 010fc200 03037220 00000054 004100ff 000fc200
+  06067220 00000055 004100ff 000fc200 10107220 00000056 004100ff 000fc200
+  13137220 00000057 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  03037221 0000005c 00010000 000fc200 06067221 0000005d 00010000 000fc200
+  10107221 0000005e 00010000 000fc200 13137221 0000005f 00010000 000fc400
+  06457221 00000071 00010000 000fc200 10467221 00000072 00010000 000fc200
+  13477221 00000073 00010000 000fc200 03447221 00000070 00010000 000fc400
+  02037810 00000010 07ffe005 000fc600 4e007986 00000044 0c10ed08 0001c200
+  03067816 0000bbbb 000000ff 000fc200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 03447819 00000002 00000aff 001fc200
+  03457819 00000002 00010a06 000fc200 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 44067981 00000004 0c1e8900 000e0400
+  08007547 00000041 0b800000 001fc200 00067ab9 0001c600 00000800 000e0200
+  00077ab9 0001c700 00000800 000e4400 0c447981 00000006 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00447202 000000ff 00000f00 000fc200
+  00457202 000000ff 00000f00 000fc200 00467202 000000ff 00000f00 000fc200
+  00477202 000000ff 00000f00 000fc200 03107c24 00000000 080e0008 000fca00
+  10137816 0000bbbb 000000ff 000fc600 104e7819 00000004 00000aff 000fc200
+  104f7819 00000004 00010a13 000fca00 4e5c7981 00000002 0c1e8d00 000e0200
+  0e007988 00000040 08000a3f 0003c200 0e007988 00010042 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01407984 0000003f 0800cc00 006e4400 00107306 00000040 00201400 00228200
+  00137306 00000041 00201400 000ec200 001a7306 00000042 00201400 000f0200
+  00407306 00000043 00201400 002e4200 10107220 00000007 004100ff 004fc200
+  13137220 00000007 004100ff 008fc200 1a1a7220 00000007 004100ff 010fc200
+  40077220 00000007 004100ff 002fc200 10107220 00000064 004100ff 000fc200
+  13137220 00000065 004100ff 000fc200 1a1a7220 00000066 004100ff 000fc200
+  07077220 00000067 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  10107221 00000068 00010000 000fc200 13137221 00000069 00010000 000fc200
+  1a1a7221 0000006a 00010000 000fc200 07077221 0000006b 00010000 000fc200
+  10407221 0000006c 00010000 000fc200 13417221 0000006d 00010000 000fc200
+  1a427221 0000006e 00010000 000fc200 07437221 0000006f 00010000 000fca00
+  4a007986 00000040 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 08007547 00000041 0b800000 001fc200
+  00067ab9 0001c600 00000800 000e0200 00077ab9 0001c700 00000800 000e4400
+  5a407981 00000006 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00407202 000000ff 00000f00 000fc200 00417202 000000ff 00000f00 000fc200
+  00427202 000000ff 00000f00 000fc200 00437202 000000ff 00000f00 000fc200
+  03077c24 00000000 080e0009 000fca00 07107816 0000bbbb 000000ff 000fc600
+  074a7819 00000004 00000aff 000fc200 074b7819 00000004 00010a10 000fca00
+  4a687981 00000002 0c1e8d00 000e0200 0e007988 0000003c 08000a3f 0003c200
+  0e007988 0001003e 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 013c7984 0000003f 0800cc00 006e4400
+  00077306 0000003c 00201400 002e4200 00107306 0000003d 00201400 000e8200
+  00137306 0000003e 00201400 000ec200 001a7306 0000003f 00201400 000f0200
+  07077220 00000006 004100ff 002fc200 10107220 00000006 004100ff 004fc200
+  13137220 00000006 004100ff 008fc200 1a1a7220 00000006 004100ff 010fc200
+  07077220 00000050 004100ff 000fc200 10107220 00000051 004100ff 000fc200
+  13137220 00000052 004100ff 000fc200 1a1a7220 00000053 004100ff 000fc200
+  08007547 00000041 0b800000 001fc200 07077221 00000044 00010000 000fc200
+  10107221 00000045 00010000 000fc200 13137221 00000046 00010000 000fc200
+  1a1a7221 00000047 00010000 000fc200 073c7221 0000005c 00010000 000fc200
+  103d7221 0000005d 00010000 000fc200 133e7221 0000005e 00010000 000fc200
+  1a3f7221 0000005f 00010000 000fca00 4e007986 0000003c 0c10ed08 0001c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  08007547 00000041 0b800000 001fc200 00067ab9 0001c600 00000800 000e0200
+  00077ab9 0001c700 00000800 000e4400 4c3c7981 00000006 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 003c7202 000000ff 00000f00 000fc200
+  003d7202 000000ff 00000f00 000fc200 003e7202 000000ff 00000f00 000fc200
+  003f7202 000000ff 00000f00 000fc200 03077c24 00000000 080e0004 000fca00
+  07107816 0000bbbb 000000ff 000fc600 07447819 00000004 00000aff 000fc200
+  07457819 00000004 00010a10 000fca00 445c7981 00000002 0c1e8d00 000e0200
+  0e007988 00000038 08000a3f 0003c200 0e007988 0001003a 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01387984 0000003f 0800cc00 006e4400 00077306 00000038 00201400 002e4200
+  00107306 00000039 00201400 000e8200 00137306 0000003a 00201400 000ec200
+  001a7306 0000003b 00201400 000f0200 07077220 00000006 004100ff 002fc200
+  10107220 00000006 004100ff 004fc200 13137220 00000006 004100ff 008fc200
+  1a1a7220 00000006 004100ff 010fc200 07077220 00000060 004100ff 000fc200
+  10107220 00000061 004100ff 000fc200 13137220 00000062 004100ff 000fc200
+  1a1a7220 00000063 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  07077221 00000040 00010000 000fc200 10107221 00000041 00010000 000fc200
+  13137221 00000042 00010000 000fc200 1a1a7221 00000043 00010000 000fc200
+  07387221 00000068 00010000 000fc200 10397221 00000069 00010000 000fc200
+  133a7221 0000006a 00010000 000fc200 1a3b7221 0000006b 00010000 000fca00
+  4a007986 00000038 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 08007547 00000041 0b800000 001fc200
+  00067ab9 0001c600 00000800 000e0200 00077ab9 0001c700 00000800 000e4400
+  48387981 00000006 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00387202 000000ff 00000f00 000fc200 00397202 000000ff 00000f00 000fc200
+  003a7202 000000ff 00000f00 000fc200 003b7202 000000ff 00000f00 000fc200
+  03037c24 00000000 080e0000 000fca00 03077816 0000bbbb 000000ff 000fc600
+  03407819 00000004 00000aff 000fc200 03417819 00000004 00010a07 000fca00
+  40687981 00000002 0c1e8d00 000e0200 0e007988 00000034 08000a3f 0003c200
+  0e007988 00010036 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 01347984 0000003f 0800cc00 006e4400
+  00037306 00000034 00201400 002e4200 00077306 00000035 00201400 000e8200
+  00107306 00000036 00201400 000ec200 00137306 00000037 00201400 000f0200
+  03037220 00000006 004100ff 002fc200 07077220 00000006 004100ff 004fc200
+  10107220 00000006 004100ff 008fc200 13137220 00000006 004100ff 010fc200
+  03037220 00000054 004100ff 000fc200 07077220 00000055 004100ff 000fc200
+  10107220 00000056 004100ff 000fc200 13137220 00000057 004100ff 000fc200
+  08007547 00000041 0b800000 001fc200 03037221 0000003c 00010000 000fc200
+  07077221 0000003d 00010000 000fc200 10107221 0000003e 00010000 000fc200
+  13137221 0000003f 00010000 000fc400 07357221 0000005d 00010000 000fc200
+  10367221 0000005e 00010000 000fc200 13377221 0000005f 00010000 000fc200
+  03347221 0000005c 00010000 000fc400 02037810 00000020 07ffe005 000fc600
+  44007986 00000034 0c10ed08 0001c200 03077816 0000bbbb 000000ff 000fc200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  03347819 00000002 00000aff 001fc200 03357819 00000002 00010a07 000fc200
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  34077981 00000004 0c1e8900 000e0400 08007547 00000041 0b800000 001fc200
+  00067ab9 0001c600 00000800 000e0200 00077ab9 0001c700 00000800 000e4400
+  0c347981 00000006 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00347202 000000ff 00000f00 000fc200 00357202 000000ff 00000f00 000fc200
+  00367202 000000ff 00000f00 000fc200 00377202 000000ff 00000f00 000fc200
+  03107c24 00000000 080e0008 000fca00 10137816 0000bbbb 000000ff 000fc600
+  103c7819 00000004 00000aff 000fc200 103d7819 00000004 00010a13 000fca00
+  3c447981 00000002 0c1e8d00 000e0200 0e007988 00000030 08000a3f 0003c200
+  0e007988 00010032 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 01307984 0000003f 0800cc00 006e4400
+  00107306 00000030 00201400 00228200 00137306 00000031 00201400 000ec200
+  001a7306 00000032 00201400 000f0200 00307306 00000033 00201400 002e4200
+  10107220 00000006 004100ff 004fc200 13137220 00000006 004100ff 008fc200
+  1a1a7220 00000006 004100ff 010fc200 30067220 00000006 004100ff 002fc200
+  10107220 00000064 004100ff 000fc200 13137220 00000065 004100ff 000fc200
+  1a1a7220 00000066 004100ff 000fc200 06067220 00000067 004100ff 000fc200
+  08007547 00000041 0b800000 001fc200 10107221 00000038 00010000 000fc200
+  13137221 00000039 00010000 000fc200 1a1a7221 0000003a 00010000 000fc200
+  06067221 0000003b 00010000 000fc200 10307221 00000068 00010000 000fc200
+  13317221 00000069 00010000 000fc200 1a327221 0000006a 00010000 000fc200
+  06337221 0000006b 00010000 000fca00 40007986 00000030 0c10ed08 0001c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  08007547 00000041 0b800000 001fc200 00067ab9 0001c600 00000800 000e0200
+  00077ab9 0001c700 00000800 000e4400 5a307981 00000006 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00307202 000000ff 00000f00 000fc200
+  00317202 000000ff 00000f00 000fc200 00327202 000000ff 00000f00 000fc200
+  00337202 000000ff 00000f00 000fc200 03067c24 00000000 080e0009 000fca00
+  06107816 0000bbbb 000000ff 000fc600 06387819 00000004 00000aff 000fc200
+  06397819 00000004 00010a10 000fca00 38407981 00000002 0c1e8d00 000e0200
+  0e007988 0000002c 08000a3f 0003c200 0e007988 0001002e 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  012c7984 0000003f 0800cc00 006e4400 00067306 0000002c 00201400 002e4200
+  00107306 0000002d 00201400 000e8200 00137306 0000002e 00201400 000ec200
+  001a7306 0000002f 00201400 000f0200 06067220 00000007 004100ff 002fc200
+  10107220 00000007 004100ff 004fc200 13137220 00000007 004100ff 008fc200
+  1a1a7220 00000007 004100ff 010fc200 06067220 00000050 004100ff 000fc200
+  10107220 00000051 004100ff 000fc200 13137220 00000052 004100ff 000fc200
+  1a1a7220 00000053 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  06067221 00000034 00010000 000fc200 10107221 00000035 00010000 000fc200
+  13137221 00000036 00010000 000fc200 1a1a7221 00000037 00010000 000fc200
+  062c7221 00000044 00010000 000fc200 102d7221 00000045 00010000 000fc200
+  132e7221 00000046 00010000 000fc200 1a2f7221 00000047 00010000 000fca00
+  3c007986 0000002c 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 08007547 00000041 0b800000 001fc200
+  00067ab9 0001c600 00000800 000e0200 00077ab9 0001c700 00000800 000e4400
+  4c2c7981 00000006 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  002c7202 000000ff 00000f00 000fc200 002d7202 000000ff 00000f00 000fc200
+  002e7202 000000ff 00000f00 000fc200 002f7202 000000ff 00000f00 000fc200
+  03067c24 00000000 080e0004 000fca00 06107816 0000bbbb 000000ff 000fc600
+  06347819 00000004 00000aff 000fc200 06357819 00000004 00010a10 000fca00
+  343c7981 00000002 0c1e8d00 000e0200 0e007988 00000028 08000a3f 0003c200
+  0e007988 0001002a 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 01287984 0000003f 0800cc00 006e4400
+  00067306 00000028 00201400 002e4200 00107306 00000029 00201400 000e8200
+  00137306 0000002a 00201400 000ec200 001a7306 0000002b 00201400 000f0200
+  06067220 00000007 004100ff 002fc200 10107220 00000007 004100ff 004fc200
+  13137220 00000007 004100ff 008fc200 1a1a7220 00000007 004100ff 010fc200
+  06067220 00000060 004100ff 000fc200 10107220 00000061 004100ff 000fc200
+  13137220 00000062 004100ff 000fc200 1a1a7220 00000063 004100ff 000fc200
+  08007547 00000041 0b800000 001fc200 06067221 00000030 00010000 000fc200
+  10107221 00000031 00010000 000fc200 13137221 00000032 00010000 000fc200
+  1a1a7221 00000033 00010000 000fc200 06287221 00000040 00010000 000fc200
+  10297221 00000041 00010000 000fc200 132a7221 00000042 00010000 000fc200
+  1a2b7221 00000043 00010000 000fca00 38007986 00000028 0c10ed08 0001c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  08007547 00000041 0b800000 001fc200 00067ab9 0001c600 00000800 000e0200
+  00077ab9 0001c700 00000800 000e4400 48287981 00000006 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00287202 000000ff 00000f00 000fc200
+  00297202 000000ff 00000f00 000fc200 002a7202 000000ff 00000f00 000fc200
+  002b7202 000000ff 00000f00 000fc200 03037c24 00000000 080e0000 000fca00
+  03067816 0000bbbb 000000ff 000fc600 03307819 00000004 00000aff 000fc200
+  03317819 00000004 00010a06 000fca00 30387981 00000002 0c1e8d00 000e0200
+  0e007988 00000024 08000a3f 0003c200 0e007988 00010026 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01247984 0000003f 0800cc00 006e4400 00037306 00000024 00201400 002e4200
+  00067306 00000025 00201400 000e8200 00107306 00000026 00201400 000ec200
+  00137306 00000027 00201400 000f0200 03037220 00000007 004100ff 002fc200
+  06067220 00000007 004100ff 004fc200 10107220 00000007 004100ff 008fc200
+  13137220 00000007 004100ff 010fc200 03037220 00000054 004100ff 000fc200
+  06067220 00000055 004100ff 000fc200 10107220 00000056 004100ff 000fc200
+  13137220 00000057 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  03037221 0000002c 00010000 000fc200 06067221 0000002d 00010000 000fc200
+  10107221 0000002e 00010000 000fc200 13137221 0000002f 00010000 000fc200
+  03247221 0000003c 00010000 000fc200 06257221 0000003d 00010000 000fc200
+  10267221 0000003e 00010000 000fc200 13277221 0000003f 00010000 000fc400
+  02027810 00000030 07ffe005 000fc600 34007986 00000024 0c10ed08 0001c200
+  02037816 0000bbbb 000000ff 000fc200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 02247819 00000002 00000aff 001fc200
+  02257819 00000002 00010a03 000fc200 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 24037981 00000004 0c1e8900 000e0400
+  08007547 00000041 0b800000 001fc200 00047ab9 0001c600 00000800 000e0200
+  00057ab9 0001c700 00000800 000e4400 0c247981 00000004 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 00247202 000000ff 00000f00 000fc200
+  00257202 000000ff 00000f00 000fc200 00267202 000000ff 00000f00 000fc200
+  00277202 000000ff 00000f00 000fc200 02057c24 00000000 080e0008 000fca00
+  05067816 0000bbbb 000000ff 000fc600 050c7819 00000004 00000aff 000fc200
+  050d7819 00000004 00010a06 000fca00 0c2c7981 00000002 0c1e8d00 000e0200
+  0e007988 00000020 08000a3f 0003c200 0e007988 00010022 08000a3f 0005c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01207984 0000003f 0800cc00 006e4400 00057306 00000020 00201400 002e4200
+  00067306 00000021 00201400 000e8200 00087306 00000022 00201400 000ec200
+  00107306 00000023 00201400 000f0200 05057220 00000007 004100ff 002fc200
+  06067220 00000007 004100ff 004fc200 08087220 00000007 004100ff 008fc200
+  10077220 00000007 004100ff 010fc200 05057220 00000064 004100ff 000fc200
+  06067220 00000065 004100ff 000fc200 08087220 00000066 004100ff 000fc200
+  07077220 00000067 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  05057221 00000028 00010000 000fc200 06067221 00000029 00010000 000fc200
+  08087221 0000002a 00010000 000fc200 07077221 0000002b 00010000 000fc200
+  05207221 00000038 00010000 000fc200 06217221 00000039 00010000 000fc200
+  08227221 0000003a 00010000 000fc200 07237221 0000003b 00010000 000fca00
+  30007986 00000020 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 08007547 00000041 0b800000 001fc200
+  00047ab9 0001c600 00000800 000e0200 00057ab9 0001c700 00000800 000e4400
+  5a207981 00000004 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00207202 000000ff 00000f00 000fc200 00217202 000000ff 00000f00 000fc200
+  00227202 000000ff 00000f00 000fc200 00237202 000000ff 00000f00 000fc200
+  02057c24 00000000 080e0009 000fca00 05077816 0000bbbb 000000ff 000fc600
+  05067819 00000004 00000aff 000fc200 05077819 00000004 00010a07 000fca00
+  06287981 00000002 0c1e8d00 000e0200 0e007988 0000001c 08000a3f 0003c200
+  0e007988 0001001e 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 011c7984 0000003f 0800cc00 006e4400
+  00057306 0000001c 00201400 002e4200 00087306 0000001d 00201400 000e8200
+  00097306 0000001e 00201400 000ec200 00107306 0000001f 00201400 000f0200
+  05057220 00000003 004100ff 002fc200 08087220 00000003 004100ff 004fc200
+  09097220 00000003 004100ff 008fc200 10107220 00000003 004100ff 010fc200
+  05057220 00000050 004100ff 000fc200 08087220 00000051 004100ff 000fc200
+  09097220 00000052 004100ff 000fc200 10107220 00000053 004100ff 000fc200
+  08007547 00000041 0b800000 001fc200 05057221 00000024 00010000 000fc200
+  08087221 00000025 00010000 000fc200 09097221 00000026 00010000 000fc200
+  10107221 00000027 00010000 000fc200 051c7221 0000002c 00010000 000fc200
+  081d7221 0000002d 00010000 000fc200 091e7221 0000002e 00010000 000fc200
+  101f7221 0000002f 00010000 000fca00 0c007986 0000001c 0c10ed08 0001c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  08007547 00000041 0b800000 001fc200 00047ab9 0001c600 00000800 000e0200
+  00057ab9 0001c700 00000800 000e4400 4c1c7981 00000004 0c1e8d00 003e0400
+  00007947 00000040 03800000 001fc200 001c7202 000000ff 00000f00 000fc200
+  001d7202 000000ff 00000f00 000fc200 001e7202 000000ff 00000f00 000fc200
+  001f7202 000000ff 00000f00 000fc200 02047c24 00000000 080e0004 000fca00
+  04057816 0000bbbb 000000ff 000fc800 04097819 00000004 00010a05 000fc200
+  00057202 00000018 00000f00 000fc200 04087819 00000004 00000aff 000fc200
+  00047202 00000017 00000f00 000fc800 08247981 00000002 0c1e8d00 000e0200
+  0e007988 00000004 08000a3f 0003c400 00057202 0000001b 00000f00 002fc200
+  00047202 00000019 00000f00 000fca00 0e007988 00010004 08000a3f 0003c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01187984 0000003f 0800cc00 000e8400 00047306 00000018 00201400 006e4200
+  00057306 00000019 00201400 000e8200 000c7306 0000001a 00201400 000ec200
+  000d7306 0000001b 00201400 000f0200 04047220 00000003 004100ff 002fc200
+  05057220 00000003 004100ff 004fc200 0c0c7220 00000003 004100ff 008fc200
+  0d0d7220 00000003 004100ff 010fc200 04047220 00000060 004100ff 000fc200
+  05057220 00000061 004100ff 000fc200 0c0c7220 00000062 004100ff 000fc200
+  0d0d7220 00000063 004100ff 000fc200 08007547 00000041 0b800000 001fc200
+  04047221 00000020 00010000 000fc200 05057221 00000021 00010000 000fc200
+  0c0c7221 00000022 00010000 000fc200 0d0d7221 00000023 00010000 000fc200
+  04187221 00000028 00010000 000fc200 05197221 00000029 00010000 000fc200
+  0c1a7221 0000002a 00010000 000fc200 0d1b7221 0000002b 00010000 000fca00
+  06007986 00000018 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 08007547 00000041 0b800000 001fc200
+  00047ab9 0001c600 00000800 000e0200 00057ab9 0001c700 00000800 000e4400
+  48047981 00000004 0c1e8d00 003e0400 00007947 00000040 03800000 001fc200
+  00047202 000000ff 00000f00 000fc200 00057202 000000ff 00000f00 000fc200
+  00067202 000000ff 00000f00 000fc200 00077202 000000ff 00000f00 000fc200
+  02007c24 00000000 080e0000 000fca00 00027816 0000bbbb 000000ff 000fc600
+  000c7819 00000004 00000aff 000fc200 000d7819 00000004 00010a02 000fc200
+  00217202 00000014 00000f00 000fc200 00137202 00000016 00000f00 000fc200
+  00207202 00000012 00000f00 000fc200 00127202 00000015 00000f00 000fc600
+  0c187981 00000002 0c1e8d00 000e0200 0e007988 00000020 08000a3f 0003c200
+  0e007988 00010012 08000a3f 0005c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 01147984 0000003f 0800cc00 000ec400
+  00007306 00000014 00201400 008ec200 00027306 00000015 00201400 000f0200
+  00107306 00000016 00201400 000f4200 00127306 00000017 00201400 004e8200
+  00007220 00000003 004100ff 008fc200 02027220 00000003 004100ff 010fc200
+  10107220 00000003 004100ff 020fc200 12127220 00000003 004100ff 004fc200
+  00007220 00000054 004100ff 000fc200 02027220 00000055 004100ff 000fc200
+  10107220 00000056 004100ff 000fc200 12127220 00000057 004100ff 000fc200
+  08007547 00000041 0b800000 003fc200 00007221 0000001c 00010000 000fc200
+  02027221 0000001d 00010000 000fc200 10107221 0000001e 00010000 000fc200
+  12127221 0000001f 00010000 000fc200 00147221 00000024 00010000 000fc200
+  02157221 00000025 00010000 000fc200 10167221 00000026 00010000 000fc200
+  12177221 00000027 00010000 000fca00 08007986 00000014 0c10ed08 0001c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  00097202 00000011 00000f00 001fc200 00087202 0000000f 00000f00 000fc200
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  0e007988 0000000a 08000a3f 0001c200 0e007988 00010008 08000a3f 0003c200
+  ff00798f 00000000 03800000 000fd600 00007918 00000000 00000000 000fc400
+  00007992 00000000 00000000 000fcc00 00007918 00000000 00000000 000fc400
+  ff00798f 00000000 02000000 000fd600 00007918 00000000 00000000 000fc400
+  01087984 0000003f 0800cc00 003e0400 00007306 00000008 00201400 00104200
+  00017306 00000009 00201400 000e8200 00027306 0000000a 00201400 000ec200
+  00087306 0000000b 00201400 001e0200 00007220 00000003 004100ff 002fc200
+  01017220 00000003 004100ff 004fc200 02027220 00000003 004100ff 008fc200
+  08037220 00000003 004100ff 001fc200 00007220 00000064 004100ff 000fc200
+  01017220 00000065 004100ff 000fc200 02027220 00000066 004100ff 000fc200
+  03037220 00000067 004100ff 000fc200 08007547 00000041 0b800000 000fc200
+  00007221 00000004 00010000 000fc200 01017221 00000005 00010000 000fc200
+  02027221 00000006 00010000 000fc200 03037221 00000007 00010000 000fc200
+  00047221 00000018 00010000 000fc200 01057221 00000019 00010000 000fc200
+  02067221 0000001a 00010000 000fc200 03077221 0000001b 00010000 000fca00
+  0c007986 00000004 0c10ed08 0001c200 ff00798f 00000000 03800000 000fd600
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 ff00798f 00000000 02000000 000fd600
+  00007918 00000000 00000000 000fc400 0000794d 00000000 03800000 001fc200
+  03037890 00000001 0fffe03f 000fc800 0300728c 00000000 0bf01070 000fc800
+  3f0a7887 00000004 0c000000 000fcc00 08087c10 0000000a 0fffe0ff 000fc800
+  08507816 0000bbbb 000000ff 000fc600 08527819 00000004 00000aff 000fc200
+  08537819 00000004 00010a50 000fc200 09097c10 0000000a 0fffe0ff 000fc800
+  09507816 0000bbbb 000000ff 000fc200 52547981 00000004 0c1e8d00 00004400
+  09527819 00000004 00000aff 001fc200 09537819 00000004 00010a50 000fc200
+  10107c10 0000000a 0fffe0ff 000fc800 10507816 0000bbbb 000000ff 000fc200
+  52587981 00000004 0c1e8d00 00008400 10527819 00000004 00000aff 001fc200
+  10537819 00000004 00010a50 000fc200 13137c10 0000000a 0fffe0ff 000fc800
+  13507816 0000bbbb 000000ff 000fc200 525c7981 00000004 0c1e8d00 0000c400
+  13527819 00000004 00000aff 001fc200 13537819 00000004 00010a50 000fc200
+  04047c10 0000000a 0fffe0ff 000fc800 04507816 0000bbbb 000000ff 000fc200
+  52607981 00000004 0c1e8d00 00010400 04527819 00000004 00000aff 001fc200
+  04537819 00000004 00010a50 000fc200 1a1a7c10 0000000a 0fffe0ff 000fc800
+  1a507816 0000bbbb 000000ff 000fc200 52647981 00000008 0c1e8d00 00014200
+  00517c02 00000006 08000f00 000fc400 1a537819 00000004 00010a50 001fc200
+  00507c02 00000006 08000f00 000fc200 1a527819 00000004 00000aff 000fc200
+  03517824 000000a0 000e0051 000fc400 00077c82 0000003f 08000000 000fc200
+  01507824 00000140 000e0050 000fc200 52687981 00000008 0c1e8d00 00204200
+  51517819 00000004 00000cff 000fc200 00527919 00000000 00000000 001e0400
+  52537812 00000007 078ec0ff 001fc400 526c7812 00000008 078ec0ff 000fc600
+  53537824 00000050 000e00ff 000fc200 6c6c7819 00000001 00000cff 000fc800
+  53517210 0000006c 07ffe051 000fc200 52537812 0000000f 078ec0ff 000fc800
+  50507819 00000004 00000cff 000fc200 53537824 00000050 000e00ff 000fc200
+  52527812 00000010 078ec0ff 000fc800 53507210 00000052 07ffe050 000fc200
+  516c783b 00280007 08000100 000e0200 516e783b 002a8007 08000100 004e8200
+  5170783b 002d0007 08000100 008ec200 5172783b 002f8007 08000100 010f0200
+  5074783b 00000007 08000200 020f4400 744c7237 0000006c 00405c4c 02114200
+  74487237 0000006e 00405c48 00644200 74447237 00000070 00405c44 01870200
+  74407237 00000072 00405c40 02114400 5074783b 00050007 08000200 00de0400
+  743c7237 0000006c 00405c3c 00108200 74387237 0000006e 00405c38 00264200
+  74347237 00000070 00405c34 03094200 74307237 00000072 00405c30 00508400
+  5074783b 000a0007 08000200 019e0400 742c7237 0000006c 00405c2c 0010c200
+  74287237 0000006e 00405c28 00284200 74247237 00000070 00405c24 024a8200
+  74207237 00000072 00405c20 0090c400 5074783b 000f0007 08000200 031e0200
+  007b7202 0000001b 00000f00 000fc200 007a7202 00000019 00000f00 000fc200
+  00797202 00000018 00000f00 000fc200 00787202 00000017 00000f00 000fca00
+  741c7237 0000006c 00405c1c 00110400 74787237 0000006e 00405c78 002a4a00
+  006c7202 00000012 00000f00 001fc200 00177202 00000011 00000f00 000fc200
+  006f7202 00000016 00000f00 020fc200 00167202 0000000f 00000f00 000fc200
+  006e7202 00000015 00000f00 000fc200 00157202 0000000b 00000f00 000fc200
+  006d7202 00000014 00000f00 000fc200 00147202 0000000a 00000f00 000fc600
+  510a783b 00282007 08000100 000e0200 5118783b 002aa007 08000100 000f4200
+  5152783b 002d2007 08000100 004e8200 746c7237 00000070 00405c6c 01870200
+  74147237 00000072 00405c14 00320200 5170783b 002fa007 08000100 008ec200
+  5074783b 00002007 08000200 002e4400 744c7237 0000000a 00405c4c 02234200
+  74487237 00000018 00405c48 01450200 74447237 00000052 00405c44 0090c200
+  74407237 00000070 00405c40 02234400 5074783b 00052007 08000200 007e0400
+  743c7237 0000000a 00405c3c 00104200 74387237 00000018 00405c38 01050200
+  74347237 00000052 00405c34 02874200 74307237 00000070 00405c30 00304400
+  5074783b 000a2007 08000200 00de0400 742c7237 0000000a 00405c2c 00108200
+  74287237 00000018 00405c28 01070200 74247237 00000052 00405c24 022a4200
+  74207237 00000070 00405c20 00508400 5074783b 000f2007 08000200 029e0400
+  741c7237 0000000a 00405c1c 0010ce00 070a7c10 80000006 0fffe0ff 001fca00
+  0a007988 003c0054 0800cc3f 0001c400 0c0a7c10 80000006 0fffe0ff 001fca00
+  0a007988 003c0058 0800cc3f 0001c400 0d0a7c10 80000006 0fffe0ff 001fca00
+  0a007988 003c005c 0800cc3f 0001c400 0e0a7c10 80000006 0fffe0ff 001fca00
+  0a007988 003c0060 0800cc3f 0001c400 050a7c10 80000006 0fffe0ff 001fca00
+  0a007988 003c0064 0800cc3f 0001c400 060a7c10 80000006 0fffe0ff 001fc200
+  74787237 00000018 00405c78 000e0600 746c7237 00000052 00405c6c 000f4200
+  74147237 00000070 00405c14 010f0c00 06077890 000003c0 0fffe13f 000fc200
+  0a007988 003c0068 0800cc3f 0023c200 00007b1d 00000000 00000000 000fec00
+  00007918 00000000 00000000 000fc400 00007992 00000000 00000000 000fcc00
+  00007918 00000000 00000000 000fc400 001b7202 0000007b 00000f00 001fc200
+  00197202 0000007a 00000f00 000fc200 00187202 00000079 00000f00 000fc200
+  00127202 0000006c 00000f00 020fc200 00117202 00000017 00000f00 010fc200
+  00177202 00000078 00000f00 000fc200 000f7202 00000016 00000f00 000fc200
+  00167202 0000006f 00000f00 000fc200 000b7202 00000015 00000f00 000fc200
+  00157202 0000006e 00000f00 000fc200 000a7202 00000014 00000f00 002fc200
+  00147202 0000006d 00000f00 000fc200 00067c82 00000007 08000000 000fc200
+  00007947 ffffbeb0 0383ffff 00cfc200
