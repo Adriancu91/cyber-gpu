@@ -1399,3 +1399,48 @@ la eficiența de azi a etapei (0,55) 2,79 ms, la 0,70 2,19 ms; lansări 144 → 
 intră. Riscuri: tabelul citit de fiecare bloc (căutarea plăcii în tabel — ca la F3d, trebuie făcută fără buclă pe fir; o prefix-sumă a
 blocurilor în tabel, 48 de intrări); al doilea pas citește W din memorie, nu din L2 (339 MB nu încap). Nimic nou pentru placă până la
 rândul de comparat; niciun registru al plăcii, niciun firmware. Codul: sesiunea următoare.
+
+## 52. C-173 (1b) — forma exactă a celor trei programe + evaluarea ideii lui Adrian (scrise ÎNAINTE de cod, sesiunea 351, 3 dec 2026 ~19:35)
+
+**Al treilea rând os-566 (martorul, `ciclu-auto-20261203-1826`):** 77,786 ms (rândul 1: 77,914) → martorii la 0,13 ms unul de altul;
+`-rcm` (79,808) rămâne cu ~1,9–2,0 ms mai lent. Concluzia §50 neschimbată.
+
+**Ce se schimbă față de §51 (înainte de cod):** `q8_wmax` lucrează pe plăci de **64 de rânduri × 128 de coloane** (nu 256): modelul mic
+de probă are k = 128, iar la 128 de coloane un rând al plăcii = exact un warp (32 de fire × 4 valori), deci maximul rândului iese dintr-un
+singur `subgroupMax`. La #513: **10 368 de blocuri** (§51: 5 184), câte 32 KiB citite fiecare; maximele parțiale ale rândurilor devin
+[n, k/128] (6 sau 24 pe rând). Octeții pe pas rămân ~863 MB (parțialele cresc cu ~1,3 MB).
+
+**Tabelul** (48 de intrări × 64 B, în VRAM, scris o dată de OS — adresele nu se schimbă între pași): w, q_rows, s_rows, q_cols, s_cols
+(u64), n, k, primul bloc în `q8_wmax` / `q8_wscale` / `q8_wq`, locul parțialelor matricei (u32). Fiecare bloc își găsește matricea printr-o
+căutare binară uniformă pe bloc (6 pași peste 48 de intrări; aceeași pentru toate firele blocului, deci nu e buclă pe fir). Argumentele
+celor trei programe: `{ tabel, parțiale, câte matrici, câte blocuri }` la 0x700 / 0x708 / 0x710 / 0x714.
+
+1. `q8_wmax` (256 de fire): warp-ul w ia rândurile w, w+8, …, w+56 ale plăcii, fiecare fir câte 4 coloane vecine (citiri de 16 B);
+   maximul rândului = `subgroupMax` (scris în parțialele rândurilor), maximul coloanelor = în registre, apoi cele 8 warp-uri în memoria
+   comună (4 KiB) → `part` în forma lui `q8_colmax` (64 de rânduri pe parțial).
+2. `q8_wscale`: firul i al matricei = rândul i (i < n) sau coloana i − n; maximul parțialelor → `q8_scale` → s_rows / s_cols (aceleași
+   adrese ca azi).
+3. `q8_wq` (plăci 64 × 64): firul ia un pătrat de 4 × 4 (4 citiri de 16 B), scrie W↔ pe rânduri direct (16 fire = 64 B vecini) și pune
+   W↕ᵀ în memoria comună (64 × 17 cuvinte = 4 352 B), apoi îl scrie pe rândurile copiei ca `q8_cols_t_v3`. Două împărțiri pe valoare
+   (scara rândului, scara coloanei), cu `q8_div` / `q8_round` de azi; compilat cu `FMA_EXACT=1` ca `q8_rows` / `q8_cols_t`.
+
+Predicțiile §51 rămân; B1 devine: `q8_wmax` ≤ 32 registre și 4 KiB memorie comună, `q8_wscale` ≤ 24, `q8_wq` ≤ 40 și **4 352 B**; 0
+memorie locală (70 %). În plus **B6** (listare): în `q8_wq` și `q8_wscale` împărțirea are același șir de operații ca în `q8_rows`
+(`MUFU.RCP` + aceleași FFMA nedespărțite) — 85 %.
+
+**Ideea lui Adrian** (`idei/2026-12-03-adrian-copiere-progresiva.md`: comenzi puține, de la mici la mari, suprapuse cu lucrul plăcii):
+1. *Suprapunerea.* Azi lansările unui pas rulează una după alta (ca într-un singur „șir” CUDA): o lansare începe după ce s-a terminat
+   precedenta. Ca copiile stratului k să meargă *în paralel* cu alt calcul ar trebui fie a doua coadă de comenzi (al doilea canal, cu
+   semafoare între ele — infrastructură nouă în OS și în driver), fie lipirea lor în lansarea altui program care nu umple placa (dar
+   produsele pe 8 biți umplu placa). Câștig prezis, chiar cu a doua coadă: cel mult cât costă etapa după 1b (~2,0–2,8 ms), realist
+   0,3–1,0 ms, pentru că și calculul de alături folosește aceeași memorie (DEDUS, încredere mică ~40 %). **Nu acum;** după 1b o trec în
+   lista „piese rămase” ca „a doua coadă de comenzi”, cu nevoia ei de OS.
+2. *Ordinea și mărimea.* În 1b toate cele 48 de matrici intră într-o **singură** lansare pe program, cu blocuri de aceeași mărime
+   (64 × 128 în `q8_wmax`, 64 × 64 în `q8_wq`). Placa împarte blocurile pe cele 48 de SM-uri pe măsură ce se eliberează; între matrici nu
+   mai e niciun gol (asta e „placa nu așteaptă” din ideea lui Adrian). Coada unei lansări = ultimul „val” de blocuri: la ~20 000 de blocuri
+   și ~8 pe SM, ~54 de valuri, coada ≤ ~2 % din lansare. Ordinea mic → mare sau mare → mic schimbă doar ce matrice e în ultimul val, nu
+   cât de plină e placa: **prezis < 0,02 ms diferență** (sub zgomotul de ~0,13 ms dintre martori) → nu merită un rând pe placă. (Azi, cu
+   144 de lansări, fiecare are coada ei — exact ce 1b scoate.)
+3. *Pe scurt pentru Adrian:* greutățile sunt deja pe placă, deci nu există un „transfer” de așteptat; costul venea din cele 144 de comenzi
+   mici, fiecare cu golul și coada ei. 1b le face 3 comenzi mari în care bucățile mici și mari se amestecă singure — ideea ta, făcută de
+   placă.
