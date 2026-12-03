@@ -7163,3 +7163,287 @@ fn t365b_513_pf() {
         );
     }
 }
+
+// T368 — C-173 (1b) (`docs/C-169_PAS_8BITI_PLAN.md` §51–§52, session 351): the int8 copies of all the weight matrices in
+// three launches (`q8_wmax`, `q8_wscale`, `q8_wq`) over one table, in place of 3 launches per Linear. SIMULARE / CALCUL;
+// nothing here reached a board.
+
+const PWQ: qt::WqPrograms = qt::WqPrograms {
+    wmax: PROGS + 0x1_0000 * 143,
+    wscale: PROGS + 0x1_0000 * 144,
+    wq: PROGS + 0x1_0000 * 145,
+};
+const _: () = assert!(PROGS + 0x1_0000 * 146 <= HEAP);
+
+static RUN_WQ: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+
+fn c_wmax(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_WQ[0].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wmax_on_cpu(l)
+}
+fn c_wscale(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_WQ[1].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wscale_on_cpu(l)
+}
+fn c_wq(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_WQ[2].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wq_on_cpu(l)
+}
+
+/// The simulated board on 5 steps of the 8-bit step with v3's `q8_cols_t`, the weight copies on the three programs or
+/// not. Returns the run, the QMDs of one step, the kinds of the last step and the int8 weight copies after step 5.
+fn sim_run_q8_wq(wq: bool) -> (Run8, usize, Vec<Q8Kind>, Vec<u8>) {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
+    use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WQ, WSCALE};
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(WMAX.code, c_wmax, Q8_WMAX_NEEDS);
+    cp.register_program_with_needs(WSCALE.code, c_wscale, Needs::default());
+    cp.register_program_with_needs(WQ.code, c_wq, Q8_WQ_NEEDS);
+    for (va, p) in [(PWQ.wmax, WMAX), (PWQ.wscale, WSCALE), (PWQ.wq, WQ)] {
+        assert!(p.code.len() <= 0x1_0000);
+        cp.mem.write(va, p.code);
+    }
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let (mut launches, mut kinds, mut copies) = (0, Vec::new(), Vec::new());
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let (qo, k) = if wq {
+            let a = p
+                .wq_area(up_mib(p.base + p.bytes), (plan.w, bytes), (plan.g, bytes))
+                .unwrap();
+            if step == 1 {
+                cp.mem.write(a.table, &a.table_bytes);
+            }
+            qt::finish_wq(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, 3).unwrap()
+        } else {
+            qt::finish_cols_t_v3(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P).unwrap()
+        };
+        launches = qo.len();
+        kinds = k;
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+        if step == STEPS {
+            let mut v = vec![0u8; p.weight_bytes as usize];
+            cp.mem.read(p.base, &mut v).unwrap();
+            copies = v;
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches, kinds, copies)
+}
+
+/// T368b (B3), SIMULARE: the mini model, 5 steps — the weight copies on `q8_wmax` + `q8_wscale` + `q8_wq` = the 8-bit
+/// step with v3, bit for bit (losses, step-1 gradient, weights after 5 steps, and the kept int8 copies and their scales
+/// after step 5); 3 QMDs in place of 3 per Linear; each of the three programs ran once per step. Refusals leave the zone
+/// as it was.
+#[test]
+fn t368b_mini_wq() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let (a, na, ka, ca) = sim_run_q8_wq(false);
+    let w0: [usize; 3] = core::array::from_fn(|i| RUN_WQ[i].load(Ordering::SeqCst));
+    let (b, nb, kb, cb) = sim_run_q8_wq(true);
+    let w1: [usize; 3] = core::array::from_fn(|i| RUN_WQ[i].load(Ordering::SeqCst));
+    let linears = ka
+        .iter()
+        .filter(|k| matches!(k, Q8Kind::Weight { prog } if *prog == "q8_rows"))
+        .count();
+    assert_eq!(linears, 8, "8 Linear in modelul mic");
+    assert_eq!(nb, na - 3 * linears + 3, "B3: 3 QMD in locul a 3 pe Linear");
+    let w = |k: &[Q8Kind], name: &str| {
+        k.iter()
+            .filter(|x| matches!(x, Q8Kind::Weight { prog } if *prog == name))
+            .count()
+    };
+    assert_eq!(
+        (
+            w(&kb, "q8_wmax"),
+            w(&kb, "q8_wscale"),
+            w(&kb, "q8_wq"),
+            w(&kb, "q8_rows") + w(&kb, "q8_colmax") + w(&kb, "q8_cols_t")
+        ),
+        (1, 1, 1, 0),
+        "B3: copiile greutatilor"
+    );
+    assert_eq!(
+        [w1[0] - w0[0], w1[1] - w0[1], w1[2] - w0[2]],
+        [s, s, s],
+        "B3: fiecare program o data pe pas"
+    );
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "B3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "B3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "B3: greutatile dupa 5 pasi");
+    }
+    assert_eq!(ca, cb, "B3: copiile int8 si scarile dupa pasul 5");
+    let m1 = mini_step1();
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+        .unwrap()
+        .with_q8(&kb)
+        .unwrap();
+    assert_eq!(pr.launches(), nb);
+
+    // refusals: another cols_t, a missing / unaligned program, another plan's table; the zone is left as it was
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let bytes = 4 * m.plan.n_params as u64;
+    let area = p
+        .wq_area(
+            up_mib(p.base + p.bytes),
+            (m.plan.w, bytes),
+            (m.plan.g, bytes),
+        )
+        .unwrap();
+    let mut other = area.clone();
+    other.table_bytes[40] ^= 1;
+    for (wp, v, ar) in [
+        (PWQ, 1u8, &area),
+        (PWQ, 4, &area),
+        (qt::WqPrograms { wq: 0, ..PWQ }, 3, &area),
+        (
+            qt::WqPrograms {
+                wscale: PWQ.wscale + 0x80,
+                ..PWQ
+            },
+            3,
+            &area,
+        ),
+        (PWQ, 3, &other),
+    ] {
+        let mut z = m.zone.clone();
+        assert!(
+            qt::finish_wq(
+                &mut z, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P, ar, wp, v
+            )
+            .is_err()
+        );
+        assert_eq!(z, m.zone, "refuzul nu atinge zona");
+    }
+    // the area: unaligned, over the 8-bit area, over the weights
+    assert!(
+        p.wq_area(
+            up_mib(p.base + p.bytes) + 0x40,
+            (m.plan.w, bytes),
+            (m.plan.g, bytes)
+        )
+        .is_err()
+    );
+    assert!(
+        p.wq_area(p.base, (m.plan.w, bytes), (m.plan.g, bytes))
+            .is_err()
+    );
+    assert!(
+        p.wq_area(m.plan.w & !0xff, (m.plan.w, bytes), (m.plan.g, bytes))
+            .is_err()
+    );
+    println!(
+        "kt c368b B3 SIMULARE: modelul mic, 5 pasi: copiile greutatilor pe q8_wmax + q8_wscale + q8_wq ({nb} QMD / pas, v3: {na}) = pasul pe 8 biti cu v3 bit cu bit (pierderi [{}], gradientul pasului 1, greutatile, copiile int8 + scarile); tabelul {} B, partialele {} B",
+        b.losses
+            .iter()
+            .map(|x| format!("{x:.6}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        area.table_bytes.len(),
+        area.bytes - (area.part - area.table)
+    );
+}
+
+/// T368c (B3), CALCUL: #513 lot 2 and 6 — the table has the 48 matrices, the three programs 10 368 / 576 / 20 736 blocks;
+/// `finish_wq` gives 141 QMDs fewer than `finish_cols_t_v3` (144 → 3), the same list otherwise; the area's bytes.
+#[test]
+fn t368c_513_wq() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let a = p
+            .wq_area(up_mib(p.base + p.bytes), (plan.w, bytes), (plan.g, bytes))
+            .unwrap();
+        assert_eq!(a.count, 48, "48 de matrici");
+        assert_eq!(
+            a.blocks,
+            [10_368, 576, 20_736],
+            "blocurile celor trei programe"
+        );
+        assert_eq!(a.table_bytes.len(), 48 * 64);
+        let wl = p.weight_launches_wq(&a).unwrap();
+        assert_eq!(wl.len(), 3);
+        assert_eq!(
+            wl.iter().map(|x| x.grid[0]).collect::<Vec<_>>(),
+            vec![10_368, 576, 20_736]
+        );
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut za = zone.clone();
+        let (qa, ka) = qt::finish_cols_t_v3(&mut za, ZONE, &l, &qmds, 0, &picks, &p, Q8P).unwrap();
+        let mut zb = zone.clone();
+        let (qb, kb) =
+            qt::finish_wq(&mut zb, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, 3).unwrap();
+        assert_eq!(qb.len() + 141, qa.len(), "lot {bsz}: 141 QMD-uri mai putin");
+        let not_w = |k: &Q8Kind| !matches!(k, Q8Kind::Weight { .. });
+        assert_eq!(
+            ka.iter().filter(|k| not_w(k)).collect::<Vec<_>>(),
+            kb.iter().filter(|k| not_w(k)).collect::<Vec<_>>(),
+            "aceeasi lista in afara copiilor"
+        );
+        assert_eq!(kb.iter().filter(|k| !not_w(k)).count(), 3);
+        // the same byte traffic socoteala as §51: W read twice, the two copies written, the partials
+        let w_bytes: u64 = p
+            .weights
+            .iter()
+            .map(|w| 4 * u64::from(w.n) * u64::from(w.k))
+            .sum();
+        let part = a.bytes - (a.part - a.table);
+        println!(
+            "kt c368c CALCUL: #513 lot {bsz}: {} QMD pe pas cu q8_wq (v3: {}), W {:.1} MB, partialele {:.2} MB, tabelul {} B, zona {} B (v3: {} B)",
+            qb.len(),
+            qa.len(),
+            w_bytes as f64 / 1e6,
+            part as f64 / 1e6,
+            a.table_bytes.len(),
+            zb.len(),
+            za.len()
+        );
+    }
+}

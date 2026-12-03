@@ -1,0 +1,72 @@
+// C-173 (1b) (docs/C-169_PAS_8BITI_PLAN.md §51-§52): third program. Block b takes a 64 x 64 tile of its matrix W [n, k]
+// (the entry from q8_wtab.glsl) and writes both int8 copies of it with the scales q8_wscale wrote: W<-> [n, k] (row r
+// divided by s_rows[r], as q8_rows) and W^T [k, n] (column c divided by s_cols[c], as q8_cols_t), with today's q8_div /
+// q8_round, so the bits are those of q8_rows + q8_cols_t. Thread t takes the 4 x 4 square of rows 4(t/16) .. +3 and
+// columns 4(t%16) .. +3 (four 16-byte loads); it writes the W<-> word of each of its rows directly (16 neighbouring
+// threads = 64 contiguous bytes) and puts the W^T word of each of its columns (4 rows) in shared memory, which is then
+// written along the rows of the copy as q8_cols_t_v3 does. n % 64 == 0, k % 64 == 0, W at 16 bytes, the copies at 4.
+// Grid: x = the sum of (n/64)(k/64).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InF { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+
+#include "q8_div.glsl"
+#include "q8_wtab.glsl"
+
+layout(push_constant) uniform Args { Tab tab; uint64_t unused; uint count; uint blocks; } args;
+
+shared uint qt[64 * 17];
+
+uint q8_byte(float v, float s) {
+    return uint(q8_round(q8_div(v, s))) & 0xffu;
+}
+
+void main() {
+    uint b = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint e = wt_find(args.tab, args.count, 14u, b);
+    In4 x = In4(wt_addr(args.tab, e, 0u));
+    OutW qr = OutW(wt_addr(args.tab, e, 2u));
+    InF sr = InF(wt_addr(args.tab, e, 4u));
+    OutW qc = OutW(wt_addr(args.tab, e, 6u));
+    InF sc = InF(wt_addr(args.tab, e, 8u));
+    uint n = args.tab.v[e * 16u + 10u];
+    uint k = args.tab.v[e * 16u + 11u];
+    uint lb = b - args.tab.v[e * 16u + 14u];
+    uint kt = k / 64u;
+    uint ty = lb / kt;
+    uint tx = lb - ty * kt;
+    uint r0 = ty * 64u;
+    uint c0 = tx * 64u;
+    uint a = t / 16u;
+    uint bb = t % 16u;
+    uint w4 = k / 4u;
+    vec4 scol = vec4(sc.v[c0 + 4u * bb], sc.v[c0 + 4u * bb + 1u], sc.v[c0 + 4u * bb + 2u], sc.v[c0 + 4u * bb + 3u]);
+    uvec4 tw = uvec4(0u);
+    for (uint j = 0u; j < 4u; j++) {
+        uint r = r0 + 4u * a + j;
+        float s = sr.v[r];
+        vec4 v = x.v[r * w4 + c0 / 4u + bb];
+        qr.v[r * w4 + c0 / 4u + bb] =
+            q8_byte(v.x, s) | (q8_byte(v.y, s) << 8) | (q8_byte(v.z, s) << 16) | (q8_byte(v.w, s) << 24);
+        tw.x |= q8_byte(v.x, scol.x) << (8u * j);
+        tw.y |= q8_byte(v.y, scol.y) << (8u * j);
+        tw.z |= q8_byte(v.z, scol.z) << (8u * j);
+        tw.w |= q8_byte(v.w, scol.w) << (8u * j);
+    }
+    qt[(4u * bb) * 17u + a] = tw.x;
+    qt[(4u * bb + 1u) * 17u + a] = tw.y;
+    qt[(4u * bb + 2u) * 17u + a] = tw.z;
+    qt[(4u * bb + 3u) * 17u + a] = tw.w;
+    barrier();
+    uint w2 = t % 16u;
+    for (uint i = 0u; i < 4u; i++) {
+        uint cc = t / 16u + 16u * i;
+        qc.v[((c0 + cc) * n + r0) / 4u + w2] = qt[cc * 17u + w2];
+    }
+}

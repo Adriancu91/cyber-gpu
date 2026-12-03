@@ -104,6 +104,159 @@ pub const ROWS_CM: Program = Program {
     registers: 24,
     shared: shared(12_288, 1),
 };
+/// C-173 (1b) (`docs/C-169_PAS_8BITI_PLAN.md` §51–§52, session 351): the first of three programs that remake the int8
+/// copies of **all** the weight matrices of the step in one launch each, driven by one [`WTable`] (`tools/nak/q8_wmax.comp`):
+/// 64 × 128 tiles, the partial row maxima (k/128 per row) and the partial column maxima in [`COLMAX`]'s form. Push
+/// constants [`WArgs`]. Listed and SIMULATED only; not yet run on a board.
+pub const WMAX: Program = Program {
+    name: "q8_wmax",
+    code: include_bytes!("../../../tools/nak/out2/q8_wmax.sm86.sass"),
+    sha256: "4a14f38eb6ecb4d182e65dec58c389a0adf8b0fe9891df1f53946d3190be182e",
+    registers: 24,
+    shared: shared(4096, 1),
+};
+/// C-173 (1b): the scales of every row and column of every matrix of the [`WTable`] from [`WMAX`]'s partial maxima
+/// (`tools/nak/q8_wscale.comp`, one thread per row and per column, the same `q8_scale` as [`ROWS`] / [`COLS_T`]).
+pub const WSCALE: Program = Program {
+    name: "q8_wscale",
+    code: include_bytes!("../../../tools/nak/out2/q8_wscale.sm86.sass"),
+    sha256: "fc120442730b801c1fa10c4fca797963e8a6996ee85cd4c1baca5d59c9fc01dc",
+    registers: 24,
+    shared: shared(0, 0),
+};
+/// C-173 (1b): both int8 copies (W↔ as [`ROWS`] writes it, W↕ᵀ as [`COLS_T`] writes it) of every matrix of the
+/// [`WTable`] with [`WSCALE`]'s scales (`tools/nak/q8_wq.comp`, 64 × 64 tiles, 4 × 4 values per thread, the transposed
+/// block through 4 352 B of shared memory). Same bits as [`ROWS`] + [`COLMAX`] + [`COLS_T`].
+pub const WQ: Program = Program {
+    name: "q8_wq",
+    code: include_bytes!("../../../tools/nak/out2/q8_wq.sm86.sass"),
+    sha256: "3ae5756537f58efc10f33bdb1ae2ee4f2b78b77558bbee145ce896b364b0480c",
+    registers: 32,
+    shared: shared(4352, 1),
+};
+/// The three, in the order they run.
+pub const W_PROGRAMS: [Program; 3] = [WMAX, WSCALE, WQ];
+/// Bytes of one [`WTable`] entry.
+pub const W_ENTRY_BYTES: usize = 64;
+
+/// One weight matrix W [n, k] f32 and where its two int8 copies and their scales go (as `q8_train::WeightCopy`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WEntry {
+    pub w: u64,
+    pub q_rows: u64,
+    pub s_rows: u64,
+    pub q_cols: u64,
+    pub s_cols: u64,
+    pub n: u32,
+    pub k: u32,
+}
+
+impl WEntry {
+    /// n % 64, k % 128, W at 16 bytes, the copies and scales at 4.
+    pub fn fits(&self) -> bool {
+        self.n != 0
+            && self.k != 0
+            && self.n.is_multiple_of(TILE)
+            && self.k.is_multiple_of(128)
+            && self.w.is_multiple_of(16)
+            && [self.q_rows, self.s_rows, self.q_cols, self.s_cols]
+                .iter()
+                .all(|a| a.is_multiple_of(4))
+    }
+    /// Blocks in [`WMAX`] (64 × 128 tiles), [`WSCALE`] (256 rows or columns), [`WQ`] (64 × 64 tiles).
+    pub fn blocks(&self) -> [u32; 3] {
+        let (n, k) = (self.n, self.k);
+        [
+            (n / 64) * (k / 128),
+            (n + k).div_ceil(256),
+            (n / 64) * (k / 64),
+        ]
+    }
+    /// Floats of partial maxima: [n, k/128] for the rows, then [n/64, k] for the columns.
+    pub fn part_floats(&self) -> u64 {
+        u64::from(self.n) * u64::from(self.k / 128) + u64::from(self.n / 64) * u64::from(self.k)
+    }
+}
+
+/// The table the three programs read (`tools/nak/q8_wtab.glsl`): one 64-byte entry per matrix — w, q_rows, s_rows,
+/// q_cols, s_cols (u64), n, k, the first block of the matrix in [`WMAX`] / [`WSCALE`] / [`WQ`] and the offset of its
+/// partial maxima (floats) — the blocks and the partials numbered matrix after matrix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WTable {
+    pub entries: alloc::vec::Vec<WEntry>,
+}
+
+impl WTable {
+    /// The total blocks of each program (`None`: empty, a matrix that does not fit, or more than 2³¹ blocks / 2³²
+    /// partials).
+    pub fn blocks(&self) -> Option<[u32; 3]> {
+        if self.entries.is_empty() || !self.entries.iter().all(WEntry::fits) {
+            return None;
+        }
+        let mut s = [0u32; 3];
+        let mut p = 0u64;
+        for e in &self.entries {
+            for (a, b) in s.iter_mut().zip(e.blocks()) {
+                *a = a.checked_add(b).filter(|v| *v < (1 << 31))?;
+            }
+            p += e.part_floats();
+        }
+        (p <= u64::from(u32::MAX)).then_some(s)
+    }
+    /// Bytes of the partial maxima of all matrices.
+    pub fn part_bytes(&self) -> u64 {
+        4 * self.entries.iter().map(WEntry::part_floats).sum::<u64>()
+    }
+    /// The table as the programs read it (`None` as [`WTable::blocks`]).
+    pub fn encode(&self) -> Option<alloc::vec::Vec<u8>> {
+        self.blocks()?;
+        let mut v = alloc::vec::Vec::with_capacity(W_ENTRY_BYTES * self.entries.len());
+        let (mut first, mut pofs) = ([0u32; 3], 0u64);
+        for e in &self.entries {
+            for a in [e.w, e.q_rows, e.s_rows, e.q_cols, e.s_cols] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            for a in [e.n, e.k, first[0], first[1], first[2], pofs as u32] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            for (a, b) in first.iter_mut().zip(e.blocks()) {
+                *a += b;
+            }
+            pofs += e.part_floats();
+        }
+        Some(v)
+    }
+}
+
+/// The push constants of [`WMAX`] / [`WSCALE`] / [`WQ`]: `{ tab, part, count, blocks }` at 0x700 / 0x708 / 0x710 /
+/// 0x714 (`part` unused by [`WQ`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WArgs {
+    pub tab: u64,
+    pub part: u64,
+    pub count: u32,
+    pub blocks: u32,
+}
+
+impl WArgs {
+    pub fn fits(&self) -> bool {
+        self.count != 0
+            && self.blocks != 0
+            && self.tab != 0
+            && self.tab.is_multiple_of(16)
+            && self.part != 0
+            && self.part.is_multiple_of(4)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits()
+            .then(|| cb(&[self.tab, self.part], &[self.count, self.blocks]))
+    }
+    /// One block per tile (or per 256 rows and columns), all matrices in one launch.
+    pub fn grid(&self) -> [u32; 3] {
+        [self.blocks, 1, 1]
+    }
+}
+
 /// All four.
 pub const PROGRAMS: [Program; 4] = [ROWS, COLMAX, COLS_T, RESCALE];
 /// Threads per block (all four).
@@ -294,7 +447,11 @@ mod tests {
 
     #[test]
     fn programs_are_the_compiled_ones() {
-        for p in PROGRAMS.iter().chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM]) {
+        for p in PROGRAMS
+            .iter()
+            .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM])
+            .chain(W_PROGRAMS.iter())
+        {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)
                 .iter()

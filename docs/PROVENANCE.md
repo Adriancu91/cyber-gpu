@@ -838,3 +838,13 @@ scrise de noi, din ordinea listei noastre (`train_step.rs`: dX imediat înaintea
 ideea noastră din P5e, `mm_tc_v8.comp`), `nvidia_ga104::mm_s8_v9::{V9N_NT_RS_PF, V9N_NT_RS_RES_PF, V9N_NT_RS_GELUF_PF,
 V9N_NT_RS_GELU_PF, PF_PROGRAMS, pf_of}`, `tools/nak/compara_pf_s8.py`, testele T365 — scrise de noi. Binarele: Mesa NAK 26.3.1 (MIT),
 compilate pe gazdă, fără placă. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+**C-173 (1b), sesiunea 351 (3 dec 2026) — copiile int8 ale tuturor greutăților în 3 lansări:** `tools/nak/q8_wtab.glsl`,
+`q8_wmax.comp`, `q8_wscale.comp`, `q8_wq.comp` (din `q8_rows.comp` / `q8_colmax.comp` / `q8_cols_t_v3.comp` și `q8_div.glsl`, ale
+noastre; căutarea binară în tabel și pătratul de 4 × 4 pe fir, scrise de noi), `q8_step::{WMAX, WSCALE, WQ, WEntry, WTable, WArgs}`,
+`q8_train::{wq_table, wq_area, weight_launches_wq, WqArea, WqPrograms, finish_wq}`, `gpu_sim::cmdproc::q8_w*_on_cpu`, testele T368 —
+scrise de noi. Compilate cu Mesa NAK 26.3.1 (MIT) pe gazdă. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+**C-174, sesiunea 351 — a doua citire pentru 0x20 sub 60 °C:** `gsp::rusd_watch::Watch::observe_c174` + rândurile `kw ceas termic
+0x20 …`, testul T369 — scrise de noi după regula lui Adrian (3 dec 19:05, `docs/C-157_OS545.md` §2). Bitul 0x20 = motivul de
+încetinire din pagina RUSD (antetele NVIDIA 570.144, MIT, deja notate la `rusd.rs`).

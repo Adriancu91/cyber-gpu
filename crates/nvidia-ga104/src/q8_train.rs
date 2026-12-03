@@ -36,6 +36,7 @@ use crate::mm_tc as tc;
 use crate::q8_linear::{Launch, Product};
 use crate::q8_step::{
     self as p8, COLMAX, COLS_T, ColmaxArgs, ColsTArgs, ROWS, ROWS_CM, RowsArgs, RowsCmArgs, TILE,
+    WArgs, WEntry, WMAX, WQ, WSCALE, WTable,
 };
 use crate::qmd::ComputeQmd;
 use crate::train_step::{MixedLaunch, SLOT, SLOT_TC, TcPick};
@@ -130,6 +131,32 @@ pub struct Scratch {
     pub qb_bytes: u64,
     pub sb_bytes: u64,
     pub part_bytes: u64,
+}
+
+/// C-173 (1b): the VRAM of [`Plan::weight_launches_wq`] — the table (written once, before the first step) and the
+/// partial maxima (rewritten by `q8_wmax` every step).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WqArea {
+    /// Where the table goes (= the `base` given to [`Plan::wq_area`]).
+    pub table: u64,
+    /// The partial maxima.
+    pub part: u64,
+    /// Bytes from `table` (the table and the partials).
+    pub bytes: u64,
+    /// Matrices in the table.
+    pub count: u32,
+    /// Blocks of `q8_wmax`, `q8_wscale`, `q8_wq`.
+    pub blocks: [u32; 3],
+    /// The table, to write at `table`.
+    pub table_bytes: Vec<u8>,
+}
+
+/// Where the three programs of [`finish_wq`] are loaded (GPU virtual addresses, 256-byte aligned, non-zero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WqPrograms {
+    pub wmax: u64,
+    pub wscale: u64,
+    pub wq: u64,
 }
 
 /// One `ln_fwd` that becomes `ln_fwd_q8` (the A of the qkv / fc right after it).
@@ -447,6 +474,101 @@ impl Plan {
         let mut v = Vec::with_capacity(2 * self.weights.len());
         for w in &self.weights {
             v.extend(rows_cm_launches(w, self.scratch.part)?);
+        }
+        Some(v)
+    }
+
+    /// C-173 (1b) (§51–§52): the table of [`crate::q8_step::WTable`] for the kept weight copies of this plan (one entry
+    /// per Linear, in [`Plan::weights`] order: the same W, copies and scales as [`Plan::weight_launches`]).
+    pub fn wq_table(&self) -> WTable {
+        WTable {
+            entries: self
+                .weights
+                .iter()
+                .map(|w| WEntry {
+                    w: w.w,
+                    q_rows: w.q_rows,
+                    s_rows: w.s_rows,
+                    q_cols: w.q_cols,
+                    s_cols: w.s_cols,
+                    n: w.n,
+                    k: w.k,
+                })
+                .collect(),
+        }
+    }
+
+    /// C-173 (1b): where the table and the partial maxima of [`Plan::weight_launches_wq`] go, from `base` (256-byte
+    /// aligned, non-zero): the table at `base`, the partials right after it (256-byte aligned). Refused when a weight
+    /// matrix does not fit the three programs (n % 64, k % 128, W at 16 bytes), or when the area overlaps this plan's
+    /// 8-bit area, the weights, the gradient or a buffer a product of the plan reads or writes. The table bytes
+    /// ([`WqArea::table_bytes`]) are the same every step: written once into VRAM at `table` before the first step.
+    pub fn wq_area(&self, base: u64, weights: (u64, u64), grads: (u64, u64)) -> GpuResult<WqArea> {
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8: zona tabelului nealiniata"));
+        }
+        let t = self.wq_table();
+        let blocks = t
+            .blocks()
+            .ok_or(bad("q8: o matrice refuzata de q8_wmax / q8_wq"))?;
+        let table_bytes = t.encode().ok_or(bad("q8: tabelul refuzat"))?;
+        let part = up(base + table_bytes.len() as u64, 256);
+        let bytes = up(part + t.part_bytes(), 256) - base;
+        if overlaps(base, bytes, self.base, self.bytes)
+            || overlaps(base, bytes, weights.0, weights.1)
+            || overlaps(base, bytes, grads.0, grads.1)
+        {
+            return Err(bad(
+                "q8: zona tabelului peste zona pe 8 biti / greutati / gradient",
+            ));
+        }
+        for f in &self.jobs {
+            let (tt, k, n) = (u64::from(f.t), u64::from(f.k), u64::from(f.n));
+            let out_len = match f.product {
+                Product::Fwd => 4 * tt * n,
+                Product::Dx => 4 * tt * k,
+                Product::Dw => 4 * n * k,
+            };
+            let touched = [
+                (f.x, 4 * tt * k),
+                (f.dy, 4 * tt * n),
+                (f.bias, 4 * n),
+                (f.out, out_len),
+                (f.tail.map_or(0, |t| t.1), out_len),
+            ];
+            if touched
+                .iter()
+                .any(|&(a, l)| a != 0 && overlaps(base, bytes, a, l))
+            {
+                return Err(bad("q8: zona tabelului peste un buffer al pasului"));
+            }
+        }
+        Ok(WqArea {
+            table: base,
+            part,
+            bytes,
+            count: t.entries.len() as u32,
+            blocks,
+            table_bytes,
+        })
+    }
+
+    /// C-173 (1b): the three launches that remake all the kept weight copies ([`WMAX`], [`WSCALE`], [`WQ`], each over
+    /// every Linear) in place of [`Plan::weight_launches`]' 3 per Linear. The same copies and scales, the same bits
+    /// (SIMULARE). `None` if `a` is not this plan's area (another table).
+    pub fn weight_launches_wq(&self, a: &WqArea) -> Option<Vec<Launch>> {
+        if self.wq_table().encode()? != a.table_bytes {
+            return None;
+        }
+        let mut v = Vec::with_capacity(3);
+        for (p, blocks) in [WMAX, WSCALE, WQ].iter().zip(a.blocks) {
+            let w = WArgs {
+                tab: a.table,
+                part: a.part,
+                count: a.count,
+                blocks,
+            };
+            v.push(small(p, w.cbuf(), w.grid())?);
         }
         Some(v)
     }
@@ -979,7 +1101,7 @@ pub fn finish_rows_cm(
         progs,
         cols_t,
         Some(rows_cm),
-        true,
+        WMode::RowsCm,
         false,
     )
 }
@@ -1020,8 +1142,72 @@ pub fn finish_dy_cm(
         progs,
         cols_t,
         Some(rows_cm),
-        weights_cm,
+        if weights_cm {
+            WMode::RowsCm
+        } else {
+            WMode::Each
+        },
         true,
+    )
+}
+
+/// How the kept weight copies are remade at the start of the step.
+#[derive(Clone, Copy)]
+enum WMode<'a> {
+    /// `q8_rows` + `q8_colmax` + `q8_cols_t` per Linear.
+    Each,
+    /// `q8_rows_cm` + `q8_cols_t` per Linear (S5-B).
+    RowsCm,
+    /// `q8_wmax` + `q8_wscale` + `q8_wq` over all Linear (C-173 (1b)).
+    Wq(&'a WqArea, WqPrograms),
+}
+
+/// C-173 (1b) (`docs/C-169_PAS_8BITI_PLAN.md` §51–§52): [`finish_cols_t_v2`] (`cols_t` = 2) or [`finish_cols_t_v3`]
+/// (`cols_t` = 3) with the kept weight copies remade by three launches over all the Linear
+/// ([`Plan::weight_launches_wq`]: `q8_wmax`, `q8_wscale`, `q8_wq`, loaded at `wprogs`) in place of 3 per Linear — 144 → 3
+/// QMDs at #513. The table [`WqArea::table_bytes`] must already be in VRAM at `wq.table` (written once). Everything else
+/// (the roundings of the activations, the products, the LayerNorms, the order) is that of the `cols_t` version, the same
+/// bits (SIMULARE). Another `cols_t`, a missing / unaligned program or an area that is not this plan's is refused with
+/// `zone` untouched. The `_pf` products (S7) combine with it as with the other versions (their code at `progs`).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_wq(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    wq: &WqArea,
+    wprogs: WqPrograms,
+    cols_t: u8,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if !(cols_t == 2 || cols_t == 3) {
+        return Err(bad("q8: q8_wq doar cu q8_cols_t v2 sau v3"));
+    }
+    if [wprogs.wmax, wprogs.wscale, wprogs.wq]
+        .iter()
+        .any(|v| *v == 0 || !v.is_multiple_of(256))
+    {
+        return Err(bad("q8: q8_wmax / q8_wscale / q8_wq lipsa sau nealiniat"));
+    }
+    if plan.weight_launches_wq(wq).is_none() {
+        return Err(bad("q8: tabelul nu e al acestui plan"));
+    }
+    finish_inner(
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        picks,
+        plan,
+        progs,
+        cols_t,
+        None,
+        WMode::Wq(wq, wprogs),
+        false,
     )
 }
 
@@ -1038,7 +1224,18 @@ fn finish_with(
     cols_t: u8,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     finish_inner(
-        zone, zone_va, list, qmds, n_in, picks, plan, progs, cols_t, None, false, false,
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        picks,
+        plan,
+        progs,
+        cols_t,
+        None,
+        WMode::Each,
+        false,
     )
 }
 
@@ -1054,7 +1251,7 @@ fn finish_inner(
     progs: Q8Programs,
     cols_t: u8,
     rows_cm: Option<u64>,
-    weights_cm: bool,
+    wmode: WMode<'_>,
     dy_cm: bool,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     // which q8_cols_t: 1 = v1 (as planned), 2 = v2 (S2b), 3 = v3 (S2c)
@@ -1093,8 +1290,11 @@ fn finish_inner(
             Err(bad("q8: treapta SM necunoscuta intr-un QMD"))
         }
     };
-    let va_of = |l: &Launch| match (l.name, rows_cm) {
-        ("q8_rows_cm", Some(va)) => Ok(va),
+    let va_of = |l: &Launch| match (l.name, rows_cm, wmode) {
+        ("q8_rows_cm", Some(va), _) => Ok(va),
+        ("q8_wmax", _, WMode::Wq(_, w)) => Ok(w.wmax),
+        ("q8_wscale", _, WMode::Wq(_, w)) => Ok(w.wscale),
+        ("q8_wq", _, WMode::Wq(_, w)) => Ok(w.wq),
         _ => progs.of(l.name).ok_or(bad("q8: program fara adresa")),
     };
     let aux0 = zone.len().div_ceil(256) * 256;
@@ -1129,10 +1329,10 @@ fn finish_inner(
         kinds[n_in + j.index] = Q8Kind::LnQ8;
     }
     // 2. The weight copies.
-    let wl: Vec<Launch> = if weights_cm {
-        plan.weight_launches_rows_cm()
-    } else {
-        plan.weight_launches()
+    let wl: Vec<Launch> = match wmode {
+        WMode::Each => plan.weight_launches(),
+        WMode::RowsCm => plan.weight_launches_rows_cm(),
+        WMode::Wq(a, _) => plan.weight_launches_wq(a),
     }
     .ok_or(bad("q8: copiile greutatilor refuzate"))?
     .into_iter()

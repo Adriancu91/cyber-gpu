@@ -122,6 +122,13 @@ pub mod rows {
     pub const TEMP_MAX: &str = "kw ceas termic rezumat: temperatura maxima (grade C)";
     pub const POWER_MAX: &str = "kw ceas termic rezumat: puterea maxima (mW)";
     pub const SILENT_READS: &str = "kw ceas termic rezumat: citiri cu tabloul neschimbat";
+    /// C-174 rows.
+    pub const SEEN_0X20_AT_MS: &str =
+        "kw ceas termic 0x20 sub 60 C vazut la (ms de la pornirea lucrarii)";
+    pub const SEEN_0X20_TEMP: &str = "kw ceas termic 0x20 sub 60 C: temperatura (grade C)";
+    pub const RECHECK_0X20: &str =
+        "kw ceas termic 0x20: a doua citire dupa 0,5 s (0 disparut, 1 ramas = oprire)";
+    pub const SEEN_0X20: &str = "kw ceas termic rezumat: 0x20 sub 60 C vazut (ori)";
     pub const BOOST: &str =
         "kw viteza maxima vazuta in tablou (0 urcata, 1 deja sus, 2 fara efect, 3 necunoscut)";
     pub const BOOST_P_BEFORE: &str = "kw viteza maxima: starea P inainte (tablou)";
@@ -154,6 +161,10 @@ pub struct Watch {
     pub temp_min: Option<i32>,
     pub temp_max: Option<i32>,
     pub power_max_mw: Option<u32>,
+    /// C-174: how many times 0x20 alone was seen below [`Watch::RECHECK_0X20_BELOW_C`] ([`Watch::observe_c174`]).
+    pub seen_0x20: u32,
+    /// C-174: when the pending 0x20 was first seen (the second reading is due 0.5 s later).
+    recheck_0x20_from: Option<u64>,
 }
 
 impl Watch {
@@ -179,6 +190,8 @@ impl Watch {
             temp_min: None,
             temp_max: None,
             power_max_mw: None,
+            seen_0x20: 0,
+            recheck_0x20_from: None,
         })
     }
 
@@ -270,6 +283,83 @@ impl Watch {
         fresh
     }
 
+    /// C-174 (Adrian, 3 dec 2026 19:05, `docs/C-157_OS545.md` §2): below this temperature (whole °C) a 0x20 alone
+    /// (software thermal slow-down) gets a second reading before the stop.
+    pub const RECHECK_0X20_BELOW_C: i32 = 60;
+    /// C-174: the second reading comes this many ms after the first sight.
+    pub const RECHECK_0X20_AFTER_MS: u64 = 500;
+
+    /// [`Watch::observe`] with Adrian's C-174 rule, exactly: when the page shows 0x20 (`SW_THERMAL_SLOWDOWN`) as the
+    /// only stop reason and the temperature is read and below 60 °C, the work goes on and a second reading is due
+    /// 0.5 s later ([`Watch::due`]); it stops only if 0x20 is still there at a reading made at least 0.5 s after the
+    /// first sight. Unchanged: 0x08 / 0x40 / 0x80 (alone or with 0x20), 0x20 at 60 °C or more or with no temperature,
+    /// and ≥ `stop_c` stop at once; the warn / stop / start-again limits are not raised; the silent-page and
+    /// no-temperature stops are those of [`Watch::observe`]. Every 0x20 seen below 60 °C writes its `kw` rows (the
+    /// temperature, the ms) and so does the second reading (0 gone, 1 still there). A page not yet rewritten at the
+    /// second reading (it changes about every 0.5 s) still shows 0x20 and stops: the safe side. SIMULARE only.
+    pub fn observe_c174(
+        &mut self,
+        now_ms: u64,
+        dash: &Dashboard,
+        stamp: Option<u64>,
+        j: &mut Journal,
+    ) -> Verdict {
+        let bits = dash.reasons.map_or(0, |r| r & STOP_REASONS);
+        let only_20 = bits == reason::SW_THERMAL_SLOWDOWN;
+        let cool = dash
+            .temp_c()
+            .is_some_and(|t| t < Self::RECHECK_0X20_BELOW_C);
+        let mut masked = *dash;
+        masked.reasons = dash.reasons.map(|r| r & !reason::SW_THERMAL_SLOWDOWN);
+        if self.stopped.is_some() {
+            self.recheck_0x20_from = None;
+            return self.observe(now_ms, dash, stamp, j);
+        }
+        if let Some(t0) = self.recheck_0x20_from {
+            let at = t0.saturating_add(Self::RECHECK_0X20_AFTER_MS);
+            if now_ms >= at {
+                // the second reading decides
+                self.recheck_0x20_from = None;
+                let still = bits & reason::SW_THERMAL_SLOWDOWN != 0;
+                j.push(Event::Value {
+                    what: rows::RECHECK_0X20,
+                    value: u32::from(still),
+                });
+                return self.observe(now_ms, dash, stamp, j);
+            }
+            // a reading before the 0.5 s: 0x20 alone below 60 °C does not decide yet
+            let v = if only_20 && cool {
+                self.observe(now_ms, &masked, stamp, j)
+            } else {
+                self.observe(now_ms, dash, stamp, j)
+            };
+            if matches!(v, Verdict::Stop(_)) {
+                self.recheck_0x20_from = None;
+            } else {
+                self.next_ms = self.next_ms.min(at);
+            }
+            return v;
+        }
+        if !(only_20 && cool) {
+            return self.observe(now_ms, dash, stamp, j);
+        }
+        // first sight of 0x20 alone below 60 °C
+        self.seen_0x20 = self.seen_0x20.saturating_add(1);
+        let v = self.observe(now_ms, &masked, stamp, j);
+        if matches!(v, Verdict::Stop(_)) {
+            return v;
+        }
+        self.recheck_0x20_from = Some(now_ms);
+        self.next_ms = now_ms.saturating_add(Self::RECHECK_0X20_AFTER_MS);
+        let mut row = |what: &'static str, value: u32| j.push(Event::Value { what, value });
+        row(rows::SEEN_0X20_AT_MS, now_ms.min(u32::MAX as u64) as u32);
+        row(
+            rows::SEEN_0X20_TEMP,
+            dash.temp_c().map_or(0, |t| t.max(0) as u32),
+        );
+        v
+    }
+
     /// The summary rows at the end of the job.
     pub fn summary(&self, j: &mut Journal) {
         let mut row = |what: &'static str, value: u32| j.push(Event::Value { what, value });
@@ -284,6 +374,9 @@ impl Watch {
             row(rows::POWER_MAX, p);
         }
         row(rows::SILENT_READS, self.silent_reads);
+        if self.seen_0x20 > 0 {
+            row(rows::SEEN_0X20, self.seen_0x20);
+        }
     }
 }
 
@@ -430,5 +523,127 @@ mod tests {
     fn stop_reasons_are_the_header_bits() {
         assert_eq!(STOP_REASONS, 0x08 | 0x20 | 0x40 | 0x80);
         assert_eq!(STOP_REASONS & reason::GPU_IDLE, 0);
+    }
+
+    fn d(temp: Option<i32>, reasons: u32) -> Dashboard {
+        Dashboard {
+            temp_x256: temp.map(|t| t << 8),
+            reasons: Some(reasons),
+            ..Dashboard::default()
+        }
+    }
+
+    fn val(j: &Journal, what: &str) -> Vec<u32> {
+        j.events()
+            .filter_map(|e| match e {
+                Event::Value { what: w, value } if *w == what => Some(*value),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// T369 (C-174, SIMULARE): 0x20 alone below 60 °C gets a second reading 0.5 s later and stops only if it is still
+    /// there; 0x08 / 0x40 / 0x80, 0x20 at ≥ 60 °C or without a temperature, and ≥ 85 °C stop at once; the old
+    /// `observe` is unchanged.
+    #[test]
+    fn t369_c174_second_reading_for_0x20() {
+        let w0 = || Watch::new(ThermalLimits::PROPOSED, 5_000).unwrap();
+        let sw = reason::SW_THERMAL_SLOWDOWN;
+        // 1. seen at 54 °C, gone at +500 ms: the work goes on
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe_c174(0, &d(Some(40), 0), Some(1), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c174(5_000, &d(Some(54), sw), Some(2), &mut j),
+            Verdict::Continue
+        );
+        assert!(!w.due(5_499) && w.due(5_500), "a doua citire peste 0,5 s");
+        assert_eq!(
+            w.observe_c174(5_500, &d(Some(54), 0), Some(3), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(w.stopped(), None);
+        assert_eq!(val(&j, rows::SEEN_0X20_TEMP), [54]);
+        assert_eq!(val(&j, rows::SEEN_0X20_AT_MS), [5_000]);
+        assert_eq!(val(&j, rows::RECHECK_0X20), [0]);
+        assert!(w.due(10_500) && !w.due(10_499), "inapoi la ritmul de 5 s");
+        w.summary(&mut j);
+        assert_eq!(val(&j, rows::SEEN_0X20), [1]);
+        // 2. still there at +500 ms: stop (slow-down 0x20), latched
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe_c174(0, &d(Some(54), sw), Some(1), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c174(500, &d(Some(55), sw), Some(2), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        assert_eq!(val(&j, rows::RECHECK_0X20), [1]);
+        assert_eq!(
+            w.observe_c174(5_500, &d(Some(40), 0), Some(3), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw)),
+            "oprirea ramane"
+        );
+        // 3. a reading before the 0.5 s does not decide; the one at 0.5 s does
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe_c174(0, &d(Some(50), sw), Some(1), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c174(200, &d(Some(50), sw), Some(2), &mut j),
+            Verdict::Continue
+        );
+        assert!(w.due(500));
+        assert_eq!(
+            w.observe_c174(200, &d(Some(50), 0), Some(2), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c174(600, &d(Some(50), sw), Some(3), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        // 4. at once: 0x20 at 60 °C, 0x20 without a temperature, 0x20 | 0x08, 0x40, 0x80, 85 °C
+        for (t, r, want) in [
+            (Some(60), sw, StopReason::Slowdown(sw)),
+            (None, sw, StopReason::Slowdown(sw)),
+            (Some(50), sw | 0x08, StopReason::Slowdown(sw | 0x08)),
+            (Some(40), 0x08, StopReason::Slowdown(0x08)),
+            (Some(40), 0x40, StopReason::Slowdown(0x40)),
+            (Some(40), 0x80, StopReason::Slowdown(0x80)),
+            (Some(85), 0, StopReason::Hot(85)),
+        ] {
+            let (mut w, mut j) = (w0(), Journal::new(64));
+            assert_eq!(
+                w.observe_c174(0, &d(t, r), Some(1), &mut j),
+                Verdict::Stop(want),
+                "{t:?} {r:#x}"
+            );
+            assert!(val(&j, rows::SEEN_0X20_AT_MS).is_empty());
+        }
+        // 5. while 0x20 waits, another stop reason or 60 °C stops at once
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        w.observe_c174(0, &d(Some(50), sw), Some(1), &mut j);
+        assert_eq!(
+            w.observe_c174(100, &d(Some(61), sw), Some(2), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        w.observe_c174(0, &d(Some(50), sw), Some(1), &mut j);
+        assert_eq!(
+            w.observe_c174(100, &d(Some(50), 0x40), Some(2), &mut j),
+            Verdict::Stop(StopReason::Slowdown(0x40))
+        );
+        // 6. the old observe is unchanged: 0x20 at 54 °C stops at once
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe(0, &d(Some(54), sw), Some(1), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        w.summary(&mut j);
+        assert!(val(&j, rows::SEEN_0X20).is_empty());
     }
 }

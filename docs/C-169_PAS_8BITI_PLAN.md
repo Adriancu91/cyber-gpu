@@ -1444,3 +1444,21 @@ memorie locală (70 %). În plus **B6** (listare): în `q8_wq` și `q8_wscale` �
 3. *Pe scurt pentru Adrian:* greutățile sunt deja pe placă, deci nu există un „transfer” de așteptat; costul venea din cele 144 de comenzi
    mici, fiecare cu golul și coada ei. 1b le face 3 comenzi mari în care bucățile mici și mari se amestecă singure — ideea ta, făcută de
    placă.
+
+## 53. Rezultat C-173 (1b) în cloud (sesiunea 351: listarea NAK + SIMULARE + CALCUL); B4 / B5 așteaptă placa
+
+Unealta NAK 26.3.1 refăcută în cloud; `q8_rows_cm` recompilat = **aceiași octeți** (`881073c6…`), deci unealta e cea de ieri.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| B1 | `q8_wmax` 24 registre, 4 096 B memorie comună, 12 480 B cod (`4a14f38e…`); `q8_wscale` 24, 0 B, 2 960 B (`fc120442…`); `q8_wq` 32, 4 352 B, 9 616 B (`3ae57565…`); 0 memorie locală, 0 vărsări | **CONFIRMAT** |
+| B6 | pe fiecare împărțire: 1 `MUFU.RCP` + 4 `FFMA` + 5 `FMUL` + `FRND` + 2 `FMNMX` + `F2I`, fără `FADD` — ca în `q8_rows` (4 × 4 + 2 FFMA, 4 × 5 + 4 FMUL); scara: 2 FFMA + 4 FMUL ca `q8_scale` din `q8_rows` (numărate în listări; o `MUFU.RCP` + `F2I` în plus = împărțirea întreagă a blocului) | **CONFIRMAT** (CALCUL pe listare) |
+| B2 | T368a: pe 5 matrici (192×128, 64×128, 256×128, 64×512, 128×256) cu rânduri nule, ±0, subnormale, coloane nule pe 64 de rânduri: W↔ + scările = `q8_rows`, W↕ᵀ + scările = `q8_colmax` → `q8_cols_t_v3`, parțialele coloanelor = `q8_colmax`, **bit cu bit**; tabel stricat / grilă greșită / k % 128 / W nealiniat → REFUZAT | **CONFIRMAT** (SIMULARE) |
+| B3 | T368b: modelul mic, 5 pași: pierderile, gradientul pasului 1, greutățile și copiile int8 + scările după pasul 5 = pasul pe 8 biți cu v3 **bit cu bit**; 150 → 129 QMD (8 Linear × 3 → 3); fiecare program o dată pe pas; refuzurile nu ating zona. T368c: #513 lot 2 și 6: 48 de matrici, **10 368 / 576 / 20 736** blocuri, **820 → 679** QMD (cu capul 828 → 687), aceeași listă în rest; tabelul 3 072 B, parțialele 7,96 MB | **CONFIRMAT** (SIMULARE / CALCUL) |
+| B4 | `q8:copie-greutati` 3,58 → 2,0–2,8 ms; pasul −0,7…−1,6 ms | **NETESTAT** (fără placă) |
+| B5 | aceleași 10 pierderi și norme ca martorul | **NETESTAT** (fără placă) |
+
+Legarea (doar adăugări): `q8_step::{WMAX, WSCALE, WQ, W_PROGRAMS, WEntry, WTable, WArgs}`, `q8_train::{Plan::wq_table, Plan::wq_area,
+Plan::weight_launches_wq, WqArea, WqPrograms, finish_wq}`, `gpu_sim::cmdproc::{q8_wmax_on_cpu, q8_wscale_on_cpu, q8_wq_on_cpu,
+Q8_WMAX_NEEDS, Q8_WQ_NEEDS}`. Nota pentru OS: `integration/cyber-universe/C-173_1b_q8-wq.md` (`--pas-q8-wq`). Nou pentru placă: cele
+trei programe + un tabel de 3 KiB și ~8 MB de parțiale în VRAM; nicio scriere în registre, niciun firmware.

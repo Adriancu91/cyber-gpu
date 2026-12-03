@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 351 — 3 decembrie 2026, ~19:12–20:00 (ora României), în cloud, FĂRĂ placă — **C-173 (1b): copiile int8 ale tuturor greutăților în 3 lansări în loc de 144, gata de legat în SIMULARE; C-174 (a doua citire pentru 0x20 sub 60 °C) gata de legat**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (18:40), l-am pus `ocupat`. Al treilea rând os-566 (martorul, ciclul 18:26) = 77,786 ms →
+concluzia §50 neschimbată (adăugat în `docs/C-157_OS566.md` §4). `--pas-q8-pf` / `--pas-v10-cap-r3` încă nerulate (ciclul 18:59 =
+martorul v10). Am luat C-173 (1b): forma exactă + evaluarea ideii lui Adrian scrise înainte de cod (`9d401c4`, §52), apoi codul (§53).
+Pe drum, cât s-a construit Mesa: C-174 (nou, aprobat 19:05). Unealta NAK 26.3.1 refăcută în cloud (apt prin https; `q8_rows_cm`
+recompilat = aceiași octeți).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| B1 listare: `q8_wmax` / `q8_wscale` / `q8_wq` | 24 / 24 / 32 registre; 4 096 / 0 / 4 352 B memorie comună; 0 memorie locală | **CONFIRMAT** |
+| B6 împărțirea ca în `q8_rows` | 1 RCP + 4 FFMA + 5 FMUL + FRND + 2 FMNMX + F2I pe valoare, fără FADD (numărat) | **CONFIRMAT** (CALCUL) |
+| B2 T368a: cele trei = `q8_rows` + `q8_colmax` + `q8_cols_t_v3` pe 5 matrici cu valori de margine | bit cu bit; tabel stricat / grilă / k % 128 / W nealiniat REFUZAT | **CONFIRMAT** (SIMULARE) |
+| B3 T368b: modelul mic 5 pași | pierderi, gradient, greutăți, copii int8 + scări = v3 bit cu bit; 150 → 129 QMD | **CONFIRMAT** (SIMULARE) |
+| B3 T368c: #513 lot 2 / 6 | 48 de matrici; 10 368 / 576 / 20 736 blocuri; 820 → 679 QMD (828 → 687 cu capul); tabel 3 072 B, parțiale 7,96 MB | **CONFIRMAT** (CALCUL) |
+| B4 / B5 pe placă (−0,7…−1,6 ms; aceleași numere) | — | **NETESTAT** (fără placă) |
+| C-174 T369: 0x20 sub 60 °C → a doua citire la +0,5 s; restul opririlor imediate; `observe` vechi neschimbat | 6 cazuri | **PASS** (SIMULARE) |
+| `tools/check.sh` (fmt, clippy, toate testele, build no_std) | CHECK_RESULT | CHECK_STATE |
+
+**Ideea lui Adrian (copierea progresivă):** evaluată în §52 — „placa nu așteaptă între matrici” e exact ce face 1b (o lansare pentru
+toate); ordinea mic → mare prezisă < 0,02 ms (nu merită un rând pe placă); suprapunerea cu alt calcul cere a doua coadă de comenzi
+(trecută în lista „piese rămase”).
+**Ce e nou pentru placă:** `--pas-q8-wq` (3 programe nerulate + tabel 3 KiB + ~8 MB parțiale), nota `C-173_1b_q8-wq.md`; C-174 nimic
+nou (nota `C-174_0x20-a-doua-citire.md`).
+
+**Pasul următor:** comparațiile `--pas-q8-pf` / `--pas-v10-cap-r3` / `--pas-q8-wq` când rulează (au întâietate); fără ele C-173 (2):
+planul programului propriu pentru atenție (cel mai mare câștig rămas), apoi (1a) lipirea comenzilor mici.
+
 ## Sesiunea 350 — 3 decembrie 2026, ~18:11–18:40 (ora României), în cloud, FĂRĂ placă — **os-566 comparat: `--pas-q8-rcm` +1,89 ms (mai lent), aceleași numere → nu intră; `--pas-q8-dy` scos din coadă**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:21), l-am pus `ocupat`. os-566 a adus rândurile martor / `-rcm` (ciclurile 17:54 /

@@ -1,0 +1,61 @@
+// C-173 (1b) (docs/C-169_PAS_8BITI_PLAN.md §51-§52): first of the three programs that remake the int8 copies of ALL the
+// weight matrices of the step in one launch each. Block b takes a 64 x 128 tile of its matrix W [n, k] (f32; the entry
+// from q8_wtab.glsl) and writes, for the 64 rows, the partial row maxima rp[r, tx] = max |W[r, 128 tx .. 128 tx + 127]|
+// (k/128 per row) and, for the 128 columns, the partial column maxima cp[ty, c] = max |W[64 ty .. 64 ty + 63, c]| (the
+// form of q8_colmax). Warp w takes rows w, w + 8, ..., w + 56 of the tile, lane l columns 4l .. 4l + 3 (16-byte loads):
+// the row maximum is one subgroupMax, the column maxima stay in registers and the 8 warps meet in shared memory. All
+// maxima are of values >= +0 (abs, flushed below the smallest normal by FMNMX under FTZ, as in q8_rows / q8_colmax), so
+// they do not depend on the order: the scales q8_wscale takes from them are those of q8_rows / q8_cols_t.
+// n % 64 == 0, k % 128 == 0, W at 16 bytes. Grid: x = the sum of (n/64)(k/128) over the matrices.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+
+#include "q8_wtab.glsl"
+
+layout(push_constant) uniform Args { Tab tab; OutF part; uint count; uint blocks; } args;
+
+shared float cs[8 * 128];
+
+void main() {
+    uint b = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint lane = gl_SubgroupInvocationID;
+    uint warp = gl_SubgroupID;
+    uint e = wt_find(args.tab, args.count, 12u, b);
+    In4 x = In4(wt_addr(args.tab, e, 0u));
+    uint n = args.tab.v[e * 16u + 10u];
+    uint k = args.tab.v[e * 16u + 11u];
+    uint lb = b - args.tab.v[e * 16u + 12u];
+    uint pofs = args.tab.v[e * 16u + 15u];
+    uint kt = k / 128u;
+    uint ty = lb / kt;
+    uint tx = lb - ty * kt;
+    uint w4 = k / 4u;
+    uint col4 = tx * 32u + lane;
+    vec4 cm = vec4(0.0);
+    for (uint i = 0u; i < 8u; i++) {
+        uint r = ty * 64u + warp + 8u * i;
+        vec4 a = abs(x.v[r * w4 + col4]);
+        cm = max(cm, a);
+        float m = subgroupMax(max(max(a.x, a.y), max(a.z, a.w)));
+        if (lane == 0u) {
+            args.part.v[pofs + r * kt + tx] = m;
+        }
+    }
+    cs[warp * 128u + 4u * lane] = cm.x;
+    cs[warp * 128u + 4u * lane + 1u] = cm.y;
+    cs[warp * 128u + 4u * lane + 2u] = cm.z;
+    cs[warp * 128u + 4u * lane + 3u] = cm.w;
+    barrier();
+    if (t < 128u) {
+        float m = max(max(max(cs[t], cs[128u + t]), max(cs[256u + t], cs[384u + t])),
+                      max(max(cs[512u + t], cs[640u + t]), max(cs[768u + t], cs[896u + t])));
+        args.part.v[pofs + n * kt + ty * k + tx * 128u + t] = m;
+    }
+}

@@ -4925,6 +4925,207 @@ pub fn q8_cols_t_v3_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     q8_cols_t_with(l, q8_colmax_v3_order)
 }
 
+// --- C-173 (1b), `docs/C-169_PAS_8BITI_PLAN.md` §51-§52 (session 351): the int8 copies of ALL the weight matrices in
+// three launches (`q8_wmax`, `q8_wscale`, `q8_wq`) driven by one table of 64-byte entries -----------------------------
+
+/// What `q8_wmax` needs: the 8 × 128 column maxima of the warps (4 KiB), one barrier.
+pub const Q8_WMAX_NEEDS: Needs = Needs {
+    shared_bytes: 4096,
+    barriers: 1,
+};
+/// What `q8_wq` needs: the 64 × 17 words of the transposed block (4 352 B), one barrier.
+pub const Q8_WQ_NEEDS: Needs = Needs {
+    shared_bytes: 4352,
+    barriers: 1,
+};
+
+/// One entry of the table of `q8_wtab.glsl`, read back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Q8WEntry {
+    pub w: u64,
+    pub q_rows: u64,
+    pub s_rows: u64,
+    pub q_cols: u64,
+    pub s_cols: u64,
+    pub n: u32,
+    pub k: u32,
+    /// First block in `q8_wmax`, `q8_wscale`, `q8_wq`.
+    pub first: [u32; 3],
+    /// Where its partial maxima start in `part` (floats).
+    pub pofs: u32,
+}
+
+/// The blocks of one matrix in each of the three programs (`q8_wmax`: 64 × 128 tiles, `q8_wscale`: 256 rows or
+/// columns, `q8_wq`: 64 × 64 tiles).
+pub fn q8_w_blocks(n: u32, k: u32) -> [u32; 3] {
+    [
+        (n / 64) * (k / 128),
+        (n + k).div_ceil(256),
+        (n / 64) * (k / 64),
+    ]
+}
+
+/// The floats of partial maxima of one matrix: [n, k/128] for the rows, then [n/64, k] for the columns.
+pub fn q8_w_part_floats(n: u32, k: u32) -> u64 {
+    u64::from(n) * u64::from(k / 128) + u64::from(n / 64) * u64::from(k)
+}
+
+/// Reads the push constants `{ tab, part, count, blocks }` and the table, and checks everything the three programs
+/// assume (REFUSED otherwise, nothing written): 256×1×1 blocks, grid = `blocks` = the sum of the matrices' blocks for
+/// program `prog` (0 / 1 / 2), each entry's first block = the sum before it (the programs' binary search needs it),
+/// n % 64, k % 128, W at 16 bytes, the copies, scales and table at 4 / 16, the partial areas one after the other.
+fn q8_w_table(l: &Launch<'_>, prog: usize, what: &'static str) -> GpuResult<(u64, Vec<Q8WEntry>)> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let tab = l.mem.read_u64(base)?;
+    let part = l.mem.read_u64(base + 8)?;
+    let count = l.mem.read_u32(base + 16)? as usize;
+    let blocks = l.mem.read_u32(base + 20)?;
+    q8_check(l, [blocks, 1, 1], what)?;
+    if count == 0 || blocks == 0 || !tab.is_multiple_of(16) || !part.is_multiple_of(4) {
+        return Err(bad("SIM: q8_w*: tabel gol sau adrese nealiniate"));
+    }
+    let mut v = Vec::with_capacity(count);
+    let mut sum = [0u32; 3];
+    let mut pofs = 0u64;
+    for e in 0..count {
+        let at = tab + 64 * e as u64;
+        let u = |o: u64| l.mem.read_u32(at + o);
+        let d = |o: u64| l.mem.read_u64(at + o);
+        let x = Q8WEntry {
+            w: d(0)?,
+            q_rows: d(8)?,
+            s_rows: d(16)?,
+            q_cols: d(24)?,
+            s_cols: d(32)?,
+            n: u(40)?,
+            k: u(44)?,
+            first: [u(48)?, u(52)?, u(56)?],
+            pofs: u(60)?,
+        };
+        if x.n == 0
+            || x.k == 0
+            || !x.n.is_multiple_of(64)
+            || !x.k.is_multiple_of(128)
+            || !x.w.is_multiple_of(16)
+            || [x.q_rows, x.s_rows, x.q_cols, x.s_cols]
+                .iter()
+                .any(|a| !a.is_multiple_of(4))
+        {
+            return Err(bad("SIM: q8_w*: o matrice nealiniata in tabel"));
+        }
+        if x.first != sum || u64::from(x.pofs) != pofs {
+            return Err(bad(
+                "SIM: q8_w*: primul bloc sau locul partialelor nu e suma celor dinainte",
+            ));
+        }
+        let b = q8_w_blocks(x.n, x.k);
+        for i in 0..3 {
+            sum[i] = sum[i]
+                .checked_add(b[i])
+                .ok_or(bad("SIM: q8_w*: prea multe blocuri"))?;
+        }
+        pofs += q8_w_part_floats(x.n, x.k);
+        if pofs > u64::from(u32::MAX) {
+            return Err(bad("SIM: q8_w*: partialele trec de 2^32 valori"));
+        }
+        v.push(x);
+    }
+    if sum[prog] != blocks {
+        return Err(bad("SIM: q8_w*: grila nu e suma blocurilor din tabel"));
+    }
+    Ok((part, v))
+}
+
+fn q8_abs_ftz(v: f32) -> f32 {
+    gpu_compute::math::ftz(v).abs()
+}
+
+/// The CPU stand-in for `q8_wmax.sm86.sass` (C-173 (1b)): for every matrix of the table, the partial row maxima
+/// `rp[r, j]` = max |W[r, 128 j .. 128 j + 127]| and the partial column maxima `cp[g, c]` = max |W[64 g .. 64 g + 63, c]|
+/// (flushed below the smallest normal, as `q8_colmax_on_cpu`), at `part + 4 pofs`. Maxima of values ≥ +0, not NaN: the
+/// order of the program (`subgroupMax`, the 8 warps in shared memory) gives the same bits.
+pub fn q8_wmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let (part, tab) = q8_w_table(l, 0, "SIM: q8_wmax cere blocuri de 256x1x1")?;
+    for x in tab {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let kt = k / 128;
+        let w = q8_f32s(l, x.w, n * k)?;
+        let mut p = alloc::vec![0f32; n * kt + n / 64 * k];
+        for r in 0..n {
+            for j in 0..kt {
+                p[r * kt + j] = w[r * k + 128 * j..r * k + 128 * j + 128]
+                    .iter()
+                    .fold(0f32, |m, v| m.max(q8_abs_ftz(*v)));
+            }
+        }
+        for g in 0..n / 64 {
+            for c in 0..k {
+                p[n * kt + g * k + c] =
+                    (0..64).fold(0f32, |m, r| m.max(q8_abs_ftz(w[(64 * g + r) * k + c])));
+            }
+        }
+        q8_write_f32s(l, part + 4 * u64::from(x.pofs), &p);
+    }
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_wscale.sm86.sass` (C-173 (1b)): `s_rows[r]` = `scale_gpu_order(max_j rp[r, j])`,
+/// `s_cols[c]` = `scale_gpu_order(max_g cp[g, c])` (`ulps` = 0) for every matrix of the table.
+pub fn q8_wscale_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::q8_step::scale_gpu_order;
+    let (part, tab) = q8_w_table(l, 1, "SIM: q8_wscale cere blocuri de 256x1x1")?;
+    for x in tab {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let kt = k / 128;
+        let p = q8_f32s(l, part + 4 * u64::from(x.pofs), n * kt + n / 64 * k)?;
+        let sr: Vec<f32> = (0..n)
+            .map(|r| {
+                scale_gpu_order(
+                    p[r * kt..r * kt + kt].iter().fold(0f32, |m, v| m.max(*v)),
+                    0,
+                )
+            })
+            .collect();
+        let sc: Vec<f32> = (0..k)
+            .map(|c| {
+                scale_gpu_order(
+                    (0..n / 64).fold(0f32, |m, g| m.max(p[n * kt + g * k + c])),
+                    0,
+                )
+            })
+            .collect();
+        q8_write_f32s(l, x.s_rows, &sr);
+        q8_write_f32s(l, x.s_cols, &sc);
+    }
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_wq.sm86.sass` (C-173 (1b)): for every matrix of the table, `q_rows[r, c]` =
+/// round(W[r, c] / s_rows[r]) and `q_cols[c, r]` = round(W[r, c] / s_cols[c]) with the GPU division (`div_gpu`, `ulps`
+/// = 0) — what `q8_rows` and `q8_cols_t` write with the same scales.
+pub fn q8_wq_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::q8_step::{div_gpu, round_q};
+    let (_, tab) = q8_w_table(l, 2, "SIM: q8_wq cere blocuri de 256x1x1")?;
+    for x in tab {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let w = q8_f32s(l, x.w, n * k)?;
+        let sr = q8_f32s(l, x.s_rows, n)?;
+        let sc = q8_f32s(l, x.s_cols, k)?;
+        let mut qr = alloc::vec![0u8; n * k];
+        let mut qc = alloc::vec![0u8; n * k];
+        for r in 0..n {
+            for c in 0..k {
+                let v = w[r * k + c];
+                qr[r * k + c] = round_q(div_gpu(v, sr[r], 0)) as u8;
+                qc[c * n + r] = round_q(div_gpu(v, sc[c], 0)) as u8;
+            }
+        }
+        l.mem.write(x.q_rows, &qr);
+        l.mem.write(x.q_cols, &qc);
+    }
+    Ok(())
+}
+
 fn q8_cols_t_with(
     l: &mut Launch<'_>,
     colmax: impl Fn(&[f32], usize, usize, usize) -> f32,
@@ -6257,6 +6458,167 @@ pub fn grid_barrier_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T368a (C-173 (1b), SIMULARE): `q8_wmax` + `q8_wscale` + `q8_wq` over a table of 5 matrices (the 4 shapes of a
+    /// layer, shrunk, plus one of 128 rows) = `q8_rows` + `q8_colmax` + `q8_cols_t_v3` on each matrix, bit for bit (the
+    /// two copies, the two scales, and the column partials in `q8_colmax`'s form), with zero rows, ±0, subnormals and a
+    /// zero column chunk; refusals for a broken table.
+    #[test]
+    fn t368a_q8_w_is_rows_colmax_cols_t() {
+        fn put_cbuf(mem: &mut GpuMem, cb: u64, words64: &[u64], words32: &[u32]) {
+            let mut o = cb + MMA16_PUSH_BASE;
+            mem.write(cb, &[0u8; 8]);
+            for w in words64 {
+                mem.write(o, &w.to_le_bytes());
+                o += 8;
+            }
+            for w in words32 {
+                mem.write(o, &w.to_le_bytes());
+                o += 4;
+            }
+        }
+        let rd = |mem: &GpuMem, va: u64, n: usize| {
+            let mut v = alloc::vec![0u8; n];
+            mem.read(va, &mut v).unwrap();
+            v
+        };
+        let shapes = [
+            (192u32, 128u32),
+            (64, 128),
+            (256, 128),
+            (64, 512),
+            (128, 256),
+        ];
+        let mut seed = 0x0badc0deu32;
+        let mut mem = GpuMem::default();
+        let (tab, part) = (0x10_0000u64, 0x20_0000u64);
+        let mut table = Vec::new();
+        let mut first = [0u32; 3];
+        let mut pofs = 0u64;
+        let mut mats = Vec::new();
+        for (i, &(n, k)) in shapes.iter().enumerate() {
+            let (nn, kk) = (n as usize, k as usize);
+            let at = 0x100_0000u64 * (i as u64 + 1);
+            let (w, qr, sr, qc, sc) = (
+                at,
+                at + 0x40_0000,
+                at + 0x50_0000,
+                at + 0x60_0000,
+                at + 0x70_0000,
+            );
+            let mut x = alloc::vec![0f32; nn * kk];
+            for v in x.iter_mut() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let e = (seed >> 24) as i32 % 12;
+                let m = ((seed >> 8) & 0xffff) as f32 / 65_536.0;
+                let sgn = if seed & 1 == 0 { 1.0 } else { -1.0 };
+                *v = sgn * m * libm_pow2(-e);
+            }
+            for c in 0..kk {
+                x[kk + c] = 0.0; // a zero row
+                x[(2 * kk + c) % (nn * kk)] = -0.0;
+            }
+            for r in 0..64 {
+                x[r * kk + 5] = if r % 2 == 0 { 1.0e-40 } else { -2.0e-40 };
+                x[r * kk + 7] = 0.0;
+            }
+            x[3 * kk + 9] = -3.5;
+            let xb: Vec<u8> = x.iter().flat_map(|v| v.to_le_bytes()).collect();
+            mem.write(w, &xb);
+            for a in [w, qr, sr, qc, sc] {
+                table.extend_from_slice(&a.to_le_bytes());
+            }
+            for a in [n, k, first[0], first[1], first[2], pofs as u32] {
+                table.extend_from_slice(&a.to_le_bytes());
+            }
+            for (a, b) in first.iter_mut().zip(q8_w_blocks(n, k)) {
+                *a += b;
+            }
+            pofs += q8_w_part_floats(n, k);
+            mats.push((n, k, w, qr, sr, qc, sc));
+        }
+        mem.write(tab, &table);
+        let b = [256, 1, 1];
+        let count = shapes.len() as u32;
+        let run = |mem: &mut GpuMem, prog: usize, blocks: u32| -> GpuResult<()> {
+            put_cbuf(mem, 0x1000, &[tab, part], &[count, blocks]);
+            let l = &mut Launch {
+                mem,
+                cbuf0: 0x1000,
+                grid: [blocks, 1, 1],
+                block: b,
+            };
+            match prog {
+                0 => q8_wmax_on_cpu(l),
+                1 => q8_wscale_on_cpu(l),
+                _ => q8_wq_on_cpu(l),
+            }
+        };
+        for (p, &bl) in first.iter().enumerate() {
+            run(&mut mem, p, bl).unwrap();
+        }
+        let mut pofs = 0u64;
+        for &(n, k, w, qr, sr, qc, sc) in &mats {
+            let (nn, kk) = (n as usize, k as usize);
+            let (qa, sa, pa, qb, sb) = (
+                0x8000_0000_u64,
+                0x8100_0000,
+                0x8200_0000,
+                0x8300_0000,
+                0x8400_0000,
+            );
+            put_cbuf(&mut mem, 0x2000, &[w, qa, sa], &[k]);
+            q8_rows_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: 0x2000,
+                grid: [n, 1, 1],
+                block: b,
+            })
+            .unwrap();
+            put_cbuf(&mut mem, 0x3000, &[w, pa], &[n, k]);
+            q8_colmax_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: 0x3000,
+                grid: [k.div_ceil(256), n / 64, 1],
+                block: b,
+            })
+            .unwrap();
+            put_cbuf(&mut mem, 0x4000, &[w, pa, qb, sb], &[n, k]);
+            q8_cols_t_v3_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: 0x4000,
+                grid: [k / 64, n / 64, 1],
+                block: b,
+            })
+            .unwrap();
+            assert_eq!(rd(&mem, qa, nn * kk), rd(&mem, qr, nn * kk), "W<-> {n}x{k}");
+            assert_eq!(rd(&mem, sa, 4 * nn), rd(&mem, sr, 4 * nn), "s_rows {n}x{k}");
+            assert_eq!(rd(&mem, qb, nn * kk), rd(&mem, qc, nn * kk), "W^T {n}x{k}");
+            assert_eq!(rd(&mem, sb, 4 * kk), rd(&mem, sc, 4 * kk), "s_cols {n}x{k}");
+            let cp = part + 4 * (pofs + u64::from(n) * u64::from(k / 128));
+            assert_eq!(
+                rd(&mem, pa, 4 * nn / 64 * kk),
+                rd(&mem, cp, 4 * nn / 64 * kk),
+                "cp {n}x{k}"
+            );
+            pofs += q8_w_part_floats(n, k);
+        }
+        // refusals: a grid that is not the sum, a broken first block, k % 128, W not at 16 bytes
+        assert!(run(&mut mem, 0, first[0] + 1).is_err());
+        assert!(run(&mut mem, 2, first[1]).is_err());
+        let mut t2 = table.clone();
+        t2[48..52].copy_from_slice(&1u32.to_le_bytes());
+        mem.write(tab, &t2);
+        assert!(run(&mut mem, 0, first[0]).is_err(), "primul bloc stricat");
+        let mut t3 = table.clone();
+        t3[64 + 44..64 + 48].copy_from_slice(&192u32.to_le_bytes());
+        mem.write(tab, &t3);
+        assert!(run(&mut mem, 1, first[1]).is_err(), "k % 128");
+        let mut t4 = table.clone();
+        t4[0..8].copy_from_slice(&(0x100_0008u64).to_le_bytes());
+        mem.write(tab, &t4);
+        assert!(run(&mut mem, 2, first[2]).is_err(), "W nealiniat");
+    }
 
     /// T359a (C-169 S5-B, SIMULARE): `q8_rows_cm_on_cpu` = `q8_rows_on_cpu` + `q8_colmax_on_cpu` bit for bit (q, s,
     /// part), on the #513 widths and small ones, with +0, -0, subnormals, a zero row and a zero 64-row column; refusals.
