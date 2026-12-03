@@ -34,7 +34,9 @@ use crate::ln_fwd as lf;
 use crate::mm_s8_v9::{self as s9, RsArgs, Tail, TailArgs, V9N_NT_RS};
 use crate::mm_tc as tc;
 use crate::q8_linear::{Launch, Product};
-use crate::q8_step::{self as p8, COLMAX, COLS_T, ColmaxArgs, ColsTArgs, ROWS, RowsArgs, TILE};
+use crate::q8_step::{
+    self as p8, COLMAX, COLS_T, ColmaxArgs, ColsTArgs, ROWS, ROWS_CM, RowsArgs, RowsCmArgs, TILE,
+};
 use crate::qmd::ComputeQmd;
 use crate::train_step::{MixedLaunch, SLOT, SLOT_TC, TcPick};
 use crate::v10_step::{STEP_FIELDS, ln_args, with_step, words};
@@ -272,6 +274,30 @@ fn rows_launch(x: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<Launch> {
     small(&ROWS, a.cbuf(), a.grid())
 }
 
+/// C-169 S5-B: `q8_rows_cm` (W↔ + its scales + the partial column maxima in `part`) then `q8_cols_t` (W↕ᵀ).
+fn rows_cm_launches(c: &WeightCopy, part: u64) -> Option<[Launch; 2]> {
+    let a = RowsCmArgs {
+        x: c.w,
+        q: c.q_rows,
+        s: c.s_rows,
+        part,
+        rows: c.n,
+        cols: c.k,
+    };
+    let t = ColsTArgs {
+        x: c.w,
+        part,
+        q: c.q_cols,
+        s: c.s_cols,
+        rows: c.n,
+        cols: c.k,
+    };
+    Some([
+        small(&ROWS_CM, a.cbuf(), a.grid())?,
+        small(&COLS_T, t.cbuf(), t.grid())?,
+    ])
+}
+
 /// `q8_colmax` then `q8_cols_t`: x [rows, cols] f32 → q [cols, rows] int8 + s [cols].
 fn cols_launches(x: u64, part: u64, q: u64, s: u64, rows: u32, cols: u32) -> Option<[Launch; 2]> {
     let m = ColmaxArgs {
@@ -383,6 +409,17 @@ impl Plan {
                 w.n,
                 w.k,
             )?);
+        }
+        Some(v)
+    }
+
+    /// C-169 S5-B (§43): [`Plan::weight_launches`] with `q8_rows` + `q8_colmax` of each Linear done by one
+    /// `q8_rows_cm` (2 launches per Linear: `q8_rows_cm`, `q8_cols_t`). The same copies, scales and `part`, the same bits
+    /// (SIMULARE, T359). `None` if a weight matrix does not fit `q8_rows_cm` (k % 128, k ≤ 3 072, n % 64).
+    pub fn weight_launches_rows_cm(&self) -> Option<Vec<Launch>> {
+        let mut v = Vec::with_capacity(2 * self.weights.len());
+        for w in &self.weights {
+            v.extend(rows_cm_launches(w, self.scratch.part)?);
         }
         Some(v)
     }
@@ -825,6 +862,44 @@ pub fn finish_cols_t_v3(
     finish_with(zone, zone_va, list, qmds, n_in, picks, plan, progs, 3)
 }
 
+/// C-169 S5-B (§43): [`finish_cols_t_v2`] (`cols_t` = 2) or [`finish_cols_t_v3`] (`cols_t` = 3) with the weight
+/// copies made by [`Plan::weight_launches_rows_cm`]: `q8_rows_cm` (the program [`crate::q8_step::ROWS_CM`], loaded at
+/// `rows_cm`, 256-byte aligned) + `q8_cols_t` per Linear — 48 QMDs fewer per step at #513. Everything else (the
+/// roundings, the products, the LayerNorms, the order) is that of the `cols_t` version, the same bits. Any other
+/// `cols_t` or a missing / unaligned `rows_cm` is refused with `zone` untouched. SIMULARE only (T359).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_rows_cm(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    rows_cm: u64,
+    cols_t: u8,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if !(cols_t == 2 || cols_t == 3) {
+        return Err(bad("q8: rows_cm doar cu q8_cols_t v2 sau v3"));
+    }
+    if rows_cm == 0 || !rows_cm.is_multiple_of(256) {
+        return Err(bad("q8: q8_rows_cm lipsa sau nealiniat"));
+    }
+    finish_inner(
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        picks,
+        plan,
+        progs,
+        cols_t,
+        Some(rows_cm),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finish_with(
     zone: &mut Vec<u8>,
@@ -836,6 +911,24 @@ fn finish_with(
     plan: &Plan,
     progs: Q8Programs,
     cols_t: u8,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    finish_inner(
+        zone, zone_va, list, qmds, n_in, picks, plan, progs, cols_t, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_inner(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    cols_t: u8,
+    rows_cm: Option<u64>,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     // which q8_cols_t: 1 = v1 (as planned), 2 = v2 (S2b), 3 = v3 (S2c)
     let v2l = |l: Launch| match cols_t {
@@ -873,7 +966,10 @@ fn finish_with(
             Err(bad("q8: treapta SM necunoscuta intr-un QMD"))
         }
     };
-    let va_of = |l: &Launch| progs.of(l.name).ok_or(bad("q8: program fara adresa"));
+    let va_of = |l: &Launch| match (l.name, rows_cm) {
+        ("q8_rows_cm", Some(va)) => Ok(va),
+        _ => progs.of(l.name).ok_or(bad("q8: program fara adresa")),
+    };
     let aux0 = zone.len().div_ceil(256) * 256;
     let mut aux = 0usize; // slots used in the appended area
     let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -906,12 +1002,14 @@ fn finish_with(
         kinds[n_in + j.index] = Q8Kind::LnQ8;
     }
     // 2. The weight copies.
-    let wl: Vec<Launch> = plan
-        .weight_launches()
-        .ok_or(bad("q8: copiile greutatilor refuzate"))?
-        .into_iter()
-        .map(v2l)
-        .collect();
+    let wl: Vec<Launch> = match rows_cm {
+        Some(_) => plan.weight_launches_rows_cm(),
+        None => plan.weight_launches(),
+    }
+    .ok_or(bad("q8: copiile greutatilor refuzate"))?
+    .into_iter()
+    .map(v2l)
+    .collect();
     let mut head = Vec::with_capacity(wl.len());
     for l in &wl {
         head.push((

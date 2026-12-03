@@ -1165,3 +1165,41 @@ Nu depind de lot (aceleași la lot 2 și 6). Socoteala: testul **T358** (`crates
 **Regula de citire (scrisă acum):** câștig ≥ 0,8 ms și S5 → `q8_rows_cm` devine implicit sub `--pas-q8`; 0,3–0,8 ms → opțiune;
 sub 0,3 ms → nu intră, iar S5-A nu se mai încearcă (ar fi aceeași frână: lansările mici, nu octeții). Nimic nou pentru placă până la
 rândul de comparat; niciun registru al plăcii, niciun firmware.
+
+## 44. Rezultat S5-B în cloud (sesiunea 345: listarea NAK + SIMULARE + CALCUL); S4 / S5 așteaptă placa
+
+Sursa `tools/nak/q8_rows_cm.comp` (unealta a doua, Mesa 26.3.1, `FMA_EXACT=1`; reconstruită azi în cloud — `q8_cols_t_v3`
+recompilat dă aceeași sumă `18b73bac…`, deci unealta e aceeași). Binarul `out2/q8_rows_cm.sm86.sass`: 9 440 B, SHA-256
+`881073c6…a144`. Codul (doar adăugări): `q8_step::{ROWS_CM, RowsCmArgs}`, `q8_train::Plan::weight_launches_rows_cm`,
+`q8_train::finish_rows_cm`, `gpu_sim::cmdproc::{Q8_ROWS_CM_NEEDS, q8_rows_cm_on_cpu}`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| S1 | listarea: **24 de registre**, 0 memorie locală (SLM 0, fără spill), memoria comună **12 288 B**, 2 `bar.sync`, 4 `atom.max.u32.shared`, 2 citiri globale de 128 de biți (prima trecere + recitirea rândului) | **CONFIRMAT** (listare) |
+| S2 | T359a: înlocuitorul `q8_rows_cm` = `q8_rows` + `q8_colmax` **bit cu bit** (q, s, part) pe 64×128, 128×768, 64×3 072, 192×256, cu +0 / −0, subnormale, un rând nul, o coloană nulă; refuzurile (cols % 128, cols > 3 072, x nealiniat) | **CONFIRMAT** (SIMULARE) |
+| S3 | T359b: modelul mic 5 pași = pasul pe 8 biți cu v2 **bit cu bit** (pierderi 9,732143 … 8,073760, gradientul pasului 1, greutățile după 5 pași); 142 QMD / pas față de 150 (−8 = un QMD pe Linear); `q8_rows_cm` rulat 40 de ori (8 × 5), `q8_rows` / `q8_colmax` doar pentru activări; profilul ia lista; 4 refuzuri fără nicio scriere. T359c (CALCUL, #513 lot 2 și 6): **772** QMD față de 820, aceeași listă în afara copiilor (144 → 96), zona −110 592 B | **CONFIRMAT** (SIMULARE + CALCUL) |
+| S4, S5 | timpul și biții pe placă | **NETESTAT** (fără placă) |
+
+Limită cinstită: înlocuitorul pe procesor face socoteala pe care trebuie s-o facă programul (rândul ca `q8_rows`, maximul coloanei pe
+biți ca `q8_colmax`); verifică legarea, lista și aritmetica, nu programul compilat. Programul (cu `atomicMax` în memoria comună și
+recitirea rândului) se verifică pe placă (S5). Prima predicție S3 ceruse 828 → 780 cu capul; fără cap (T359c) e 820 → 772, aceeași
+diferență de 48. Pentru OS: `integration/cyber-universe/C-169_S5B_q8-rows-cm.md` (rândul `--pas-q8-rcm`, martorul în aceeași pornire).
+
+## 45. Rezultat S2c pe placă (os-561, sesiunea 345, 3 dec 2026 ~08:10) și ce schimbă pentru S5-B
+
+Rândurile martor / `--pas-q8-v3` / martor, aceeași pornire, lot 6, date reale (MĂSURAT; socoteala T360; nota `docs/C-157_OS561.md`).
+Martorul 1 s-a oprit după pasul 10 la semnalul termic 0x20 (54 °C), fără cifre; comparăm cu martorul 2.
+
+| # | Stare |
+|---|---|
+| Y5 `q8_cols_t` 6,8–8,6 ms | **RATAT în bine**: 6,51 ms (v2 9,84) |
+| Y6 pasul −1,0…−3,0 ms | **RATAT în bine**: 77,85 față de 81,23 ms → −3,39 ms; **39 461 simb/s** |
+| Y7 aceleași 10 pierderi și norme | **CONFIRMAT** |
+
+După regula de citire (§40): **v3 ia locul lui v2 implicit sub `--pas-q8`**.
+
+**Pentru S5-B (adăugat după os-561, înainte ca S5-B să ruleze pe placă; benzile nu se mută):** cu v3 implicit, etapa
+`q8:copie-greutati` măsoară 3,57 ms (nu 3,85): cele 48 de `q8_cols_t` ale greutăților s-au ieftinit cu 0,28 ms. S5-B nu atinge
+`q8_cols_t`, deci câștigul lui rămâne cel socotit pentru `q8_rows` + `q8_colmax`; S4 se citește față de martorul cu v3:
+`q8:copie-greutati` 3,57 → ~2,1–2,7 ms, pasul −0,8…−1,5 ms (aceeași bandă, aceeași încredere 40 %). Rândul propus: `--pas-q8-rcm`
+cu `finish_rows_cm(.., 3)`.

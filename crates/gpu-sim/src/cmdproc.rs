@@ -4795,6 +4795,66 @@ pub fn q8_colmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// What `q8_rows_cm` (C-169 S5-B) needs: the 3 072 column maxima (as bits) in shared memory, one barrier.
+pub const Q8_ROWS_CM_NEEDS: Needs = Needs {
+    shared_bytes: 12_288,
+    barriers: 1,
+};
+
+/// The CPU stand-in for `q8_rows_cm.sm86.sass` (C-169 S5-B, `docs/C-169_PAS_8BITI_PLAN.md` §43): one block per 64
+/// rows of x [rows, cols]; writes what [`q8_rows_on_cpu`] writes (`q`, `s`: `quantize_rows_gpu_order`, `ulps` = 0) AND
+/// what [`q8_colmax_on_cpu`] writes (`part[g, c]` = max |x[r, c]|, flushed, over rows 64g … 64g + 63). The program
+/// takes the column maximum with `atomicMax` on the bits of |x| (0 below the smallest normal): for values ≥ +0 that are
+/// not NaN the bit order is the number order, so the maximum is the same. Push constants: x, q, s, part (u64), cols
+/// (u32 at 0x20). cols % 128, cols ≤ 3 072, x at 16 bytes, q / s / part at 4; otherwise REFUSED.
+pub fn q8_rows_cm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let (x, q, s, part) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 8)?,
+        l.mem.read_u64(base + 16)?,
+        l.mem.read_u64(base + 24)?,
+    );
+    let cols = l.mem.read_u32(base + 32)? as usize;
+    let rows = 64 * l.grid[0] as usize;
+    q8_check(
+        l,
+        [(rows / 64) as u32, 1, 1],
+        "SIM: q8_rows_cm cere blocuri de 256x1x1",
+    )?;
+    if rows == 0
+        || cols == 0
+        || !cols.is_multiple_of(128)
+        || cols > 3072
+        || !x.is_multiple_of(16)
+        || !q.is_multiple_of(4)
+        || !s.is_multiple_of(4)
+        || !part.is_multiple_of(4)
+    {
+        return Err(bad("SIM: q8_rows_cm: marimi sau adrese nealiniate"));
+    }
+    let xv = q8_f32s(l, x, rows * cols)?;
+    let r = gpu_compute::q8_step::quantize_rows_gpu_order(&xv, rows, cols, 0)?;
+    let mut p = alloc::vec![0f32; rows / 64 * cols];
+    for (g, chunk) in xv.chunks(64 * cols).enumerate() {
+        for c in 0..cols {
+            let m = (0..64)
+                .map(|r| {
+                    let b = chunk[r * cols + c].to_bits() & 0x7fff_ffff;
+                    if b < 0x0080_0000 { 0 } else { b }
+                })
+                .max()
+                .unwrap_or(0);
+            p[g * cols + c] = f32::from_bits(m);
+        }
+    }
+    let qb: Vec<u8> = r.q.iter().map(|v| *v as u8).collect();
+    l.mem.write(q, &qb);
+    q8_write_f32s(l, s, &r.s);
+    q8_write_f32s(l, part, &p);
+    Ok(())
+}
+
 /// The CPU stand-in for `q8_cols_t.sm86.sass`: the column scales from the partial maxima (`scale_gpu_order`, `ulps` =
 /// 0), `q [cols, rows]` = round(x[r, c] / s[c]) with the GPU division, `s [cols]`.
 pub fn q8_cols_t_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
@@ -6176,6 +6236,123 @@ pub fn grid_barrier_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T359a (C-169 S5-B, SIMULARE): `q8_rows_cm_on_cpu` = `q8_rows_on_cpu` + `q8_colmax_on_cpu` bit for bit (q, s,
+    /// part), on the #513 widths and small ones, with +0, -0, subnormals, a zero row and a zero 64-row column; refusals.
+    #[test]
+    fn t359a_q8_rows_cm_is_rows_plus_colmax() {
+        fn put_cbuf(mem: &mut GpuMem, cb: u64, words64: &[u64], words32: &[u32]) {
+            let mut o = cb + MMA16_PUSH_BASE;
+            mem.write(cb, &[0u8; 8]);
+            for w in words64 {
+                mem.write(o, &w.to_le_bytes());
+                o += 8;
+            }
+            for w in words32 {
+                mem.write(o, &w.to_le_bytes());
+                o += 4;
+            }
+        }
+        let mut seed = 0x1234_5678u32;
+        let mut cases = 0;
+        for (rows, cols) in [(64usize, 128usize), (128, 768), (64, 3072), (192, 256)] {
+            let mut x = alloc::vec![0f32; rows * cols];
+            for v in x.iter_mut() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let e = (seed >> 24) as i32 % 12;
+                let m = ((seed >> 8) & 0xffff) as f32 / 65_536.0;
+                let sgn = if seed & 1 == 0 { 1.0 } else { -1.0 };
+                *v = sgn * m * libm_pow2(-e);
+            }
+            // specials: a zero row, -0 / +0, subnormals, a column zero over the first 64 rows
+            for c in 0..cols {
+                x[cols + c] = 0.0;
+                x[c * cols % (rows * cols)] = -0.0;
+            }
+            for r in 0..64 {
+                x[r * cols + 5] = if r % 2 == 0 { 1.0e-40 } else { -2.0e-40 };
+                x[r * cols + 7] = 0.0;
+            }
+            x[3 * cols + 9] = -3.5;
+            let xb: Vec<u8> = x.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let (xa, qa, sa, pa, qb, sb, pb) = (
+                0x10_0000u64,
+                0x80_0000,
+                0x90_0000,
+                0xa0_0000,
+                0xc0_0000,
+                0xd0_0000,
+                0xe0_0000,
+            );
+            let (cr, cm, cc) = (0x1000u64, 0x2000u64, 0x3000u64);
+            let mut mem = GpuMem::default();
+            mem.write(xa, &xb);
+            put_cbuf(&mut mem, cr, &[xa, qa, sa], &[cols as u32]);
+            put_cbuf(&mut mem, cm, &[xa, pa], &[rows as u32, cols as u32]);
+            put_cbuf(&mut mem, cc, &[xa, qb, sb, pb], &[cols as u32]);
+            let b = [256, 1, 1];
+            q8_rows_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: cr,
+                grid: [rows as u32, 1, 1],
+                block: b,
+            })
+            .unwrap();
+            let g = [cols.div_ceil(256) as u32, (rows / 64) as u32, 1];
+            q8_colmax_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: cm,
+                grid: g,
+                block: b,
+            })
+            .unwrap();
+            let gcm = [(rows / 64) as u32, 1, 1];
+            q8_rows_cm_on_cpu(&mut Launch {
+                mem: &mut mem,
+                cbuf0: cc,
+                grid: gcm,
+                block: b,
+            })
+            .unwrap();
+            let rd = |mem: &GpuMem, va: u64, n: usize| {
+                let mut v = alloc::vec![0u8; n];
+                mem.read(va, &mut v).unwrap();
+                v
+            };
+            assert_eq!(
+                rd(&mem, qa, rows * cols),
+                rd(&mem, qb, rows * cols),
+                "q {rows}x{cols}"
+            );
+            assert_eq!(
+                rd(&mem, sa, 4 * rows),
+                rd(&mem, sb, 4 * rows),
+                "s {rows}x{cols}"
+            );
+            let np = 4 * rows / 64 * cols;
+            assert_eq!(rd(&mem, pa, np), rd(&mem, pb, np), "part {rows}x{cols}");
+            // refusals: cols not a multiple of 128, cols over 3 072, x not on 16 bytes (rows come from the grid)
+            let bad = |mem: &mut GpuMem, c32: u32, x: u64, grid: [u32; 3]| {
+                put_cbuf(mem, 0x4000, &[x, qb, sb, pb], &[c32]);
+                q8_rows_cm_on_cpu(&mut Launch {
+                    mem,
+                    cbuf0: 0x4000,
+                    grid,
+                    block: b,
+                })
+                .is_err()
+            };
+            assert!(bad(&mut mem, cols as u32 + 64, xa, gcm));
+            assert!(bad(&mut mem, 3200, xa, gcm));
+            assert!(bad(&mut mem, cols as u32, xa + 4, gcm));
+            cases += 1;
+        }
+        assert_eq!(cases, 4);
+    }
+
+    fn libm_pow2(k: i32) -> f32 {
+        f32::from_bits(((k + 127) as u32) << 23)
+    }
 
     // Headers written by hand here (INC = 1 << 29, count 16, subch 13),
     // independent of nvidia-ga104::push.

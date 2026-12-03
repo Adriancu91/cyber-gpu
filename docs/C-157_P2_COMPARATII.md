@@ -827,3 +827,9 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   `xent_o16` 1,25. Al treilea rând nu e mai lent (−54 µs; os-554 avusese +0,27 / +0,81). Mediana „pasului întreg” a OS-ului (109,2 ms la
   rândul cu cap) e un artefact al trimiterii în avans; media pașilor 2–10 dă −2,43 ms. → `--pas-q8-cap` implicit sub `--pas-q8`.
   Nota: `docs/C-157_OS558.md`, socoteala T357.
+
+## os-561 `--pas-q8-v3` (3 dec 2026, ciclurile 07:29 / 07:45 / 08:00) — sesiunea 345 (C-169 S2c)
+- Rândul 1 (martor) a rulat cei 10 pași, dar s-a oprit după pasul 10 la semnalul termic 0x20 (54 °C) → fără cifre. Rândul 2 (v3)
+  **77,85 ms = 39 461 simb/s** (record; 100,4 % din Windows + PyTorch) / rândul 3 (martor, v2) 81,23 ms → **−3,39 ms** (prezis
+  −1,0…−3,0: Y6 RATAT în bine); `q8_cols_t` 9,84 → **6,51 ms** (prezis 6,8–8,6: Y5 RATAT în bine); aceleași 10 pierderi și norme (Y7
+  CONFIRMAT). → `--pas-q8-v3` implicit sub `--pas-q8` în locul lui `-v2`. Nota: `docs/C-157_OS561.md`, socoteala T360.

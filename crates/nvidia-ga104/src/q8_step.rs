@@ -91,6 +91,19 @@ pub const COLS_T_V3: Program = Program {
     registers: 24,
     shared: shared(4608, 1),
 };
+/// C-169 S5-B (`docs/C-169_PAS_8BITI_PLAN.md` §43, session 345): [`ROWS`] + [`COLMAX`] of one weight matrix in one
+/// pass (`tools/nak/q8_rows_cm.comp`): one block per 64 rows, each warp 8 whole rows (row maximum by `subgroupMax`,
+/// then the int8 row written as [`ROWS`] writes it), the partial column maxima of the 64 rows taken with `atomicMax`
+/// on the bits of |x| in shared memory and written in [`COLMAX`]'s form, so [`COLS_T`] (v1 / v2 / v3) follows
+/// unchanged. Same bits as [`ROWS`] + [`COLMAX`] (the maximum of values ≥ +0, not NaN, does not depend on the order).
+/// Push constants [`RowsCmArgs`]. Listed and SIMULATED only; not yet run on a board.
+pub const ROWS_CM: Program = Program {
+    name: "q8_rows_cm",
+    code: include_bytes!("../../../tools/nak/out2/q8_rows_cm.sm86.sass"),
+    sha256: "881073c6ab5f88b8c1b279d4fba3c438255821151144b430dda940da5f88a144",
+    registers: 24,
+    shared: shared(12_288, 1),
+};
 /// All four.
 pub const PROGRAMS: [Program; 4] = [ROWS, COLMAX, COLS_T, RESCALE];
 /// Threads per block (all four).
@@ -204,6 +217,41 @@ impl ColsTArgs {
     }
 }
 
+/// `q8_rows_cm` (C-169 S5-B): push `{ x, q, s, part, cols }` at 0x700 / 0x708 / 0x710 / 0x718 / 0x720; q = [rows,
+/// cols] int8 and s = [rows] as [`RowsArgs`], part = [rows / 64, cols] f32 as [`ColmaxArgs`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowsCmArgs {
+    pub x: u64,
+    pub q: u64,
+    pub s: u64,
+    pub part: u64,
+    pub rows: u32,
+    pub cols: u32,
+}
+
+impl RowsCmArgs {
+    /// rows % 64, cols % 128 and ≤ 3 072 (the shared column maxima), x at 16 bytes, q / s / part at 4.
+    pub fn fits(&self) -> bool {
+        self.rows != 0
+            && self.rows.is_multiple_of(TILE)
+            && self.cols != 0
+            && self.cols.is_multiple_of(128)
+            && self.cols <= 3072
+            && self.x.is_multiple_of(16)
+            && [self.q, self.s, self.part]
+                .iter()
+                .all(|a| a.is_multiple_of(4))
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits()
+            .then(|| cb(&[self.x, self.q, self.s, self.part], &[self.cols]))
+    }
+    /// One block per 64 rows.
+    pub fn grid(&self) -> [u32; 3] {
+        [self.rows / TILE, 1, 1]
+    }
+}
+
 /// `q8_rescale`: push `{ p, y, sa, sb, bias, m, n, has_bias }` at 0x700 … 0x720 / 0x728 / 0x72c / 0x730. `p` and `y`
 /// are the same buffer (in place).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,7 +294,7 @@ mod tests {
 
     #[test]
     fn programs_are_the_compiled_ones() {
-        for p in PROGRAMS.iter().chain([&COLS_T_V2, &COLS_T_V3]) {
+        for p in PROGRAMS.iter().chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM]) {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)
                 .iter()

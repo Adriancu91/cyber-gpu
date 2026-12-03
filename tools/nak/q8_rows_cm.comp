@@ -1,0 +1,74 @@
+// C-169 S5-B (docs/C-169_PAS_8BITI_PLAN.md §43): one pass that does what q8_rows + q8_colmax do today for a weight
+// matrix x [rows, cols] (f32): the int8 copy by rows (q, one scale per row in s, exactly as q8_rows) AND the partial
+// column maxima part[g*cols + c] = max |x[r, c]| over rows 64g .. 64g+63 (exactly as q8_colmax), so q8_cols_t can follow.
+// One workgroup (256 threads = 8 warps) per 64 rows; warp w takes rows 64g + 8w .. 64g + 8w + 7, one after the other:
+// it reads the row (4 consecutive values per lane per pass), takes the row maximum (subgroupMax, as q8_rows takes it per
+// warp), puts |x| (flushed to 0 below the smallest normal, as FMNMX under FTZ does in q8_colmax) into the shared column
+// maxima with atomicMax on the bits (for values >= +0, not NaN, the bit order is the number order), then reads the row
+// again (just read by the same warp: L1) and writes its int8 copy. The maximum does not depend on the order, the scale
+// and the rounding are q8_rows's (q8_div.glsl), so the bits are those of q8_rows + q8_colmax.
+// cols % 128 == 0, cols <= 3072; x at 16 bytes. Grid: x = rows/64.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+layout(push_constant) uniform Args { In4 x; OutW q; OutF s; OutF part; uint cols; } args;
+
+#include "q8_div.glsl"
+
+shared uint cm[3072];
+
+// |v| as bits, 0 for a subnormal (FTZ), for the column maximum.
+uint q8_absbits(float v) {
+    uint b = floatBitsToUint(v) & 0x7fffffffu;
+    return b < 0x00800000u ? 0u : b;
+}
+
+void main() {
+    uint g = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint lane = gl_SubgroupInvocationID;
+    uint warp = gl_SubgroupID;
+    uint cols = args.cols;
+    uint w = cols / 4u;
+    for (uint c = t; c < cols; c += 256u) {
+        cm[c] = 0u;
+    }
+    barrier();
+    for (uint j = 0u; j < 8u; j++) {
+        uint row = g * 64u + warp * 8u + j;
+        uint base = row * w;
+        float m = 0.0;
+        for (uint i = lane; i < w; i += 32u) {
+            vec4 v = args.x.v[base + i];
+            vec4 a = abs(v);
+            m = max(m, max(max(a.x, a.y), max(a.z, a.w)));
+            atomicMax(cm[4u * i], q8_absbits(v.x));
+            atomicMax(cm[4u * i + 1u], q8_absbits(v.y));
+            atomicMax(cm[4u * i + 2u], q8_absbits(v.z));
+            atomicMax(cm[4u * i + 3u], q8_absbits(v.w));
+        }
+        m = subgroupMax(m);
+        float s = q8_scale(m);
+        if (lane == 0u) {
+            args.s.v[row] = s;
+        }
+        for (uint i = lane; i < w; i += 32u) {
+            vec4 v = args.x.v[base + i];
+            uint b0 = uint(q8_round(q8_div(v.x, s))) & 0xffu;
+            uint b1 = uint(q8_round(q8_div(v.y, s))) & 0xffu;
+            uint b2 = uint(q8_round(q8_div(v.z, s))) & 0xffu;
+            uint b3 = uint(q8_round(q8_div(v.w, s))) & 0xffu;
+            args.q.v[base + i] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+        }
+    }
+    barrier();
+    for (uint c = t; c < cols; c += 256u) {
+        args.part.v[g * cols + c] = uintBitsToFloat(cm[c]);
+    }
+}

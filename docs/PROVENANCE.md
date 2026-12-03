@@ -817,3 +817,8 @@ compilat pe gazdă, fără placă.
 (`tests/sim_c168_v10_f3e.rs` + `sim_c168_p3_treapta_pe_lansare.rs`) — scrise de noi. Ideea „firele unui warp citesc fiecare câte o
 intrare a unui tabel mic și votează” = operațiile de subgrup standard (`GL_KHR_shader_subgroup_ballot` / `_shuffle`, Khronos), citite
 ca specificație. Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe gazdă, reconstruită în cloud. Niciun cod străin, nimic dezasamblat.
+- **C-169 S5 — `q8:copie-greutati` (sesiunea 345):** socoteala T358 (`tests/calc_c169_s5_copie_greutati.rs`), programul
+`tools/nak/q8_rows_cm.comp` (din `q8_rows.comp` + `q8_colmax.comp`, ale noastre), `q8_step::{ROWS_CM, RowsCmArgs}`,
+`q8_train::{Plan::weight_launches_rows_cm, finish_rows_cm}`, `gpu_sim::cmdproc::q8_rows_cm_on_cpu`, testele T359 — scrise de noi.
+`atomicMax` în memoria comună = operația standard GLSL (Khronos), citită ca specificație. Cifre luate: jurnalul OS os-558 (MĂSURAT).
+Binarul: Mesa NAK 26.3.1 (MIT), unealtă pe gazdă, reconstruită în cloud. Niciun cod străin, nimic dezasamblat, niciun firmware.

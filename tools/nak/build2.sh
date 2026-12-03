@@ -51,6 +51,7 @@
 #   sh tools/nak/build2.sh ln_fwd_q8   # C-169 S3c: ln_fwd.comp with -DQ8, the LayerNorm row also rounded to 8 bits as q8_rows (session 316)
 #   sh tools/nak/build2.sh q8_rows / q8_colmax / q8_cols_t / q8_rescale # C-169 leg I, "8 bits in the step": rounding per row / per column (transposed), scale back (session 312)
 #   sh tools/nak/build2.sh q8_cols_t_v2  # C-169 S2b: q8_cols_t with the copy staged in shared memory and written along its rows, same bits (session 328)
+#   sh tools/nak/build2.sh q8_rows_cm    # C-169 S5-B: q8_rows + q8_colmax of a weight matrix in one pass (64 rows per block), same bits (session 345)
 #   sh tools/nak/build2.sh q8_cols_t_v3  # C-169 S2c: q8_cols_t_v2 with the column-maximum prologue on all 256 threads, same bits (session 342)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
@@ -235,6 +236,10 @@ mm_tc128_v4)
 q8_rows)
     FMA_EXACT=1; export FMA_EXACT
     exec sh "$0" kernel q8_rows 28
+    ;;
+q8_rows_cm)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel q8_rows_cm 36
     ;;
 ln_fwd_h16)
     GLSL_DEFS=-DH16; KSRC=ln_fwd; export GLSL_DEFS KSRC
