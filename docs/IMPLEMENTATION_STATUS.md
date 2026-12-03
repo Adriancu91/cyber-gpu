@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:50 (ora României), în cloud, FĂRĂ placă — **os-566 (c) și os-567 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:08), l-am pus `ocupat`. În hub veniseră 7 rânduri noi de pe placă (ciclurile 18:59–20:54)
+→ comparațiile au întâietate (C-157 p.2). Note: `docs/C-157_OS567.md`, `C-168_V10_F16_PROPUNERE.md` §40, `C-169_PAS_8BITI_PLAN.md` §54,
+`C-157_P2_COMPARATII.md`; pentru OS `integration/cyber-universe/C-157_OS567_r3-dy.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| H5 `xent_r3` pe placă (0,54–0,70 ms; pasul −0,19…−0,35) | 576 µs (martor 890); programul −0,314 ms; medianele 104,368 față de 104,903 / 105,056 | **CONFIRMAT** (MĂSURAT) |
+| H6 aceleași 10 pierderi și norme | identice; 419 lansări pe ambele | **CONFIRMAT** (MĂSURAT) |
+| Hotărârea §38 (> 0,25 ms) | `xent_r3` implicit sub `--pas-v10` în locul lui `xent_r` | cerută OS-ului |
+| D5 `-rcm -dy` (−0,8…−2,3 ms) | +2,94 ms (81,005 față de 78,127 / 77,997); jumătatea dY ≈ +0,98 ms (DEDUS) | **RATAT** (mai lent) |
+| D6 aceleași numere; D1 pe placă 828 → 732 | identice; 732 | **CONFIRMAT** |
+| Hotărârea §46 (< 0,3 ms) | `-dy` nu intră; S6-B renunțat | — |
+| T370 (5 teste CALCUL), `cargo fmt --check`, clippy `-D warnings` pe test | PASS, curate | **PASS** |
+
+Observație: martorul din ciclul 18:59 s-a oprit după pasul 9 la 0x20 la 52 °C — cazul C-174 (legat de OS în P6-328, os-569).
+**Ce e nou pentru placă:** nimic.
+
+**Pasul următor:** comparația `--pas-q8-pf` (os-568; ciclul 20:54 = primul martor) și `--pas-q8-wq` când rulează (au întâietate);
+fără ele C-173 (2): planul programului propriu pentru atenție.
+
 ## Sesiunea 351 — 3 decembrie 2026, ~19:12–21:10 (ora României), în cloud, FĂRĂ placă — **C-173 (1b): copiile int8 ale tuturor greutăților în 3 lansări în loc de 144, gata de legat în SIMULARE; C-174 (a doua citire pentru 0x20 sub 60 °C) gata de legat**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:40), l-am pus `ocupat`. Al treilea rând os-566 (martorul, ciclul 18:26) = 77,786 ms →

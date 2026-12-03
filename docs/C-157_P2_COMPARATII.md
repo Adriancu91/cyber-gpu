@@ -839,3 +839,9 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   `q8:copie-greutati` 3,58 → 5,61 ms; aceleași 10 pierderi și norme (S5 CONFIRMAT); 828 → 780 lansări. `q8_rows_cm` pornește prea puține
   blocuri (12–48 pe lansare, DEDUS). → `-rcm` nu intră; S5-A abandonat; S6 (`-dy`, același program pe dY) probabil pierde și el.
   Nota: `docs/C-157_OS566.md`, socoteala T366.
+
+## os-566 (c) `--pas-v10-cap-r3` și os-567 `--pas-q8-dy` (3 dec 2026, ciclurile 18:59–20:31) — sesiunea 352 (C-168 F4h, C-169 S6)
+- `xent_r3` **576 µs** (martor `xent_r` 890) → −0,314 ms pe pas (H5 CONFIRMAT); pasul **104,368 ms = 29 434 simb/s** (martori 104,903 /
+  105,056 pe 9 pași, oprire 0x20 la 52 °C); aceleași numere (H6) → **`xent_r3` implicit sub `--pas-v10`**.
+- `-rcm -dy` 81,005 ms față de martorii 78,127 / 77,997 → **+2,94 ms** (D5 RATAT, mai lent; prezis în nota os-566); aceleași numere;
+  828 → 732 lansări; jumătatea `-dy` ≈ +0,98 ms → **nu intră**, S6-B renunțat. Nota: `docs/C-157_OS567.md`, socoteala T370.

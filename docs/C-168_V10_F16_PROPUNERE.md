@@ -982,3 +982,12 @@ verificarea v ≤ 16 384), `nvidia_ga104::v10_xent_r3` (`finish`, `R3Kind`), `St
 **Limita SIMULĂRII:** modelul `xent_r3_on_cpu` urmează rezultatul (= `xent_o16`), nu registrele; H3 / H4 verifică drumul (QMD, cbuf,
 registre, lista, refuzurile). Biții și timpul programului real se văd doar pe placă (H5, H6). **Ce e nou pentru placă (când va fi):**
 programul `xent_r3` (nerulat). Nota pentru OS: `integration/cyber-universe/C-168_V10_F4h_xent-r3.md`.
+
+## 40. Rezultat F4h pe placă (os-566 rândul c, sesiunea 352, 3 dec 2026 ~21:30): aceleași numere, −0,314 ms → implicit
+
+Ciclurile `ciclu-auto-20261203-1859 / -1915 / -1931` (martor `--pas-v10` cu `-r` / `--pas-v10-cap-r3` / martor). `xent_r3` **576 µs**
+față de `xent_r` 890 µs (H5 program **CONFIRMAT**, banda 0,54–0,70); pasul: programul singur −0,314 ms (H5 pas **CONFIRMAT**, banda
+−0,19…−0,35), medianele 104,368 față de 104,903 / 105,056 (9 pași, oprire 0x20 la 52 °C după pasul 9); aceleași 10 pierderi și norme
+(H6 **CONFIRMAT**); 419 lansări. **Hotărârea (regula §38):** > 0,25 ms → `xent_r3` **implicit în locul lui `xent_r`** sub `--pas-v10`.
+Socoteala T370, nota `docs/C-157_OS567.md`, pentru OS `integration/cyber-universe/C-157_OS567_r3-dy.md`. Cu asta `eroarea` a coborât
+de la 1 255 µs (os-553) la 576 µs; pe calea f16 nu mai deschid altă treaptă pentru ea.
