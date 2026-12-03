@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 350 — 3 decembrie 2026, ~18:11–18:40 (ora României), în cloud, FĂRĂ placă — **os-566 comparat: `--pas-q8-rcm` +1,89 ms (mai lent), aceleași numere → nu intră; `--pas-q8-dy` scos din coadă**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:21), l-am pus `ocupat`. os-566 a adus rândurile martor / `-rcm` (ciclurile 17:54 /
+18:10) → comparația are întâietate (C-157 p.2). Note: `docs/C-157_OS566.md`, `C-169_PAS_8BITI_PLAN.md` §50, `C-157_P2_COMPARATII.md`;
+pentru OS `integration/cyber-universe/C-157_OS566_rcm.md`. (Ramura locală veche din cloud păstrată ca `vechi-local-20261203`, neurcată.)
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| S5: aceleași 10 pierderi și norme ca martorul (MĂSURAT de placă) | identice | **CONFIRMAT** |
+| S3 pe placă: −48 de lansări | 828 → 780 | **CONFIRMAT** |
+| S4: `q8:copie-greutati` ~2,1–2,7 ms, pasul −0,8…−1,5 ms | **5,61 ms**, pasul **+1,89 ms** (77,91 → 79,81) | **RATAT** (mai lent) |
+| Unde (CALCUL pe profil) | `q8_rows_cm` 4 461 µs față de 2 511 µs cât costau cele 48 + 48 de lansări scoase (×1,78); restul etapelor ±0,08 ms | — |
+| De ce (DEDUS din grile) | 12–48 de blocuri pe lansare pe 48 de SM-uri (`q8_rows` 768–3 072) | DEDUS |
+| T366 + `cargo fmt --check` + `cargo clippy -p nvidia-ga104 --tests -D warnings` | 4 / 4 PASS, curat; suita întreagă (1 800 la sesiunea 349, doar un fișier de test adăugat) o rulează CI | **PASS** |
+
+**Ce înseamnă:** după regula scrisă înainte (§43) `q8_rows_cm` nu intră, S5-A nu se mai încearcă; S6 (`--pas-q8-dy`, același program
+pe dY, 48 de blocuri) probabil pierde și el → propus OS-ului să nu-l mai pună în coadă. Record neschimbat: 39 461 simb/s (os-561).
+**Ce e nou pentru placă:** nimic.
+
+**Pasul următor:** rândurile `--pas-q8-pf` / `--pas-v10-cap-r3` când rulează (au întâietate); fără ele C-173 (1b) greutățile ținute gata
+aranjate pe 8 biți — planul trebuie să țină cont de lecția de azi (numărul de blocuri pe lansare, nu doar octeții).
+
 ## Sesiunea 349 — 3 decembrie 2026, ~15:11–17:35 (ora României), în cloud, FĂRĂ placă — **C-169 S7: capătul celor 4 înmulțiri pe 8 biți cu citirile pornite înainte (`-DPF`, aceiași biți), gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (14:30), l-am pus `ocupat`. Niciun rând nou de pe placă după `ciclu-auto-20261203-1111`

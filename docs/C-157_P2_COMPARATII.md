@@ -833,3 +833,9 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   **77,85 ms = 39 461 simb/s** (record; 100,4 % din Windows + PyTorch) / rândul 3 (martor, v2) 81,23 ms → **−3,39 ms** (prezis
   −1,0…−3,0: Y6 RATAT în bine); `q8_cols_t` 9,84 → **6,51 ms** (prezis 6,8–8,6: Y5 RATAT în bine); aceleași 10 pierderi și norme (Y7
   CONFIRMAT). → `--pas-q8-v3` implicit sub `--pas-q8` în locul lui `-v2`. Nota: `docs/C-157_OS561.md`, socoteala T360.
+
+## os-566 `--pas-q8-rcm` (3 dec 2026, ciclurile 17:54 / 18:10) — sesiunea 350 (C-169 S5-B)
+- Martor `--pas-q8` **77,91 ms = 39 428 simb/s** / `-rcm` 79,81 ms → **+1,89 ms** (prezis −0,8…−1,5: S4 RATAT, mai lent);
+  `q8:copie-greutati` 3,58 → 5,61 ms; aceleași 10 pierderi și norme (S5 CONFIRMAT); 828 → 780 lansări. `q8_rows_cm` pornește prea puține
+  blocuri (12–48 pe lansare, DEDUS). → `-rcm` nu intră; S5-A abandonat; S6 (`-dy`, același program pe dY) probabil pierde și el.
+  Nota: `docs/C-157_OS566.md`, socoteala T366.

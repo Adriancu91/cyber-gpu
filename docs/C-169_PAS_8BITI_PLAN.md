@@ -1344,3 +1344,23 @@ un câștig mic (timpul spre marginea de sus a benzii, ~11,5 ms); câștigul vin
 Limită cinstită: modelele pe procesor din `gpu-sim` sunt cele de azi, deci G4 verifică legarea (codul `_pf` la adresa lui, aceleași
 câmpuri, nimic altceva atins), nu programul compilat; programul e verificat pe listare (G1–G3) și se verifică pe placă (G7).
 Pentru OS: `integration/cyber-universe/C-169_S7_mm-s8-pf.md` (rândul `--pas-q8-pf`).
+
+## 50. Rezultat S5-B pe placă (os-566, sesiunea 350, 3 dec 2026 ~18:15)
+
+Rândurile martor (`--pas-q8`, v3 + v10 + cap) / `--pas-q8-rcm`, aceeași pornire, lot 6, date reale (MĂSURAT; socoteala T366; nota
+`docs/C-157_OS566.md`).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| S3 pe placă: −48 de lansări | 828 → 780 | **CONFIRMAT** |
+| S4 `q8:copie-greutati` 3,57 → ~2,1–2,7 ms | **5,61 ms** (martor 3,58) | **RATAT** (mai lent) |
+| S4 pasul −0,8…−1,5 ms | **+1,89 ms** (77,91 → 79,81 ms) | **RATAT** (mai lent) |
+| S5 aceleași 10 pierderi și norme | identice | **CONFIRMAT** |
+
+`q8_rows_cm` costă 4 461 µs pe cele 48 de lansări, față de 2 511 µs cât costau cele 48 de `q8_rows` + 48 de `q8_colmax` scoase
+(×1,78). Cauza (DEDUS, din grile): un bloc la 64 de rânduri = 12–48 de blocuri pe lansare pe o placă cu 48 de SM-uri (`q8_rows`
+pornește 768–3 072, `q8_colmax` 36–144); octeții economisiți nu contează când un SM singur trage 768 KiB. Greșeala e a planului: am
+socotit octeții, nu câte blocuri lucrează.
+
+**După regula din §43:** sub 0,3 ms → `q8_rows_cm` nu intră; S5-A nu se mai încearcă. **S6 (`--pas-q8-dy`)** rulează același program
+pe dY (48 de blocuri la t = 3 072) → aștept să piardă și el (DEDUS, ~75 %); propus OS-ului să nu-l mai pună în coadă.
