@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 347 — 3 decembrie 2026, ~11:11–11:45 (ora României), în cloud, FĂRĂ placă — **`--pas-v10-opt2` comparat: `opt_step_h16_v2` −0,30 ms în profil (−0,36 / −0,50 pe mediane), aceleași numere → implicit sub `--pas-v10`**
+## Sesiunea 347 — 3 decembrie 2026, ~11:11–12:15 (ora României), în cloud, FĂRĂ placă — **`--pas-v10-opt2` comparat: −0,30 ms în profil, aceleași numere → implicit; C-168 v10 F4h `xent_r3` (79 de registre în loc de 199) gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:45), l-am pus `ocupat`. `--pas-v10-opt2` (din os-561) a rulat de două ori
 (`ciclu-auto-20261203-0950`, în aceeași pornire cu martorul 0934; `-1111`, peste `-cap-r`) → comparația are întâietate (C-157 punctul 2).
@@ -17,9 +17,27 @@ Note: `docs/C-157_OS561_OPT2.md`, `docs/C-168_V10_F16_PROPUNERE.md` §35; pentru
 **Ce înseamnă:** după regula folosită la `xent_r` (§30: > 0,25 ms, aceleași numere) **`-opt2` devine implicit sub `--pas-v10`**
 (`--pas-v10` = `-cap -x16 -o16 -r -opt2`). Pasul pe 16 biți: ~104,7 ms. **Ce e nou pentru placă:** nimic. Interfața publică: neschimbată.
 
-**Pasul următor:** `--pas-q8-rcm` (S4 / S5) și os-562 când rulează — comparațiile au întâietate. Fără ele: `xent_r` pe două blocuri pe SM
-(~−0,25…−0,35 ms) sau următorul cel mai scump din profilul pe 8 biți (`mm_s8_v9n_nt_rs` 11,8 ms / `q8_rows` pe activări 6,2 ms) — plan +
-predicții întâi.
+**Apoi, din coadă (C-157 / C-168 v10):** `xent_r` pe mai multe blocuri pe SM. F4g (§36–§37): maximul recitit din memoria comună face NAK
+să recalculeze `exp` (128 `exp2`), dar tot 199 de registre → **nelegat**; cauza adevărată, citită în listare: 64 de indici + măștile
+„k < v” păstrate între treceri. F4h (§38–§39, plan + H1–H6 înainte de cod, `a7dab5f`): `xent_r3` = calea fără măști pentru rândurile de
+exact 16 384, bucla `xent_o16` altfel.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| H1: vechile 4 programe aceleași sume; `xent_r3` ≤ 128 registre, 0 memorie locală | **79 de registre** (3 blocuri pe SM), 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| H2: calea plină fără măști, citiri cu deplasări constante, 128 `exp2` | da (0 măști; `xent_r` 58) | **CONFIRMAT** (CALCUL) |
+| H3: `xent_r3` = `xent_r` = `xent_o16` bit cu bit (7 seturi, calea plină și bucla), refuzul > 16 384 | da | **CONFIRMAT** (SIMULARE) |
+| H4: #513 lot 2 / 6 — 2 octeți față de F4f, aceleași liste; modelul mic 5 pași = F4f bit cu bit; 6 refuzuri | da | **CONFIRMAT** (CALCUL + SIMULARE) |
+| H5 / H6 (timpul și biții pe placă) | — | **NETESTAT** (fără placă) |
+| fmt, clippy (nvidia-ga104 + gpu-sim, toate țintele), build no_std, T351 / T361 / T362 / T363, testele bibliotecilor (576 + 18) | trec | **PASS** |
+
+**Ce e nou pentru placă:** programul `xent_r3` (nerulat), doar prin rândul propus `--pas-v10-cap-r3` (nota
+`integration/cyber-universe/C-168_V10_F4h_xent-r3.md`). Interfața publică: doar adăugări (`xent_r3`, `v10_xent_r3`,
+`StepProfile::with_v10_xent_r3`, `gpu_sim::cmdproc::{xent_r3_on_cpu, XENT_R3_NEEDS}`).
+
+**Pasul următor:** `--pas-q8-rcm` (S4 / S5), os-562 și, când îl leagă OS-ul, `--pas-v10-cap-r3` (H5 / H6) — comparațiile au întâietate.
+Fără ele: următorul cel mai scump din profilul pe 8 biți (`mm_s8_v9n_nt_rs` 11,8 ms / `q8_rows` pe activări 6,2 ms) — plan + predicții
+întâi.
 
 ## Sesiunea 346 — 3 decembrie 2026, ~10:11–10:45 (ora României), în cloud, FĂRĂ placă — **os-557 comparat: `xent_r` −0,42 ms pe pas, aceleași numere → implicit sub `--pas-v10`**
 

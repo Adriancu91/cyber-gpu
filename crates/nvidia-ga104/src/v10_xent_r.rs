@@ -50,6 +50,37 @@ pub fn finish(
     from: u64,
     prog: u64,
 ) -> GpuResult<Vec<RKind>> {
+    let xi = move_eroarea(
+        zone,
+        zone_va,
+        list,
+        sent,
+        first,
+        plan,
+        from,
+        prog,
+        xr::REGISTERS,
+    )?;
+    Ok((0..sent.len())
+        .map(|i| if i == xi { RKind::XentR } else { RKind::Same })
+        .collect())
+}
+
+/// The checks and the rewrite of [`finish`], for any program with `xent_o16`'s constants and a row limit of
+/// [`xr::MAX_V`] (`xent_r`, `xent_r3`): moves the `eroarea` QMD from `from` (on `xent_o16`) to `prog` with `registers`.
+/// Returns the index of that QMD in `sent`. Every check is done before the zone is touched.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn move_eroarea(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    sent: &[u64],
+    first: usize,
+    plan: &HeadPlan,
+    from: u64,
+    prog: u64,
+    registers: u32,
+) -> GpuResult<usize> {
     for p in [from, prog] {
         if p == 0 || !p.is_multiple_of(256) {
             return Err(bad("v10 xent_r: programul lipsa sau nealiniat"));
@@ -100,12 +131,10 @@ pub fn finish(
         .map_err(GpuError::InvalidArgument)?;
     hi.set(&mut w, (prog >> 32) as u32)
         .map_err(GpuError::InvalidArgument)?;
-    rg.set(&mut w, xr::REGISTERS)
+    rg.set(&mut w, registers)
         .map_err(GpuError::InvalidArgument)?;
     for (i, v) in w.iter().enumerate() {
         zone[xoff + 4 * i..xoff + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
     }
-    Ok((0..sent.len())
-        .map(|i| if i == xi { RKind::XentR } else { RKind::Same })
-        .collect())
+    Ok(xi)
 }

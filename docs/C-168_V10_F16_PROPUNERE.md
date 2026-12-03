@@ -963,3 +963,22 @@ ordine), iar bucla e chiar `xent_o16`, egal bit cu bit cu `xent_r` (T351).
 Regula de citire (scrisă acum): H1 > 128 de registre → F4h oprit (pe `eroarea` nu mai merg mai departe fără o idee nouă; câștigul
 posibil e mic, ~0,3 ms din 104,7). H3 pică → oprit. Pe placă: câștig > 0,25 ms față de `-cap-r` → implicit în locul lui `-r`; 0,1–0,25 →
 opțiune; sub 0,1 → renunțat.
+
+## 39. Rezultat F4h (sesiunea 347, 3 dec 2026, ~11:35–12:10, în cloud, fără placă)
+
+Planul și H1–H6 (§38) urcate înainte de cod (`a7dab5f`). Modulele noi (doar adăugare): `nvidia_ga104::xent_r3` (programul, `cbuf` cu
+verificarea v ≤ 16 384), `nvidia_ga104::v10_xent_r3` (`finish`, `R3Kind`), `StepProfile::with_v10_xent_r3`,
+`gpu_sim::cmdproc::{xent_r3_on_cpu, XENT_R3_NEEDS}`. `v10_xent_r::finish` își păstrează interfața; verificările și rescrierea au trecut
+într-o funcție comună (`move_eroarea`, vizibilă doar în crate). Teste T363: `sim_c168_v10_f4h.rs` și `sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **H1** | `xent`, `xent_h16`, `xent_o16`, `xent_r` (și `xent_r2`) recompilate = aceleași sume; `xent_r3` (SHA-256 `ae0cc0db…9d76`, 27 040 B) **79 de registre** (`xent_r`: 199) → **3 blocuri de 256 pe SM**; 0 `ldl` / `stl` | **CONFIRMAT** |
+| **H2** | calea plină: 64 de citiri `[r10..12 + 0x400·j]` dintr-o singură adresă, **nicio mască** (`sel … 0xffffffff`: 0; `xent_r`: 58), 128 `mufu.exp2`; bucla `xent_o16` pentru v < 16 384 (3 citiri în bucle) | **CONFIRMAT** |
+| **H3** (SIMULARE) | `xent_r3` = `xent_r` = `xent_o16` bit cu bit: 6 × 16 384 și 3 × 16 384 cu țintă în afară (calea plină), 8 × 1 000 (scala 1/16 384, 4 592 subnormale), 5 × 301 (NaN), 4 × 300, 1 × 37, 2 × 16 383 (bucla); grila scurtă = doar rândurile lansate; 16 385 → refuz, nimic scris | **CONFIRMAT** |
+| **H4** | #513 lot 2 / 6: 425 lansări (cu F3d 412) = F4f; față de zona F4f **2 octeți** (program + registre în QMD-ul `eroarea`), treptele SM păstrate, profilul `xent_o16` → `xent_r3`; modelul mic, 5 pași = F4f bit cu bit (`xent_r3` 5 / 5, `xent_r` și `xent_o16` 0); 6 refuzuri, zona neatinsă (și „după F4f” — F4h îl înlocuiește, nu vine după) | **CONFIRMAT** |
+| H5, H6 | placa | NOT TESTED |
+
+**Limita SIMULĂRII:** modelul `xent_r3_on_cpu` urmează rezultatul (= `xent_o16`), nu registrele; H3 / H4 verifică drumul (QMD, cbuf,
+registre, lista, refuzurile). Biții și timpul programului real se văd doar pe placă (H5, H6). **Ce e nou pentru placă (când va fi):**
+programul `xent_r3` (nerulat). Nota pentru OS: `integration/cyber-universe/C-168_V10_F4h_xent-r3.md`.

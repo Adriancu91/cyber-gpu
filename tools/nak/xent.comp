@@ -32,6 +32,11 @@
 // reuse the sum pass's exp() values (it cannot prove the two m are equal), so it recomputes them as xent_o16 does, from
 // the same z[j] and the same m bits -> the same bits as xent_r, without 64 more live registers (two blocks per SM).
 // Without -DRX the SPIR-V of xent_r (and of the other three) is unchanged.
+// C-168 v10 F4h (docs/C-168_V10_F16_PROPUNERE.md §38): with -DH16 -DO16 -DR64 -DRX -DRFULL (program xent_r3) the
+// program picks once, on v (uniform): v = 16384 (the row fills 64 x 256 exactly) -> the register path WITHOUT any
+// per-value condition (xent_r kept the 64 indices and the 64 "k < v" masks between its passes: 199 registers); the
+// addresses are one row pointer + constant offsets, the target is compared as tgt - t == 256 * j. Any other v -> the
+// xent_o16 loop (three reads), unchanged. Both paths give xent_r's bits. Without -DRFULL nothing else changes.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -105,6 +110,61 @@ void main() {
     uint base = row * v;
     uint tgt = args.targets.v[row];
 #ifdef R64
+#ifdef RFULL
+    float m;
+    float s;
+    if (v == 16384u) {
+        // The row pointers of this thread (64-bit, so the 64 offsets 1 024 * j / 512 * j stay constants).
+        In zr = In(uint64_t(args.logits) + 4ul * uint64_t(base + t));
+        Half hr = Half(uint64_t(args.dl16) + 2ul * uint64_t(base + t));
+        float z[64];
+        [[unroll]] for (uint j = 0u; j < 64u; j++) {
+            z[j] = zr.v[256u * j];
+        }
+        m = -3.402823466e38;
+        [[unroll]] for (uint j = 0u; j < 64u; j++) {
+            m = max(m, z[j]);
+        }
+        m = block_max(m, t);
+        if (t == 0u) {
+            mrow = m; // visible to every thread after block_sum's first barrier
+        }
+        s = 0.0;
+        [[unroll]] for (uint j = 0u; j < 64u; j++) {
+            s += exp(z[j] - m);
+        }
+        s = block_sum(s, t);
+        float inv = 1.0 / s;
+        float mw = mrow; // the same bits as m: exp() is recomputed below, not kept from the sum
+        uint jt = tgt - t; // == 256 * j exactly when k = t + 256 * j is the target
+        [[unroll]] for (uint j = 0u; j < 64u; j++) {
+            float p = exp(z[j] - mw) * inv;
+            if (jt == 256u * j) {
+                p = p - 1.0;
+            }
+            hr.v[256u * j] = float16_t(p * args.scale);
+        }
+    } else {
+        m = -3.402823466e38;
+        for (uint k = t; k < v; k += 256u) {
+            m = max(m, args.logits.v[base + k]);
+        }
+        m = block_max(m, t);
+        s = 0.0;
+        for (uint k = t; k < v; k += 256u) {
+            s += exp(args.logits.v[base + k] - m);
+        }
+        s = block_sum(s, t);
+        float inv = 1.0 / s;
+        for (uint k = t; k < v; k += 256u) {
+            float p = exp(args.logits.v[base + k] - m) * inv;
+            if (k == tgt) {
+                p = p - 1.0;
+            }
+            args.dl16.v[base + k] = float16_t(p * args.scale);
+        }
+    }
+#else
     // All 64 loads first, without branches and without using a value in between (a branch around a load, or a select
     // right after it, made the compiler wait for each load before the next one): past the row's end the index is
     // clamped to v - 1 (a value of the same row, read again). The values past the end are then replaced by -max in
@@ -146,6 +206,7 @@ void main() {
             args.dl16.v[base + k] = float16_t(p * args.scale);
         }
     }
+#endif
 #else
     float m = -3.402823466e38;
     for (uint k = t; k < v; k += 256u) {

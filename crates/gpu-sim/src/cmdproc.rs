@@ -1815,6 +1815,27 @@ pub fn xent_r_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     xent_o16_on_cpu(l)
 }
 
+/// C-168 v10 F4h: what `xent_r3.sm86.sass` needs — the 8 warp results + the row maximum (36 bytes of shared memory)
+/// and one barrier.
+pub const XENT_R3_NEEDS: Needs = Needs {
+    shared_bytes: 36,
+    barriers: 1,
+};
+
+/// C-168 v10 F4h: the CPU stand-in for `xent_r3.sm86.sass` (`tools/nak/xent.comp` with `-DH16 -DO16 -DR64 -DRX
+/// -DRFULL`, first NAK tool). A row of exactly [`XENT_R_MAX_V`] values takes the register path without per-value
+/// conditions, any shorter row the `xent_o16` loop; both do `xent_o16`'s arithmetic in its order (max exact; each
+/// thread's sum in k order from 0.0; `exp` of the same value with the same maximum) → the same bits as
+/// [`xent_o16_on_cpu`]. The model follows the result, not the registers: which path the board takes is seen only in
+/// its listing. Longer rows refused before anything is written, as [`xent_r_on_cpu`]. Needs = [`XENT_R3_NEEDS`].
+pub fn xent_r3_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let v = u64::from(l.mem.read_u32(l.cbuf0 + 0x48)?);
+    if v > XENT_R_MAX_V {
+        return Err(bad("SIM: xent_r3: randul are peste 16 384 de valori"));
+    }
+    xent_o16_on_cpu(l)
+}
+
 /// C-160 point 4, program 4 (`dx` half): what `tools/nak/out/ln_back.sm86.sass` needs — 64 bytes of shared memory
 /// (the 8 warp results of both sums) and one barrier.
 pub const LN_BACK_NEEDS: Needs = Needs {

@@ -822,3 +822,10 @@ ca specificație. Binarul: Mesa NAK 25.0.7 (MIT), unealtă pe gazdă, reconstrui
 `q8_train::{Plan::weight_launches_rows_cm, finish_rows_cm}`, `gpu_sim::cmdproc::q8_rows_cm_on_cpu`, testele T359 — scrise de noi.
 `atomicMax` în memoria comună = operația standard GLSL (Khronos), citită ca specificație. Cifre luate: jurnalul OS os-558 (MĂSURAT).
 Binarul: Mesa NAK 26.3.1 (MIT), unealtă pe gazdă, reconstruită în cloud. Niciun cod străin, nimic dezasamblat, niciun firmware.
+
+### C-168 v10 F4g / F4h — `xent_r3` și `v10_xent_r3` (sesiunea 347)
+`tools/nak/xent.comp` cu `-DRX` (maximul recitit din memoria comună) și `-DRFULL` (calea fără condiții pe element pentru rândurile de
+exact 16 384) — variabile de compilare în sursa noastră; `crates/nvidia-ga104/src/xent_r3.rs`, `crates/nvidia-ga104/src/v10_xent_r3.rs`,
+`StepProfile::with_v10_xent_r3`, `gpu_sim::cmdproc::{xent_r3_on_cpu, XENT_R3_NEEDS}`, testele T362 (socoteala pe cifrele
+`--pas-v10-opt2`) și T363. Scrise de noi; cauza (indicii și măștile păstrate) găsită în listarea noastră NAK. Binarul: Mesa NAK 25.0.7
+(MIT), compilat pe gazdă, fără placă. Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
