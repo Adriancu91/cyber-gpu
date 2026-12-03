@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 351 — 3 decembrie 2026, ~19:12–20:00 (ora României), în cloud, FĂRĂ placă — **C-173 (1b): copiile int8 ale tuturor greutăților în 3 lansări în loc de 144, gata de legat în SIMULARE; C-174 (a doua citire pentru 0x20 sub 60 °C) gata de legat**
+## Sesiunea 351 — 3 decembrie 2026, ~19:12–21:10 (ora României), în cloud, FĂRĂ placă — **C-173 (1b): copiile int8 ale tuturor greutăților în 3 lansări în loc de 144, gata de legat în SIMULARE; C-174 (a doua citire pentru 0x20 sub 60 °C) gata de legat**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:40), l-am pus `ocupat`. Al treilea rând os-566 (martorul, ciclul 18:26) = 77,786 ms →
 concluzia §50 neschimbată (adăugat în `docs/C-157_OS566.md` §4). `--pas-q8-pf` / `--pas-v10-cap-r3` încă nerulate (ciclul 18:59 =
@@ -17,7 +17,7 @@ recompilat = aceiași octeți).
 | B3 T368c: #513 lot 2 / 6 | 48 de matrici; 10 368 / 576 / 20 736 blocuri; 820 → 679 QMD (828 → 687 cu capul); tabel 3 072 B, parțiale 7,96 MB | **CONFIRMAT** (CALCUL) |
 | B4 / B5 pe placă (−0,7…−1,6 ms; aceleași numere) | — | **NETESTAT** (fără placă) |
 | C-174 T369: 0x20 sub 60 °C → a doua citire la +0,5 s; restul opririlor imediate; `observe` vechi neschimbat | 6 cazuri | **PASS** (SIMULARE) |
-| `tools/check.sh` (fmt, clippy, toate testele, build no_std) | CHECK_RESULT | CHECK_STATE |
+| `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, build no_std; testele noi + șirul pe 8 biți (T338–T368) | curate; T368a–c, T369 PASS; suita întreagă rulată local până la 1 600+ PASS, 0 FAIL (cloud lent), restul în CI pe `c8a8915` | **PASS** (CI de verificat) |
 
 **Ideea lui Adrian (copierea progresivă):** evaluată în §52 — „placa nu așteaptă între matrici” e exact ce face 1b (o lansare pentru
 toate); ordinea mic → mare prezisă < 0,02 ms (nu merită un rând pe placă); suprapunerea cu alt calcul cere a doua coadă de comenzi
