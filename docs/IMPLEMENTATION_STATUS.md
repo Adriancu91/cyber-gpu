@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 345 — 3 decembrie 2026, ~07:11–08:50 (ora României), în cloud, FĂRĂ placă — **os-561 comparat: `q8_cols_t` v3 −3,39 ms, 39 461 simb/s (peste Windows + PyTorch); C-169 S5-B `q8_rows_cm` gata de legat în SIMULARE**
+## Sesiunea 345 — 3 decembrie 2026, ~07:11–10:10 (ora României), în cloud, FĂRĂ placă — **os-561 comparat: `q8_cols_t` v3 −3,39 ms, 39 461 simb/s (peste Windows + PyTorch); C-169 S5-B `q8_rows_cm` gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:55), l-am pus `ocupat`. os-561 rula pe placă (07:08–08:00), deci întâi studiul etapei
 `q8:copie-greutati` (punctul din coadă), apoi comparația os-561 când a venit. Note: `docs/C-169_PAS_8BITI_PLAN.md` §43–§45,
@@ -8,7 +8,7 @@ Semnul `in-lucru/cyber-gpu.md` era `liber` (06:55), l-am pus `ocupat`. os-561 ru
 
 | Ce | Rezultat | Stare |
 |---|---|---|
-| T358 (CALCUL): etapa `q8:copie-greutati` = 48 de matrici × 3 lansări, ~1,2 GB pe pas, eficiența 0,55 din viteza copierii plăcii | variantele S5-B (2 programe, ~861 MB) și S5-A (maximele în `opt_step`, ~510 MB); plan + predicții S1–S5 scrise înainte de cod (commit `fc44b17`) | CALCUL |
+| T358 (CALCUL): etapa `q8:copie-greutati` = 48 de matrici × 3 lansări, ~1,2 GB pe pas, eficiența 0,55 din viteza copierii plăcii | variantele S5-B (2 programe, ~861 MB) și S5-A (maximele în `opt_step`, ~510 MB); plan + predicții S1–S5 scrise înainte de cod (commit `70f29cf`) | CALCUL |
 | S1 `q8_rows_cm` la listare (NAK 26.3.1 refăcut în cloud; `q8_cols_t_v3` recompilat = aceeași sumă) | 24 registre, 0 memorie locală, 12 288 B memorie comună, 4 `atom.max.u32.shared` | **CONFIRMAT** |
 | S2 T359a: înlocuitorul = `q8_rows` + `q8_colmax` bit cu bit (+0, −0, subnormale, rânduri / coloane nule; refuzuri) | da | **CONFIRMAT** (SIMULARE) |
 | S3 T359b/c: modelul mic 5 pași = pasul pe 8 biți bit cu bit; −1 QMD pe Linear; #513: 820 → 772 QMD | da | **CONFIRMAT** (SIMULARE + CALCUL) |
@@ -16,7 +16,7 @@ Semnul `in-lucru/cyber-gpu.md` era `liber` (06:55), l-am pus `ocupat`. os-561 ru
 | os-561 Y7: aceleași 10 pierderi și norme (v3 / martor) | identice (și cu os-558) | **CONFIRMAT** (MĂSURAT) |
 | os-561 Y5 / Y6: `q8_cols_t` 6,8–8,6 ms / pasul −1,0…−3,0 ms | **6,51 ms** / **−3,39 ms** (77,85 față de 81,23 ms) → 39 461 simb/s | **RATAT în bine** |
 | os-561 rândul 1 (martor) | oprit după pasul 10 la 0x20 (54 °C), fără cifre; cazul care cere „da”-ul lui Adrian (C-157_OS545 §2) | cerut în raport |
-| `tools/check.sh` (format, clippy, teste release, build no_std) | **TESTE_PASS PASS**, 0 FAIL (+7 noi: T358, T359a–c, T360) | **PASS** |
+| `tools/check.sh` (format, clippy, teste release, build no_std; pe bucăți: prima rulare a depășit limita de 66 min la 1 541 PASS, restul rulat separat) | **1 782 PASS**, 0 FAIL (+7 noi: T358, T359a–c, T360) | **PASS** |
 
 **Ce înseamnă:** după regula scrisă înainte (§40) **v3 ia locul lui v2 implicit sub `--pas-q8`**. Record pe placă **39 461 simb/s =
 100,4 % din Windows + PyTorch**. **Ce e nou pentru placă:** programul `q8_rows_cm` (nerulat), doar prin rândul propus `--pas-q8-rcm`.
