@@ -16,12 +16,22 @@
 // {lo, hi, dst_lo, dst_hi}, sorted, apart; thread i stops at the first entry with i < lo and, when lo <= i < hi,
 // writes f16(w) (to nearest, ties to even) at dst + 2*(i - lo). nr = 0 is opt_step. Without -DH16 the SPIR-V is
 // unchanged.
+// C-168 v10 F3e (docs/C-168_V10_F16_PROPUNERE.md §32): with -DH16 -DWARP (program opt_step_h16_v2) the table is not walked
+// entry by entry: at the top, before the i < n test (all 32 lanes of the warp alive), lane k < nr reads entry k once; the
+// lanes vote on which entry holds the warp's first element (lo <= i0 < hi, i0 = i - lane), the lowest set bit wins and its
+// entry is shuffled to every lane. The driver keeps nr <= 32 and the edges on multiples of 32 (or hi = n), so a warp never
+// touches two pieces. Without -DWARP the SPIR-V is opt_step_h16's.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #ifdef H16
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
 #extension GL_EXT_shader_16bit_storage : require
+#ifdef WARP
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 #endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
@@ -38,7 +48,28 @@ layout(push_constant) uniform Args {
     Tab tab; uint nr;
 #endif
 } args;
-#ifdef H16
+#if defined(H16) && defined(WARP)
+uvec4 pick;
+bool hit;
+void find(uint i) {
+    uint lane = gl_SubgroupInvocationID;
+    uint i0 = i - lane;
+    uvec4 e = uvec4(0u);
+    if (lane < args.nr) {
+        e = args.tab.e[lane];
+    }
+    uvec4 b = subgroupBallot(e.x <= i0 && i0 < e.y);
+    hit = b.x != 0u;
+    uint j = subgroupBallotFindLSB(b);
+    pick = uvec4(subgroupShuffle(e.x, j), subgroupShuffle(e.y, j), subgroupShuffle(e.z, j), subgroupShuffle(e.w, j));
+}
+void shadow(uint i, float x) {
+    if (hit && pick.x <= i && i < pick.y) {
+        Half h = Half(uint64_t(pick.z) | (uint64_t(pick.w) << 32));
+        h.v[i - pick.x] = float16_t(x);
+    }
+}
+#elif defined(H16)
 void shadow(uint i, float x) {
     for (uint k = 0u; k < args.nr; k++) {
         uvec4 e = args.tab.e[k];
@@ -55,6 +86,9 @@ void shadow(uint i, float x) {
 #endif
 void main() {
     uint i = gl_GlobalInvocationID.x;
+#if defined(H16) && defined(WARP)
+    find(i);
+#endif
     if (i >= args.n) {
         return;
     }

@@ -32,6 +32,7 @@
 #   sh tools/nak/build.sh gnorm          # C-160 point 4, program 9: total gradient norm + clipping factor, no atomics (session 152)
 #   sh tools/nak/build.sh opt_step       # C-160 point 4, program 10: SGD / AdamW step over all parameters (session 152)
 #   sh tools/nak/build.sh opt_step_h16   # C-168 v10 F3c: opt_step.comp with -DH16, w also written as f16 on a table's pieces (session 322)
+#   sh tools/nak/build.sh opt_step_h16_v2 # C-168 v10 F3e: opt_step.comp with -DH16 -DWARP, the table read once per warp (session 343)
 #   sh tools/nak/build.sh xent_h16       # C-168 v10 F4d: xent.comp with -DH16, d also written as f16 at dl16 (session 333)
 #   sh tools/nak/build.sh xent_o16       # C-168 v10 F4e: xent.comp with -DH16 -DO16, d written ONLY as f16 at dl16 (session 334)
 #   sh tools/nak/build.sh xent_r         # C-168 v10 F4f: xent_o16 with the row in 64 registers per thread, one read (session 338)
@@ -254,6 +255,10 @@ xent_r)
 opt_step_h16)
     GLSL_DEFS=-DH16; KSRC=opt_step; export GLSL_DEFS KSRC
     exec sh "$0" kernel opt_step_h16 96
+    ;;
+opt_step_h16_v2)
+    GLSL_DEFS="-DH16 -DWARP"; KSRC=opt_step; export GLSL_DEFS KSRC
+    exec sh "$0" kernel opt_step_h16_v2 96
     ;;
 kernel)
     NAME=${2:?nume}; PUSH=${3:?octeti push constants}

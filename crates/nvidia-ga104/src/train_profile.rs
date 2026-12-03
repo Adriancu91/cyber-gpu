@@ -265,6 +265,18 @@ impl StepProfile {
         Ok(self)
     }
 
+    /// C-168 v10 F3e (`docs/C-168_V10_F16_PROPUNERE.md` §32): [`Self::with_v10_opt`] after `v10_opt::finish_v2`, the
+    /// optimizer named `opt_step_h16_v2`.
+    pub fn with_v10_opt_v2(self, kinds: &[crate::v10_opt::OptKind]) -> GpuResult<Self> {
+        let mut p = self.with_v10_opt(kinds)?;
+        for (_, prog) in p.names.iter_mut() {
+            if *prog == "opt_step_h16" {
+                *prog = "opt_step_h16_v2";
+            }
+        }
+        Ok(p)
+    }
+
     /// C-168 v10 F4d-b (`docs/C-168_V10_F16_PROPUNERE.md` §24): the same profile after `v10_xent16::finish` rewrote the
     /// step (`kinds` = what it returned, one per QMD of the list it was given, i.e. this profile's launches). The
     /// dropped `f16_copy` of `dlogits` leaves; `eroarea` is renamed `xent` → `xent_h16`.

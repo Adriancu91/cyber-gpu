@@ -4231,6 +4231,10 @@ fn board_opt() -> CommandProcessor {
     let mut cp = board_head();
     cp.register_program(oh::OPT_STEP_H16, c_oh);
     cp.mem.write(POH, oh::OPT_STEP_H16);
+    // T356 (F3e): opt_step_h16_v2 next to it
+    cp.register_program(nvidia_ga104::opt_step_h16_v2::OPT_STEP_H16_V2, c_oh2);
+    cp.mem
+        .write(POH2, nvidia_ga104::opt_step_h16_v2::OPT_STEP_H16_V2);
     cp
 }
 
@@ -4369,6 +4373,11 @@ fn t344_o1_o2_o5_513() {
 /// The mini model, 5 fast mixed steps: F3b (+ the head when `head`), then (with `opt`) finished by `v10_opt`; the
 /// start-up list is sent once before step 1 unless `startup` is false (the negative control).
 fn run_f3d(opt: bool, head: bool, startup: bool) -> Out {
+    run_f3d_any(opt, head, startup, false)
+}
+
+/// [`run_f3d`]; with `v2` the step is finished by `v10_opt::finish_v2` (`opt_step_h16_v2`, T356).
+fn run_f3d_any(opt: bool, head: bool, startup: bool, v2: bool) -> Out {
     let (inputs, targets) = batch();
     let params = initial();
     let plan = plan_mini(&inputs, true);
@@ -4410,7 +4419,11 @@ fn run_f3d(opt: bool, head: bool, startup: bool) -> Out {
         }
         if opt {
             let o = vo::plan(&list, &v, w).unwrap();
-            let r = vo::finish(&mut zone, ZONE, &list, &qmds, 0, &q, &o, &v, POH).unwrap();
+            let r = if v2 {
+                vo::finish_v2(&mut zone, ZONE, &list, &qmds, 0, &q, &o, &v, POH2).unwrap()
+            } else {
+                vo::finish(&mut zone, ZONE, &list, &qmds, 0, &q, &o, &v, POH).unwrap()
+            };
             if step_no == 1 {
                 if startup {
                     submit(&mut cp, &mut first, &zone, &r.startup).unwrap();
@@ -6014,5 +6027,155 @@ fn t355c_mini_step_cols_t_v3() {
         "kt c355c SIMULARE: pasul mic cu q8_cols_t_v3: aceleasi {} QMD, {want} QMD-uri q8_cols_t schimbate fata de v1 ({d2} fata de v2, doar registrele), pierderea {:.6} si gradientul = v1 bit cu bit",
         qa.len(),
         mean(&lc)
+    );
+}
+
+// --- T356 (session 343, `docs/C-168_V10_F16_PROPUNERE.md` §32, C-168 v10 F3e): `opt:pas` on `opt_step_h16_v2` (the
+// table read once per warp, no walk) — `nvidia_ga104::v10_opt::finish_v2`. CALCUL + SIMULARE; nothing here reached a
+// board.
+
+const POH2: u64 = PROGS + 0x1_0000 * 136;
+const _: () = assert!(POH2 + 0x1_0000 <= HEAP);
+
+static RUN_OH2: AtomicUsize = AtomicUsize::new(0);
+
+fn c_oh2(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_OH2.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::opt_step_h16_v2_on_cpu(l)
+}
+
+/// T356 Z5, CALCUL: #513 lot 2 and lot 6, over F3b and over F3b + the head: the F3d table passes v2 (13 entries, every
+/// edge on 256); the `finish_v2` zone = the `finish` zone except, in the `opt:pas` QMD, the program address and the
+/// register count; the lists (start-up, step, kinds) are the same; the profile names `opt_step_h16_v2`.
+#[test]
+fn t356_z5_513() {
+    use nvidia_ga104::opt_step_h16 as oh;
+    use nvidia_ga104::opt_step_h16_v2 as oh2;
+    use nvidia_ga104::train_profile::StepProfile;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let mut lines = Vec::new();
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let v = vs::plan(&l, w, base, vs::narrow_os535).unwrap();
+        let o = vo::plan(&l, &v, w).unwrap();
+        assert_eq!(o.entries.len(), 13);
+        assert!(
+            o.entries.iter().all(|e| e.lo % 256 == 0 && e.hi % 256 == 0),
+            "Z5: marginile pe 256"
+        );
+        let a = oh::Args {
+            step: o.step,
+            tab: 0x100,
+            entries: o.entries.clone(),
+        };
+        assert!(oh2::fits(&a), "Z5: tabelul F3d trece v2");
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let (qv, kv) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+        for head in [false, true] {
+            let (zb, qb, kh) = if head {
+                let h = vh::plan(&l, &v, up_mib(base + v.f16_bytes), true).unwrap();
+                let mut zh = z.clone();
+                let first = qv.len() - l.len();
+                let (qh, kh) = vh::finish(&mut zh, ZONE, &l, &qv, first, &picks, &h, HP).unwrap();
+                (zh, qh, Some(kh))
+            } else {
+                (z.clone(), qv.clone(), None)
+            };
+            let mut z1 = zb.clone();
+            let mut z2 = zb.clone();
+            let r1 = vo::finish(&mut z1, ZONE, &l, &qmds, 0, &qb, &o, &v, POH).unwrap();
+            let r2 = vo::finish_v2(&mut z2, ZONE, &l, &qmds, 0, &qb, &o, &v, POH2).unwrap();
+            assert_eq!(r1, r2, "Z5: aceleasi liste");
+            assert_eq!(z1.len(), z2.len());
+            let qo = (qmds[o.index] - ZONE) as usize;
+            let diff: Vec<usize> = (0..z1.len()).filter(|i| z1[*i] != z2[*i]).collect();
+            assert!(
+                diff.iter().all(|i| (qo..qo + 0x100).contains(i)),
+                "Z5 lot {bsz}: alti octeti decat QMD-ul opt:pas"
+            );
+            let (q1, q2) = (&z1[qo..qo + 0x100], &z2[qo..qo + 0x100]);
+            assert_eq!(
+                qmd_field(q2, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER),
+                POH2 & 0xffff_ffff
+            );
+            assert_eq!(
+                qmd_field(q2, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V),
+                u64::from(oh2::REGISTERS)
+            );
+            assert_eq!(
+                qmd_field(q1, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V),
+                u64::from(nvidia_ga104::opt_step::REGISTERS)
+            );
+            for va in &qb {
+                let at = (va - ZONE) as usize;
+                assert_eq!(step_fields(&z2, at), step_fields(&z1, at), "Z5: treapta");
+            }
+            let mut pr = StepProfile::from_mixed(&l, &picks)
+                .unwrap()
+                .with_v10(&kv)
+                .unwrap();
+            if let Some(kh) = &kh {
+                pr = pr.with_v10_head(kh).unwrap();
+            }
+            let pr = pr.with_v10_opt_v2(&r2.kinds).unwrap();
+            let progs = {
+                let mut p = pr.clone();
+                p.add_step(&vec![1; r2.step.len()]).unwrap();
+                p.by_prog()
+            };
+            let cnt = |n: &str| progs.iter().find(|g| g.name == n).map_or(0, |g| g.launches);
+            assert_eq!(
+                (cnt("opt_step_h16_v2"), cnt("opt_step_h16"), cnt("opt_step")),
+                (1, 0, 0)
+            );
+            lines.push(format!(
+                "lot {bsz}{}: {} lansari / pas, {} octeti diferiti fata de F3d (QMD opt:pas)",
+                if head { " + cap" } else { "" },
+                r2.step.len(),
+                diff.len()
+            ));
+        }
+    }
+    println!("kt c356 Z5 CALCUL: {}", lines.join("; "));
+}
+
+/// T356 Z6, SIMULARE: the mini model, 5 steps: F3e (`finish_v2`) = F3d = F3b **bit for bit**, with and without the
+/// head; `opt_step_h16_v2` ran once per step, `opt_step_h16` never.
+#[test]
+fn t356_z6_mini_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut lines = Vec::new();
+    for head in [false, true] {
+        let a = run_f3d(false, head, true);
+        let before = [&RUN_OH, &RUN_OH2].map(|c| c.load(Ordering::SeqCst));
+        let c = run_f3d_any(true, head, true, true);
+        let after = [&RUN_OH, &RUN_OH2].map(|c| c.load(Ordering::SeqCst));
+        same(
+            &a,
+            &c,
+            if head {
+                "F3e + cap = F3b + cap"
+            } else {
+                "F3e = F3b"
+            },
+        );
+        let ran: Vec<usize> = after.iter().zip(before).map(|(x, y)| x - y).collect();
+        assert_eq!(ran, [0, STEPS as usize], "Z6: opt_step_h16_v2 pe pas");
+        assert_eq!(c.launches, a.launches - 3);
+        lines.push(format!(
+            "{}: {} lansari / pas (F3b {}), opt_step_h16_v2 {}",
+            if head { "cu capul" } else { "fara cap" },
+            c.launches,
+            a.launches,
+            ran[1]
+        ));
+    }
+    println!(
+        "kt c356 Z6 SIMULARE: F3e = F3b bit cu bit (pierderi, gradientul pasului 1, greutatile); {}",
+        lines.join("; ")
     );
 }

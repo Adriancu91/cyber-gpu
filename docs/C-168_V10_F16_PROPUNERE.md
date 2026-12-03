@@ -832,3 +832,26 @@ algoritmul: citirea pe fir, votul pe warp, intrarea aleasă).
 
 Regula de citire (scrisă acum): dacă Z1 pică, F3e se oprește (alt compilator = altă aritmetică). Dacă pe placă `opt_step_h16_v2`
 iese tot peste `opt_step` + 0,3 ms, cauza nu e bucla → **F3d / F3e renunțate** (copiile rămân în pas, cum sunt azi în implicit).
+
+## 33. Rezultat F3e (sesiunea 343, 3 dec 2026, ~02:13–03:30, în cloud, fără placă)
+
+Planul și Z1–Z8 (§32) urcate înainte de cod (`aa61162`). Unealta NAK 25.0.7 refăcută în cloud (~20 min). `sh tools/nak/build.sh
+opt_step_h16_v2` → SHA-256 `b34af779ecced52f…f7b8e4`, 149 instrucțiuni (v1: 167, `opt_step`: 61).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| **Z1** | `opt_step` (`8e15a8b6…`) și `opt_step_h16` (`8783091a…`) recompilate = aceleași sume; partea AdamW a lui `_v2` = cele 20 de operații ale lui `opt_step` (`fmul` / `fadd` FTZ, `mufu.sqrt`, 2 × `mufu.rcp`), aceeași ordine, aceleași constante (doar alte numere de registre) | **CONFIRMAT** (CALCUL) |
+| **Z2** | niciun salt înapoi (fără buclă); o citire `ld.global.constant.b128` a tabelului pe fir, **înaintea** citirilor AdamW; un `vote.any` (ballot în registru uniform) + `brev` / `flo` (cel mai mic bit) + 4 `shfl.idx`; **19 registre** (= `opt_step`, deci QMD-ul nu-și schimbă registrele); 0 `ldl` / `stl` | **CONFIRMAT** (CALCUL) |
+| **Z3** (T356a/b/d) | v2 = v1 bit cu bit: w, m, v și fiecare octet al zonei copiilor (inclusiv golurile) — AdamW pe bucățile T335a, `hi = n` nemultiplu de 32, SGD, grilă scurtă (3 blocuri peste n = 1 000), 32 de intrări, tabel gol; fiecare warp își ia bucata lui | **CONFIRMAT** (SIMULARE) |
+| **Z4** (T356c) | 33 de intrări, `lo` pe 16, `hi` pe 8 (≠ n), două bucăți în același warp, tabel nesortat → `fits` refuză și modelul nu scrie nimic | **CONFIRMAT** |
+| **Z5** (T356 Z5) | #513 lot 2 / 6, cu și fără cap: marginile pe 256, tabelul F3d trece v2; zona `finish_v2` = zona `finish` cu **1 octet** diferit (adresa programului în QMD-ul `opt:pas`); aceleași liste (412 / 413 lansări, 13 la pornire), treptele SM păstrate; profilul numește `opt_step_h16_v2` | **CONFIRMAT** (CALCUL) |
+| **Z6** (T356 Z6) | modelul mic, 5 pași: F3e = F3b **bit cu bit** (pierderi, gradientul pasului 1, greutățile), cu și fără cap; `opt_step_h16_v2` 5 / 5, `opt_step_h16` 0; marginile modelului mic trec condiția pe 32 | **CONFIRMAT** (SIMULARE) |
+| Z7, Z8 | placa | NOT TESTED |
+
+Ce a ieșit altfel decât credeam: nimic în listare; registrele au rămas 19 (prezis ≤ 24), deci `finish_v2` schimbă doar adresa
+programului. Martorul negativ: un model „intrarea primului fir pentru toate warp-urile” pică 3 din cele 4 teste T356 (verificat și
+apoi scos). **Limita SIMULĂRII:** modelul urmează algoritmul (citirea pe fir, votul, intrarea aleasă), dar nu execută codul din
+registre; votul și schimbul între fire pe placă se văd doar în rândul `--pas-v10-opt2` (Z8: aceleași pierderi = copiile f16 corecte).
+
+**Ce e nou pentru placă (când va fi):** programul `opt_step_h16_v2` (nerulat), prin rândul `--pas-v10-opt2`. Nota pentru OS:
+`integration/cyber-universe/C-168_V10_F3e_opt-h16-v2.md`.

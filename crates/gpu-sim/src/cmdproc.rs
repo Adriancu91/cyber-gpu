@@ -3302,6 +3302,24 @@ pub fn opt_step_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 /// the model takes only sorted, apart entries (lo < hi), dst even, at most 64, and no copy over g / coef / w / m, v
 /// (AdamW) / the table / another copy — otherwise REFUSED before anything is written.
 pub fn opt_step_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let (w, entries) = opt_step_h16_entries(l, 64)?;
+    opt_step_on_cpu(l)?;
+    for (lo, end, dst) in entries {
+        let ws = l.mem.read_f32s(w + 4 * lo, (end - lo) as usize)?;
+        let hb: alloc::vec::Vec<u8> = ws
+            .iter()
+            .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+            .collect();
+        l.mem.write(dst, &hb);
+    }
+    Ok(())
+}
+
+/// One checked piece: (lo, end ≤ launched n, dst).
+type H16Piece = (u64, u64, u64);
+
+/// The checks of [`opt_step_h16_on_cpu`] (at most `max` entries): `w` and the pieces.
+fn opt_step_h16_entries(l: &Launch<'_>, max: u64) -> GpuResult<(u64, alloc::vec::Vec<H16Piece>)> {
     if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
         return Err(bad("SIM: opt_step_h16 cere blocuri de 256x1x1, grila 1D"));
     }
@@ -3319,7 +3337,7 @@ pub fn opt_step_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     let nr = l.mem.read_u32(l.cbuf0 + 0x80)? as u64;
     let mut entries = alloc::vec::Vec::new();
     if n > 0 && nr > 0 {
-        if nr > 64 || tab == 0 || !tab.is_multiple_of(16) {
+        if nr > max || tab == 0 || !tab.is_multiple_of(16) {
             return Err(bad(
                 "SIM: opt_step_h16: tabelul lipsa, nealiniat sau prea lung",
             ));
@@ -3356,14 +3374,59 @@ pub fn opt_step_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             entries.push((lo, end, dst));
         }
     }
+    Ok((w, entries))
+}
+
+/// The CPU stand-in for C-168 v10 F3e's `opt_step_h16_v2.sm86.sass` (`tools/nak/opt_step.comp` with `-DH16 -DWARP`,
+/// first NAK tool, `docs/C-168_V10_F16_PROPUNERE.md` §32). The same constants and table as [`opt_step_h16_on_cpu`]
+/// (and its checks), at most 32 entries, every `lo` on a multiple of 32 and every `hi` on a multiple of 32 or = n
+/// (cbuf0 0x50) — otherwise REFUSED before anything is written. Then as the program: per warp of 32 launched threads,
+/// lane k < nr holds entry k (read before the step), the lanes vote `lo ≤ i0 < hi` (i0 = the warp's first thread), the
+/// lowest set lane's entry goes to every lane; [`opt_step_on_cpu`]; thread i < n with `lo ≤ i < hi` of that entry
+/// writes `gpu_compute::mma::f32_to_f16(w_new[i])` at `dst + 2·(i − lo)`.
+pub fn opt_step_h16_v2_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    // the checks of `opt_step_h16` (32 entries at most); the pieces themselves come from the vote below
+    let (w, _) = opt_step_h16_entries(l, 32)?;
+    let n_arg = l.mem.read_u32(l.cbuf0 + 0x50)? as u64;
+    let n = n_arg.min(l.grid[0] as u64 * 256);
+    let tab = l.mem.read_u64(l.cbuf0 + 0x78)?;
+    let nr = if n == 0 {
+        0
+    } else {
+        l.mem.read_u32(l.cbuf0 + 0x80)? as u64
+    };
+    // lane k's entry, as read at the top (before the step writes anything)
+    let mut lanes = alloc::vec::Vec::new();
+    for k in 0..nr {
+        let lo = l.mem.read_u32(tab + 16 * k)? as u64;
+        let hi = l.mem.read_u32(tab + 16 * k + 4)? as u64;
+        let dst = l.mem.read_u64(tab + 16 * k + 8)?;
+        if !lo.is_multiple_of(32) || (!hi.is_multiple_of(32) && hi != n_arg) {
+            return Err(bad(
+                "SIM: opt_step_h16_v2: margine care nu e pe 32 (un warp ar atinge doua bucati)",
+            ));
+        }
+        lanes.push((lo, hi, dst));
+    }
     opt_step_on_cpu(l)?;
-    for (lo, end, dst) in entries {
-        let ws = l.mem.read_f32s(w + 4 * lo, (end - lo) as usize)?;
-        let hb: alloc::vec::Vec<u8> = ws
-            .iter()
-            .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
-            .collect();
-        l.mem.write(dst, &hb);
+    if lanes.is_empty() || n == 0 {
+        return Ok(());
+    }
+    let ws = l.mem.read_f32s(w, n as usize)?;
+    let mut i0 = 0u64;
+    while i0 < n {
+        // the vote: the lowest lane whose entry holds i0
+        if let Some(&(lo, hi, dst)) = lanes.iter().find(|(lo, hi, _)| *lo <= i0 && i0 < *hi) {
+            let end = (i0 + 32).min(n).min(hi);
+            if lo <= i0 && i0 < end {
+                let hb: alloc::vec::Vec<u8> = ws[i0 as usize..end as usize]
+                    .iter()
+                    .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+                    .collect();
+                l.mem.write(dst + 2 * (i0 - lo), &hb);
+            }
+        }
+        i0 += 32;
     }
     Ok(())
 }

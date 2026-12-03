@@ -22,6 +22,7 @@ use nvidia_rm570::regs::qmd_v03_00 as q;
 use crate::f16_copy as fc;
 use crate::opt_step as os;
 use crate::opt_step_h16 as oh;
+use crate::opt_step_h16_v2 as oh2;
 use crate::train_step::{Launch, MixedLaunch, Prog};
 use crate::v10_step::{V10Plan, words};
 
@@ -160,6 +161,45 @@ pub fn finish(
     v: &V10Plan,
     prog: u64,
 ) -> GpuResult<OptLists> {
+    finish_any(
+        zone, zone_va, list, p3p_qmds, n_in, sent, plan, v, prog, false,
+    )
+}
+
+/// C-168 v10 F3e (`docs/C-168_V10_F16_PROPUNERE.md` §32): [`finish`] with `opt:pas` on
+/// [`crate::opt_step_h16_v2`] (loaded at `prog`) — the same cbuf, the same table, the same lists; in the QMD the
+/// program address and the register count ([`oh2::REGISTERS`]). Refused in addition (zone left as it was): a table
+/// [`oh2::fits`] does not take (more than 32 entries, an edge off a multiple of 32).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_v2(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    p3p_qmds: &[u64],
+    n_in: usize,
+    sent: &[u64],
+    plan: &OptPlan,
+    v: &V10Plan,
+    prog: u64,
+) -> GpuResult<OptLists> {
+    finish_any(
+        zone, zone_va, list, p3p_qmds, n_in, sent, plan, v, prog, true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_any(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    p3p_qmds: &[u64],
+    n_in: usize,
+    sent: &[u64],
+    plan: &OptPlan,
+    v: &V10Plan,
+    prog: u64,
+    v2: bool,
+) -> GpuResult<OptLists> {
     if prog == 0 || !prog.is_multiple_of(256) {
         return Err(bad("v10 opt: programul lipsa sau nealiniat"));
     }
@@ -224,6 +264,9 @@ pub fn finish(
     if !args.fits() {
         return Err(bad("v10 opt: argumentele opt_step_h16 refuzate"));
     }
+    if v2 && !oh2::fits(&args) {
+        return Err(bad("v10 opt: tabelul nu e pe masura warp-ului (v2)"));
+    }
     let tab_bytes = oh::table_bytes(&plan.entries);
     if v.copies
         .iter()
@@ -238,6 +281,14 @@ pub fn finish(
         .map_err(GpuError::InvalidArgument)?;
     hi.set(&mut w, (prog >> 32) as u32)
         .map_err(GpuError::InvalidArgument)?;
+    if v2 {
+        let rg = q::NVC6C0_QMDV03_00_REGISTER_COUNT_V;
+        if rg.get(&w) != os::REGISTERS {
+            return Err(bad("v10 opt: QMD-ul opt:pas nu e pe registrele opt_step"));
+        }
+        rg.set(&mut w, oh2::REGISTERS)
+            .map_err(GpuError::InvalidArgument)?;
+    }
     // 4. Then the zone.
     zone.resize(aux0 + aux_bytes(plan.entries.len()), 0);
     zone[aux0..aux0 + tab_bytes.len()].copy_from_slice(&tab_bytes);

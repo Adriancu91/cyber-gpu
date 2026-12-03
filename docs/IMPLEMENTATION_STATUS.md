@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 343 — 3 decembrie 2026, ~02:13–04:30 (ora României), în cloud, FĂRĂ placă — **C-168 v10 F3e: `opt_step_h16_v2` (tabelul citit o dată pe warp, fără buclă) gata de legat în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (01:44), l-am pus `ocupat`. os-557 / os-558 / `--pas-q8-v3` n-au rulat încă pe placă (sesiunea
+OS lucra la `--pas-q8-v3` de la 02:10) → punctul următor din coadă: tabelul pentru `opt_step_h16` (F3d, os-553: fără câștig). Planul +
+predicțiile Z1–Z8 scrise și puse în commit **înainte** de cod (`docs/C-168_V10_F16_PROPUNERE.md` §32, commit `aa61162`); rezultatul
+în §33; nota pentru OS `integration/cyber-universe/C-168_V10_F3e_opt-h16-v2.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK 25.0.7 reconstruită în cloud; `opt_step`, `opt_step_h16` recompilate | aceleași sume (`8e15a8b6…`, `8783091a…`) | PASS |
+| `opt_step_h16_v2` (`-DH16 -DWARP`) → `b34af779…f7b8e4`; partea AdamW = cele 20 de operații ale lui `opt_step`, aceeași ordine (Z1) | da | **CONFIRMAT** (listare) |
+| Fără buclă; 1 citire `b128` a tabelului pe fir, `vote` + 4 `shfl.idx`; 19 registre; 0 `ldl` / `stl` (Z2) | da (149 instrucțiuni, v1: 167) | **CONFIRMAT** (listare) |
+| v2 = v1 bit cu bit (w, m, v, fiecare octet al copiilor), 5 refuzuri fără scriere; mutantul „votul greșit” prins (Z3, Z4; T356a–d) | da | **CONFIRMAT** (SIMULARE) |
+| #513 lot 2 / 6 ± cap: 1 octet diferit față de F3d (adresa programului), aceleași liste 412 / 413 (Z5) | da | **CONFIRMAT** (CALCUL) |
+| Modelul mic 5 pași = F3b bit cu bit, cu și fără cap (Z6) | da | **CONFIRMAT** (SIMULARE) |
+| Timpul și biții pe placă (Z7, Z8) | — | **NETESTAT** (fără placă) |
+| `tools/check.sh` (format, clippy, teste release, build no_std) | **1 771 PASS**, 0 FAIL (+8 noi: T356 și 2 teste de modul); build no_std OK (ținta reinstalată) | **PASS** |
+
+**Ce e nou pentru placă:** programul `opt_step_h16_v2` (nerulat), doar prin rândul `--pas-v10-opt2` propus OS-ului, cu martorul
+`--pas-v10` alternat în aceeași pornire. Interfața publică: doar adăugări (`opt_step_h16_v2`, `v10_opt::finish_v2`,
+`StepProfile::with_v10_opt_v2`, `gpu_sim::cmdproc::opt_step_h16_v2_on_cpu`); `opt_step_h16_on_cpu` neschimbat ca purtare (verificările
+mutate într-o funcție internă).
+
+**Pasul următor:** os-557 (`--pas-v10-cap-r`: R5 / R6), os-558 (`--pas-q8-cap`: P1 / P2), `--pas-q8-v3` (Y5–Y7) și, mai târziu,
+`--pas-v10-opt2` (Z7 / Z8) când rulează — comparațiile au întâietate. Fără ele: faza 1 a lui `q8_cols_t` dacă Y6 iese sub −0,5 ms,
+altfel F3e peste pasul pe 8 biți (copiile f16 ale capului) — plan + predicții întâi.
+
 ## Sesiunea 342 — 3 decembrie 2026, ~00:11–02:30 (ora României), în cloud, FĂRĂ placă — **C-169 S2c: `q8_cols_t` v3 (prologul pe toate firele) gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (2 dec 23:31), l-am pus `ocupat`. os-557 / os-558 n-au rulat încă pe placă (ultimele
