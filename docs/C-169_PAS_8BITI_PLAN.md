@@ -1472,3 +1472,11 @@ Profilul: `q8_rows` −4 390 µs, `q8_colmax` −3 497 µs, `q8_rows_cm` +10 817
 (DEDUS: `q8_rows_cm(dY)` 132 µs pe lansare). Aceeași cauză ca în §50 (48 de blocuri pe lansare). **Hotărârea (regula §46):** `-dy` nu
 intră; **S6-B nu se mai face în forma asta**. Ideea „o singură citire” trăiește doar prin C-173 (1b) (`--pas-q8-wq`, mii de blocuri).
 Socoteala T370, nota `docs/C-157_OS567.md`.
+
+## 55. Rezultat S7 pe placă (os-568, sesiunea 352, 3 dec 2026 ~21:40): −0,185 ms din programe, aceleași numere → nu intră
+
+Ciclurile `ciclu-auto-20261203-2054 / -2110` (martor / `--pas-q8-pf`; al treilea rând încă neajuns). Pasul 78,186 → **77,724 ms**
+(−0,462 pe mediane); cele 4 programe schimbate **−0,185 ms** (`_gelu` −239 µs, `_res` −53, `rs` +13, `_geluf` +94): G5 **RATAT** pe
+toate patru benzile, G6 **RATAT** (prezis −1,0…−3,0), G7 **CONFIRMAT** (aceleași numere). Regula §48 pe cifra prudentă: sub 0,3 ms →
+**`-pf` nu intră**. Cauza probabilă (DEDUS): la 8 biți capătul e mai scurt față de buclă decât pe f16, iar `_geluf` își bate citirile
+pornite înainte cu scrierea copiei pentru GELU'. Socoteala T371, nota `docs/C-157_OS568.md`.

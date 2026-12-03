@@ -845,3 +845,8 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
   105,056 pe 9 pași, oprire 0x20 la 52 °C); aceleași numere (H6) → **`xent_r3` implicit sub `--pas-v10`**.
 - `-rcm -dy` 81,005 ms față de martorii 78,127 / 77,997 → **+2,94 ms** (D5 RATAT, mai lent; prezis în nota os-566); aceleași numere;
   828 → 732 lansări; jumătatea `-dy` ≈ +0,98 ms → **nu intră**, S6-B renunțat. Nota: `docs/C-157_OS567.md`, socoteala T370.
+
+## os-568 `--pas-q8-pf` (3 dec 2026, ciclurile 20:54 / 21:10) — sesiunea 352 (C-169 S7)
+- Martor 78,186 ms / `-pf` **77,724 ms = 39 524 simb/s** → −0,46 ms pe mediane, dar cele 4 programe schimbate doar **−0,185 ms**
+  (`_gelu` −239 µs, `_res` −53, `rs` +13, `_geluf` +94; G5, G6 RATATE); aceleași numere (G7) → **nu intră** (regula: sub 0,3 ms).
+  Nota: `docs/C-157_OS568.md`, socoteala T371.

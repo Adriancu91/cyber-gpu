@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:50 (ora României), în cloud, FĂRĂ placă — **os-566 (c) și os-567 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră**
+## Sesiunea 352 — 3 decembrie 2026, ~21:14–21:50 (ora României), în cloud, FĂRĂ placă — **os-566 (c), os-567, os-568 comparate: `xent_r3` −0,314 ms, aceleași numere → implicit; `--pas-q8-dy` +2,94 ms (mai lent) → nu intră; `--pas-q8-pf` −0,185 ms din programe → nu intră**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:08), l-am pus `ocupat`. În hub veniseră 7 rânduri noi de pe placă (ciclurile 18:59–20:54)
 → comparațiile au întâietate (C-157 p.2). Note: `docs/C-157_OS567.md`, `C-168_V10_F16_PROPUNERE.md` §40, `C-169_PAS_8BITI_PLAN.md` §54,
@@ -14,13 +14,16 @@ Semnul `in-lucru/cyber-gpu.md` era `liber` (21:08), l-am pus `ocupat`. În hub v
 | D5 `-rcm -dy` (−0,8…−2,3 ms) | +2,94 ms (81,005 față de 78,127 / 77,997); jumătatea dY ≈ +0,98 ms (DEDUS) | **RATAT** (mai lent) |
 | D6 aceleași numere; D1 pe placă 828 → 732 | identice; 732 | **CONFIRMAT** |
 | Hotărârea §46 (< 0,3 ms) | `-dy` nu intră; S6-B renunțat | — |
-| T370 (5 teste CALCUL), `cargo fmt --check`, clippy `-D warnings` pe test | PASS, curate | **PASS** |
+| os-568 G5 (benzile celor 4 programe `_pf`) / G6 (−1,0…−3,0 ms) | `_gelu` −239 µs, `_res` −53, `rs` +13, `_geluf` +94 → −0,185 ms; mediane 78,186 → 77,724 | **RATAT** |
+| G7 aceleași numere | identice | **CONFIRMAT** |
+| Hotărârea §48 (< 0,3 ms pe programe) | `-pf` nu intră (nota `docs/C-157_OS568.md`, §55; OS `C-157_OS568_q8-pf.md`) | — |
+| T370 (5) + T371 (3) teste CALCUL, `cargo fmt --check`, clippy `-D warnings` pe ele | PASS, curate | **PASS** |
 
 Observație: martorul din ciclul 18:59 s-a oprit după pasul 9 la 0x20 la 52 °C — cazul C-174 (legat de OS în P6-328, os-569).
 **Ce e nou pentru placă:** nimic.
 
-**Pasul următor:** comparația `--pas-q8-pf` (os-568; ciclul 20:54 = primul martor) și `--pas-q8-wq` când rulează (au întâietate);
-fără ele C-173 (2): planul programului propriu pentru atenție.
+**Pasul următor:** al treilea rând os-568 (martorul) doar ca informație; `--pas-q8-wq` când rulează (are întâietate); fără el
+C-173 (2): planul programului propriu pentru atenție.
 
 ## Sesiunea 351 — 3 decembrie 2026, ~19:12–21:10 (ora României), în cloud, FĂRĂ placă — **C-173 (1b): copiile int8 ale tuturor greutăților în 3 lansări în loc de 144, gata de legat în SIMULARE; C-174 (a doua citire pentru 0x20 sub 60 °C) gata de legat**
 
