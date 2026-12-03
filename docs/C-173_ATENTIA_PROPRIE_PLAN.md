@@ -126,3 +126,38 @@ adresa lui în `train_step::Attn0Programs::v4`; QMD-ul lui v4 e valid. Nota: `in
 
 **Nou pentru placă:** un program, `attn_back_tile0_tc_v5` (18 816 B, SHA-256 `3dd861fd…20a7908b`), aceleași citiri ca v4, mai puține
 scrieri. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă.
+
+## 8. Treapta A2 făcută în cloud (sesiunea 354, 4 dec 2026, ~01:10–02:00, FĂRĂ placă)
+
+Predicțiile A2-1…A2-3 erau scrise înainte de cod (§4, `6ace9c3`). Unealta NAK (Mesa 26.3.1) refăcută în cloud; **v4 și v5
+recompilate = aceiași octeți** (sursa fără `-DV6` neatinsă).
+
+**Codul:** aceeași sursă `tools/nak/attn_back_tile0_tc_v4.comp` cu `-DV6` (`-DV6` aduce și `V5`): în trecerea 1 scrierea dP stă sub
+`#ifndef V6` (rămâne doar lanțul `dot`); trecerea 2 a lui v6 încarcă placa dO **o dată** (aceleași cuvinte f16 pe care trecerea 1 le
+punea la fiecare jt), apoi pentru fiecare jt ≤ bx: placa V (codul trecerii 1), produsul (codul trecerii 1: aceleași warp-uri pe
+aceleași 16×16, aceeași ordine `kk`) în `cs`, și aritmetica trecerii 2 a lui v4 cu dP luat din `cs` în loc de memoria plăcii (plăcile
+din stânga și cea diagonală într-o singură buclă: în stânga toate selecțiile păstrează valoarea). dS se scrie o dată și nu se mai citește.
+`sh tools/nak/build2.sh attn_back_tile0_tc_v6`; modulul `nvidia_ga104::attn_back_tile0_tc_v6` (doar adăugare); modelul
+`gpu_sim::cmdproc::attn_back_tile0_tc_v6_on_cpu` și `gpu_compute::attn_tc::back0_model_recompute` (doar adăugări: modelul în ordinea
+programului, fiecare placă dP calculată de două ori, nimic păstrat între treceri). Testul **T374**
+(`crates/nvidia-ga104/tests/sim_c173_attn0_tc_v6.rs`) + 4 teste în modul.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| A2-1 (SIMULARE) placa dP recalculată = cea scrisă azi; dS final = v5 bit cu bit | firele GLSL scrise în Rust: la fiecare din cele 31 de plăci (6 forme) produsul trecerii 2 citește **exact** cele 4 096 de cuvinte din memoria comună pe care le citea produsul trecerii 1 (martorul negativ — V luat din blocul de rânduri — e prins); v6 scrie 291 088 cuvinte **o singură dată** fiecare (v5: 582 176 scrieri — dP, apoi dS), același fir ca ultima scriere a lui v5; sursa sub `V6` nu citește dS; modelul în ordinea lui v6 = modelul de azi bit cu bit; prin procesorul de comenzi v6 = v5 pe **tot** bufferul (NaN-ul de la dreapta plăcii diagonale rămâne) = v4 unde scrie v5; `tc16_v4` aceiași dQ/dK/dV; nealiniat refuzat fără scriere | **CONFIRMAT** (SIMULARE) |
+| A2-2 listare: ≤ 128 registre, memoria comună ≤ 34 KiB, 0 locală | **56 registre (= v4, = v5)**, 33 792 B, 0 memorie locală, 0 vărsări; `hmma` 32 (v5: 16 — un produs în plus), `ldsm` 24 (v5: 12); 24 citiri de 128 biți (v5: 28), **4 scrieri** de 128 biți (v5: 12); 10 bariere (v5: 6); 19 904 B de cod | **CONFIRMAT** |
+| A2-3 placa: programul dS −0,3…−1,3 ms pe pas (după A1); aceleași numere | — | **NOT TESTED** (de rulat) |
+
+**Ce rămâne presupunere (spus cinstit):** că circuitele plăcii dau aceiași biți de două ori pentru aceleași cuvinte f16 în aceeași
+ordine. Modelul nu poate dovedi asta; proba e rândul de pe placă (aceleași 10 pierderi și norme ca martorul).
+
+**Socoteala octeților (CALCUL, `dp_bytes_not_moved` / `extra_bytes_read`):** la #513 lot 6, pe strat: **84 934 656 B** de dP nici
+scriși, nici citiți înapoi (1,02 GB pe pas = planul); în plus se citesc din nou plăcile V (36 pe cap) și dO (8 pe cap): 51,9 MB pe strat
+(0,62 GB pe pas) — o placă V a unui cap are 128 KiB, deci probabil vin din L2, nu din memorie (NECUNOSCUT până la placă). Plus 1 produs
+pe placă (socotit în plan: +0,95…1,9 ms pe pas). Predicția A2-3 rămâne cum era scrisă.
+
+**Legarea (ca la v5):** aceleași argumente, bloc, grilă, memorie comună, **aceleași 56 de registre** → OS-ul dă adresa lui v6 în
+`train_step::Attn0Programs::v4`; QMD-ul lui v4 e valid. Nota: `integration/cyber-universe/C-173_A2_attn0-v6.md`.
+
+**Nou pentru placă:** un program, `attn_back_tile0_tc_v6` (19 904 B, SHA-256 `57f30783…44a1a919`), aceleași intrări ca v5, de două ori
+mai multe produse, de trei ori mai puține scrieri. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă.

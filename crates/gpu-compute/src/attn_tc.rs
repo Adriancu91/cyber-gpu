@@ -516,6 +516,121 @@ pub fn back0_model_with(
     Some(back0_tail(s, p, &dp, scale, v))
 }
 
+/// One 64 × 64 dP tile (row tile `it`, column tile `jt`) of head (b, h), as `attn_back_tile0_tc*`'s product puts it in
+/// shared memory: 16 × 16 accumulators from zero, e in 4 steps of 16 ([`mma::mma16_hw`]), dO / V rounded to binary16,
+/// 0 outside T / d. Element `r * 64 + c` = dP(64·it + r, 64·jt + c) (any value for rows / columns ≥ T: never used).
+fn back0_dp_tile(
+    s: &AttnShape,
+    qkv: &[f32],
+    dout: &[f32],
+    adder: HwAdder,
+    (b, h, it, jt): (usize, usize, usize, usize),
+) -> Option<Vec<f32>> {
+    let (t, c, d) = (s.t, s.c, s.d());
+    let mut tile = alloc::vec![0.0f32; TILE * TILE];
+    let mut ha = [0u16; STEP * STEP];
+    let mut hb = [0u16; STEP * STEP];
+    for r0 in (0..TILE).step_by(STEP) {
+        for c0 in (0..TILE).step_by(STEP) {
+            let mut acc = [0.0f32; STEP * STEP];
+            for kk in (0..TILE).step_by(STEP) {
+                for i in 0..STEP {
+                    let row = it * TILE + r0 + i;
+                    for q in 0..STEP {
+                        let e = kk + q;
+                        ha[i * STEP + q] = if row < t && e < d {
+                            h16(dout[(b * t + row) * c + h * d + e])?
+                        } else {
+                            0
+                        };
+                    }
+                }
+                for q in 0..STEP {
+                    let e = kk + q;
+                    for j in 0..STEP {
+                        let col = jt * TILE + c0 + j;
+                        hb[q * STEP + j] = if col < t && e < d {
+                            h16(qkv[(b * t + col) * 3 * c + 2 * c + h * d + e])?
+                        } else {
+                            0
+                        };
+                    }
+                }
+                acc = mma::mma16_hw(&ha, &hb, &acc, adder)?;
+            }
+            for i in 0..STEP {
+                for j in 0..STEP {
+                    tile[(r0 + i) * TILE + c0 + j] = acc[i * STEP + j];
+                }
+            }
+        }
+    }
+    Some(tile)
+}
+
+/// C-173 (2) step A2 (session 354, `docs/C-173_ATENTIA_PROPRIE_PLAN.md`): `attn_back_tile0_tc_v6`'s ORDER of work,
+/// written independently of [`back0_model`]: per row block `it`, pass 1 computes every dP tile `jt ≤ it` and keeps only
+/// the dot chain (`ffma.ftz`, j ≤ i ascending); pass 2 computes every dP tile AGAIN (nothing kept between the passes)
+/// and gives dS = (P·(dP − dot))·scale at j ≤ i, 0 above the diagonal inside the diagonal tile. Columns right of the
+/// diagonal tile stay 0 here (the program does not write them). `None` as [`back0_dp_with`]. SIMULARE only: that the
+/// board's product gives the same bits twice for the same f16 inputs and order is an assumption (deterministic
+/// tensor cores), not something this model can prove.
+pub fn back0_model_recompute(
+    s: &AttnShape,
+    qkv: &[f32],
+    p: &[f32],
+    dout: &[f32],
+    scale: f32,
+    adder: HwAdder,
+) -> Option<Vec<f32>> {
+    let (nq, no, np) = s.sizes()?;
+    let (t, d) = (s.t, s.d());
+    if d == 0 || d > TILE || qkv.len() != nq || dout.len() != no || p.len() != np {
+        return None;
+    }
+    let mut ds = alloc::vec![0.0f32; np];
+    for b in 0..s.batch {
+        for h in 0..s.heads {
+            let base = (b * s.heads + h) * t * t;
+            for it in 0..t.div_ceil(TILE) {
+                let mut dot = [0.0f32; TILE];
+                for jt in 0..=it {
+                    let tile = back0_dp_tile(s, qkv, dout, adder, (b, h, it, jt))?;
+                    for (r, dr) in dot.iter_mut().enumerate() {
+                        let i = it * TILE + r;
+                        for cc in 0..TILE {
+                            let j = jt * TILE + cc;
+                            if i < t && j <= i {
+                                let pij = p[base + i * t + j];
+                                *dr = crate::math::fma_f32_ftz(pij, tile[r * TILE + cc], *dr);
+                            }
+                        }
+                    }
+                }
+                for jt in 0..=it {
+                    let tile = back0_dp_tile(s, qkv, dout, adder, (b, h, it, jt))?;
+                    for (r, dr) in dot.iter().enumerate() {
+                        let i = it * TILE + r;
+                        for cc in 0..TILE {
+                            let j = jt * TILE + cc;
+                            if i < t && j < t {
+                                ds[base + i * t + j] = if j <= i {
+                                    let pij = p[base + i * t + j];
+                                    let x = crate::math::add_f32_ftz(tile[r * TILE + cc], -*dr);
+                                    crate::layer::mul_ftz(crate::layer::mul_ftz(pij, x), scale)
+                                } else {
+                                    0.0
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Some(ds)
+}
+
 /// The dP product of head (b, h) as one whole `mm_tc` product: `[T, T] = dO_h[T, d]·V_hᵀ` (B stored `[T, d]`, flag
 /// [`mm_tc::TB`]), so [`mm_tc::model`] / [`mm_tc::judge`] can judge it with the margin written before os-335.
 pub struct HeadDp {

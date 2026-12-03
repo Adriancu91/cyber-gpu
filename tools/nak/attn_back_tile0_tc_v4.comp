@@ -19,6 +19,12 @@
 // the tiles right of the diagonal tile (jt > bx). Nobody reads them: attn_back_tile_tc16 / _tc16_v4 read dS only at
 // j <= i. Everything else is byte for byte v4's source, so the same dS bits at j <= i and on the whole diagonal tile;
 // the words of the tiles jt > bx are left as they were. Without -DV5 the SPIR-V (and the program) is v4's, unchanged.
+// C-173 (2) step A2 (session 354; plan and predictions A2-1..A2-3 pushed before this code, 6ace9c3): with -DV6 this
+// source is attn_back_tile0_tc_v6 = v5 with dP NEVER written: pass 1 keeps only the dot chain; pass 2 recomputes every
+// dP tile (jt <= bx) with pass 1's very code (the same f16 words in sm, the same warps on the same 16 x 16, the same kk
+// order, coopMatStore into cs), the dO tile loaded once (the same words pass 1 loaded at every jt), then the same
+// per-element arithmetic as v4's pass 2 with dP taken from cs instead of from global memory. dS is never read. One
+// product per tile more, ~85 MB per layer less moved at #513 lot 6. Without -DV6 nothing below changes.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -44,6 +50,9 @@ const uint ROW = 68u;
 shared float cs[64 * ROW];
 const uint SB = 2048u;
 #define NV 4u  // vec4 per thread per 64 x 64 tile: 64 * 64 / (4 * 256)
+#ifdef V6
+#define V5
+#endif
 
 // Skewed tile address of (row, column) (as attn_back_tile0_3 / attn_back_tile0_tc).
 uint sk(uint row, uint col) {
@@ -131,6 +140,7 @@ void main() {
             rp[s] = args.p.v[((base + i * T + j) >> 2u) * inp];
             kp |= inp << s;
         }
+#ifndef V6
         // dP stored as vectors: rows i < T, columns j < T (whole vectors; on the diagonal tile also above it, zeroed
         // by pass 2 as today)
         [[unroll]] for (uint s = 0u; s < NV; s++) {
@@ -142,6 +152,7 @@ void main() {
                 args.ds.v[(base + i * T + j) >> 2u] = vec4(cs[cr], cs[cr + 1u], cs[cr + 2u], cs[cr + 3u]);
             }
         }
+#endif
         // the P tile into sm (f32 bits, skewed): attn_back_tile0_tc's values, 0 where i >= T or j > i
         [[unroll]] for (uint s = 0u; s < NV; s++) {
             uint r = ty + 16u * s;
@@ -186,6 +197,88 @@ void main() {
     [[unroll]] for (uint a = 0u; a < 4u; a++) {
         dr[a] = cs[ty + 16u * a];
     }
+#ifdef V6
+    // Pass 2 of v6: every dP tile recomputed. First the dO tile, once: pass 1's loads and conversions for the rows of
+    // this block (the same f16 words in sm[0 .. 2048) that pass 1 put there at every jt).
+    barrier();  // pass 1's dot loop (sm, cs) and the dr reads above are done
+    {
+        vec4 ro[NV];
+        uint keep = 0u;
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint i = i0 + ty + 16u * s;
+            uint ino = uint(i < T) & uint(x4 < d);
+            ro[s] = args.dout.v[(((b * T + i) * C + h * d + x4) >> 2u) * ino];
+            keep |= ino << s;
+        }
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint r = ty + 16u * s;
+            bool ko = ((keep >> s) & 1u) != 0u;
+            vec4 o = ro[s];
+            uint q = r * 32u + (x4 >> 1u);
+            sm[q] = packFloat2x16(f16vec2(float16_t(ko ? o.x : 0.0), float16_t(ko ? o.y : 0.0)));
+            sm[q + 1u] = packFloat2x16(f16vec2(float16_t(ko ? o.z : 0.0), float16_t(ko ? o.w : 0.0)));
+        }
+    }
+    for (uint jt = 0u; jt <= bx; jt++) {
+        barrier();  // the previous tile's cs reads are done
+        // the V tile: pass 1's loads and conversions (sm[SB ..])
+        vec4 rv[NV];
+        uint keep = 0u;
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint jr = jt * 64u + ty + 16u * s;
+            uint inv = uint(jr < T) & uint(x4 < d);
+            rv[s] = args.qkv.v[(((b * T + jr) * row3 + 2u * C + h * d + x4) >> 2u) * inv];
+            keep |= inv << s;
+        }
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint r = ty + 16u * s;
+            bool kv = ((keep >> s) & 1u) != 0u;
+            vec4 v = rv[s];
+            uint q = r * 32u + (x4 >> 1u);
+            sm[SB + q] = packFloat2x16(f16vec2(float16_t(kv ? v.x : 0.0), float16_t(kv ? v.y : 0.0)));
+            sm[SB + q + 1u] = packFloat2x16(f16vec2(float16_t(kv ? v.z : 0.0), float16_t(kv ? v.w : 0.0)));
+        }
+        barrier();
+        // the product: pass 1's code (the same warps on the same 16 x 16, the same kk order) -> the same dP bits in cs
+        coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2];
+        acc[0] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+        acc[1] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
+        [[unroll]] for (uint kk = 0u; kk < 64u; kk += 16u) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fa;
+            coopMatLoad(fa, sm, (wr * 64u + kk) / 2u, 32u, gl_CooperativeMatrixLayoutRowMajor);
+            [[unroll]] for (uint j = 0u; j < 2u; j++) {
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> fb;
+                coopMatLoad(fb, sm, SB + ((wc + 16u * j) * 64u + kk) / 2u, 32u,
+                            gl_CooperativeMatrixLayoutColumnMajor);
+                acc[j] = coopMatMulAdd(fa, fb, acc[j]);
+            }
+        }
+        [[unroll]] for (uint j = 0u; j < 2u; j++) {
+            coopMatStore(acc[j], cs, wr * ROW + wc + 16u * j, ROW, gl_CooperativeMatrixLayoutRowMajor);
+        }
+        barrier();  // the dP tile complete in cs
+        // v4's pass 2 per element (left tiles and the diagonal tile in one: left of the diagonal every select keeps v),
+        // dP from cs at the words v4's pass 1 stored it from
+        uint j = jt * 64u + x4;
+        vec4 lps[4];
+        [[unroll]] for (uint a = 0u; a < 4u; a++) {
+            uint ic = min(i0 + ty + 16u * a, T - 1u);
+            lps[a] = args.p.v[((base + ic * T + j) >> 2u) * uint(j < T)];
+        }
+        [[unroll]] for (uint a = 0u; a < 4u; a++) {
+            uint r = ty + 16u * a;
+            uint i = i0 + r;
+            uint cr = r * ROW + x4;
+            vec4 x = vec4(cs[cr], cs[cr + 1u], cs[cr + 2u], cs[cr + 3u]) - vec4(dr[a]);
+            vec4 v = (lps[a] * x) * args.scale;
+            if (i < T && j < T) {
+                args.ds.v[(base + i * T + j) >> 2u] =
+                    vec4((j <= i) ? v.x : 0.0, (j + 1u <= i) ? v.y : 0.0, (j + 2u <= i) ? v.z : 0.0,
+                         (j + 3u <= i) ? v.w : 0.0);
+            }
+        }
+    }
+#else
     // Pass 2: attn_back_tile0_tc's arithmetic per element, on vectors. Tiles left of the diagonal: every vector is in.
     for (uint jt = 0u; jt < bx; jt++) {
         vec4 lds_[4];
@@ -227,6 +320,7 @@ void main() {
             }
         }
     }
+#endif  // V6
 #ifndef V5
     for (uint jt = bx + 1u; jt < ntiles; jt++) {
         uint j = jt * 64u + x4;

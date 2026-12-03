@@ -65,6 +65,7 @@ pub mod attn_back_tile0_3;
 pub mod attn_back_tile0_tc;
 pub mod attn_back_tile0_tc_v4;
 pub mod attn_back_tile0_tc_v5;
+pub mod attn_back_tile0_tc_v6;
 pub mod attn_back_tile_2;
 pub mod attn_back_tile_3;
 pub mod attn_back_tile_4;

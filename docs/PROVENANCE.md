@@ -854,3 +854,9 @@ cu bucla zerourilor sub `#ifndef V5`; `crates/nvidia-ga104/src/attn_back_tile0_t
 `crates/gpu-sim/src/cmdproc.rs`, testul T373 — scrise de noi. Ideea (să nu scrii ce nu citește nimeni) e a noastră, din socoteala
 T372; FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) citite doar ca idee pentru treptele următoare. Compilat cu Mesa
 NAK 26.3.1 (MIT), ca restul programelor a doua unelte. Nimic copiat.
+
+**C-173 (2) treapta A2, sesiunea 354 — `attn_back_tile0_tc_v6`:** aceeași sursă a noastră `tools/nak/attn_back_tile0_tc_v4.comp`, cu
+`-DV6` (scrierea dP din trecerea 1 sub `#ifndef V6`, trecerea 2 recalculează placa dP cu codul trecerii 1);
+`crates/nvidia-ga104/src/attn_back_tile0_tc_v6.rs`, `attn_back_tile0_tc_v6_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`,
+`back0_model_recompute` în `crates/gpu-compute/src/attn_tc.rs`, testul T374 — scrise de noi. Ideea recalculării în loc de memorare e
+din FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691), citite doar ca idee; nimic copiat. Compilat cu Mesa NAK 26.3.1 (MIT).

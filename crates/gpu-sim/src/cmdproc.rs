@@ -2611,6 +2611,12 @@ pub const ATTN_BACK_TILE0_TC_NEEDS: Needs = Needs {
 /// tensor-core adder fitted on os-335 (a HYPOTHESIS, not a fact). d > 64, a grid past H or past ⌈T/64⌉, d ≠ C / H, or a
 /// dO / V value that is not a finite binary16 are refused (no write) instead of guessed.
 pub fn attn_back_tile0_tc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_tile0_tc_body(l, false)
+}
+
+/// [`attn_back_tile0_tc_on_cpu`]'s checks and reads; `recompute` = `attn_back_tile0_tc_v6`'s order
+/// ([`gpu_compute::attn_tc::back0_model_recompute`]) and only the words up to the end of the diagonal tile written.
+fn attn_back_tile0_tc_body(l: &mut Launch<'_>, recompute: bool) -> GpuResult<()> {
     use gpu_compute::layer::{ATTN_TILE_MAX_D, AttnShape};
     if l.block != [256, 1, 1] {
         return Err(bad("SIM: attn_back_tile0_tc cere blocuri de 256x1x1"));
@@ -2665,7 +2671,19 @@ pub fn attn_back_tile0_tc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     let qkv_v = l.mem.read_f32s(qkv, nq)?;
     let p_v = l.mem.read_f32s(p, np)?;
     let dout_v = l.mem.read_f32s(dout, no)?;
-    let out = gpu_compute::attn_tc::back0_model(&s, &qkv_v, &p_v, &dout_v, scale).ok_or_else(|| {
+    let out = if recompute {
+        gpu_compute::attn_tc::back0_model_recompute(
+            &s,
+            &qkv_v,
+            &p_v,
+            &dout_v,
+            scale,
+            gpu_compute::mma::GA104_OS335,
+        )
+    } else {
+        gpu_compute::attn_tc::back0_model(&s, &qkv_v, &p_v, &dout_v, scale)
+    }
+    .ok_or_else(|| {
         bad("SIM: attn_back_tile0_tc: o intrare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
     })?;
     let rows = t.min(64 * gx);
@@ -2673,7 +2691,12 @@ pub fn attn_back_tile0_tc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         for h in 0..gy {
             for i in 0..rows {
                 let at = ((b * heads + h) * t + i) * t;
-                l.mem.write_f32s(ds + 4 * at as u64, &out[at..at + t]);
+                let n = if recompute {
+                    (64 * (i / 64 + 1)).min(t)
+                } else {
+                    t
+                };
+                l.mem.write_f32s(ds + 4 * at as u64, &out[at..at + n]);
             }
         }
     }
@@ -2749,6 +2772,34 @@ pub fn attn_back_tile0_tc_v5_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         l.mem.write_f32s(*a, v);
     }
     Ok(())
+}
+
+/// C-173 (2) step A2 (session 354, `docs/C-173_ATENTIA_PROPRIE_PLAN.md`): what
+/// `tools/nak/out2/attn_back_tile0_tc_v6.sm86.sass` needs — v4's 33 792 bytes (the same `sm` and `cs`) and one barrier.
+pub const ATTN_BACK_TILE0_TC_V6_NEEDS: Needs = ATTN_BACK_TILE0_TC_V4_NEEDS;
+
+/// C-173 (2) step A2 (session 354, `docs/C-173_ATENTIA_PROPRIE_PLAN.md`): the CPU stand-in for
+/// `tools/nak/out2/attn_back_tile0_tc_v6.sm86.sass` — v5 with dP never written: pass 1 keeps only the dot chain, pass
+/// 2 computes every dP tile again. Modelled in the PROGRAM'S order ([`gpu_compute::attn_tc::back0_model_recompute`]:
+/// each tile computed twice, nothing kept between the passes), not through v4's model; it writes the rows of its
+/// blocks only at `j < min(T, 64·(x + 1))` (as v5) and never reads dS. The same alignment rule and refusals (no write)
+/// as [`attn_back_tile0_tc_v4_on_cpu`].
+pub fn attn_back_tile0_tc_v6_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? == 0 {
+        let mut aligned = true;
+        for o in [0x00, 0x08, 0x10, 0x18] {
+            aligned &= l.mem.read_u64(base + o)?.is_multiple_of(16);
+        }
+        let t = l.mem.read_u32(base + 0x28)?;
+        let d = l.mem.read_u32(base + 0x34)?;
+        if !aligned || !t.is_multiple_of(4) || !d.is_multiple_of(4) {
+            return Err(bad(
+                "SIM: attn_back_tile0_tc_v6: forma nealiniata (T, d multiplu de 4, adrese multiplu de 16)",
+            ));
+        }
+    }
+    attn_back_tile0_tc_body(l, true)
 }
 
 /// The CPU stand-in for C-160 point 7's `attn_back_tile0.sm86.sass` (`docs/C-160_P7_ATENTIA_INAPOI_MOD0_PE_PLACI.md`):
