@@ -1203,3 +1203,44 @@ După regula de citire (§40): **v3 ia locul lui v2 implicit sub `--pas-q8`**.
 `q8_cols_t`, deci câștigul lui rămâne cel socotit pentru `q8_rows` + `q8_colmax`; S4 se citește față de martorul cu v3:
 `q8:copie-greutati` 3,57 → ~2,1–2,7 ms, pasul −0,8…−1,5 ms (aceeași bandă, aceeași încredere 40 %). Rândul propus: `--pas-q8-rcm`
 cu `finish_rows_cm(.., 3)`.
+
+## 46. S6 — `q8_rows_cm` și pe dY: rotunjirea rândurilor pentru dX și maximele coloanelor pentru dW dintr-o trecere (plan și predicții scrise ÎNAINTE de cod, sesiunea 348, 3 dec 2026 ~12:25)
+
+**De ce acum.** Nicio comparație nouă de pe placă (ultimul rând citit: `ciclu-auto-20261203-1111`, comparat în sesiunea 347).
+În profilul pasului pe 8 biți (os-561, rândul `-v3`, MĂSURAT) rotunjirile costă împreună **18,2 ms** pe pas: `q8_cols_t_v3`
+6 514 µs (144), `q8_rows` 6 216 µs (120), `q8_colmax` 5 440 µs (144); din ele doar 3 572 µs sunt copiile greutăților (§43),
+restul de ~14,6 ms sunt rotunjirile activărilor din `inainte` / `inapoi`.
+
+**Ce am găsit în listă (CALCUL pe `train_step.rs`, lista #513):** la fiecare Linear, `inapoi:<L>-dX` și `inapoi:<L>-dW` sunt
+**alăturate** (dX imediat înaintea lui dW) și citesc **același dY** (`dx`, `dwide2`, `dx2`, `dqkv`), pe care dX nu-l scrie.
+Azi: dX face `q8_rows(dY)` → `qa` / `sa`, apoi dW face `q8_colmax(dY)` → `part` + `q8_cols_t(dY)`. Adică dY [t, n] f32 e citit
+de două ori doar ca să-i luăm maximele pe rânduri și pe coloane — exact perechea pe care `q8_rows_cm` (S5-B, §43–§44) o face într-o
+trecere. Formele dY la #513: t = 3 072 (lot 6) / 1 024 (lot 2), n ∈ {2 304, 768, 3 072, 768} — toate intră în `q8_rows_cm`
+(n % 128 = 0, n ≤ 3 072, t % 64 = 0).
+
+**S6 (doar adăugare, opțiune):** în jobul dX: `q8_rows_cm(dY)` → `qa`, `sa` (aceleași ca `q8_rows`) **și** `part` (aceeași formă
+ca `q8_colmax`); în jobul dW următor `q8_colmax(dY)` dispare, `q8_cols_t(dY)` citește `part`-ul lăsat de dX. Între ele rulează
+doar produsul dX (citește `qa`, scrie altă matrice); `part` nu e atins de nimeni altcineva. Condiții verificate în cod, altfel
+perechea rămâne ca azi: aceeași (strat, Linear), dW imediat după dX în listă, același dY / t / n, ieșirea dX nu atinge dY,
+`q8_rows_cm` primește forma. Combinabil cu S5-B (copiile greutăților) și cu `q8_cols_t` v2 / v3.
+
+**Socoteala (CALCUL, din profilul os-561):** dY citit de `q8_colmax` ≈ 3 072 × 6 912 × 4 B × 12 = **1 019 MB** pe pas din
+2 151 MB cât citesc toate cele 144 de `q8_colmax` (W 340 + X 792) → partea lui dY ≈ **2,58 ms** la eficiența măsurată.
+`q8_rows` pe dY ≈ 1 019 / 1 925 MB din 6 216 µs ≈ **3,29 ms**. Riscul: `q8_rows_cm` are un bloc la 64 de rânduri → la t = 3 072
+doar **48 de blocuri** (un val, un bloc pe SM), față de 3 072 la `q8_rows`; dacă merge mai încet decât `q8_rows`, câștigul scade
+(la weights e și mai rău: 12–48 de blocuri — S4 din §43 o va arăta primul).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| D1 | CALCUL #513 lot 2 și 6: **48 de perechi** dX/dW unite (toate 4 Linear × 12 straturi); lansări pe pas −48 (cu cap: 828 → 780; peste S5-B 780 → 732); `q8_colmax` rămâne doar pe X (48) și pe greutăți (48, sau 0 cu S5-B) | da | 85 % |
+| D2 | aceeași listă în rest: fiecare QMD al variantei de azi care nu e `q8_colmax(dY)` / `q8_rows(dY)` apare în aceeași ordine; în locul fiecărui `q8_rows(dY)` un `q8_rows_cm` | da | 85 % |
+| D3 | SIMULARE: modelul mic 5 pași = pasul pe 8 biți de azi **bit cu bit** (pierderi, gradientul pasului 1, greutățile), cu și fără S5-B, cu v2 și v3 | da | 85 % |
+| D4 | refuzuri fără nicio scriere în zonă (program lipsă / nealiniat, alt `cols_t`) | da | 90 % |
+| D5 | pe placă: rotunjirile `inapoi` −1,0…−2,5 ms; pasul **−0,8…−2,3 ms** față de martorul din aceeași pornire | da | 35 % |
+| D6 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,8 ms și D6 → S6 devine implicit sub `--pas-q8`; 0,3–0,8 ms → opțiune; sub 0,3 ms
+→ nu intră. Dacă `--pas-q8-rcm` (S5-B) iese pe placă mai lent decât martorul, S6 se rulează totuși separat (dY are 48 de blocuri,
+greutățile 12–48), dar cu așteptarea coborâtă. Următorul, doar după D5: S6-B — aceeași unire pe X-urile lui `out` / `proj`
+(`q8_rows` în `inainte`, `q8_colmax` în `inapoi`; ~566 MB, cere `part` păstrat ~8,8 MB între înainte și înapoi). Nimic nou
+pentru placă în afară de folosirea lui `q8_rows_cm` (deja predat, nerulat) pe alte matrici; niciun registru, niciun firmware.
