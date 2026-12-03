@@ -895,3 +895,35 @@ Ce a ieșit altfel: nimic important. Cauza bănuită în §32 (bucla tabelului) 
 
 **Hotărârea (regula din §30, folosită la `xent_r`):** câștig > 0,25 ms cu aceleași numere → `-opt2` **devine implicit**: `--pas-v10` =
 `-cap -x16 -o16 -r -opt2`. Pasul pe 16 biți: ~104,7 ms = 29 342 simb/s.
+
+## 36. F4g — `xent_r2`: același rând în registre, dar `exp` recalculat la scriere → două blocuri pe SM: planul + predicțiile (scrise ÎNAINTE de cod, sesiunea 347, 3 dec 2026, ~11:20)
+
+**De ce (§31, §34):** `xent_r` a ieșit la 199 de registre pentru că NAK păstrează cele 64 de `exp(z − m)` din trecerea sumei până la
+scriere. Cu 199 de registre încape un singur bloc de 256 de fire pe SM, iar pe placă memoria a mers la ~340 GB/s (`xent_o16`, trei
+citiri, ~561 GB/s). La ~561 GB/s o citire ar lua ~0,54 ms (T361).
+
+**Ce schimbăm (doar adăugare, F4g):** `tools/nak/xent.comp` cu `-DH16 -DO16 -DR64 -DRX` → programul **`xent_r2`**. Singura deosebire
+față de `xent_r`: după `block_max`, firul 0 scrie maximul și într-o celulă separată a memoriei comune (`mrow`); după `block_sum`
+(care are deja bariera lui) **trecerea de scriere citește maximul din `mrow`**, nu din registrul `m`. Compilatorul nu poate dovedi că
+cele două sunt egale, deci nu mai poate refolosi `exp`-urile din trecerea sumei: le recalculează (exact cum face `xent_o16`) din
+aceeași valoare `z[j]` și **același** m (aceiași biți, citiți din memorie) → aceleași operații pe element → **aceiași biți** ca `xent_r` /
+`xent_o16`. Fără `-DRX` SPIR-V-ul lui `xent_r` (și al celorlalte trei) rămâne același. Costul în plus: 64 de `mufu.ex2` + 64 `fadd` +
+64 `fmul` pe fir (~50 M `exp` pe pas la lot 6 ≈ 0,03 ms la viteza MUFU a plăcii — CALCUL), plus o citire din memoria comună.
+
+**Legarea:** ca F4f — în QMD-ul `eroarea` doar adresa programului și registrele (și, dacă trece de o treaptă, memoria comună: 36 B față
+de 32 B, aceeași treaptă). Modulele noi: `nvidia_ga104::xent_r2`, `v10_xent_r2::finish` (după `v10_xent_r::finish` sau direct după
+`v10_xent_o16::finish`), `StepProfile::with_v10_xent_r2`, `gpu_sim::cmdproc::xent_r2_on_cpu` (= modelul lui `xent_r`). Opțiunea
+propusă pentru OS: `--pas-v10-cap-r2` (în locul lui `-r`, niciodată împreună).
+
+| # | Unde | Ce | Sigur |
+|---|---|---|---|
+| G1 | CALCUL (NAK 25.0.7) | `xent`, `xent_h16`, `xent_o16`, `xent_r` recompilate = aceleași SHA-256; `xent_r2` **≤ 128 registre** (deci 2 blocuri de 256 pe SM), 0 `ldl` / `stl` | 60 % |
+| G2 | CALCUL (listarea) | 64 de citiri globale pe fir, fără ramuri între ele (ca `xent_r`); **2 × 64 `mufu.ex2`** (suma și scrierea), pe element aceleași operații ca `xent_o16`; o citire `lds` a lui `mrow` înaintea scrierii | 75 % |
+| G3 | SIMULARE | `xent_r2` = `xent_r` = `xent_o16` **bit cu bit** pe seturile T351 (6 × 16 384, 8 × 1 000 cu scala 1/16 384, 5 × 301 cu țintă în afară, 4 × 300, 1 × 37); v > 16 384 → refuz | 90 % |
+| G4 | CALCUL + SIMULARE | #513 lot 2 / 6: zona = zona F4f cu cel mult 3 octeți schimbați în QMD-ul `eroarea` (program, registre, eventual memoria comună); aceleași liste (432 / cu `-opt2` 419); modelul mic 5 pași = F4f bit cu bit | 85 % |
+| G5 | placa, lot 6 (DEDUS) | `xent_r2` **0,54–0,70 ms** (azi `xent_r` 0,887) → pasul **−0,19…−0,35 ms** față de `-cap-r` | 40 % |
+| G6 | placa | aceleași pierderi și norme ca `-cap-r` (10 pași) | 90 % |
+
+Regula de citire (scrisă acum): dacă G1 dă tot > 128 de registre → `xent_r2` nu se leagă; varianta următoare ar fi 512 fire × 32 de
+valori pe rând (plan nou). Dacă G3 pică → oprit. Pe placă: câștig > 0,25 ms față de `-cap-r` cu aceleași numere → implicit în locul lui
+`-r`; între 0,1 și 0,25 → doar opțiune; sub 0,1 → renunțat (cauza nu era numărul de blocuri pe SM).
