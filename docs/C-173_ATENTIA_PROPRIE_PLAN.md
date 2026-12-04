@@ -161,3 +161,19 @@ pe placă (socotit în plan: +0,95…1,9 ms pe pas). Predicția A2-3 rămâne cu
 
 **Nou pentru placă:** un program, `attn_back_tile0_tc_v6` (19 904 B, SHA-256 `57f30783…44a1a919`), aceleași intrări ca v5, de două ori
 mai multe produse, de trei ori mai puține scrieri. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă.
+
+## 9. Rezultatul de pe placă: os-576 (sesiunea 357, 4 dec 2026) — A1 intră, A2 și B renunțate
+
+Trei rânduri în aceeași pornire (martor v4 / `--pas-atentie-v5` / `--pas-atentie-v6`, lot 6, date reale; nota `docs/C-157_OS576.md`,
+socoteala T380). Aceleași 10 pierderi și norme pe toate trei rândurile.
+
+| # | Predicția (§4) | Rezultat (MĂSURAT / CALCUL) | Stare |
+|---|---|---|---|
+| A1-3 | dS 6,39 → 5,5–6,1 ms; pasul −0,3…−0,9 ms | dS 6,363 → **5,851 ms**; pasul 77,689 → **77,380 ms (−0,31)** | **CONFIRMAT** |
+| A2-3 | dS −0,3…−1,3 ms față de v5 | dS **6,987 ms = +1,14 ms** față de v5; pasul 78,545 ms | **RATAT** (în rău) |
+| Σ | atenția 15,0 → 11,5–14,1 ms | doar A1: atenția înapoi 11,79 → 11,32 ms | parțial |
+
+**Hotărârea (regula §4):** v5 implicit sub `--pas-q8` și `--pas-v10`; v6 renunțat; **B nu se mai face**. Costul produsului în plus a
+ieșit cât l-a socotit §8 (+0,95…1,9 ms; măsurat +1,14); octeții nemutați n-au adus aproape nimic — probabil (DEDUS) placa dP scrisă și
+recitită imediat de același bloc stătea deja în L2. Lecția pentru planurile următoare: octeții care se întorc în același bloc la scurt
+timp nu se socotesc ca trafic de memorie.
