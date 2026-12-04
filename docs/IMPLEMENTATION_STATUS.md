@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 357 — 4 decembrie 2026, ~08:10–08:45 (ora României), în cloud, FĂRĂ placă — **os-576 comparat: dS pe `v5` −0,51 ms (implicit), `v6` mai lent (renunțat, treapta B nu se mai face); piesa „rotunjirile înainte” socotită: nu merită rând**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (07:45), l-am pus `ocupat`. Din hub: **os-576 rulat pe placă** (martor v4 / `--pas-atentie-v5`
+/ `--pas-atentie-v6`, ciclurile 07:29 / 07:45 / 08:01, lot 6) → comparat întâi. Nota: `docs/C-157_OS576.md`; plan atenție §9; pentru OS
+`integration/cyber-universe/C-157_OS576_attn-v5.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Aceleași numere (T380a) | aceleași 10 pierderi și norme pe cele 3 rânduri, 828 lansări | **CONFIRMAT** (MĂSURAT) |
+| A1-3 (v5): dS 5,5–6,1 ms, pasul −0,3…−0,9 | dS 6 363 → **5 851 µs**; pasul 77,689 → **77,380 ms (−0,31)** | **CONFIRMAT** (MĂSURAT) |
+| A2-3 (v6): dS −0,3…−1,3 ms față de v5 | dS **6 987 µs (+1,14 ms)**, pasul 78,545 ms | **RATAT** (în rău) |
+| Hotărârea (regula scrisă înainte) | v5 implicit sub `--pas-q8` / `--pas-v10`; v6 renunțat; treapta B nu se mai face | — |
+| Piesa „rotunjirile înainte” (24 × `q8_rows`, T381, plan §62) | 0,71 GB / ~1,7 ms pe pas; lipirea în programul care scrie A imposibilă cu aceiași biți; A în f32 pierde; plafon ~0,35 ms → fără rând | **CALCUL** |
+| Verificări | T380 (4) + T381 (3) PASS; format, clippy (`-D warnings`) curate pe ele; fără cod de bibliotecă schimbat (CI rulează restul) | **PASS** |
+
+**Ce e nou pentru placă:** nimic. Nimic nu a rulat pe placă din această sesiune.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8-wqa`, apoi `--pas-q8-cst`) au întâietate; fără ele, piesa rămasă
+`mm_s8_v9n_nt_rs` (11,9 ms, ~84 TOPS ≈ 44 % din vârful int8 al plăcii, DEDUS) — întâi studiul de unde se pierde, cu predicții.
+
 ## Sesiunea 356 — 4 decembrie 2026, ~07:10–07:50 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2 (`colsum_tab`, a doua trecere a sumelor într-o lansare) gata de legat, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. Din hub: **os-571 rulat pe placă** (`--pas-q8-wq`, 3 rânduri) →
