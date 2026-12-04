@@ -1737,3 +1737,57 @@ rămâne cum e scrisă (pragurile 6 µs / 8 µs au marjă mai mare decât abater
 octeți doar pe santinelă — cu santinela probei niciuna), prin rândul `--mm-s8-desparte` (nota
 `integration/cyber-universe/C-169_S63_mm-s8-desparte.md`). Nicio scriere în registre, niciun firmware, nimic în pas.
 M3–M5 așteaptă placa.
+
+## 65. Piesa rămasă „sumele pe coloane, prima trecere”: cele 48 de sume ale bias-urilor lipite în `q8_wmax` al perechilor (plan și predicții scrise ÎNAINTE de cod, sesiunea 360, 4 dec 2026 ~11:40)
+
+**De ce acum.** Din hub: `--pas-q8-wqa` / `--pas-q8-cst` (os-579) și `--mm-s8-desparte` încă nerulate → nimic de comparat; programul
+persistent pentru `mm_s8_v9n_nt_rs` așteaptă proba (regula §63). Următoarea piesă din lista „piese rămase” e cea marcată „de socotit”:
+`colsum_part` — **73 de lansări, 3 416 µs** (os-576, rândul 09:01), „deja la viteza memoriei, doar lipită de altă trecere peste dY”.
+
+**Ce e (CALCUL, T385a).** Cele 73 = **48 de sume de bias** (dB al lui qkv / out / fc / proj pe fiecare strat: Σ pe rânduri ale lui dY) +
+25 de LayerNorm (dγ, dβ). Octeții citiți: bias **1,019 GB** pe pas (dY întreg), LayerNorm 0,472 GB (dY + x̂) → bias ≈ 68 % din octeți,
+≈ **2,3 ms** din cei 3,4 (DEDUS, aceeași viteză pe octet). Fiecare sumă de bias citește **exact dY-ul unei perechi `-wqa`**
+(cele 48 de perechi dX / dW), iar în listă stă la **2 poziții după produsul dX** (dX, dW, `colsum_part`) — verificat pe lot 2 și 6;
+între ele niciun produs nu scrie peste dY (dW scrie în gradient). Bufferele dY se refolosesc de la strat la strat, deci potrivirea e
+pe poziție, nu doar pe adresă.
+
+**Ideea.** Cu `-wqa`, `q8_wmax` al perechii citește deja tot dY (pentru maximele rândurilor și coloanelor) chiar înaintea lui dX. Dacă
+același bloc face și suma pe coloane a rândurilor lui, `colsum_part` (bias) nu mai citește dY a doua oară din memorie: **−1,02 GB,
+−48 de lansări pe pas**.
+
+**Condiția „aceiași biți”.** `colsum_part` adună rândurile **în ordine**, de la 0,0, pe bucăți de `chunk` = `default_chunk(t)` rânduri
+(lot 6: **56**, G = 55, ultima bucată 48; lot 2: 32, G = 32). Plăcile lui `q8_wmax` au **64** de rânduri → o bucată de 56 trece peste
+două plăci → nu se poate cu plăcile de azi. Dar maximele sunt exacte în orice împărțire (valori ≥ +0, fără NaN, §52) → plăcile perechii
+pot avea **H = chunk rânduri** fără să schimbe vreun bit al scărilor. Deci două programe noi, doar pentru perechi (copiile greutăților
+rămân pe `q8_wmax` / `q8_wscale` de azi, neatinse):
+1. **`q8_wmax_cs`** = `q8_wmax` cu plăci de **H × 128** (H din argumente, H % 8 = 0; warp-ul w ia rândurile w, w + 8, … ca azi, H/8 pe
+   warp; ultima placă poate avea mai puține rânduri, tot multiplu de 8); maximele coloanelor scrise ca [⌈n/H⌉, k]; în plus, pentru
+   intrarea 0 a tabelului (dY) și dacă adresa `p0` din argumente ≠ 0: firele 0…127 adună fiecare coloana lor pe rândurile plăcii,
+   **în ordine, `s = s + dy[r·c + k]` de la 0,0** — exact operațiile lui `colsum_part` (bias), citite a doua oară din L1 / L2 (placa are
+   ≤ 28 KiB) — și scriu `p0[g·c + k]`, g = indicele plăcii pe rânduri. Pentru H = chunk, partialele = ale lui `colsum_part` bit cu bit.
+2. **`q8_wscale_h`** = `q8_wscale` care ia maximul coloanei din ⌈n/H⌉ parțiale (în loc de n/64). `q8_wq` rămâne același (citește doar
+   scările).
+
+Legarea (`--pas-q8-csw`, peste `-wqa` **și** `-cst`): zonele parțialelor fiecărei perechi cresc la [n, k/128] + [⌈n/H⌉, k] pe intrare;
+`q8_wmax` / `q8_wscale` ale celor 48 de perechi trec pe programele noi (H = chunk, `p0` = zona de parțiale a sumei, cea dată de `-cst`);
+cele 48 de `colsum_part` de bias ies din listă; `colsum_tab` (a doua trecere, înaintea lui `gnorm`) neschimbat — citește aceleași
+parțiale. **Cere `-cst`:** fără el parțialele de bias stau în zona comună refolosită imediat de a doua trecere, iar între pereche și
+locul ei vechi nu se mai poate scrie acolo (refuz, nu scriere).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| K1 | CALCUL #513 lot 2 și 6: 48 de sume bias ↔ 48 de perechi (1 la 1), la +2 poziții după dX, nimic nu scrie dY între ele | da | — (verificat la scrierea planului, T385a) |
+| K2 | NAK 26.3.1: `q8_wmax_cs` ≤ 40 registre, 4 096 B memorie comună (ca azi), 0 memorie locală; bucla sumei = FADD în ordine, fără FFMA; `q8_wscale_h` ≤ 24 registre | da | 75 % |
+| K3 | SIMULARE: `q8_wmax_cs` + `q8_wscale_h` = `q8_wmax` + `q8_wscale` pe maxime / scări / copii int8 bit cu bit (H = 32 / 56 / 64, n nemultiplu de H, valori ±0 / subnormale / mari); `p0` = `colsum_part` (bias, chunk = H) bit cu bit; modelul mic 5 pași cu `-wqa -cst -csw` = fără `-csw` bit cu bit (pierderi, gradient, greutăți, copii) | da | 80 % |
+| K4 | CALCUL #513: **−48 QMD** (lot 6, cu capul: 494 → 446 peste `-wqa -cst`); zona perechilor +≤ 1 MB; aceleași produse în aceeași ordine | da | 85 % |
+| K5 | placa: aceleași 10 pierderi și norme ca martorul `-wqa -cst` | da | 90 % |
+| K6 | placa: `colsum_part` 3,42 → **1,0–1,2 ms** (25 de lansări); `q8_wmax` al perechilor **+0,1…+0,4 ms** (plăci mai mici, bucla în plus); pasul **−1,4…−2,3 ms** față de martor | da | 40 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,5 ms și K5 → implicit sub `--pas-q8`; 0,2–0,5 ms → opțiune; sub 0,2 ms → nu intră.
+**Ordinea lucrului:** (a) cele două programe + modelele CPU din `gpu-sim` + K2 / K3 pe programe singure; (b) legarea (`finish_csw`
+peste `finish_wq_dyx` + `finish_cst`) + K4 + K3 pe pas; (c) nota pentru OS cu rândul martor `-wqa -cst` / `-wqa -cst -csw` / martor.
+**Riscuri:** H mic la loturi mici (lot 1: 24 de rânduri, 3 pe warp) → `q8_wmax_cs` mai lent pe placă (lecția os-566: blocuri puține —
+aici sunt *mai multe*, nu mai puține); a doua citire a plăcii din L2 dacă L1 o pierde (≤ 1 GB din L2 ≈ ≤ 0,5 ms în cel mai rău caz,
+deja în banda K6). **Ce rămâne după:** cele 25 de sume LayerNorm (0,47 GB, ~1,1 ms) — lipirea lor în `ln_back_res` are aceeași
+problemă de ordine (un bloc = un rând acolo); nu o planific acum. Nou pentru placă la sfârșit: două programe mici, < 1 MB VRAM; nicio
+scriere în registre, niciun firmware.

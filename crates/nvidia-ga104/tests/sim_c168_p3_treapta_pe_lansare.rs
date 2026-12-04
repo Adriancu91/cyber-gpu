@@ -7989,3 +7989,108 @@ fn t379b_513_cst() {
         assert_eq!(pr.launches(), 582);
     }
 }
+
+// T385 — C-173 "pieces left": the first pass of the bias column sums (`colsum_part`, bias mode) folded into the pairs'
+// `q8_wmax` over dY (`docs/C-169_PAS_8BITI_PLAN.md` §65, session 360). CALCUL on #513's lists; nothing reached a board.
+
+/// The `colsum_part` arguments of a launch (dy, p0, rows, c, hat, chunk), read from its cbuf.
+fn t385_part(l: &MixedLaunch) -> Option<(u64, u64, u32, u32, u32, u32)> {
+    let MixedLaunch::Std(x) = l else { return None };
+    if x.prog != Prog::ColsumPart {
+        return None;
+    }
+    let cb = &x.cbuf;
+    let u64_at = |o: usize| u64::from_le_bytes(cb[o..o + 8].try_into().unwrap());
+    let u32_at = |o: usize| u32::from_le_bytes(cb[o..o + 4].try_into().unwrap());
+    Some((
+        u64_at(0x28),
+        u64_at(0x48),
+        u32_at(0x58),
+        u32_at(0x5c),
+        u32_at(0x60),
+        u32_at(0x64),
+    ))
+}
+
+/// T385a (P1), CALCUL: on #513 lot 2 and 6, every bias `colsum_part` sums the dY of exactly one `-wqa` pair (48 of
+/// the 73), with the chunk of `default_chunk(t)`; the other 25 are the LayerNorms. Where each sits in the list
+/// relative to its pair's dX product, and that no product between them writes over its dY.
+#[test]
+fn t385a_bias_sums_are_the_pairs_dy() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let pairs = p.dyx_pairs();
+        assert_eq!(pairs.len(), 48);
+        let t = bsz as u32 * 512;
+        let chunk = nvidia_ga104::colsum_part::default_chunk(t);
+        let parts: Vec<(usize, (u64, u64, u32, u32, u32, u32))> = l
+            .iter()
+            .enumerate()
+            .filter_map(|(i, x)| t385_part(x).map(|a| (i, a)))
+            .collect();
+        assert_eq!(parts.len(), 73);
+        let bias: Vec<_> = parts.iter().filter(|(_, a)| a.4 == 0).collect();
+        let lns = parts.iter().filter(|(_, a)| a.4 == 1).count();
+        assert_eq!((bias.len(), lns), (48, 25), "lot {bsz}");
+        let mut deltas = std::collections::BTreeMap::new();
+        let mut used = std::collections::BTreeMap::new();
+        let (mut b_bias, mut b_ln) = (0u64, 0u64);
+        for (_, a) in &parts {
+            let v = 4 * u64::from(a.2) * u64::from(a.3);
+            if a.4 == 0 {
+                b_bias += v;
+            } else {
+                b_ln += 2 * v + 8 * u64::from(a.2);
+            }
+        }
+        for (ci, a) in &bias {
+            assert_eq!((a.2, a.5), (t, chunk), "lot {bsz}: rows / chunk");
+            // the dY buffers are reused layer after layer: the pair is the nearest one with the same dY
+            let (dx, dw) = *pairs
+                .iter()
+                .filter(|(dx, _)| p.jobs[*dx].dy == a.0)
+                .min_by_key(|(dx, _)| (p.jobs[*dx].index as i64 - *ci as i64).abs())
+                .expect("o pereche cu acelasi dY");
+            *used.entry(dx).or_insert(0usize) += 1;
+            let jx = &p.jobs[dx];
+            assert_eq!(jx.n, a.3, "c = n al perechii");
+            // positions in the list: the sum vs the dX product (the pair's q8_wmax runs right before dX)
+            let d = *ci as i64 - jx.index as i64;
+            *deltas.entry(d).or_insert(0usize) += 1;
+            // no product between the two positions writes over dY
+            let (lo, hi) = if *ci < jx.index {
+                (*ci, jx.index)
+            } else {
+                (jx.index, *ci)
+            };
+            let len = 4 * u64::from(t) * u64::from(a.3);
+            for f in &p.jobs {
+                if f.index > lo && f.index < hi {
+                    let out_len = match f.product {
+                        nvidia_ga104::q8_linear::Product::Fwd => 4 * u64::from(f.t) * u64::from(f.n),
+                        nvidia_ga104::q8_linear::Product::Dx => 4 * u64::from(f.t) * u64::from(f.k),
+                        nvidia_ga104::q8_linear::Product::Dw => 4 * u64::from(f.n) * u64::from(f.k),
+                    };
+                    assert!(
+                        f.out + out_len <= a.0 || a.0 + len <= f.out,
+                        "lot {bsz}: produsul {} scrie peste dY intre suma si pereche",
+                        f.index
+                    );
+                }
+            }
+            let _ = dw;
+        }
+        assert_eq!(used.len(), 48, "lot {bsz}: fiecare pereche are suma ei");
+        assert!(used.values().all(|v| *v == 1));
+        println!(
+            "kt c385a lot {bsz}: t {t} chunk {chunk} G {}; suma bias - dX (pozitii in lista): {deltas:?}; octeti colsum_part: bias {:.3} GB, LayerNorm {:.3} GB",
+            t.div_ceil(chunk),
+            b_bias as f64 / 1e9,
+            b_ln as f64 / 1e9
+        );
+    }
+}
