@@ -1710,7 +1710,7 @@ pornite înainte în capăt (S7, măsurat: −0,185 ms în total, nu intră); sc
 de antrenament, nu de viteză, nu o propun). Nou pentru placă la probă: **un program de probă** (`_ns`, aceeași instrucțiune
 `imma`, aceleași citiri, mai puține scrieri); nicio scriere nouă în registre, niciun firmware, nimic în pas.
 
-## 64. Rezultat §63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2) gata de legat — M1 și M2 (sesiunea 359, 4 dec 2026 ~10:40, SIMULARE + CALCUL pe listare)
+## 64. Rezultat §63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2) gata de legat — M1 și M2 (sesiunea 359, 4 dec 2026 ~10:25, SIMULARE + CALCUL pe listare)
 
 **Ce s-a făcut.** `tools/nak/mm_s8_v9.comp` primește `-DNOSTORE` (doar cu `-DRESCALE` singur; altfel `#error`): bucla K și
 valoarea y neschimbate, dar fiecare componentă a lui y se scrie (4 octeți) **doar dacă biții ei sunt egali cu santinela** din

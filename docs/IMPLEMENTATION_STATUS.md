@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 359 — 4 decembrie 2026, ~10:10–10:50 (ora României), în cloud, FĂRĂ placă — **§63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2 din `--mm-s8-desparte`) gata de legat; M1 și M2 confirmate**
+## Sesiunea 359 — 4 decembrie 2026, ~10:10–10:30 (ora României), în cloud, FĂRĂ placă — **§63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2 din `--mm-s8-desparte`) gata de legat; M1 și M2 confirmate**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:30), l-am pus `ocupat`. Din hub: os-577 (`--pas-q8-wqa`) și `--pas-q8-cst` încă
 nerulate pe placă → nimic de comparat; am luat §63 pasul 2. Unealta NAK 26.3.1 reconstruită în container (~10 min). Rezultatul:
