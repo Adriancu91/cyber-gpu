@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 358 — 4 decembrie 2026, ~09:10–09:45 (ora României), în cloud, FĂRĂ placă — **os-576 a doua serie: v5 confirmat peste `-wq` (75,381 ms = 40 752 simb/s, record); studiul lui `mm_s8_v9n_nt_rs`: proba de despărțire și predicțiile scrise**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (08:20), l-am pus `ocupat`. Din hub: centrul a pornit la 08:17 confirmarea lui v5 peste
+`-wq` (ciclurile 08:29 / 08:45 / 09:01: martor / `-v5` / martor, aceeași construcție ca os-576) → comparată întâi. Nota:
+`docs/C-157_OS576.md` §4; pentru OS `integration/cyber-universe/C-157_OS576b_v5-confirmat.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Aceleași numere (T382a) | aceleași 10 pierderi și norme pe cele 3 rânduri, 687 lansări | **CONFIRMAT** (MĂSURAT) |
+| Martorul `-wq` 75,8–76,2 ms (nota os-571) | 76,176 / 75,992 ms | **CONFIRMAT** (MĂSURAT) |
+| `-wq` + `-v5` ~75,6 ms (nota os-576) | **75,381 ms = 40 752 simb/s (103,7 % din Windows + PyTorch)**; −0,703 ms față de media martorilor; dS 5 851 µs (= prima serie) | **CONFIRMAT, în bine** |
+| Studiul `mm_s8_v9n_nt_rs` (plan §63, T383, înainte de cod) | 1,0 T op pe pas = 84 TOPS (44 % din vârf); modelul: 3,74 ms fix (19 valuri × 12) + 8,78 bucla; scrierile lui C 1,02 GB ≈ 1,9 ms; proba `--mm-s8-desparte` (D0 forma întreagă / D1 K = 64 / D2 `_ns` fără scrieri), predicții M1–M5 și regula de citire | **CALCUL** (plan) |
+| Verificări | T382 (4) + T383 (4) PASS; format, clippy (`-D warnings`) pe teste curate; fără cod de bibliotecă schimbat; suita întreagă o rulează CI | **PASS** |
+
+**Ce e nou pentru placă:** nimic acum. Proba propusă la §63 ar aduce un program de probă (`mm_s8_v9n_nt_rs_ns`), încă nescris.
+
+**Pasul următor:** comparațiile `--pas-q8-wqa` (os-577, după CI) și `--pas-q8-cst` au întâietate; fără ele, §63 pasul 2: programul
+de probă `_ns` (`-DNOSTORE`) + M1 / M2 în SIMULARE și pe listare, apoi nota pentru OS cu rândul `--mm-s8-desparte`.
+
 ## Sesiunea 357 — 4 decembrie 2026, ~08:10–08:20 (ora României), în cloud, FĂRĂ placă — **os-576 comparat: dS pe `v5` −0,51 ms (implicit), `v6` mai lent (renunțat, treapta B nu se mai face); piesa „rotunjirile înainte” socotită: nu merită rând**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:45), l-am pus `ocupat`. Din hub: **os-576 rulat pe placă** (martor v4 / `--pas-atentie-v5`
