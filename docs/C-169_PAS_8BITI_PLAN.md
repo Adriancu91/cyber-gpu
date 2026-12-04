@@ -1628,3 +1628,20 @@ neîmpărțit sau un `gnorm` înaintea unei sume = refuz), dă fiecărei sume zo
 
 Nota pentru OS: `integration/cyber-universe/C-173_1a2_q8-cst.md` (rândul `--pas-q8-cst`). Nou pentru placă: `colsum_tab` (nerulat),
 ~27 MB VRAM.
+
+## 62. Piesa rămasă „rotunjirile activărilor înainte” (24 × `q8_rows`): socoteala — nu merită un rând (sesiunea 357, 4 dec 2026, CALCUL)
+
+**Ce sunt.** După `-wqa` (§56), din `q8_rows` rămân **24 de lansări**: A-ul produselor `out` (ieșirea atenției, [t, 768]) și `proj`
+(ieșirea GELU, [t, 3 072]) de pe drumul înainte (A-ul lui `qkv` / `fc` vine deja din `ln_fwd_q8`). Socoteala: **T381**
+(`crates/nvidia-ga104/tests/calc_c173_fwd_rows.rs`).
+
+| Întrebare | Răspuns (CALCUL / DEDUS) |
+|---|---|
+| Cât mută | 59,0 MB pe strat (citire f32 + copia int8 + scările) = **0,71 GB pe pas**; `q8_rows` citește rândul de 2 ori, dar a doua oară din L1 / L2 (un rând are 3 / 12 KiB) |
+| Cât costă | ~1,69 ms la viteza de azi a rotunjirilor (419 GB/s); ~1,34 ms la viteza lui 1b (530 GB/s) → un `q8_rows` mai bun poate da **cel mult ~0,35 ms** |
+| Lipit în programul care scrie A | **nu, cu aceiași biți**: scara e max\|rând\|/127 pe tot rândul, iar rândul e scris pe bucăți din blocuri diferite (12 capete × 64 coloane; 24 de plăci GELU × 128) — un bloc nu știe maximul rândului când își scrie bucata (ar trebui o sincronizare pe toată grila, pe care programele noastre n-o au, sau o a doua trecere = `q8_rows` de azi) |
+| Produsul citește A în f32 și rotunjește din mers | **pierde**: A se citește o dată pe fiecare placă de 128 de coloane a ieșirii (n = 768 → de 6 ori); chiar cu doar 2 citiri, f32 (4 B) costă mai mult decât `q8_rows` + 2 citiri int8 |
+
+**Hotărârea:** piesa nu primește rând pe placă. Singurul câștig rămas (≤ 0,35 ms) ar veni dintr-un `q8_rows` mai rapid, cu aceiași
+biți — mic față de rândurile care așteaptă (`-wqa` −1,0…−3,5 ms, `-cst` −0,9…−1,3 ms); îl reiau doar dacă celelalte piese se termină.
+Nimic nou pentru placă.
