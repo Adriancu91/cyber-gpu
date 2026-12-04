@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 361 — 4 decembrie 2026, ~12:10–12:55 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele LayerNorm”: `ln_back_res_cs` face și dγ / dβ pe drum, gata de legat (`--pas-q8-lns`), aceiași biți în SIMULARE, −24 lansări pe pas**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (11:52), l-am pus `ocupat`. Din hub: os-579 (`-wqa` + `-cst`) încă la OS (CI 579),
+`--mm-s8-desparte` și `--pas-q8-csw` nerulate → nimic de comparat; am luat piesa „sumele LayerNorm, de socotit”. Socoteala, planul și
+predicțiile N1–N6 scrise și urcate înainte de cod (`4f1682a`, `docs/C-169_PAS_8BITI_PLAN.md` §67); rezultatul §68; pentru OS
+`integration/cyber-universe/C-169_S67_q8-lns.md`. Ambele unelte NAK reconstruite în container (26.3.1 și 25.0.7).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Socoteala (T386b–d) | `ln_back_res` 81,5 µs (463 GB/s), suma LayerNorm ~43,8 µs; lipite: −0,45…−1,03 ms pe pas la lot 6 (plafon 1,05); lot 2 ±0,4 | **CALCUL** |
+| N1 sumele LayerNorm = intrările lui `ln_back_res` de dinainte (T386a) | 24 + 1 (`ln_back` final), la +1, nimic între | **CONFIRMAT** (CALCUL) |
+| N2 listarea NAK 25.0.7 | aceleași instrucțiuni ca `ln_back_res` (dx) și `colsum_part` (sume); 64 B comună, 0 locală; referințele recompilate = aceleași SHA-256; **53 registre** (prezis ≤ 40) | **CONFIRMAT** la instrucțiuni, registrele RATAT (fără urmare) |
+| N3 programul singur (T386e–f) și modelul mic 5 pași peste `-wqa -cst -csw` (T386g) | dx, p0, p1, pierderi, gradient, greutăți, copii int8 bit cu bit; refuzurile nu scriu | **CONFIRMAT** (SIMULARE) |
+| N4 #513 (T386h) | 438 → **414** QMD fără cap peste `-csw` (446 → 422 cu capul), 486 → 462 fără `-csw`; fără VRAM nou | **CONFIRMAT** |
+| N5–N6 (placa: aceleași numere; pasul −0,5…−1,1 ms) | — | **NOT TESTED** |
+| Verificări | T386a–h PASS; T385e PASS (regresie); `nvidia-ga104` lib (587) + `gpu-sim` lib (19) PASS; format, clippy (`-D warnings`) pe tot spațiul de lucru, build `no_std` curate. Suita întreagă o rulează CI | **PASS** |
+
+**Ce e nou pentru placă:** un program mic (`ln_back_res_cs` 5 520 B, SHA-256 `3d3459dd…2b88a314`, nerulat), prin rândul
+`--pas-q8-lns` (după `-cst`); fără VRAM nou, fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (os-579: `-wqa` L3–L5, `-cst` C4–C5; `--mm-s8-desparte` M3–M5; `--pas-q8-csw`
+K5–K6; `--pas-q8-lns` N5–N6) au întâietate. Fără ele, din lista „piese rămase” nu mai e nimic socotit care să nu ceară placa: programul
+persistent pentru `mm_s8_v9n_nt_rs` așteaptă proba `--mm-s8-desparte` (regula §63).
+
 ## Sesiunea 360 — 4 decembrie 2026, ~11:10–11:50 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele pe coloane, prima trecere”: cele 48 de sume bias lipite în `q8_wmax` al perechilor, gata de legat (`--pas-q8-csw`), aceiași biți în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:35), l-am pus `ocupat`. Din hub: os-579 (`-wqa` + `-cst`) încă în CI, `--mm-s8-desparte`
