@@ -5416,6 +5416,127 @@ pub fn q8_wq_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+// --- C-169 §72 (F) (session 367): `q8_wmax` with the scales made by the last block of each strip (`q8_wmax_sc`, the
+// tickets), so `q8_wscale` is not launched ----------------------------------------------------------------------------
+
+/// What `q8_wmax_sc` needs: `q8_wmax`'s 4 KiB (the two answers of thread 0 travel in the same array) and barrier.
+pub const Q8_WMAX_SC_NEEDS: Needs = Q8_WMAX_NEEDS;
+
+/// The order in which the model of `q8_wmax_sc` runs the blocks: on the board it is not known, and the program must
+/// not depend on it (nobody waits for anybody; the last ticket of a strip decides who makes its scales).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockOrder {
+    Forward,
+    Reverse,
+    /// A fixed shuffle (xorshift, Fisher–Yates) of all the blocks of the launch.
+    Shuffled(u64),
+}
+
+fn q8_wmax_sc_with(l: &mut Launch<'_>, order: BlockOrder) -> GpuResult<()> {
+    use gpu_compute::q8_step::scale_gpu_order;
+    let (part, tab) = q8_w_table(l, 0, "SIM: q8_wmax_sc cere blocuri de 256x1x1")?;
+    let cnt = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 24)?;
+    if cnt == 0 || !cnt.is_multiple_of(4) {
+        return Err(bad(
+            "SIM: q8_wmax_sc: zona contoarelor lipsa sau nealiniata",
+        ));
+    }
+    let count = tab.len() as u64;
+    // The header the driver wrote (cofs[e]): the program trusts it; a wrong one would tick someone else's counters.
+    let mut o = 0u32;
+    for (e, x) in tab.iter().enumerate() {
+        if l.mem.read_u32(cnt + 4 * e as u64)? != o {
+            return Err(bad(
+                "SIM: q8_wmax_sc: antetul contoarelor nu e suma celor dinainte",
+            ));
+        }
+        o += x.n / 64 + x.k / 128;
+    }
+    let w: Vec<Vec<f32>> = tab
+        .iter()
+        .map(|x| q8_f32s(l, x.w, (x.n * x.k) as usize))
+        .collect::<GpuResult<_>>()?;
+    let total: u32 = tab.iter().map(|x| (x.n / 64) * (x.k / 128)).sum();
+    let mut blocks: Vec<u32> = (0..total).collect();
+    match order {
+        BlockOrder::Forward => {}
+        BlockOrder::Reverse => blocks.reverse(),
+        BlockOrder::Shuffled(seed) => {
+            let mut s = seed | 1;
+            for i in (1..blocks.len()).rev() {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                blocks.swap(i, (s % (i as u64 + 1)) as usize);
+            }
+        }
+    }
+    for b in blocks {
+        let e = tab.iter().rposition(|x| x.first[0] <= b).unwrap_or(0);
+        let x = tab[e];
+        let (n, k) = (x.n as usize, x.k as usize);
+        let (kt, nt) = (k / 128, n / 64);
+        let lb = (b - x.first[0]) as usize;
+        let (ty, tx) = (lb / kt, lb % kt);
+        let pv = part + 4 * u64::from(x.pofs);
+        let wm = &w[e];
+        // the block's partials: 64 row partials (column tx of rp), 128 column partials (row ty of cp, columns of tx)
+        for r in 64 * ty..64 * ty + 64 {
+            let m = wm[r * k + 128 * tx..r * k + 128 * tx + 128]
+                .iter()
+                .fold(0f32, |m, v| m.max(q8_abs_ftz(*v)));
+            l.mem.write_f32s(pv + 4 * (r * kt + tx) as u64, &[m]);
+        }
+        let cp: Vec<f32> = (128 * tx..128 * tx + 128)
+            .map(|c| (64 * ty..64 * ty + 64).fold(0f32, |m, r| m.max(q8_abs_ftz(wm[r * k + c]))))
+            .collect();
+        q8_write_f32s(l, pv + 4 * (n * kt + ty * k + 128 * tx) as u64, &cp);
+        // thread 0's two tickets
+        let base = cnt + 4 * (count + u64::from(l.mem.read_u32(cnt + 4 * e as u64)?));
+        let (cr, cc) = (base + 4 * ty as u64, base + 4 * (nt + tx) as u64);
+        let tr = l.mem.read_u32(cr)?;
+        l.mem.write_u32(cr, tr.wrapping_add(1));
+        let tc = l.mem.read_u32(cc)?;
+        l.mem.write_u32(cc, tc.wrapping_add(1));
+        if tr as usize == kt - 1 {
+            l.mem.write_u32(cr, 0);
+            let p = q8_f32s(l, pv + 4 * (64 * ty * kt) as u64, 64 * kt)?;
+            let sr: Vec<f32> = (0..64)
+                .map(|i| {
+                    scale_gpu_order(
+                        p[i * kt..i * kt + kt].iter().fold(0f32, |m, v| m.max(*v)),
+                        0,
+                    )
+                })
+                .collect();
+            q8_write_f32s(l, x.s_rows + 4 * (64 * ty) as u64, &sr);
+        }
+        if tc as usize == nt - 1 {
+            l.mem.write_u32(cc, 0);
+            let p = q8_f32s(l, pv + 4 * (n * kt) as u64, nt * k)?;
+            let sc: Vec<f32> = (128 * tx..128 * tx + 128)
+                .map(|c| scale_gpu_order((0..nt).fold(0f32, |m, g| m.max(p[g * k + c])), 0))
+                .collect();
+            q8_write_f32s(l, x.s_cols + 4 * (128 * tx) as u64, &sc);
+        }
+    }
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_wmax_sc.sm86.sass` (C-169 §72 (F)): block by block, in launch order, what the program does
+/// — the tile's partials as [`q8_wmax_on_cpu`], thread 0's two tickets on the counters of its row strip and column strip
+/// (at `cnt`, push 0x718, after the header of `count` words), and, for the block that takes the last ticket of a strip,
+/// the counter put back to 0 and the strip's scales as [`q8_wscale_on_cpu`] makes them. A counter that was not 0 before
+/// the launch is modelled too (the strip's scales are then not made, as on the board).
+pub fn q8_wmax_sc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    q8_wmax_sc_with(l, BlockOrder::Forward)
+}
+
+/// [`q8_wmax_sc_on_cpu`] with the blocks in another order (the board's is not known; the bits must not depend on it).
+pub fn q8_wmax_sc_in_order(l: &mut Launch<'_>, order: BlockOrder) -> GpuResult<()> {
+    q8_wmax_sc_with(l, order)
+}
+
 // --- C-169 §65 (session 360): the -wqa pairs' `q8_wmax` on H-row tiles with the bias column sum of dY folded in
 // (`q8_wmax_cs`), and its `q8_wscale` (`q8_wscale_h`) -----------------------------------------------------------------
 

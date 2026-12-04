@@ -7,6 +7,16 @@
 // maxima are of values >= +0 (abs, flushed below the smallest normal by FMNMX under FTZ, as in q8_rows / q8_colmax), so
 // they do not depend on the order: the scales q8_wscale takes from them are those of q8_rows / q8_cols_t.
 // n % 64 == 0, k % 128 == 0, W at 16 bytes. Grid: x = the sum of (n/64)(k/128) over the matrices.
+//
+// -DSCALE (q8_wmax_sc, C-169 §72 (F), session 367): the scales are made here, without the q8_wscale launch. After its
+// partials are written, the block makes them visible to the whole GPU (memoryBarrierBuffer, then barrier) and thread 0
+// takes one "ticket" (atomicAdd) on the counter of the block's row strip (64 rows, k/128 tiles) and one on the counter of
+// its column strip (128 columns, n/64 tiles). The block that takes the LAST ticket of a strip puts the counter back to 0
+// and makes the scales of that strip from the partials of all its tiles (coherent loads, 8 at once): the 64 rows with
+// threads 0..63, the 128 columns with threads 128..255 - the same maxima and the same q8_scale as q8_wscale, each scale
+// made once. Nobody waits for anybody (no spin), so the order in which the blocks run does not matter. The counters:
+// `cnt` = count header words (cofs[e]: where the counters of matrix e start, after the header), then for every matrix
+// n/64 row-strip counters and k/128 column-strip counters, all 0 before the launch and all 0 after it.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -14,11 +24,58 @@
 #extension GL_GOOGLE_include_directive : require
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+#ifdef SCALE
+layout(buffer_reference, std430, buffer_reference_align = 4) coherent buffer PartC { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) coherent buffer Cnt { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutS { float v[]; };
+
+#include "q8_div.glsl"
+#include "q8_wtab.glsl"
+
+layout(push_constant) uniform Args { Tab tab; PartC part; uint count; uint blocks; Cnt cnt; } args;
+
+// max of the `len` partials at a, a + step, ..., 8 coherent loads in flight (pipelined one turn ahead)
+float max_strided(PartC p, uint a, uint step, uint len) {
+    float m = 0.0;
+    uint j = 0u;
+    if (len >= 8u) {
+        // software pipeline: the 8 loads of the next turn are issued before the maxima of this one (the compiler
+        // cannot move a load past the loop edge that carries it), so 8 loads are in flight while the fmnmx run
+        float v0 = p.v[a];
+        float v1 = p.v[a + step];
+        float v2 = p.v[a + 2u * step];
+        float v3 = p.v[a + 3u * step];
+        float v4 = p.v[a + 4u * step];
+        float v5 = p.v[a + 5u * step];
+        float v6 = p.v[a + 6u * step];
+        float v7 = p.v[a + 7u * step];
+        for (j = 8u; j + 8u <= len; j += 8u) {
+            uint b = a + j * step;
+            float w0 = p.v[b];
+            float w1 = p.v[b + step];
+            float w2 = p.v[b + 2u * step];
+            float w3 = p.v[b + 3u * step];
+            float w4 = p.v[b + 4u * step];
+            float w5 = p.v[b + 5u * step];
+            float w6 = p.v[b + 6u * step];
+            float w7 = p.v[b + 7u * step];
+            m = max(m, max(max(max(v0, v1), max(v2, v3)), max(max(v4, v5), max(v6, v7))));
+            v0 = w0; v1 = w1; v2 = w2; v3 = w3; v4 = w4; v5 = w5; v6 = w6; v7 = w7;
+        }
+        m = max(m, max(max(max(v0, v1), max(v2, v3)), max(max(v4, v5), max(v6, v7))));
+    }
+    for (; j < len; j++) {
+        m = max(m, p.v[a + j * step]);
+    }
+    return m;
+}
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
 
 #include "q8_wtab.glsl"
 
 layout(push_constant) uniform Args { Tab tab; OutF part; uint count; uint blocks; } args;
+#endif
 
 shared float cs[8 * 128];
 
@@ -58,4 +115,43 @@ void main() {
                       max(max(cs[512u + t], cs[640u + t]), max(cs[768u + t], cs[896u + t])));
         args.part.v[pofs + n * kt + ty * k + tx * 128u + t] = m;
     }
+#ifdef SCALE
+    uint nt = n / 64u;
+    // release: this thread's partials before the ticket of thread 0 (barrier: all threads past their fence)
+    memoryBarrierBuffer();
+    barrier();
+    if (t == 0u) {
+        uint base = args.count + args.cnt.v[e];
+        uint tr = atomicAdd(args.cnt.v[base + ty], 1u);
+        uint tc = atomicAdd(args.cnt.v[base + nt + tx], 1u);
+        bool lr = tr == kt - 1u;
+        bool lc = tc == nt - 1u;
+        // the last ticket of a strip: every other tile of it has already taken its own, so nobody adds after us
+        if (lr) {
+            args.cnt.v[base + ty] = 0u;
+        }
+        if (lc) {
+            args.cnt.v[base + nt + tx] = 0u;
+        }
+        // cs is free (read above, before the barrier): it carries the two answers to the block
+        cs[0] = lr ? 1.0 : 0.0;
+        cs[1] = lc ? 1.0 : 0.0;
+    }
+    barrier();
+    bool last_r = cs[0] != 0.0;
+    bool last_c = cs[1] != 0.0;
+    if (last_r || last_c) {
+        // acquire: the other tiles' partials (released before their tickets) are seen by the loads below
+        memoryBarrierBuffer();
+        if (last_r && t < 64u) {
+            uint r = ty * 64u + t;
+            OutS s = OutS(wt_addr(args.tab, e, 4u));
+            s.v[r] = q8_scale(max_strided(args.part, pofs + r * kt, 1u, kt));
+        } else if (last_c && t >= 128u) {
+            uint c = tx * 128u + (t - 128u);
+            OutS s = OutS(wt_addr(args.tab, e, 8u));
+            s.v[c] = q8_scale(max_strided(args.part, pofs + n * kt + c, k, nt));
+        }
+    }
+#endif
 }

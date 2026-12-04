@@ -2054,3 +2054,35 @@ scări (W6 le-ar prinde; pe listare se vede `membar.gpu` și citirile `strong.gp
 driverul le pune pe 0 la fiecare facere a planului (oprirea refăcea oricum planul); (3) coada ultimelor fâșii poate fi mai lungă
 decât socotită (W5). **Nou pentru placă (când se face codul):** două programe + o zonă de contoare ≤ 8 KiB în VRAM; niciun registru,
 niciun firmware. Codul: sesiunea următoare (NAK reconstruit, ~25 min).
+
+## 73. Codul (U) și (F): programele, listările (W1) și SIMULAREA lor (W2) — sesiunea 367, 4 dec 2026 ~20:10
+
+Unealta NAK (Mesa 26.3.1) reconstruită în container. **Programele vechi recompilate: aceleași SHA-256** (`q8_wmax` `4a14f38e…`,
+`q8_wscale` `fc120442…`, `q8_wq` `3ae57565…`); fără `-DSCALE`, `q8_wmax.comp` dă același SPIR-V octet cu octet.
+
+| Program | SHA-256 | Registre | Comună | Ce se vede pe listare |
+|---|---|---|---|---|
+| `q8_wscale_u` (`q8_wscale_u.comp`) | `d9cb7556…b15037` | 32 | 0 | bucla: cele 8 citiri ale turei următoare pornite înainte de cele 8 `fmnmx` ale turei curente |
+| `q8_wmax_sc` (`q8_wmax.comp -DSCALE`) | `6827623c…03db5db` | 32 | 4 096 | `bar.sync` → `membar.sc.gpu` → 2 × `atom.add…strong.gpu` (firul 0); după a doua barieră `membar.sc.gpu` + `cctl` și citirile parțialelor `ld…strong.gpu`; 0 memorie locală |
+
+**W1 — judecat:** prima formă a lui (U) (8 citiri scrise una după alta în buclă) a ieșit cu **doar 2 citiri înainte de fiecare
+`fmnmx`** (NAK le-a mutat lângă folosire) → **RATAT** la prima încercare; a doua formă, **„cu o tură înainte”** (setul următor citit
+în buclă, folosit abia la tura următoare — nu poate fi mutat peste marginea buclei), are **8 citiri în zbor** → îndeplinit, cu
+32 de registre (= marginea prezisă ≤ 32). (F): 32 registre (≤ 40), 4 096 B, `membar.gpu` înainte de bilete, citiri `strong.gpu` →
+**îndeplinit**. Rândurile cu mai puțin de 8 parțiale (k/128 = 6 la k = 768) rămân pe bucla simplă (lanț de 6; coloanele, 48, sunt
+lanțul lung). Același tipar de barieră e cel din sincronizarea grilei din CUDA (bariera blocului, apoi firul 0: fence GPU + atomic).
+
+**W2 — SIMULARE (T393a–f, `crates/nvidia-ga104/tests/sim_c169_s72_wscale.rs`), PASS:** (a) U = `q8_wscale` bit cu bit (în model
+U are același înlocuitor pe procesor — aritmetica e aceeași; noutatea lui se vede doar pe listare și pe placă); (b) F = `q8_wmax` +
+`q8_wscale` bit cu bit (scări și cele două copii int8 făcute de `q8_wq` din ele) pe 6 forme (cu k = 128 și n = 64: o singură placă pe
+fâșie, ±0, subnormale, rând și coloană nule), **cu blocurile înainte, invers și amestecate**; după lansare zona de contoare e exact
+cea de la început (antet + zerouri); (c) aceeași zonă pentru două lansări una după alta: aceiași biți; (d) un contor lăsat ≠ 0:
+fâșia își face scările **prea devreme, din parțiale vechi → alte numere**, iar contorul nu revine pe 0 (de aceea driverul pune zona pe
+0 la fiecare facere a planului); (e) refuzurile (fără zonă, nealiniată, antet greșit): nimic scris; (f) zonele #513: greutăți
+48 + 1 800 cuvinte, cea mai mare pereche 2 + 126 → 7 904 B ≤ 8 KiB.
+
+**Zona contoarelor (formatul):** `count` cuvinte de antet (`cofs[e]` = unde încep contoarele matricei e, după antet), apoi pentru
+fiecare matrice n/64 contoare de fâșii de rânduri și k/128 de fâșii de coloane (`WTable::encode_sc_counters`). Argumentele
+`q8_wmax_sc`: `{ tab, part, count, blocks, cnt }` la 0x700 / 0x708 / 0x710 / 0x714 / 0x718 (`WScArgs`).
+
+**Ce lipsește încă (W3):** legarea în pas (`--pas-q8-wsu`, `--pas-q8-wsf`) și modelul mic 5 pași / #513 591 → 542.

@@ -156,6 +156,33 @@ pub const WSCALE_H: Program = Program {
     registers: 24,
     shared: shared(0, 0),
 };
+/// C-169 §72 (U) (session 367): [`WSCALE`] with its two loops pipelined one turn ahead — the 8 loads of the next turn
+/// issued before the maxima of this one, so 8 loads are in flight in place of 1 (`tools/nak/q8_wscale_u.comp`). Same
+/// table, push constants ([`WArgs`]) and grid as [`WSCALE`]; the same scales (the maximum of values ≥ +0, not NaN, does
+/// not depend on the grouping). Listed and SIMULATED only; not yet run on a board.
+pub const WSCALE_U: Program = Program {
+    name: "q8_wscale_u",
+    code: include_bytes!("../../../tools/nak/out2/q8_wscale_u.sm86.sass"),
+    sha256: "d9cb7556049f834e2dde31e16b2d7e605bd9be28c58294ae635e5c1921b15037",
+    registers: 32,
+    shared: shared(0, 0),
+};
+/// C-169 §72 (F) (session 367): [`WMAX`] that also makes the scales, so [`WSCALE`] is not launched
+/// (`tools/nak/q8_wmax.comp` with `-DSCALE`). After its partials, each block takes one ticket (`atomicAdd`) on the
+/// counter of its row strip and one on that of its column strip; the block with the last ticket of a strip puts the
+/// counter back to 0 and makes the strip's scales from all its tiles' partials (`membar.gpu` before the tickets and
+/// after them, coherent loads), as [`WSCALE`] makes them. Nobody waits for anybody. Push constants [`WScArgs`]; the
+/// counter area [`WTable::encode_sc_counters`] (zeroed by the driver when it makes the plan). Listed and SIMULATED only;
+/// not yet run on a board.
+pub const WMAX_SC: Program = Program {
+    name: "q8_wmax_sc",
+    code: include_bytes!("../../../tools/nak/out2/q8_wmax_sc.sm86.sass"),
+    sha256: "6827623c98c478df430fb42b43ae7282c139f827598537f520f47916503db5db",
+    registers: 32,
+    shared: shared(4096, 1),
+};
+/// The two of C-169 §72.
+pub const SC_PROGRAMS: [Program; 2] = [WSCALE_U, WMAX_SC];
 /// The two of C-169 §65.
 pub const CS_PROGRAMS: [Program; 2] = [WMAX_CS, WSCALE_H];
 /// The three, in the order they run.
@@ -314,6 +341,85 @@ impl WTable {
             pofs += e.part_floats_h(h);
         }
         Some(v)
+    }
+}
+
+impl WEntry {
+    /// C-169 §72 (F): the strip counters of the matrix in [`WMAX_SC`]: n/64 row strips (64 rows, k/128 tiles each),
+    /// then k/128 column strips (128 columns, n/64 tiles each).
+    pub fn sc_counters(&self) -> u32 {
+        self.n / 64 + self.k / 128
+    }
+}
+
+impl WTable {
+    /// C-169 §72 (F): the words of the counter area [`WMAX_SC`] reads at `cnt` — one header word per matrix (where
+    /// its counters start, after the header), then the counters of every matrix (`None` as [`WTable::blocks`]).
+    pub fn sc_counter_words(&self) -> Option<u32> {
+        self.blocks()?;
+        let c: u64 = self.entries.len() as u64
+            + self
+                .entries
+                .iter()
+                .map(|e| u64::from(e.sc_counters()))
+                .sum::<u64>();
+        u32::try_from(c).ok()
+    }
+    /// C-169 §72 (F): the counter area as the driver writes it once when it makes the plan: the header (cofs[e]),
+    /// then all counters 0. Every launch of [`WMAX_SC`] leaves the counters 0 again (the last ticket of a strip puts
+    /// its counter back), so the same area serves every launch of the step and the next step.
+    pub fn encode_sc_counters(&self) -> Option<alloc::vec::Vec<u8>> {
+        let words = self.sc_counter_words()? as usize;
+        let mut v = alloc::vec::Vec::with_capacity(4 * words);
+        let mut o = 0u32;
+        for e in &self.entries {
+            v.extend_from_slice(&o.to_le_bytes());
+            o += e.sc_counters();
+        }
+        v.resize(4 * words, 0);
+        Some(v)
+    }
+}
+
+/// C-169 §72 (F): the push constants of [`WMAX_SC`]: `{ tab, part, count, blocks, cnt }` at 0x700 / 0x708 / 0x710 /
+/// 0x714 / 0x718 — [`WArgs`] plus the counter area ([`WTable::encode_sc_counters`], at 4 bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WScArgs {
+    pub tab: u64,
+    pub part: u64,
+    pub count: u32,
+    pub blocks: u32,
+    pub cnt: u64,
+}
+
+impl WScArgs {
+    pub fn fits(&self) -> bool {
+        WArgs {
+            tab: self.tab,
+            part: self.part,
+            count: self.count,
+            blocks: self.blocks,
+        }
+        .fits()
+            && self.cnt != 0
+            && self.cnt.is_multiple_of(4)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits().then(|| {
+            cb(
+                &[self.tab, self.part],
+                &[
+                    self.count,
+                    self.blocks,
+                    self.cnt as u32,
+                    (self.cnt >> 32) as u32,
+                ],
+            )
+        })
+    }
+    /// The grid of [`WMAX`]: one block per 64 × 128 tile, all matrices in one launch.
+    pub fn grid(&self) -> [u32; 3] {
+        [self.blocks, 1, 1]
     }
 }
 
@@ -617,6 +723,7 @@ mod tests {
             .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM])
             .chain(W_PROGRAMS.iter())
             .chain(CS_PROGRAMS.iter())
+            .chain(SC_PROGRAMS.iter())
         {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)
@@ -625,6 +732,46 @@ mod tests {
                 .collect();
             assert_eq!(hex, p.sha256, "{}", p.name);
         }
+    }
+
+    #[test]
+    fn sc_args_and_counter_area() {
+        let a = WScArgs {
+            tab: 0x1000,
+            part: 0x2000,
+            count: 2,
+            blocks: 288,
+            cnt: 0x3_0000_0004,
+        };
+        let c = a.cbuf().unwrap();
+        assert_eq!(&c[0x710..0x718], &[2, 0, 0, 0, 0x20, 1, 0, 0]);
+        assert_eq!(&c[0x718..0x720], &0x3_0000_0004u64.to_le_bytes());
+        assert_eq!(WScArgs { cnt: 0, ..a }.cbuf(), None);
+        assert_eq!(WScArgs { cnt: 0x3002, ..a }.cbuf(), None);
+        let e = |n, k| WEntry {
+            w: 0x1000,
+            q_rows: 0x1000,
+            s_rows: 0x1000,
+            q_cols: 0x1000,
+            s_cols: 0x1000,
+            n,
+            k,
+        };
+        let t = WTable {
+            entries: alloc::vec![e(3072, 2304), e(3072, 768)],
+        };
+        assert_eq!(t.sc_counter_words(), Some(2 + (48 + 18) + (48 + 6)));
+        let z = t.encode_sc_counters().unwrap();
+        assert_eq!(z.len(), 4 * 122);
+        assert_eq!(&z[..8], &[0, 0, 0, 0, 66, 0, 0, 0]);
+        assert!(z[8..].iter().all(|b| *b == 0));
+        assert_eq!(
+            WTable {
+                entries: alloc::vec![e(100, 128)]
+            }
+            .encode_sc_counters(),
+            None
+        );
     }
 
     #[test]
