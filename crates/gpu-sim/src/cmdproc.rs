@@ -3596,6 +3596,90 @@ pub fn colsum_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// Bytes of one entry of `colsum_tab`'s table (C-173 (1a) step 2).
+pub const COLSUM_TAB_ENTRY_BYTES: u64 = 32;
+
+/// One entry of `colsum_tab`'s table, read back: the [G, c] f32 partials at `src`, the [c] f32 sum at `dst`, the first
+/// block of the entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ColsumTabEntry {
+    pub src: u64,
+    pub dst: u64,
+    pub rows: u32,
+    pub c: u32,
+    pub first: u32,
+}
+
+/// The CPU stand-in for `colsum_tab.sm86.sass` (C-173 (1a) step 2, `docs/C-169_PAS_8BITI_PLAN.md` §59): the second pass
+/// of every split column sum of the step in one launch. Push constants `{ tab, count, blocks }` at 0x700 / 0x708 /
+/// 0x70c; blocks of 256, grid x = `blocks` = Σ ⌈c/256⌉ over the entries, each entry's first block = the sum before it
+/// (the program's binary search needs it), src / dst at 4 bytes, the table at 16; REFUSED otherwise, nothing written.
+/// Each entry is `colsum`'s bias mode over its G rows (`gpu_compute::layer::colsum_gpu`, the same additions in the
+/// same order): the same bits as one `colsum` launch per entry.
+pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let tab = l.mem.read_u64(base)?;
+    let count = l.mem.read_u32(base + 8)? as usize;
+    let blocks = l.mem.read_u32(base + 12)?;
+    q8_check(l, [blocks, 1, 1], "SIM: colsum_tab cere blocuri de 256x1x1")?;
+    if count == 0 || blocks == 0 || tab == 0 || !tab.is_multiple_of(16) {
+        return Err(bad("SIM: colsum_tab: tabel gol sau nealiniat"));
+    }
+    let mut v = Vec::with_capacity(count);
+    let mut sum = 0u32;
+    for e in 0..count as u64 {
+        let at = tab + COLSUM_TAB_ENTRY_BYTES * e;
+        let x = ColsumTabEntry {
+            src: l.mem.read_u64(at)?,
+            dst: l.mem.read_u64(at + 8)?,
+            rows: l.mem.read_u32(at + 16)?,
+            c: l.mem.read_u32(at + 20)?,
+            first: l.mem.read_u32(at + 24)?,
+        };
+        if x.rows == 0
+            || x.c == 0
+            || x.src == 0
+            || x.dst == 0
+            || !x.src.is_multiple_of(4)
+            || !x.dst.is_multiple_of(4)
+            || l.mem.read_u32(at + 28)? != 0
+        {
+            return Err(bad("SIM: colsum_tab: o intrare goala sau nealiniata"));
+        }
+        if x.first != sum {
+            return Err(bad("SIM: colsum_tab: primul bloc nu e suma celor dinainte"));
+        }
+        sum = sum
+            .checked_add(x.c.div_ceil(256))
+            .ok_or(bad("SIM: colsum_tab: prea multe blocuri"))?;
+        v.push(x);
+    }
+    if sum != blocks {
+        return Err(bad("SIM: colsum_tab: grila nu e suma blocurilor din tabel"));
+    }
+    // All blocks run at once on the board: no sum may land on partials another entry reads, nor on another sum.
+    let span = |a: u64, n: u64| (a, a + 4 * n);
+    let meets = |(a0, a1): (u64, u64), (b0, b1): (u64, u64)| a0 < b1 && b0 < a1;
+    for (i, x) in v.iter().enumerate() {
+        let d = span(x.dst, u64::from(x.c));
+        for (j, y) in v.iter().enumerate() {
+            let srcs = span(y.src, u64::from(y.rows) * u64::from(y.c));
+            if meets(d, srcs) || (i != j && meets(d, span(y.dst, u64::from(y.c)))) {
+                return Err(bad(
+                    "SIM: colsum_tab: o suma se suprapune peste partialele sau suma altei intrari",
+                ));
+            }
+        }
+    }
+    for x in v {
+        let (rows, c) = (x.rows as usize, x.c as usize);
+        let p = l.mem.read_f32s(x.src, rows * c)?;
+        let (s, _) = gpu_compute::layer::colsum_gpu(&p, rows, c, None);
+        l.mem.write_f32s(x.dst, &s);
+    }
+    Ok(())
+}
+
 /// The CPU stand-in for the first pass of the split column sum (`colsum_part.sm86.sass`, C-160 point 7): blocks of 256
 /// (one thread per column), grid ⌈c/256⌉ × G; cbuf0 as `colsum` (dy/x/μ/rstd/p0/p1 at 0x28…0x50, rows 0x58, c 0x5c,
 /// mode 0x60) plus the rows per chunk at 0x64. Block row g writes `p0[g·c + k]` (and `p1`) for the columns its

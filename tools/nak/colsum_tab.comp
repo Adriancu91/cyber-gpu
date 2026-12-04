@@ -1,0 +1,50 @@
+// C-173 (1a) step 2 (docs/C-169_PAS_8BITI_PLAN.md §59): the second pass of every split column sum of the step in ONE
+// launch. Today each of the 98 sums is its own `colsum` launch in bias mode over G rows of partials (3-12 blocks each);
+// nothing reads dB / dγ / dβ before the gradient norm, so the step keeps each sum's partials in its own area and runs
+// this program once, before the first `gnorm`.
+// Table entry e (8 words, 32 bytes): src (u64, the [G, c] f32 partials), dst (u64, the [c] f32 sum), G, c, the first
+// block of the entry, 0. The blocks are numbered entry after entry (ceil(c/256) each), so the entry of block b is the
+// last one whose first block is <= b (binary search, the same for every thread of the block).
+// Thread k of an entry is column k: s = 0.0, then s = s + src[r*c + k] for r = 0, 1, ..., G-1, exactly `colsum`'s
+// bias-mode loop (tools/nak/colsum.comp): the same additions in the same order, so the same bits. No shared memory,
+// no atomics, no FMA.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tab { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+layout(push_constant) uniform Args { Tab tab; uint count; uint blocks; } args;
+
+uint64_t ct_addr(uint e, uint f) {
+    return uint64_t(args.tab.v[e * 8u + f]) | (uint64_t(args.tab.v[e * 8u + f + 1u]) << 32);
+}
+
+void main() {
+    uint b = gl_WorkGroupID.x;
+    uint lo = 0u;
+    uint hi = args.count;
+    while (hi - lo > 1u) {
+        uint mid = (lo + hi) / 2u;
+        if (args.tab.v[mid * 8u + 6u] <= b) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    uint e = lo;
+    uint rows = args.tab.v[e * 8u + 4u];
+    uint c = args.tab.v[e * 8u + 5u];
+    uint k = (b - args.tab.v[e * 8u + 6u]) * 256u + gl_LocalInvocationID.x;
+    if (k >= c) {
+        return;
+    }
+    In p = In(ct_addr(e, 0u));
+    float s = 0.0;
+    for (uint r = 0u; r < rows; r++) {
+        s = s + p.v[r * c + k];
+    }
+    Out d = Out(ct_addr(e, 2u));
+    d.v[k] = s;
+}

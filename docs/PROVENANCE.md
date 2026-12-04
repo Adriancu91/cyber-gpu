@@ -860,3 +860,8 @@ NAK 26.3.1 (MIT), ca restul programelor a doua unelte. Nimic copiat.
 `crates/nvidia-ga104/src/attn_back_tile0_tc_v6.rs`, `attn_back_tile0_tc_v6_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`,
 `back0_model_recompute` în `crates/gpu-compute/src/attn_tc.rs`, testul T374 — scrise de noi. Ideea recalculării în loc de memorare e
 din FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691), citite doar ca idee; nimic copiat. Compilat cu Mesa NAK 26.3.1 (MIT).
+
+**C-173 (1a) pasul 2 — `colsum_tab` (sesiunea 356, 4 dec 2026):** `tools/nak/colsum_tab.comp` (bucla de adunare a modului bias din
+`colsum.comp`, al nostru, plus căutarea în tabel din `q8_wtab.glsl`, a noastră), `crates/nvidia-ga104/src/colsum_tab.rs`,
+`colsum_tab_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`, testul T378 — scrise de noi. Ideea (a doua trecere a sumelor amânată până
+înaintea normei gradientului, toate într-o lansare) e a noastră, din profilul os-571; nimic copiat. Compilat cu Mesa NAK 26.3.1 (MIT).

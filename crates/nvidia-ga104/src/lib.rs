@@ -93,6 +93,7 @@ pub mod chain_log;
 pub mod colsum;
 pub mod colsum_part;
 pub mod colsum_probe;
+pub mod colsum_tab;
 pub mod driver_split;
 pub mod emb_back;
 pub mod emb_fwd;

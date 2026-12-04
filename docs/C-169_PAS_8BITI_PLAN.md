@@ -1595,3 +1595,19 @@ Octeți în plus: parțialele citite din memorie la sfârșit în loc de din L2 
 lansarea înaintea lui `gnorm`) + C1 + C3 pe pas; (c) nota pentru OS. Riscuri: dacă `gnorm` nu e primul cititor al lui dB (de verificat
 în listă înainte de (b); altfel lansarea se mută înaintea primului cititor); parțialele reci în L2 (socotite mai sus). Nou pentru placă
 la sfârșit: un program mic (`colsum_tab`), ~27 MB VRAM; nicio scriere în registre, niciun firmware.
+
+## 60. Rezultat C-173 (1a) pasul 2, partea (a): programul `colsum_tab` singur (sesiunea 356, SIMULARE + CALCUL); (b) legarea în pas urmează
+
+Unealta NAK 26.3.1 refăcută în cloud (~25 min; `q8_wscale` recompilat = aceiași octeți, deci unealta e aceeași). Testul **T378**
+(`crates/nvidia-ga104/tests/sim_c173_colsum_tab.rs`).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| C1 | #513: 98 de intrări pe pas, **474 de blocuri** într-o lansare, parțialele **26,7 MB** la lot 6 (G = 55; lot 2: G = 32); −97 lansări (687 → 590 cu `-wq`, 591 → 494 cu `-wqa`) | **CONFIRMAT** (CALCUL; pe lista pasului abia la (b)) |
+| C2 | listare: **24 registre**, 0 memorie comună, 0 memorie locală, bucla = o citire + un `fadd.ftz` (ca `colsum`), fără FFMA; 1 520 B, SHA-256 `ae2e021d…81f7c1c0` | **CONFIRMAT** |
+| C3 | o lansare peste 8 intrări (G 1…55, c 5…3 072, ±0, subnormale, ±3·10³⁸) = câte un `colsum` bias pe intrare **bit cu bit**; refuzurile nu scriu nimic | **CONFIRMAT** pe program (SIMULARE); pe pas la (b) |
+| C4 / C5 | placa | **NOT TESTED** |
+
+Partea (b), sesiunea următoare: zonele de parțiale ale fiecărei sume (`colsum_part` cu alte p0 / p1), tabelul scris o dată, lansarea
+înaintea primului `gnorm` (întâi verificat că `gnorm` e primul cititor al lui dB / dγ / dβ), modelul mic 5 pași bit cu bit, nota
+pentru OS (`--pas-q8-cst`). Nimic nou pentru placă până atunci.
