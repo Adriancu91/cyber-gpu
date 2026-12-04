@@ -865,3 +865,7 @@ din FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691), citite doa
 `colsum.comp`, al nostru, plus căutarea în tabel din `q8_wtab.glsl`, a noastră), `crates/nvidia-ga104/src/colsum_tab.rs`,
 `colsum_tab_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`, testul T378 — scrise de noi. Ideea (a doua trecere a sumelor amânată până
 înaintea normei gradientului, toate într-o lansare) e a noastră, din profilul os-571; nimic copiat. Compilat cu Mesa NAK 26.3.1 (MIT).
+
+**C-173 3a (4 dec, sesiunea 362):** `launch_cost::{encode_gap_probe, analyze_gap_probe}` — scrise de noi pe metoda C-69 (marcaj de
+timp după fiecare lansare) și pe cuvintele deja folosite de `work_queue::{invalidate_caches, launch}`; câmpurile
+`INVALIDATE_SHADER_CACHES_NO_WFI` din `clc7c0.h` (NVIDIA, MIT) prin `nvidia-rm570`. Nicio sursă nouă citită.

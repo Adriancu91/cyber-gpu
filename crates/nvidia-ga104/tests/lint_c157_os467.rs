@@ -56,7 +56,10 @@ fn z1_coopmat_strides_over_every_program() {
 /// Z2: every `bar.sync` of every listing of the second NAK tool (Mesa 26.3.1, `out2/`) sits in a uniform block. The
 /// first tool (Mesa 25.0.7, `out/`) marks fewer blocks uniform: 11 of its listings keep barriers in blocks it did not mark,
 /// all of them programs that ran on the board (os-3xx–4xx) — there the check proves nothing either way, so it is only
-/// counted, not judged.
+/// counted, not judged. The 12th (session 361, C-169 §67): `ln_back_res_cs`, built on the first tool on purpose (the same
+/// tool as `ln_back_res`, for the same bits); its barrier sits in the row loop `for row = r0..r1`, whose bounds come
+/// only from the block number and the arguments (uniform in the source), after the column loops have converged — the
+/// tool simply does not mark that loop uniform. Not run on the board yet.
 #[test]
 fn z2_barriers_only_in_uniform_blocks() {
     let mut checked = 0;
@@ -85,7 +88,8 @@ fn z2_barriers_only_in_uniform_blocks() {
         "out2: {checked} listari cu bariere, toate in blocuri uniforme; out: {old_checked}, nedovedite {old_unproven:?}"
     );
     assert!(checked >= 13, "{checked}");
-    assert_eq!(old_unproven.len(), 11, "{old_unproven:?}");
+    assert_eq!(old_unproven.len(), 12, "{old_unproven:?}");
+    assert!(old_unproven.iter().any(|n| n == "ln_back_res_cs.sm86.txt"));
 }
 
 /// Z2, planted: the os-467 program's listing with one `block.u` header made non-uniform before a barrier is caught.

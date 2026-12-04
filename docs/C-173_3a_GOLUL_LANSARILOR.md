@@ -89,3 +89,15 @@ mai scump. Proba dă deci o margine de jos pentru partea instrucțiunilor.
 - Câmpurile metodei `INVALIDATE_SHADER_CACHES_NO_WFI` (`INSTRUCTION` bit 0, `GLOBAL_DATA` bit 4, `CONSTANT` bit 12): antetul
   NVIDIA `clc7c0.h` (MIT), prin crate-ul generat `nvidia-rm570`.
 - Cifrele de pe placă: `rezultate/os-automat/*/gpu-jurnal-*.txt` (`kl`), `ciclu-auto-20261204-0845.txt` (profilul pasului).
+
+## 7. Rezultatul sesiunii (SIMULARE)
+
+- Codul, doar adăugat în `launch_cost.rs`: `Before`, `GAP_SERIES`, `encode_gap_probe` (cuvântul pasului pentru G2 = cel al lui
+  `work_queue::invalidate_caches`, lansarea = `work_queue::launch`), `analyze_gap_probe` → `GapProbe` (`lines`, `extra_ns`),
+  `gap_probe_words`. `encode` / `analyze` (C-69) neschimbate.
+- T387b (SIMULARE, ceasul modelului ales de test: 1 000 ns pe lansare + 10 ns pe metodă): medianele G1…G4 = 1 070 / 1 080 /
+  1 080 / 1 070 ns, exact metoda în plus; 1 + 2 × 64 invalidări văzute de model; `add64` corect. Dovedește doar că
+  codarea, înregistrările și citirea lor se potrivesc — **nimic despre placă**.
+- T387c: între seriile G1…G4 diferă doar cuvântul invalidării (G2 = cuvântul pasului bit cu bit, G3 = doar bitul datelor globale).
+- T387d: argumentele greșite nu codează nimic; o lansare refuzată = nicio cifră pentru toată proba.
+- Nota pentru OS: `integration/cyber-universe/C-173_3a_proba-gol.md`. P1–P5 rămân de judecat pe placă.

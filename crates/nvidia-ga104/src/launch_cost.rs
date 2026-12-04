@@ -161,6 +161,171 @@ pub fn analyze(bytes: &[u8], n: u32, first_payload: u32) -> GpuResult<LaunchCost
     })
 }
 
+/// C-173 3a (`docs/C-173_3a_GOLUL_LANSARILOR.md`): what goes in front of every launch of one series of the gap probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Before {
+    /// Nothing (the submission starts with one full invalidation).
+    Nothing,
+    /// `INVALIDATE_SHADER_CACHES_NO_WFI` with instruction + global data + constant = what the step sends today
+    /// (`transfer::encode_sequence_fresh`, the I14 repair).
+    AllCaches,
+    /// The same method with the global data bit only (the part the I14 repair was about).
+    GlobalData,
+}
+
+/// The four series of the gap probe, in order: G1 nothing, G2 all caches, G3 global data only, G4 nothing again
+/// (G1's witness: shows the drift).
+pub const GAP_SERIES: [Before; 4] = [
+    Before::Nothing,
+    Before::AllCaches,
+    Before::GlobalData,
+    Before::Nothing,
+];
+
+/// Most launches per series (the records of 4 series stay under 64 KiB).
+pub const GAP_MAX_N: u32 = 1000;
+
+fn invalidate_bits(p: &mut PushBuf<'_>, before: Before) -> GpuResult<()> {
+    let t = c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI_INSTRUCTION_TRUE;
+    let v = match before {
+        Before::Nothing => return Ok(()),
+        Before::AllCaches => {
+            let v = c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI_INSTRUCTION.set(0, t);
+            let v = c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI_GLOBAL_DATA.set(v, t);
+            c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI_CONSTANT.set(v, t)
+        }
+        Before::GlobalData => c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI_GLOBAL_DATA.set(0, t),
+    };
+    p.inc(1, c::NVC7C0_INVALIDATE_SHADER_CACHES_NO_WFI, &[v])
+}
+
+/// Records of series `s` (0-based) of the gap probe start here: each series has `n + 1` records (its own start
+/// marker, then one per launch).
+pub fn gap_series_va(records_va: u64, n: u32, s: usize) -> u64 {
+    records_va + s as u64 * (u64::from(n) + 1) * RECORD
+}
+
+/// Payload of record `k` of series `s`: series `s` starts at `first_payload + s · 0x1_0000`.
+pub fn gap_first_payload(first_payload: u32, s: usize) -> u32 {
+    first_payload.wrapping_add((s as u32) << 16)
+}
+
+/// Words [`encode_gap_probe`] writes for `n` launches per series (for sizing the pushbuffer).
+pub const fn gap_probe_words(n: usize) -> usize {
+    // one full invalidation; per series: start marker (6); per launch: launch (4) + record (6) + at most 2 for the
+    // invalidation.
+    2 + GAP_SERIES.len() * (6 + n * (4 + 6 + 2))
+}
+
+/// C-173 3a, the gap probe as one pushbuffer: one full invalidation, then the four [`GAP_SERIES`], each = a start
+/// record, then `n` times: [`Before`] (if any), the launch of the QMD at `qmd_va` exactly as the step launches
+/// (`work_queue::launch`, `PREFETCH_SCHEDULE`), a timestamp release with WFI. Same QMD, same program in every
+/// series: only the invalidation in front of each launch differs. The compute object must already be bound on
+/// subchannel 1. Nothing is encoded if an argument is refused.
+pub fn encode_gap_probe(
+    p: &mut PushBuf<'_>,
+    qmd_va: u64,
+    records_va: u64,
+    n: u32,
+    first_payload: u32,
+) -> GpuResult<()> {
+    if n == 0 || n > GAP_MAX_N {
+        return Err(GpuError::InvalidArgument(
+            "proba golului: intre 1 si 1000 de lansari pe serie",
+        ));
+    }
+    if !records_va.is_multiple_of(RECORD) {
+        return Err(GpuError::InvalidArgument(
+            "proba golului: inregistrarile nealiniate la 16",
+        ));
+    }
+    // Check the QMD and the records before writing a word (`launch` refuses an address outside our VA range).
+    let mut scratch = [0u32; 8];
+    crate::gsp::work_queue::launch(&mut PushBuf::new(&mut scratch), qmd_va)?;
+    let mut scratch = [0u32; 8];
+    timestamp_release(
+        &mut PushBuf::new(&mut scratch),
+        gap_series_va(records_va, n, GAP_SERIES.len()) - RECORD,
+        0,
+    )?;
+    invalidate_bits(p, Before::AllCaches)?;
+    for (s, &before) in GAP_SERIES.iter().enumerate() {
+        let base = gap_series_va(records_va, n, s);
+        let first = gap_first_payload(first_payload, s);
+        timestamp_release(p, base, first)?;
+        for k in 1..=n {
+            invalidate_bits(p, before)?;
+            crate::gsp::work_queue::launch(p, qmd_va)?;
+            timestamp_release(p, base + RECORD * u64::from(k), first.wrapping_add(k))?;
+        }
+    }
+    Ok(())
+}
+
+/// What the gap probe says: one [`LaunchCost`] per series of [`GAP_SERIES`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GapProbe {
+    pub series: [LaunchCost; 4],
+}
+
+impl GapProbe {
+    /// Median of G2 − G1 and G3 − G1 in ns (negative if the invalidation came out cheaper than nothing: noise).
+    pub fn extra_ns(&self) -> (i64, i64) {
+        let g1 = self.series[0].median_ns as i64;
+        (
+            self.series[1].median_ns as i64 - g1,
+            self.series[2].median_ns as i64 - g1,
+        )
+    }
+
+    /// The journal / screen rows, one per series, then the differences.
+    pub fn lines(&self) -> Vec<String> {
+        let names = [
+            "G1 fara invalidare",
+            "G2 invalidare completa (ca pasul)",
+            "G3 doar datele globale",
+            "G4 fara invalidare (martor)",
+        ];
+        let mut v: Vec<String> = names
+            .iter()
+            .zip(self.series.iter())
+            .map(|(n, c)| format!("gol {}: {}", n, c.line()))
+            .collect();
+        let (g2, g3) = self.extra_ns();
+        v.push(format!(
+            "gol: G2 - G1 = {} ns, G3 - G1 = {} ns pe lansare (mediane)",
+            g2, g3
+        ));
+        v
+    }
+}
+
+/// Reads the records of the whole probe (as copied back) with [`analyze`] on each series. Any missing record makes
+/// the whole probe an error, never a guessed number.
+pub fn analyze_gap_probe(bytes: &[u8], n: u32, first_payload: u32) -> GpuResult<GapProbe> {
+    if n == 0 || n > GAP_MAX_N {
+        return Err(GpuError::InvalidArgument(
+            "proba golului: intre 1 si 1000 de lansari pe serie",
+        ));
+    }
+    let per = ((u64::from(n) + 1) * RECORD) as usize;
+    if bytes.len() < per * GAP_SERIES.len() {
+        return Err(GpuError::InvalidArgument(
+            "proba golului: prea putine inregistrari",
+        ));
+    }
+    let one = |s: usize| {
+        analyze(
+            &bytes[s * per..(s + 1) * per],
+            n,
+            gap_first_payload(first_payload, s),
+        )
+    };
+    Ok(GapProbe {
+        series: [one(0)?, one(1)?, one(2)?, one(3)?],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
