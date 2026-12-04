@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 368 — 4 decembrie 2026, ~21:10–22:25 (ora României), în cloud, FĂRĂ placă — **C-169 §74: W3 pentru (F) — `finish_wsf` + zona contoarelor; −49 QMD pe pas în SIMULARE / CALCUL → PREDARE `--pas-q8-wsf`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (20:43), l-am pus `ocupat`. Din hub: os-588 publicat, dar încă nerulat pe placă (niciun
+rezultat nou după os-582) → ramura „fără placă” a cozii: W3 pentru F.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `Plan::wsf_area` | zona contoarelor: greutăți + o regiune pe formă de pereche (împărțite); #513 8 448 B (lot 2) / 9 472 B (lot 6), 5 regiuni | **PASS** (CALCUL, T395b) |
+| `finish_wsf` | `q8_wmax` + `q8_wscale` → `q8_wmax_sc` (cbuf + adresa contoarelor la 0x718, QMD: doar adresa + registrele), `q8_wscale` scos din listă | **PASS** |
+| Model `q8_wmax_sc` (gpu-sim) | citea parțialele tuturor fâșiilor → „memorie nemapată” pe zonă proaspătă; acum doar cele 128 de coloane ale fâșiei | reparat, T393a–f PASS |
+| W3 pentru F (T395a) | modelul mic 5 pași, −9 / −1 QMD: pierderi, gradient, greutăți, copii int8 bit cu bit; contoarele scrise o dată | **PASS (SIMULARE)** |
+| W3 pentru F (T395b) | #513 lot 2 și 6: 583 → 534 QMD; restul zonei neatins; refuzurile nu ating zona | **PASS (CALCUL)** |
+| W4–W6 (placa) | — | **NOT TESTED** |
+| Nota pentru OS | `integration/cyber-universe/C-169_S72_q8-wsf.md` (`--pas-q8-wsf`, în locul lui `-wsu`) | predat |
+| Suita locală | fmt + clippy (`-D warnings`) + build `no_std` curate; `nvidia-ga104` 588 + `gpu-sim` 19 PASS; T391e–f, T393, T394, T395 PASS; restul probelor lente le termină CI | PASS |
+
+Următorul pas: comparațiile de pe placă au întâietate când rulează (os-588: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`; apoi D3,
+`--pas-q8-pp`, `--pas-q8-wsf` / `-wsu`); fără ele: `-DSCALE` pe `q8_wmax_cs` așteaptă `-csw` pe placă → altă piesă din coada C-157
+(de ales din profilul os-579 după `-wqa`).
+
 ## Sesiunea 367 — 4 decembrie 2026, ~20:10–21:15 (ora României), în cloud, FĂRĂ placă — **C-169 §73: programele `q8_wscale_u` (U) și `q8_wmax_sc` (F, biletele pe fâșii) compilate și SIMULATE; (U) legat în pas → PREDARE `--pas-q8-wsu`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:50), l-am pus `ocupat`. Din hub: os-588 încă nerulat (CI 588 la verde ~20:00–20:45)

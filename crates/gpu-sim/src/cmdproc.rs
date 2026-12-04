@@ -5513,9 +5513,13 @@ fn q8_wmax_sc_with(l: &mut Launch<'_>, order: BlockOrder) -> GpuResult<()> {
         }
         if tc as usize == nt - 1 {
             l.mem.write_u32(cc, 0);
-            let p = q8_f32s(l, pv + 4 * (n * kt) as u64, nt * k)?;
-            let sc: Vec<f32> = (128 * tx..128 * tx + 128)
-                .map(|c| scale_gpu_order((0..nt).fold(0f32, |m, g| m.max(p[g * k + c])), 0))
+            // only this strip's 128 columns of each of the nt partial rows (what the program reads; the other
+            // strips' partials may not be written yet — on a fresh area their pages are not even mapped)
+            let p: Vec<Vec<f32>> = (0..nt)
+                .map(|g| q8_f32s(l, pv + 4 * (n * kt + g * k + 128 * tx) as u64, 128))
+                .collect::<GpuResult<_>>()?;
+            let sc: Vec<f32> = (0..128)
+                .map(|c| scale_gpu_order((0..nt).fold(0f32, |m, g| m.max(p[g][c])), 0))
                 .collect();
             q8_write_f32s(l, x.s_cols + 4 * (128 * tx) as u64, &sc);
         }

@@ -2094,3 +2094,30 @@ ating zona. Nota pentru OS: `integration/cyber-universe/C-169_S72_q8-wsu.md` (`-
 **Ce lipsește încă (W3 pentru F):** `finish_wsf` (cbuf-ul `q8_wmax` → `WScArgs`, QMD pe `q8_wmax_sc`, cele 49 de `q8_wscale` scoase
 din listă), zona contoarelor în plan (greutăți + perechi; antetul diferă de la o pereche la alta → o zonă pe formă de pereche sau pe
 pereche), modelul mic 5 pași și #513 (−49 QMD).
+
+## 74. W3 pentru (F): `finish_wsf` și zona contoarelor — sesiunea 368, 4 dec 2026 ~21:15–22:20
+
+**Codul (doar adăugări în `q8_train`):** `Plan::wsf_area` (zona contoarelor: o regiune pentru tabelul greutăților + câte una pe
+formă de pereche, regiunile cu aceiași octeți împărțite — lansările pasului rulează una după alta și fiecare lasă contoarele pe 0,
+cum se împart deja parțialele perechilor; fiecare regiune aliniată la 256) și `finish_wsf` (ultima rescriere: `q8_wmax` + `q8_wscale`
+de imediat după el, pe același tabel și aceleași parțiale → `q8_wmax_sc` cu adresa contoarelor la 0x718, QMD-ul `q8_wscale` scos din
+listă; refuză după `finish_wsu`, pentru adrese greșite, tabel fără contoare, a doua trecere — zona neatinsă).
+
+**Model (gpu-sim):** înlocuitorul `q8_wmax_sc` citea toate parțialele de coloane ale matricei ca să facă scările unei singure fâșii;
+pe o zonă proaspătă (pasul 1 din modelul mic) paginile fâșiilor încă nescrise nu existau → „citire din memorie nemapată”. Acum
+citește doar cele 128 de coloane ale fâșiei (exact ce citește programul). Aceiași biți; T393a–f trec neschimbate.
+
+**W3 pentru F — CONFIRMAT (SIMULARE / CALCUL):**
+- **T395a** (modelul mic, 5 pași): peste `-wqa -cst` 9 perechi `q8_wmax` + `q8_wscale` → 9 × `q8_wmax_sc` (−9 QMD pe pas), peste
+  `-wqa -cst -csw -lns -pp` 1 (−1); pierderi, gradientul pasului 1, greutățile după 5 pași și copiile int8 **bit cu bit**;
+  `q8_wmax_sc` a rulat de 9 × 5 / 1 × 5 ori; zona contoarelor scrisă **o singură dată** înainte de pasul 1 → toți cei 5 pași corecți
+  (fiecare lansare a lăsat-o pe 0); profilul (`with_q8`) numără și numește singur.
+- **T395b** (#513, lot 2 și 6, CALCUL): **583 → 534 QMD** (−49) fără `-csw`, −1 cu; lista în aceeași ordine minus `q8_wscale`-urile
+  scoase; în QMD-urile mutate doar adresa programului și registrele; cbuf-ul = cel vechi + adresa contoarelor (regiunea tabelului
+  lui); restul zonei neatins. Zona contoarelor: **8 448 B (lot 2) / 9 472 B (lot 6)**, 5 regiuni (greutăți 7 392 B, 4 forme de
+  pereche ≤ 8 KiB fiecare). Prezisesem „≤ 8 KiB” total refolosind o singură regiune pentru perechi; cu o regiune pe formă e puțin
+  peste — fără urmare (VRAM neglijabil, iar fiecare antet e exact al tabelului lui).
+
+**Nota pentru OS:** `integration/cyber-universe/C-169_S72_q8-wsf.md` (`--pas-q8-wsf`, în locul lui `-wsu`, nu împreună). Pe placă
+rămân W4–W6; regula de citire din §72 neschimbată. Pasul următor pe 8 biți, fără placă: `-DSCALE` și pe `q8_wmax_cs` (perechile sub
+`-csw`) — abia după ce os-588 arată `-csw` pe placă.

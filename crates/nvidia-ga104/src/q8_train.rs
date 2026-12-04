@@ -2440,6 +2440,225 @@ pub fn finish_wsu(
     Ok((q_in, k_out))
 }
 
+/// C-169 §72 (F) (session 368): where the strip counters of [`p8::WMAX_SC`] live — one counter region per distinct
+/// table layout (the weights' table; the pairs' 2-entry tables, shared between pairs of the same shapes: the launches
+/// of the step run one after the other and each leaves its counters 0 again, as the pairs already share their partial
+/// maxima). The driver writes [`WsfArea::counter_bytes`] at `base` **every time it makes the plan** (and after a step
+/// that stopped half-way): a counter left ≠ 0 gives other scales (T393d).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WsfArea {
+    pub base: u64,
+    /// Bytes from `base` (256-byte multiple).
+    pub bytes: u64,
+    /// (table address, its entry count, where its counters are): every table [`finish_wsf`] may meet.
+    pub tables: Vec<(u64, u32, u64)>,
+    /// The headers and the zeroed counters of every region, to write at `base`.
+    pub counter_bytes: Vec<u8>,
+}
+
+impl Plan {
+    /// C-169 §72 (F): the counter area of [`finish_wsf`] from `base` (256-byte aligned, non-zero) for the weights'
+    /// table of `wq` and, when given, the pairs' tables of `dyx` (both must be this plan's). Regions with the same
+    /// bytes (same shapes) are shared; each region starts 256-byte aligned. `avoid`: the regions (start, bytes) the
+    /// area must not touch (it is also refused over this plan's 8-bit area, weights, gradient and product buffers).
+    pub fn wsf_area(
+        &self,
+        base: u64,
+        weights: (u64, u64),
+        grads: (u64, u64),
+        wq: &WqArea,
+        dyx: Option<&DyxArea>,
+        avoid: &[(u64, u64)],
+    ) -> GpuResult<WsfArea> {
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8-wsf: baza zonei contoarelor lipsa sau nealiniata"));
+        }
+        let wt = self.wq_table();
+        if wt.encode().as_deref() != Some(&wq.table_bytes[..])
+            || wq.count as usize != wt.entries.len()
+        {
+            return Err(bad("q8-wsf: zona greutatilor nu e a acestui plan"));
+        }
+        let mut tabs: Vec<(u64, WTable)> = alloc::vec![(wq.table, wt)];
+        if let Some(d) = dyx {
+            if !self.dyx_is_mine(d) {
+                return Err(bad("q8-wsf: zona perechilor nu e a acestui plan"));
+            }
+            for p in &d.pairs {
+                let t = self
+                    .dyx_table(p.dx, p.dw, d.qc, d.sc, d.dump_q, d.dump_s)
+                    .ok_or(bad("q8-wsf: pereche fara tabel"))?;
+                tabs.push((p.table, t));
+            }
+        }
+        let mut regions: Vec<(Vec<u8>, u64)> = Vec::new();
+        let mut tables = Vec::with_capacity(tabs.len());
+        let mut end = 0u64;
+        for (va, t) in &tabs {
+            let enc = t
+                .encode_sc_counters()
+                .ok_or(bad("q8-wsf: o matrice refuzata de q8_wmax_sc"))?;
+            let off = match regions.iter().find(|r| r.0 == enc) {
+                Some(r) => r.1,
+                None => {
+                    let o = end;
+                    end = up(o + enc.len() as u64, 256);
+                    regions.push((enc, o));
+                    o
+                }
+            };
+            tables.push((*va, t.entries.len() as u32, base + off));
+        }
+        let bytes = end;
+        if self.touches(base, bytes, weights, grads)
+            || avoid.iter().any(|&(a, l)| overlaps(base, bytes, a, l))
+        {
+            return Err(bad(
+                "q8-wsf: zona contoarelor peste alta zona / un buffer al pasului",
+            ));
+        }
+        let mut counter_bytes = alloc::vec![0u8; bytes as usize];
+        for (enc, o) in &regions {
+            counter_bytes[*o as usize..*o as usize + enc.len()].copy_from_slice(enc);
+        }
+        Ok(WsfArea {
+            base,
+            bytes,
+            tables,
+            counter_bytes,
+        })
+    }
+}
+
+/// C-169 §72 (F) (session 368): applied to what the `--pas-q8-wqa` chain returned (`out`, after [`finish_wq_dyx`] and
+/// any of [`finish_cst`] / [`finish_csw`] / [`finish_lns`] / [`finish_pp`]; **not** together with [`finish_wsu`]):
+/// every `q8_wmax` immediately followed by the `q8_wscale` of the same table and partials is rewritten in place onto
+/// `q8_wmax_sc` — its cbuf becomes [`p8::WScArgs`] (the same table, partials, count, grid + the counters of its table
+/// from `area`), its QMD gets `q8_wmax_sc`'s address and registers — and that `q8_wscale` leaves the list (its QMD
+/// stays in the zone, unsent). `progs` = [where `q8_wmax` is, where `q8_wscale` is, where `q8_wmax_sc` is] (256-byte
+/// aligned): each QMD must be exactly the one of its cbuf (nothing else is rewritten). Under `-csw` the pairs run
+/// `q8_wmax_cs` + `q8_wscale_h` and only the weights' pair of launches moves. Everything is checked before the zone
+/// is touched; on refusal the zone is unchanged.
+pub fn finish_wsf(
+    zone: &mut [u8],
+    zone_va: u64,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    area: &WsfArea,
+    progs: [u64; 3],
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::q8_step::{WMAX_SC, WScArgs};
+    let (q_in, k_in) = out;
+    if progs.iter().any(|v| *v == 0 || !v.is_multiple_of(256)) {
+        return Err(bad(
+            "q8-wsf: q8_wmax / q8_wscale / q8_wmax_sc lipsa sau nealiniat",
+        ));
+    }
+    if q_in.len() != k_in.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-wsf: listele de alta lungime"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-wsf: unitati necunoscute"))?;
+    let name_of = |k: &Q8Kind| match k {
+        Q8Kind::Weight { prog } | Q8Kind::Round { prog } => Some(*prog),
+        _ => None,
+    };
+    let off_of = |q: u64| -> GpuResult<usize> {
+        q.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-wsf: un QMD in afara zonei"))
+    };
+    let args_at = |off: usize| WArgs {
+        tab: cst_u64(&zone[off - c..off], 0x700),
+        part: cst_u64(&zone[off - c..off], 0x708),
+        count: cst_u32(&zone[off - c..off], 0x710),
+        blocks: cst_u32(&zone[off - c..off], 0x714),
+    };
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut gone = alloc::vec![false; q_in.len()];
+    let mut moved = alloc::vec![false; q_in.len()];
+    for i in 0..q_in.len() {
+        if name_of(&k_in[i]) != Some(WMAX.name) {
+            continue;
+        }
+        let same_kind = |k: &Q8Kind| {
+            matches!(
+                (&k_in[i], k),
+                (Q8Kind::Weight { .. }, Q8Kind::Weight { .. })
+                    | (Q8Kind::Round { .. }, Q8Kind::Round { .. })
+            )
+        };
+        let j = i + 1;
+        if j >= q_in.len() || name_of(&k_in[j]) != Some(WSCALE.name) || !same_kind(&k_in[j]) {
+            return Err(bad("q8-wsf: dupa q8_wmax nu vine q8_wscale-ul lui"));
+        }
+        let (oi, oj) = (off_of(q_in[i])?, off_of(q_in[j])?);
+        let (a, b) = (args_at(oi), args_at(oj));
+        for (o, x, prog, pva, q) in [
+            (oi, a, &WMAX, progs[0], q_in[i]),
+            (oj, b, &WSCALE, progs[1], q_in[j]),
+        ] {
+            let want = x.cbuf().ok_or(bad("q8-wsf: argumentele refuzate"))?;
+            if zone[o - c..o] != want[..] {
+                return Err(bad("q8-wsf: cbuf-ul nu e cel al lui q8_wmax / q8_wscale"));
+            }
+            let was = small(prog, Some(want), x.grid()).ok_or(bad("q8-wsf: program refuzat"))?;
+            if zone[o..o + n] != qmd_of(&was, pva, q - c as u64, units100)?[..] {
+                return Err(bad("q8-wsf: QMD-ul nu e cel al lui q8_wmax / q8_wscale"));
+            }
+        }
+        if (b.tab, b.part, b.count) != (a.tab, a.part, a.count) {
+            return Err(bad("q8-wsf: q8_wscale-ul de dupa citeste alt tabel"));
+        }
+        let cnt = area
+            .tables
+            .iter()
+            .find(|t| t.0 == a.tab && t.1 == a.count)
+            .map(|t| t.2)
+            .ok_or(bad("q8-wsf: tabel fara contoare in zona"))?;
+        let s = WScArgs {
+            tab: a.tab,
+            part: a.part,
+            count: a.count,
+            blocks: a.blocks,
+            cnt,
+        };
+        let cb = s
+            .cbuf()
+            .ok_or(bad("q8-wsf: argumentele q8_wmax_sc refuzate"))?;
+        let l = small(&WMAX_SC, Some(cb), s.grid()).ok_or(bad("q8-wsf: q8_wmax_sc refuzat"))?;
+        writes.push((oi - c, cb.to_vec()));
+        writes.push((
+            oi,
+            qmd_of(&l, progs[2], q_in[i] - c as u64, units100)?.to_vec(),
+        ));
+        moved[i] = true;
+        gone[j] = true;
+    }
+    if writes.is_empty() {
+        return Err(bad("q8-wsf: niciun q8_wmax + q8_wscale in lista trimisa"));
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    let mut q_out = Vec::with_capacity(q_in.len());
+    let mut k_out = Vec::with_capacity(q_in.len());
+    for (i, (q, k)) in q_in.into_iter().zip(k_in).enumerate() {
+        if gone[i] {
+            continue;
+        }
+        q_out.push(q);
+        k_out.push(match k {
+            Q8Kind::Weight { .. } if moved[i] => Q8Kind::Weight { prog: WMAX_SC.name },
+            Q8Kind::Round { .. } if moved[i] => Q8Kind::Round { prog: WMAX_SC.name },
+            other => other,
+        });
+    }
+    Ok((q_out, k_out))
+}
+
 /// C-169 §67 (session 361): one LayerNorm backward whose column sums are made by the backward block itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LnsPair {
