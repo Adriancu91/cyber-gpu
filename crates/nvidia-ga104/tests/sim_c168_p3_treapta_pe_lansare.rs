@@ -8116,6 +8116,17 @@ static RUN_CSW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 const PPP: u64 = PROGS + 0x1_0000 * 150;
 const _: () = assert!(PROGS + 0x1_0000 * 151 <= HEAP);
 static RUN_PP: AtomicUsize = AtomicUsize::new(0);
+/// C-169 §72 (U): where `q8_wscale_u` is loaded (after `_pp`, whose 100 080 B take slots 150–151), and how many times
+/// it ran.
+const PWSU: u64 = PROGS + 0x1_0000 * 152;
+const _: () = assert!(PPP + nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code.len() as u64 <= PWSU);
+const _: () = assert!(PROGS + 0x1_0000 * 153 <= HEAP);
+static RUN_WSU: AtomicUsize = AtomicUsize::new(0);
+
+fn c_wscale_u(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_WSU.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wscale_on_cpu(l)
+}
 
 fn c_q8_rs_pp(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
     RUN_PP.fetch_add(1, Ordering::SeqCst);
@@ -8139,6 +8150,23 @@ fn sim_run_q8_csw(
     csw: bool,
     lns: bool,
     pp: bool,
+) -> (
+    Run8,
+    usize,
+    Vec<Q8Kind>,
+    Vec<u8>,
+    Option<(qt::CstArea, qt::CswArea)>,
+) {
+    sim_run_q8_x(csw, lns, pp, false)
+}
+
+#[allow(clippy::type_complexity)]
+/// [`sim_run_q8_csw`] with, when `wsu`, every `q8_wscale` moved onto `q8_wscale_u` (`finish_wsu`, the last rewrite).
+fn sim_run_q8_x(
+    csw: bool,
+    lns: bool,
+    pp: bool,
+    wsu: bool,
 ) -> (
     Run8,
     usize,
@@ -8180,6 +8208,12 @@ fn sim_run_q8_csw(
         gpu_sim::cmdproc::MM_S8_V9N_RS_PP_NEEDS,
     );
     cp.mem.write(PPP, nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code);
+    cp.register_program_with_needs(
+        nvidia_ga104::q8_step::WSCALE_U.code,
+        c_wscale_u,
+        Needs::default(),
+    );
+    cp.mem.write(PWSU, nvidia_ga104::q8_step::WSCALE_U.code);
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -8251,6 +8285,11 @@ fn sim_run_q8_csw(
         };
         let (qo, k) = if pp {
             qt::finish_pp(&mut z, ZONE, (qo, k), Q8P.rs, PPP).unwrap()
+        } else {
+            (qo, k)
+        };
+        let (qo, k) = if wsu {
+            qt::finish_wsu(&mut z, ZONE, (qo, k), [PWQ.wscale, PWSU]).unwrap()
         } else {
             (qo, k)
         };
@@ -9077,5 +9116,175 @@ fn t391f_513_pp() {
             pp.0.len(),
             txt.join("; ")
         );
+    }
+}
+
+/// T394a (C-169 §72 (U), W3 on the step), SIMULARE: the mini model, 5 steps — over `-wqa -cst` (the weights' and the 8
+/// pairs' `q8_wscale` all move) and over `-wqa -cst -csw -lns -pp` (only the weights' one; the pairs run
+/// `q8_wscale_h`) — with `finish_wsu` = without, bit for bit (losses, step-1 gradient, weights after 5 steps, int8
+/// copies); the same number of QMDs; `q8_wscale_u` ran once per moved launch and step; the profile follows through
+/// the kinds. In the model U's stand-in is `q8_wscale`'s (same arithmetic): this checks the plumbing (QMDs, cbufs,
+/// addresses), the 8 loads in flight are a board matter. Refusals leave the zone.
+#[test]
+fn t394a_mini_wsu() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let ws_k = |n: &'static str| move |k: &Q8Kind| matches!(k, Q8Kind::Weight { prog } | Q8Kind::Round { prog } if *prog == n);
+    for (csw, lns, pp, moved) in [(false, false, false, 9usize), (true, true, true, 1)] {
+        let (a, na, ka, ca, _) = sim_run_q8_x(csw, lns, pp, false);
+        let r0 = RUN_WSU.load(Ordering::SeqCst);
+        let (b, nb, kb, cb, areas) = sim_run_q8_x(csw, lns, pp, true);
+        let r1 = RUN_WSU.load(Ordering::SeqCst);
+        assert_eq!(ka.iter().filter(|k| ws_k("q8_wscale")(k)).count(), moved);
+        assert_eq!(kb.iter().filter(|k| ws_k("q8_wscale_u")(k)).count(), moved);
+        assert!(!kb.iter().any(ws_k("q8_wscale")));
+        assert_eq!(na, nb, "W3: aceleasi QMD-uri");
+        assert_eq!(r1 - r0, moved * s);
+        let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(lb(&a), lb(&b), "W3: pierderile");
+        for (x, y) in a.grad1.iter().zip(&b.grad1) {
+            assert_eq!(bits(x), bits(y), "W3: gradientul pasului 1");
+        }
+        for (x, y) in a.after.iter().zip(&b.after) {
+            assert_eq!(bits(x), bits(y), "W3: greutatile dupa 5 pasi");
+        }
+        assert_eq!(ca, cb, "W3: copiile int8 dupa pasul 5");
+        if let Some((cst, csw)) = areas {
+            let m1 = mini_step1();
+            let la = qt::lns_area(&m1.list, &cst).unwrap();
+            let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+                .unwrap()
+                .with_lns(&cst, Some(&csw), &la)
+                .unwrap()
+                .with_q8(&kb)
+                .unwrap();
+            assert_eq!(pr.launches(), nb);
+        }
+    }
+
+    // refusal: a list without -wqa has no q8_wscale (the other refusals: T394b)
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let (zone, qmds, picks) = (m.zone.clone(), m.qmds.clone(), m.picks.clone());
+    let out = qt::finish(&mut zone.clone(), ZONE, &m.list, &qmds, 0, &picks, &p, Q8P).unwrap();
+    let mut zz = zone.clone();
+    assert!(
+        qt::finish_wsu(&mut zz, ZONE, out.clone(), [PWQ.wscale, PWSU]).is_err(),
+        "fara -wqa nu exista q8_wscale"
+    );
+    assert_eq!(zz, zone);
+}
+
+/// T394b (C-169 §72 (U), W3 on #513), CALCUL on lot 2 and 6: over `-wqa` the 49 `q8_wscale` (1 weights + 48 pairs) move,
+/// over `-wqa -cst -csw -lns` only the weights' one; the QMD list keeps its order and length; in each moved QMD only
+/// the program address and the register count differ, the cbuf not at all; every other QMD is untouched. Refusals
+/// (wrong `q8_wscale` address, missing / unaligned programs, a second pass) leave the zone.
+#[test]
+fn t394b_513_wsu() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let nq = nvidia_rm570::QMD_SIZE;
+    let cbb = nvidia_ga104::q8_step::CBUF_BYTES;
+    let u = nvidia_ga104::q8_step::WSCALE_U;
+    let is = |n: &'static str| move |k: &Q8Kind| matches!(k, Q8Kind::Weight { prog } | Q8Kind::Round { prog } if *prog == n);
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let s = p
+            .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        let la = qt::lns_area(&l, &c).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        for full in [false, true] {
+            let mut z = zone.clone();
+            let mut v =
+                qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+                    .unwrap();
+            if full {
+                let y = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, v, &c, PCST).unwrap();
+                let x =
+                    qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, y, &p, &d, &c, &s, PCSW).unwrap();
+                v = qt::finish_lns(&mut z, ZONE, &l, &qmds, 0, x, &c, &la, PLNS).unwrap();
+            }
+            let before = z.clone();
+            for bad in [
+                [PWQ.wscale + 0x100, PWSU],
+                [0, PWSU],
+                [PWQ.wscale, 0],
+                [PWQ.wscale, PWSU + 8],
+            ] {
+                let mut zz = before.clone();
+                assert!(qt::finish_wsu(&mut zz, ZONE, v.clone(), bad).is_err());
+                assert_eq!(zz, before);
+            }
+            let r = qt::finish_wsu(&mut z, ZONE, v.clone(), [PWQ.wscale, PWSU]).unwrap();
+            let moved = if full { 1 } else { 49 };
+            assert_eq!(r.0, v.0, "W3: aceeasi lista de QMD-uri");
+            assert_eq!(
+                v.1.iter().filter(|k| is("q8_wscale")(k)).count(),
+                moved,
+                "lot {bsz}"
+            );
+            assert_eq!(r.1.iter().filter(|k| is("q8_wscale_u")(k)).count(), moved);
+            if !full {
+                eprintln!(
+                    "T394b lot {bsz}: {} QMD in lista -wqa (n_in = 0 aici)",
+                    r.0.len()
+                );
+            }
+            let words = |b: &[u8]| -> [u32; nvidia_rm570::QMD_SIZE / 4] {
+                core::array::from_fn(|i| {
+                    u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap())
+                })
+            };
+            for (qva, (k0, k1)) in v.0.iter().zip(v.1.iter().zip(&r.1)) {
+                let off = (*qva - ZONE) as usize;
+                if !is("q8_wscale")(k0) {
+                    assert_eq!(z[off..off + nq], before[off..off + nq]);
+                    assert_eq!(k0, k1);
+                    continue;
+                }
+                assert_eq!(
+                    z[off - cbb..off],
+                    before[off - cbb..off],
+                    "W3: cbuf-ul neatins"
+                );
+                let (a0, a1) = (words(&before[off..off + nq]), words(&z[off..off + nq]));
+                let (mut m0, mut m1) = (a0, a1);
+                for f in [
+                    q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+                    q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER,
+                    q::NVC6C0_QMDV03_00_REGISTER_COUNT_V,
+                ] {
+                    f.set(&mut m0, 0).unwrap();
+                    f.set(&mut m1, 0).unwrap();
+                }
+                assert_eq!(m0, m1, "W3: alt camp schimbat in QMD");
+                assert_eq!(
+                    u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(&a1))
+                        | (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(&a1)) << 32),
+                    PWSU
+                );
+                assert_eq!(q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&a1), u.registers);
+            }
+            // a second pass finds no q8_wscale left
+            let z1 = z.clone();
+            assert!(qt::finish_wsu(&mut z, ZONE, r, [PWQ.wscale, PWSU]).is_err());
+            assert_eq!(z, z1);
+        }
     }
 }

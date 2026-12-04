@@ -2085,4 +2085,12 @@ fâșia își face scările **prea devreme, din parțiale vechi → alte numere*
 fiecare matrice n/64 contoare de fâșii de rânduri și k/128 de fâșii de coloane (`WTable::encode_sc_counters`). Argumentele
 `q8_wmax_sc`: `{ tab, part, count, blocks, cnt }` la 0x700 / 0x708 / 0x710 / 0x714 / 0x718 (`WScArgs`).
 
-**Ce lipsește încă (W3):** legarea în pas (`--pas-q8-wsu`, `--pas-q8-wsf`) și modelul mic 5 pași / #513 591 → 542.
+**W3 pentru (U) — PASS:** `q8_train::finish_wsu` (ultima rescriere; în QMD doar adresa și registrele, cbuf-ul neatins; lista și
+ordinea la fel). T394a (SIMULARE, modelul mic 5 pași): peste `-wqa -cst` 9 lansări mutate pe pas, peste `-wqa -cst -csw -lns -pp`
+1 (perechile sunt pe `q8_wscale_h`) — pierderi, gradient, greutăți, copii int8 bit cu bit, același număr de QMD, profilul le
+numește. T394b (CALCUL #513 lot 2 și 6): 49 mutate fără `-csw`, 1 cu; 583 QMD în listă (fără copiile de intrare); refuzurile nu
+ating zona. Nota pentru OS: `integration/cyber-universe/C-169_S72_q8-wsu.md` (`--pas-q8-wsu`).
+
+**Ce lipsește încă (W3 pentru F):** `finish_wsf` (cbuf-ul `q8_wmax` → `WScArgs`, QMD pe `q8_wmax_sc`, cele 49 de `q8_wscale` scoase
+din listă), zona contoarelor în plan (greutăți + perechi; antetul diferă de la o pereche la alta → o zonă pe formă de pereche sau pe
+pereche), modelul mic 5 pași și #513 (−49 QMD).

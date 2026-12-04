@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 367 — 4 decembrie 2026, ~20:10–21:15 (ora României), în cloud, FĂRĂ placă — **C-169 §73: programele `q8_wscale_u` (U) și `q8_wmax_sc` (F, biletele pe fâșii) compilate și SIMULATE; (U) legat în pas → PREDARE `--pas-q8-wsu`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (19:50), l-am pus `ocupat`. Din hub: os-588 încă nerulat (CI 588 la verde ~20:00–20:45)
+→ ramura „fără placă” a cozii: codul §72. Unealta NAK (Mesa 26.3.1) reconstruită în container (2 dependențe lipsă instalate).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Programele vechi recompilate | `q8_wmax` / `q8_wscale` / `q8_wq` aceleași SHA-256; `q8_wmax.comp` fără `-DSCALE` = același SPIR-V | **PASS** (listare) |
+| W1 (U) `q8_wscale_u` | prima formă: doar 2 citiri înainte de `fmnmx` (NAK le-a mutat) → **RATAT**; forma „cu o tură înainte”: 8 citiri în zbor, 32 registre | îndeplinit la a doua încercare |
+| W1 (F) `q8_wmax_sc` | 32 registre, 4 096 B, 0 locală; `bar.sync` → `membar.gpu` → 2 × `atom.add` (firul 0); după a doua barieră `membar.gpu` + `cctl`, citiri `strong.gpu` | **PASS** (listare) |
+| W2 (T393a–f) | U și F = `q8_wmax` + `q8_wscale` bit cu bit (scări + copii int8), blocuri înainte / invers / amestecate, contoarele înapoi pe 0, aceeași zonă de 2 ori; contor murdar → alte scări; refuzuri fără scrieri; zonele #513 7 904 B | **PASS (SIMULARE)** |
+| W3 pentru U (T394a–b) | `finish_wsu`: modelul mic 5 pași bit cu bit (9 / 1 lansări mutate), #513: 49 / 1 QMD mutate, doar adresa + registrele | **PASS (SIMULARE / CALCUL)** |
+| W3 pentru F | `finish_wsf` + zona contoarelor în plan | **NOT TESTED** (de făcut) |
+| W4–W6 (placa) | — | **NOT TESTED** |
+| Nota pentru OS | `integration/cyber-universe/C-169_S72_q8-wsu.md` (`--pas-q8-wsu`) | predat |
+| Suita locală | fmt + clippy (`-D warnings`) + build `no_std` curate; biblioteca 588 PASS; T393, T394, T385e, T391e, T392, T385b–d PASS; restul probelor lente le termină CI | PASS |
+
+Următorul pas: comparațiile de pe placă au întâietate când rulează (os-588: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`; apoi D3,
+`--pas-q8-pp`, `--pas-q8-wsu`); fără ele: W3 pentru F (`finish_wsf`, zona contoarelor, −49 QMD) și nota `--pas-q8-wsf`.
+
 ## Sesiunea 366 — 4 decembrie 2026, ~19:10–19:50 (ora României), în cloud, FĂRĂ placă — **planul C-169 §72: scara fără lansarea `q8_wscale` (−49 de lansări pe pas), scris înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:30), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (os-587 / os-588 nerulate

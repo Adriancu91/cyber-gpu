@@ -2367,6 +2367,79 @@ pub fn finish_csw(
     Ok((q_out, k_out))
 }
 
+/// C-169 §72 (U) (session 367): applied to what the `--pas-q8-wqa` chain returned (`out`: QMD addresses and kinds,
+/// after [`finish_wq_dyx`] and any of [`finish_cst`] / [`finish_csw`] / [`finish_lns`]): every `q8_wscale` launch (the
+/// weights' and the pairs', [`Q8Kind::Weight`] or [`Q8Kind::Round`]) is rewritten in place onto `q8_wscale_u` — the same
+/// cbuf (same table, partials, grid), the QMD with `q8_wscale_u`'s address and registers. `progs` = [where `q8_wscale`
+/// is, where `q8_wscale_u` is] (256-byte aligned): each QMD must be exactly the `q8_wscale` QMD of its cbuf (nothing
+/// else is rewritten). The list, its order and its length do not change (the profile follows through the kinds). Under
+/// `-csw` the pairs run `q8_wscale_h` and only the weights' launch moves. Everything is checked before the zone is
+/// touched; on refusal the zone is unchanged.
+pub fn finish_wsu(
+    zone: &mut [u8],
+    zone_va: u64,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    progs: [u64; 2],
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::q8_step::WSCALE_U;
+    let (q_in, k_in) = out;
+    if progs.iter().any(|v| *v == 0 || !v.is_multiple_of(256)) {
+        return Err(bad("q8-wsu: q8_wscale / q8_wscale_u lipsa sau nealiniat"));
+    }
+    if q_in.len() != k_in.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-wsu: listele de alta lungime"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-wsu: unitati necunoscute"))?;
+    let is_ws = |k: &Q8Kind| matches!(k, Q8Kind::Weight { prog } | Q8Kind::Round { prog } if *prog == WSCALE.name);
+    let mut writes: Vec<(usize, [u8; nvidia_rm570::QMD_SIZE])> = Vec::new();
+    for (q, _) in q_in.iter().zip(&k_in).filter(|(_, k)| is_ws(k)) {
+        let off = q
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-wsu: un QMD in afara zonei"))?;
+        let cb = &zone[off - c..off];
+        let a = WArgs {
+            tab: cst_u64(cb, 0x700),
+            part: cst_u64(cb, 0x708),
+            count: cst_u32(cb, 0x710),
+            blocks: cst_u32(cb, 0x714),
+        };
+        let want = a.cbuf().ok_or(bad("q8-wsu: cbuf-ul q8_wscale refuzat"))?;
+        if cb != &want[..] {
+            return Err(bad("q8-wsu: cbuf-ul nu e cel al unui q8_wscale"));
+        }
+        let was = small(&WSCALE, Some(want), a.grid()).ok_or(bad("q8-wsu: q8_wscale"))?;
+        if zone[off..off + n] != qmd_of(&was, progs[0], *q - c as u64, units100)?[..] {
+            return Err(bad("q8-wsu: QMD-ul nu e cel al lui q8_wscale"));
+        }
+        let l = small(&WSCALE_U, Some(want), a.grid()).ok_or(bad("q8-wsu: q8_wscale_u"))?;
+        writes.push((off, qmd_of(&l, progs[1], *q - c as u64, units100)?));
+    }
+    if writes.is_empty() {
+        return Err(bad("q8-wsu: niciun q8_wscale in lista trimisa"));
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    let k_out = k_in
+        .into_iter()
+        .map(|k| match k {
+            Q8Kind::Weight { prog } if prog == WSCALE.name => Q8Kind::Weight {
+                prog: WSCALE_U.name,
+            },
+            Q8Kind::Round { prog } if prog == WSCALE.name => Q8Kind::Round {
+                prog: WSCALE_U.name,
+            },
+            other => other,
+        })
+        .collect();
+    Ok((q_in, k_out))
+}
+
 /// C-169 §67 (session 361): one LayerNorm backward whose column sums are made by the backward block itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LnsPair {
