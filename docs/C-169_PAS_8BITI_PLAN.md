@@ -2173,7 +2173,7 @@ c ≤ 768; (3) poate frâna altceva decât ce am dedus (de pildă scrierile lui 
 **Nou pentru placă (când se face codul):** două programe; niciun registru al plăcii, niciun firmware, fără VRAM nou. Codul: sesiunea
 următoare fără comparații de pe placă (NAK reconstruit, ~25 min).
 
-## 76. Codul §75: `ln_fwd_q8_w` și `q8_rows_w` (V1 pe listare, V2–V3 în SIMULARE / CALCUL) — sesiunea 370, 4 dec 2026 ~23:15–23:50
+## 76. Codul §75: `ln_fwd_q8_w` și `q8_rows_w` (V1 pe listare, V2–V3 în SIMULARE / CALCUL) — sesiunea 370, 4 dec 2026 ~23:15–23:45
 
 Unealta NAK (Mesa 26.3.1) reconstruită în container. **Programele vechi recompilate: aceleași SHA-256** (`ln_fwd_q8` `048d65d5…`,
 `q8_rows` `5b974681…`). Sursele noi sunt fișiere separate (`tools/nak/ln_fwd_q8_w.comp`, `tools/nak/q8_rows_w.comp`), deci cele
