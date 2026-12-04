@@ -7993,8 +7993,11 @@ fn t379b_513_cst() {
 // T385 — C-173 "pieces left": the first pass of the bias column sums (`colsum_part`, bias mode) folded into the pairs'
 // `q8_wmax` over dY (`docs/C-169_PAS_8BITI_PLAN.md` §65, session 360). CALCUL on #513's lists; nothing reached a board.
 
-/// The `colsum_part` arguments of a launch (dy, p0, rows, c, hat, chunk), read from its cbuf.
-fn t385_part(l: &MixedLaunch) -> Option<(u64, u64, u32, u32, u32, u32)> {
+/// dy, p0, rows, c, hat, chunk of a `colsum_part`.
+type T385Part = (u64, u64, u32, u32, u32, u32);
+
+/// The `colsum_part` arguments of a launch, read from its cbuf.
+fn t385_part(l: &MixedLaunch) -> Option<T385Part> {
     let MixedLaunch::Std(x) = l else { return None };
     if x.prog != Prog::ColsumPart {
         return None;
@@ -8027,7 +8030,7 @@ fn t385a_bias_sums_are_the_pairs_dy() {
         assert_eq!(pairs.len(), 48);
         let t = bsz as u32 * 512;
         let chunk = nvidia_ga104::colsum_part::default_chunk(t);
-        let parts: Vec<(usize, (u64, u64, u32, u32, u32, u32))> = l
+        let parts: Vec<(usize, T385Part)> = l
             .iter()
             .enumerate()
             .filter_map(|(i, x)| t385_part(x).map(|a| (i, a)))
