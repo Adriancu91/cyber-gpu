@@ -7745,3 +7745,247 @@ fn t376b_513_dyx() {
         );
     }
 }
+
+// T379 — C-173 (1a) step 2 (`docs/C-169_PAS_8BITI_PLAN.md` §59–§61, session 356): the second pass of every split column
+// sum in one `colsum_tab` launch before the first `gnorm` (`qt::cst_area` + `qt::finish_cst`, over `finish_wq` /
+// `finish_wq_dyx`). SIMULARE / CALCUL; nothing here reached a board.
+
+const PCST: u64 = PROGS + 0x1_0000 * 146;
+const _: () = assert!(PROGS + 0x1_0000 * 147 <= HEAP);
+
+static RUN_CST: AtomicUsize = AtomicUsize::new(0);
+
+fn c_cst(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_CST.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::colsum_tab_on_cpu(l)
+}
+
+/// 5 steps of the 8-bit step with 1b (`finish_wq`), with or without the column sums' second pass on `colsum_tab`.
+/// Returns the run, the QMDs of one step, the kinds of the last step, the int8 copies after step 5 and the area.
+fn sim_run_q8_cst(cst: bool) -> (Run8, usize, Vec<Q8Kind>, Vec<u8>, Option<qt::CstArea>) {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
+    use nvidia_ga104::colsum_tab::COLSUM_TAB;
+    use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WQ, WSCALE};
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(WMAX.code, c_wmax, Q8_WMAX_NEEDS);
+    cp.register_program_with_needs(WSCALE.code, c_wscale, Needs::default());
+    cp.register_program_with_needs(WQ.code, c_wq, Q8_WQ_NEEDS);
+    for (va, p) in [(PWQ.wmax, WMAX), (PWQ.wscale, WSCALE), (PWQ.wq, WQ)] {
+        cp.mem.write(va, p.code);
+    }
+    cp.register_program_with_needs(COLSUM_TAB.code, c_cst, Needs::default());
+    cp.mem.write(PCST, COLSUM_TAB.code);
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let (mut launches, mut kinds, mut copies, mut area) = (0, Vec::new(), Vec::new(), None);
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let mut z = zone.clone();
+        let a = p
+            .wq_area(up_mib(p.base + p.bytes), (plan.w, bytes), (plan.g, bytes))
+            .unwrap();
+        if step == 1 {
+            cp.mem.write(a.table, &a.table_bytes);
+        }
+        let out =
+            qt::finish_wq(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, 3).unwrap();
+        let (qo, k) = if cst {
+            let avoid = [(HEAP, plan.bytes()), (p.base, p.bytes), (a.table, a.bytes)];
+            let c = qt::cst_area(&list, up_mib(a.table + a.bytes), &avoid).unwrap();
+            if step == 1 {
+                cp.mem.write(c.base, &c.table_bytes);
+            }
+            let r = qt::finish_cst(&mut z, ZONE, &list, &qmds, 0, out, &c, PCST).unwrap();
+            area = Some(c);
+            r
+        } else {
+            out
+        };
+        launches = qo.len();
+        kinds = k;
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+        if step == STEPS {
+            let mut v = vec![0u8; p.weight_bytes as usize];
+            cp.mem.read(p.base, &mut v).unwrap();
+            copies = v;
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches, kinds, copies, area)
+}
+
+/// T379a (C3 on the step), SIMULARE: the mini model, 5 steps — the column sums' second pass on one `colsum_tab`
+/// launch = the 8-bit step with 1b, bit for bit (losses, step-1 gradient, weights after 5 steps, int8 copies); the
+/// 8 × layers + 2 second passes leave, one launch comes in, right before `gnorm`; the profile follows. Refusals leave
+/// the zone as it was.
+#[test]
+fn t379a_mini_cst() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let (a, na, _ka, ca, _) = sim_run_q8_cst(false);
+    let r0 = RUN_CST.load(Ordering::SeqCst);
+    let (b, nb, kb, cb, area) = sim_run_q8_cst(true);
+    let r1 = RUN_CST.load(Ordering::SeqCst);
+    let area = area.unwrap();
+    let entries = 8 * MINI.layers + 2;
+    assert_eq!(
+        area.args.count as usize, entries,
+        "C1: 8 x straturi + 2 intrari"
+    );
+    assert_eq!(area.sums.len(), 6 * MINI.layers + 1);
+    assert_eq!(nb + entries - 1, na, "C1: -(8L+2) +1 QMD");
+    assert_eq!(r1 - r0, s, "colsum_tab o data pe pas");
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "C3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "C3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "C3: greutatile dupa 5 pasi");
+    }
+    assert_eq!(ca, cb, "C3: copiile int8 dupa pasul 5");
+    // The profile: names with the sums moved, then the 8-bit kinds.
+    let m1 = mini_step1();
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+        .unwrap()
+        .with_cst(&area)
+        .unwrap()
+        .with_q8(&kb)
+        .unwrap();
+    assert_eq!(pr.launches(), nb);
+
+    // refusals: a moved table, another list, a missing program, a second pass already gone, an area over the arena
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let bytes = 4 * m.plan.n_params as u64;
+    let (w, g) = ((m.plan.w, bytes), (m.plan.g, bytes));
+    let wa = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let mut zw = m.zone.clone();
+    let out = qt::finish_wq(
+        &mut zw, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P, &wa, PWQ, 3,
+    )
+    .unwrap();
+    let c = qt::cst_area(&m.list, up_mib(wa.table + wa.bytes), &[]).unwrap();
+    assert!(qt::cst_area(&m.list, HEAP, &[(HEAP, m.plan.bytes())]).is_err());
+    assert!(qt::cst_area(&m.list, up_mib(wa.table + wa.bytes) + 8, &[]).is_err());
+    let moved = qt::CstArea {
+        base: c.base + 256,
+        ..c.clone()
+    };
+    let mut fewer = out.clone();
+    let gone = m.qmds[c.sums[0].sums[0].unwrap()];
+    let at = fewer.0.iter().position(|q| *q == gone).unwrap();
+    fewer.0.remove(at);
+    fewer.1.remove(at);
+    let short = &m.list[..m.list.len() - 1];
+    for (list, o, ar, pv) in [
+        (&m.list[..], out.clone(), &moved, PCST),
+        (&m.list[..], out.clone(), &c, 0),
+        (&m.list[..], out.clone(), &c, PCST + 8),
+        (&m.list[..], fewer, &c, PCST),
+        (short, out.clone(), &c, PCST),
+    ] {
+        let mut z = zw.clone();
+        assert!(qt::finish_cst(&mut z, ZONE, list, &m.qmds, 0, o, ar, pv).is_err());
+        assert_eq!(z, zw, "refuzul nu atinge zona");
+    }
+}
+
+/// T379b (C1), CALCUL on #513's lists (lot 2 and 6): 98 second passes → one launch of 474 blocks; 687 → 590 QMDs
+/// over `finish_wq`, 591 → 494 over `finish_wq_dyx`; the partial areas; `colsum_part` grids unchanged.
+#[test]
+fn t379b_513_cst() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        assert_eq!(c.args.count, 98, "lot {bsz}: 98 de sume");
+        assert_eq!(c.args.blocks, 474, "lot {bsz}: 474 de blocuri");
+        assert_eq!(c.sums.len(), 73);
+        let parts = c.bytes - (c.table_bytes.len() as u64).div_ceil(256) * 256;
+        println!(
+            "kt c379b lot {bsz}: zona {} B (parțiale + goluri {parts} B)",
+            c.bytes
+        );
+        if bsz == 6 {
+            assert!(c.bytes <= 28_000_000, "C1: zona {} B", c.bytes);
+            assert!(c.bytes >= 26_695_680);
+        }
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut za = zone.clone();
+        let wq = qt::finish_wq(&mut za, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, 3).unwrap();
+        let mut zb = zone.clone();
+        let wqa = qt::finish_wq_dyx(&mut zb, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+            .unwrap();
+        assert_eq!(
+            (wq.0.len(), wqa.0.len()),
+            (679, 583),
+            "fara cap (+8 cu capul)"
+        );
+        let mut zc = za.clone();
+        let x = qt::finish_cst(&mut zc, ZONE, &l, &qmds, 0, wq, &c, PCST).unwrap();
+        let mut zd = zb.clone();
+        let y = qt::finish_cst(&mut zd, ZONE, &l, &qmds, 0, wqa, &c, PCST).unwrap();
+        assert_eq!(
+            (x.0.len(), y.0.len()),
+            (582, 486),
+            "C1: -97 (cu capul 687 -> 590, 591 -> 494)"
+        );
+        // the profile of the step with the head: 590 names
+        let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_cst(&c)
+            .unwrap()
+            .with_q8(&x.1)
+            .unwrap();
+        assert_eq!(pr.launches(), 582);
+    }
+}

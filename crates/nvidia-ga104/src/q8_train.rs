@@ -1752,3 +1752,348 @@ fn finish_inner_dyx(
     k_out.extend_from_slice(&kinds[n_in + list.len()..]);
     Ok((q_out, k_out))
 }
+
+// --- C-173 (1a) step 2 (`docs/C-169_PAS_8BITI_PLAN.md` §59–§60): the second pass of every split column sum in one
+// `colsum_tab` launch before the first `gnorm` ------------------------------------------------------------------------
+
+/// One split column sum of the list: the `colsum_part` launch and the one (bias) or two (LayerNorm: dγ, dβ) `colsum`
+/// launches right after it, all by list index, and the area of its own partials (`p1` = 0 for a bias).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CstSum {
+    pub part: usize,
+    pub sums: [Option<usize>; 2],
+    pub p0: u64,
+    pub p1: u64,
+}
+
+/// C-173 (1a) step 2: where every split sum keeps its partials and the `colsum_tab` table ([`cst_area`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CstArea {
+    /// The table at `base` (256-byte aligned), then the partials.
+    pub base: u64,
+    /// Bytes from `base` to the end of the last partial area.
+    pub bytes: u64,
+    /// The table: write it **once** at `base` before the first step (it does not change between steps).
+    pub table_bytes: Vec<u8>,
+    pub args: crate::colsum_tab::Args,
+    pub sums: Vec<CstSum>,
+    /// List index of the first `gnorm` (the new launch goes right before it).
+    pub before: usize,
+    /// Length of the list it was made for.
+    pub list_len: usize,
+}
+
+/// A split sum as [`cst_area`] finds it: the `colsum_part` index and arguments, its second-pass launches.
+type CstFound = (
+    usize,
+    crate::colsum_part::Args,
+    [Option<(usize, crate::colsum::Args)>; 2],
+);
+
+fn cst_u64(cb: &[u8], o: usize) -> u64 {
+    u64::from_le_bytes(cb[o..o + 8].try_into().unwrap_or([0; 8]))
+}
+
+fn cst_u32(cb: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes(cb[o..o + 4].try_into().unwrap_or([0; 4]))
+}
+
+/// The `colsum_part` arguments of a launch of the list (`None`: another program, or a cbuf that is not exactly what
+/// `colsum_part::Args::cbuf` writes).
+fn cst_part_args(l: &MixedLaunch) -> Option<crate::colsum_part::Args> {
+    use crate::colsum::Mode;
+    use crate::train_step::Prog;
+    let MixedLaunch::Std(x) = l else { return None };
+    if x.prog != Prog::ColsumPart {
+        return None;
+    }
+    let cb = &x.cbuf;
+    let mode = match cst_u32(cb, 0x60) {
+        0 => Mode::Bias,
+        1 => Mode::LayerNorm,
+        _ => return None,
+    };
+    let a = crate::colsum_part::Args {
+        dy: cst_u64(cb, 0x28),
+        x: cst_u64(cb, 0x30),
+        mean: cst_u64(cb, 0x38),
+        rstd: cst_u64(cb, 0x40),
+        p0: cst_u64(cb, 0x48),
+        p1: cst_u64(cb, 0x50),
+        rows: cst_u32(cb, 0x58),
+        c: cst_u32(cb, 0x5c),
+        mode,
+        chunk: cst_u32(cb, 0x64),
+    };
+    let re = a.cbuf()?;
+    let n = re.len();
+    (cb[..n] == re[..] && cb[n..].iter().all(|b| *b == 0)).then_some(a)
+}
+
+/// The `colsum` (bias mode) arguments of a launch of the list, if it is one.
+fn cst_sum_args(l: &MixedLaunch) -> Option<crate::colsum::Args> {
+    use crate::colsum::Mode;
+    use crate::train_step::Prog;
+    let MixedLaunch::Std(x) = l else { return None };
+    if x.prog != Prog::Colsum {
+        return None;
+    }
+    let cb = &x.cbuf;
+    if cst_u32(cb, 0x60) != 0 {
+        return None;
+    }
+    let a = crate::colsum::Args {
+        dy: cst_u64(cb, 0x28),
+        x: cst_u64(cb, 0x30),
+        mean: cst_u64(cb, 0x38),
+        rstd: cst_u64(cb, 0x40),
+        s0: cst_u64(cb, 0x48),
+        s1: cst_u64(cb, 0x50),
+        rows: cst_u32(cb, 0x58),
+        c: cst_u32(cb, 0x5c),
+        mode: Mode::Bias,
+    };
+    let re = a.cbuf()?;
+    let n = re.len();
+    (cb[..n] == re[..] && cb[n..].iter().all(|b| *b == 0)).then_some(a)
+}
+
+/// C-173 (1a) step 2 (§59): finds every split column sum of `list` (a `colsum_part` followed by its one or two
+/// second-pass `colsum` launches over its partials — a `colsum` anywhere else is refused: every sum must be split) and
+/// the first `gnorm` after all of them, and lays out at `base` (256-byte aligned) the `colsum_tab` table and one
+/// partial area per sum (256-byte aligned, 256 bytes of gap after each, as every region of the arena). `avoid`: the
+/// regions (start, bytes) the area must not touch (weights, gradient, the 8-bit zone, 1b's / 1a's areas, …).
+pub fn cst_area(list: &[MixedLaunch], base: u64, avoid: &[(u64, u64)]) -> GpuResult<CstArea> {
+    use crate::colsum::Mode;
+    use crate::colsum_tab::{Args as TArgs, ENTRY_BYTES, Entry, Table};
+    use crate::train_step::Prog;
+    if base == 0 || !base.is_multiple_of(256) {
+        return Err(bad("q8-cst: baza zonei lipsa sau nealiniata"));
+    }
+    let mut found: Vec<CstFound> = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        if let Some(p) = cst_part_args(&list[i]) {
+            let g = p.groups();
+            let want = |j: usize, src: u64| -> GpuResult<(usize, crate::colsum::Args)> {
+                let s = list
+                    .get(j)
+                    .and_then(cst_sum_args)
+                    .ok_or(bad("q8-cst: dupa colsum_part nu vine colsum-ul lui"))?;
+                if s.dy != src || s.rows != g || s.c != p.c {
+                    return Err(bad(
+                        "q8-cst: colsum-ul nu citeste partialele lui colsum_part",
+                    ));
+                }
+                Ok((j, s))
+            };
+            let first = want(i + 1, p.p0)?;
+            let second = if p.mode == Mode::LayerNorm {
+                Some(want(i + 2, p.p1)?)
+            } else {
+                None
+            };
+            i += if second.is_some() { 3 } else { 2 };
+            found.push((
+                i - if second.is_some() { 3 } else { 2 },
+                p,
+                [Some(first), second],
+            ));
+            continue;
+        }
+        if matches!(&list[i], MixedLaunch::Std(x) if x.prog == Prog::Colsum) {
+            return Err(bad("q8-cst: un colsum neimpartit in lista"));
+        }
+        i += 1;
+    }
+    if found.is_empty() {
+        return Err(bad("q8-cst: nicio suma impartita in lista"));
+    }
+    let last = found
+        .iter()
+        .flat_map(|(_, _, s)| s.iter().flatten().map(|(j, _)| *j))
+        .max()
+        .unwrap_or(0);
+    let before = list
+        .iter()
+        .position(|l| matches!(l, MixedLaunch::Std(x) if x.prog == Prog::Gnorm))
+        .filter(|b| *b > last)
+        .ok_or(bad("q8-cst: gnorm lipseste sau vine inaintea unei sume"))?;
+    let up = |v: u64| v.div_ceil(256) * 256;
+    let n_entries: usize = found
+        .iter()
+        .map(|(_, _, s)| s.iter().flatten().count())
+        .sum();
+    let mut at = up(base + (ENTRY_BYTES * n_entries) as u64) + 256;
+    let mut sums = Vec::with_capacity(found.len());
+    let mut entries = Vec::with_capacity(n_entries);
+    for (pi, p, s) in &found {
+        let bytes = 4 * u64::from(p.groups()) * u64::from(p.c);
+        let p0 = at;
+        at = up(at + bytes) + 256;
+        let p1 = if p.mode == Mode::LayerNorm {
+            let v = at;
+            at = up(at + bytes) + 256;
+            v
+        } else {
+            0
+        };
+        for (k, x) in s.iter().enumerate() {
+            if let Some((_, a)) = x {
+                entries.push(Entry {
+                    src: if k == 0 { p0 } else { p1 },
+                    dst: a.s0,
+                    rows: a.rows,
+                    c: a.c,
+                });
+            }
+        }
+        sums.push(CstSum {
+            part: *pi,
+            sums: [s[0].map(|(j, _)| j), s[1].map(|(j, _)| j)],
+            p0,
+            p1,
+        });
+    }
+    let bytes = at - base;
+    if avoid
+        .iter()
+        .any(|(a, n)| *n != 0 && base < a + n && *a < base + bytes)
+    {
+        return Err(bad("q8-cst: zona se suprapune peste alta zona"));
+    }
+    // No sum may land in the new area (the table or any partials).
+    if entries
+        .iter()
+        .any(|e| e.dst < base + bytes && base < e.dst + 4 * u64::from(e.c))
+    {
+        return Err(bad("q8-cst: o suma cade in zona noua"));
+    }
+    let table = Table { entries };
+    let table_bytes = table
+        .encode()
+        .ok_or(bad("q8-cst: tabelul colsum_tab refuzat"))?;
+    let args = TArgs::of(&table, base).ok_or(bad("q8-cst: argumentele colsum_tab refuzate"))?;
+    Ok(CstArea {
+        base,
+        bytes,
+        table_bytes,
+        args,
+        sums,
+        before,
+        list_len: list.len(),
+    })
+}
+
+/// C-173 (1a) step 2 (§59): applied to what a `finish_*` of this module returned (`out`: QMD addresses and kinds)
+/// for the same `list` / `qmds` / `n_in`: every `colsum_part` of `area` gets its own partial area (its cbuf rewritten
+/// in place — it must still be the one the list packed), the second-pass `colsum` QMDs leave the list, and one
+/// `colsum_tab` launch (cbuf + QMD in the appended area, [`SLOT_TC`]) goes right before the first `gnorm`, as
+/// [`Q8Kind::Same`] (profile: [`crate::train_profile::StepProfile::with_cst`]). `prog_va`: where `colsum_tab`'s code
+/// is (256-byte aligned). The table must already be at `area.base` (written once). Everything is checked before the
+/// zone is touched; on refusal the zone is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_cst(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    area: &CstArea,
+    prog_va: u64,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::colsum_tab::COLSUM_TAB;
+    let (q_in, k_in) = out;
+    if prog_va == 0 || !prog_va.is_multiple_of(256) {
+        return Err(bad("q8-cst: colsum_tab lipsa sau nealiniat"));
+    }
+    if q_in.len() != k_in.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-cst: listele de alta lungime"));
+    }
+    if area.list_len != list.len() || cst_area(list, area.base, &[]).as_ref() != Ok(area) {
+        return Err(bad("q8-cst: zona nu e a acestei liste"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let cbs = 0x100usize;
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    for s in &area.sums {
+        let MixedLaunch::Std(x) = &list[s.part] else {
+            return Err(bad("q8-cst: colsum_part disparut"));
+        };
+        let qva = qmds[n_in + s.part];
+        let off = qva
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= cbs && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-cst: un QMD in afara zonei"))?;
+        if zone[off - cbs..off] != x.cbuf[..] {
+            return Err(bad("q8-cst: cbuf-ul lui colsum_part nu e cel din lista"));
+        }
+        let mut a = cst_part_args(&list[s.part]).ok_or(bad("q8-cst: colsum_part schimbat"))?;
+        a.p0 = s.p0;
+        if s.p1 != 0 {
+            a.p1 = s.p1;
+        }
+        let re = a.cbuf().ok_or(bad("q8-cst: colsum_part refuzat"))?;
+        let mut cb = [0u8; 0x100];
+        cb[..re.len()].copy_from_slice(&re);
+        writes.push((off - cbs, cb.to_vec()));
+    }
+    // The QMDs that leave, and the one the new launch goes before.
+    let gone: Vec<u64> = area
+        .sums
+        .iter()
+        .flat_map(|s| s.sums.iter().flatten().map(|j| qmds[n_in + *j]))
+        .collect();
+    for g in &gone {
+        if q_in.iter().filter(|q| *q == g).count() != 1 {
+            return Err(bad("q8-cst: un colsum lipseste din lista trimisa"));
+        }
+    }
+    let gva = qmds[n_in + area.before];
+    let gpos = q_in
+        .iter()
+        .position(|q| *q == gva)
+        .ok_or(bad("q8-cst: gnorm lipseste din lista trimisa"))?;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-cst: unitati necunoscute"))?;
+    let l = Launch {
+        name: COLSUM_TAB.name,
+        code: COLSUM_TAB.code,
+        sha256: COLSUM_TAB.sha256,
+        registers: COLSUM_TAB.registers,
+        shared: COLSUM_TAB.shared,
+        step_100k: false,
+        cbuf: area
+            .args
+            .cbuf()
+            .ok_or(bad("q8-cst: argumentele colsum_tab refuzate"))?,
+        grid: area.args.grid(),
+        block: crate::colsum_tab::BLOCK,
+    };
+    let at = zone.len().div_ceil(256) * 256;
+    let c = p8::CBUF_BYTES;
+    let qb = qmd_of(&l, prog_va, zone_va + at as u64, units100)?;
+    let new_q = zone_va + (at + c) as u64;
+    writes.push((at, l.cbuf.to_vec()));
+    writes.push((at + c, qb.to_vec()));
+    zone.resize(at + SLOT_TC as usize, 0);
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    let mut q_out = Vec::with_capacity(q_in.len() + 1 - gone.len());
+    let mut k_out = Vec::with_capacity(q_out.capacity());
+    for (i, (q, k)) in q_in.iter().zip(&k_in).enumerate() {
+        if i == gpos {
+            q_out.push(new_q);
+            k_out.push(Q8Kind::Same);
+        }
+        if gone.contains(q) {
+            continue;
+        }
+        q_out.push(*q);
+        k_out.push(*k);
+    }
+    Ok((q_out, k_out))
+}

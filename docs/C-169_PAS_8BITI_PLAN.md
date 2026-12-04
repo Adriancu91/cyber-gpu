@@ -1611,3 +1611,20 @@ Unealta NAK 26.3.1 refăcută în cloud (~25 min; `q8_wscale` recompilat = aceia
 Partea (b), sesiunea următoare: zonele de parțiale ale fiecărei sume (`colsum_part` cu alte p0 / p1), tabelul scris o dată, lansarea
 înaintea primului `gnorm` (întâi verificat că `gnorm` e primul cititor al lui dB / dγ / dβ), modelul mic 5 pași bit cu bit, nota
 pentru OS (`--pas-q8-cst`). Nimic nou pentru placă până atunci.
+
+## 61. Rezultat C-173 (1a) pasul 2, partea (b): legarea în pas (sesiunea 356, SIMULARE + CALCUL); C4–C5 așteaptă placa
+
+`q8_train::{cst_area, finish_cst, CstArea, CstSum}` și `train_profile::StepProfile::with_cst` (doar adăugări). `cst_area` găsește în
+listă fiecare `colsum_part` urmat de cele 1 / 2 `colsum` care îi citesc parțialele (verifică octet cu octet cbuf-urile; un `colsum`
+neîmpărțit sau un `gnorm` înaintea unei sume = refuz), dă fiecărei sume zona ei și scrie tabelul; `finish_cst` se pune după `finish_wq` /
+`finish_wq_dyx`: rescrie pe loc cbuf-ul fiecărui `colsum_part` (p0 / p1 noi), scoate QMD-urile `colsum` și pune `colsum_tab` chiar
+înaintea primului `gnorm`. Testul **T379** (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| C1 | #513 lot 2 și 6: 73 de sume, **98 de intrări, 474 de blocuri**; QMD-uri 679 → **582** peste `finish_wq` (cu capul 687 → **590**), 583 → **486** peste `finish_wq_dyx` (591 → **494**); zona **26,72 MB** la lot 6 (15,56 MB la lot 2); profilul are exact lansările trimise | **CONFIRMAT** (CALCUL) |
+| C3 | modelul mic, 5 pași (2 straturi: 13 sume, 18 intrări, −17 QMD): pierderile, gradientul pasului 1, greutățile după 5 pași, copiile int8 = pasul cu 1b **bit cu bit**; `colsum_tab` o dată pe pas; refuzurile (zonă mutată, program lipsă / nealiniat, un `colsum` deja scos, altă listă, zonă peste arenă sau nealiniată) nu ating zona | **CONFIRMAT** (SIMULARE) |
+| C4 / C5 | placa | **NOT TESTED** |
+
+Nota pentru OS: `integration/cyber-universe/C-173_1a2_q8-cst.md` (rândul `--pas-q8-cst`). Nou pentru placă: `colsum_tab` (nerulat),
+~27 MB VRAM.

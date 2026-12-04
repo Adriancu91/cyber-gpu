@@ -52,6 +52,8 @@ pub const HEAD_COPY_TAG: &str = "inapoi:cap-dY-f16";
 /// C-169 S4b (`docs/C-169_PAS_8BITI_PLAN.md` §20): the tag of the launches `q8_train::finish` puts at the start of the
 /// step to remake the kept int8 copies of the weights (own stage `q8`).
 pub const Q8_COPY_TAG: &str = "q8:copie-greutati";
+/// C-173 (1a) step 2: the tag of the one `colsum_tab` launch (the deferred second pass of the column sums).
+pub const CST_TAG: &str = "inapoi:sume-coloane";
 
 /// The stage of a tag: the text before `:` (`inainte`, `inapoi`, `opt`, `lot`), or the whole tag (`eroarea`).
 pub fn stage(tag: &'static str) -> &'static str {
@@ -436,6 +438,44 @@ impl StepProfile {
                 }
             };
             names.push((tag, prog));
+        }
+        self.names = names;
+        Ok(self)
+    }
+
+    /// C-173 (1a) step 2 (`docs/C-169_PAS_8BITI_PLAN.md` §59): the names of a list finished with
+    /// [`crate::q8_train::finish_cst`] — the second-pass `colsum` launches of `area` gone, `colsum_tab` (tag
+    /// [`CST_TAG`]) right before the first `gnorm`. Apply it to [`StepProfile::from_mixed`]'s names, before
+    /// [`StepProfile::with_copies`] and [`StepProfile::with_q8`]; refused for another list length or once steps
+    /// were added.
+    pub fn with_cst(mut self, area: &crate::q8_train::CstArea) -> GpuResult<Self> {
+        if !self.steps.is_empty() {
+            return Err(bad("profil: sumele se adauga inaintea pasilor"));
+        }
+        if self.names.len() != area.list_len
+            || self.names.get(area.before).map(|n| n.1) != Some("gnorm")
+        {
+            return Err(bad("profil: zona sumelor e a altei liste"));
+        }
+        let gone: Vec<usize> = area
+            .sums
+            .iter()
+            .flat_map(|s| s.sums.iter().flatten().copied())
+            .collect();
+        if gone
+            .iter()
+            .any(|j| self.names.get(*j).map(|n| n.1) != Some("colsum"))
+        {
+            return Err(bad("profil: la locul unei sume nu e colsum"));
+        }
+        let mut names = Vec::with_capacity(self.names.len() + 1 - gone.len());
+        for (i, n) in self.names.iter().enumerate() {
+            if i == area.before {
+                names.push((CST_TAG, "colsum_tab"));
+            }
+            if !gone.contains(&i) {
+                names.push(*n);
+            }
         }
         self.names = names;
         Ok(self)
