@@ -14,6 +14,7 @@ cu predicția scrisă înainte”). Plan + predicții P1–P5 urcate înainte de
 | Proba `encode_gap_probe` / `analyze_gap_probe` (G1 nimic / G2 ca pasul / G3 doar datele globale / G4 martor) | T387b: medianele modelului exact metoda în plus; T387c: seriile diferă doar prin cuvântul invalidării; T387d: refuzuri fără cifre | **PASS (SIMULARE)** |
 | Nota pentru OS | `integration/cyber-universe/C-173_3a_proba-gol.md` (rândul `--proba-gol-lansari`, n = 64) | predat |
 | CI roșu pe `0ff732d` | Z2 (`lint_c157_os467`): `ln_back_res_cs` = al 12-lea listing al uneltei vechi cu barieră în bloc nemarcat uniform (bucla rândurilor e uniformă în sursă) → testul îl numără explicit | reparat, **PASS** local |
+| Suita locală | 1 626 PASS, 0 FAIL în primele 182 de binare de test (format, clippy `-D warnings`, build no_std curate); restul binarelor (probele lente pe modelul mic, neatinse de schimbare) le rulează CI | PASS |
 | P1–P5 | rămân de judecat pe placă | NOT TESTED |
 
 Următorul pas: comparațiile de pe placă (os-579 `-wqa` / `-cst`, apoi `--mm-s8-desparte`, `--pas-q8-csw`, `--pas-q8-lns`,
