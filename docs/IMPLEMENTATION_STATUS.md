@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 356 — 4 decembrie 2026, ~07:10–08:15 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2: planul + programul `colsum_tab` în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. Din hub: **os-571 rulat pe placă** (`--pas-q8-wq`, 3 rânduri) →
+comparat întâi (au întâietate). os-576 (`--pas-atentie-v5` / `-v6`) a pornit la 07:12; la 08:05 doar primul martor (77,689 ms) era în hub.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-571 B5 aceleași numere (`docs/C-157_OS571.md`, T377) | aceleași 10 pierderi și norme pe 3 rânduri; 828 → 687 lansări | **CONFIRMAT** (MĂSURAT) |
+| os-571 B4 (etapa 2,0–2,8 ms, pasul −0,7…−1,6) | etapa `q8` 3 577 → **1 631 µs**, pasul **−2,062 ms** (75,931 ms = **40 457 simb/s**, 103,4 % din Windows); ~530 GB/s = 95 % din minim | **RATAT în bine** (MĂSURAT) |
+| Hotărârea (regula §51) | `--pas-q8-wq` implicit sub `--pas-q8` (nota `integration/cyber-universe/C-157_OS571_q8-wq.md`) | — |
+| C-173 (1a) pasul 2 plan (§59, `bf5d16c`, înainte de cod) | a doua trecere a celor 98 de sume pe coloane (3–12 blocuri pe lansare, 1,35 ms) într-o singură lansare `colsum_tab` înaintea lui `gnorm`; prezis −0,9…−1,3 ms | scris |
+| C1 #513 (CALCUL) | 98 intrări, 474 blocuri, 26,7 MB parțiale la lot 6, −97 lansări | **CONFIRMAT** (CALCUL) |
+| C2 listare NAK 26.3.1 | 24 registre, 0 memorie comună / locală, `fadd.ftz` fără FFMA | **CONFIRMAT** |
+| C3 programul singur (SIMULARE, T378) | = câte un `colsum` bias pe intrare, bit cu bit, pe 8 intrări cu valori de margine; refuzurile nu scriu | **CONFIRMAT** (SIMULARE) |
+| C3 pe pas / C4 / C5 | legarea în pas e partea (b) | **NOT TESTED** |
+| Verificări | T377 (4) + T378 (4) + `gpu-sim` + biblioteca `nvidia-ga104` (586) + `sim_colsum_part` PASS; format, clippy (`-D warnings`) pe tot spațiul de lucru, build `no_std` curate. Rularea întreagă (~2 h) n-am repetat-o: biblioteca nu s-a schimbat în afara modulului nou; CI o face | **PASS** |
+
+**Ce e nou pentru placă:** nimic de rulat încă (`colsum_tab` intră pe placă abia după partea (b)). Fără registre ale plăcii, fără firmware.
+
+**Pasul următor:** comparațiile os-576 (`-v5` / `-v6`) când sunt în hub au întâietate; apoi C-173 (1a) pasul 2 partea (b): zonele de
+parțiale pe sumă, tabelul, lansarea înaintea primului `gnorm`, modelul mic 5 pași bit cu bit, nota `--pas-q8-cst`.
+
 ## Sesiunea 355 — 4 decembrie 2026, ~04:10–06:46 (ora României; verificarea completă ~2 h pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (1a) pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b, gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:33), l-am pus `ocupat`. Din hub: niciun rând nou de pe placă (`--pas-q8-wq`,
