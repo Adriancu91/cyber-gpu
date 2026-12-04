@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 357 — 4 decembrie 2026, ~08:10–08:45 (ora României), în cloud, FĂRĂ placă — **os-576 comparat: dS pe `v5` −0,51 ms (implicit), `v6` mai lent (renunțat, treapta B nu se mai face); piesa „rotunjirile înainte” socotită: nu merită rând**
+## Sesiunea 357 — 4 decembrie 2026, ~08:10–08:20 (ora României), în cloud, FĂRĂ placă — **os-576 comparat: dS pe `v5` −0,51 ms (implicit), `v6` mai lent (renunțat, treapta B nu se mai face); piesa „rotunjirile înainte” socotită: nu merită rând**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:45), l-am pus `ocupat`. Din hub: **os-576 rulat pe placă** (martor v4 / `--pas-atentie-v5`
 / `--pas-atentie-v6`, ciclurile 07:29 / 07:45 / 08:01, lot 6) → comparat întâi. Nota: `docs/C-157_OS576.md`; plan atenție §9; pentru OS
