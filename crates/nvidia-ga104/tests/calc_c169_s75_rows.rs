@@ -150,9 +150,8 @@ fn t396e_bands() {
     assert!(lnq_gain.0 < -0.36 && lnq_gain.1 > -0.28, "{lnq_gain:?}");
 
     let rows_per_layer = ROWS_US / LAYERS as f64;
-    let new_rows = |bw: f64, fixed: f64| {
-        2.0 * fixed + (rows_bytes(E) + rows_bytes(F)) as f64 / (bw * 1e3)
-    };
+    let new_rows =
+        |bw: f64, fixed: f64| 2.0 * fixed + (rows_bytes(E) + rows_bytes(F)) as f64 / (bw * 1e3);
     let (rows_lo, rows_hi) = (
         new_rows(GOOD_BW.1, WAVE_FIXED_US.0),
         new_rows(GOOD_BW.0, WAVE_FIXED_US.1),

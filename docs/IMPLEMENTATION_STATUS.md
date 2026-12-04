@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 369 — 4 decembrie 2026, ~22:10–22:45 (ora României), în cloud, FĂRĂ placă — **planul C-169 §75: programele pe rânduri (`ln_fwd_q8`, `q8_rows`) cu un warp pe rând, aceiași biți; scris înainte de cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (21:30), l-am pus `ocupat`. Din hub: os-588 încă nerulat pe placă (niciun rezultat nou după
+os-582) → ramura „fără placă” a cozii C-157; `-DSCALE` pe `q8_wmax_cs` așteaptă `-csw` pe placă → piesa următoare din profilul os-579.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Cât de încet merg azi | `ln_fwd_q8` 21,3 MB pe lansare la 348 GB/s; `q8_rows` 59,0 MB pe strat la 384 GB/s (1b / copiile: 530–560) | CALCUL (T396a) **PASS** |
+| De ce | un bloc de 256 fire pe un rând de 3 KiB, 6 bariere pe rând (listarea), ≤ 6 rânduri în zbor pe SM | DEDUS ~65 % (T396b) |
+| Planul | un warp pe rând, rândul în registre, fără barieră / memorie comună; aceeași ordine a fiecărei sume (T396c), q împachetat prin shuffle (T396d) | scris |
+| Predicții V1–V6 | V4 `ln_fwd_q8` 61 → 45–51 µs, V5 `q8_rows` 154 → 121–132 µs pe strat; pasul −0,53…−0,75 ms (bandă −0,35…−0,9), V6 aceleași numere 90 % | scrise înainte de cod (T396e **PASS**) |
+| Suita | testul nou + fmt + clippy (`-D warnings`) curate; fără cod de bibliotecă | PASS |
+| Pe placă | — | **NOT TESTED** |
+
+Următorul pas: comparațiile de pe placă au întâietate când rulează (os-588: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`; apoi D3,
+`--pas-q8-pp`, `--pas-q8-wsf` / `-wsu`); fără ele: codul §75 — `ln_fwd_q8_w` și `q8_rows_w` (NAK, V1 pe listare, V2–V3 în SIMULARE),
+`finish_rows_w`, nota pentru OS cu `--pas-q8-rw`.
+
 ## Sesiunea 368 — 4 decembrie 2026, ~21:10–21:40 (ora României), în cloud, FĂRĂ placă — **C-169 §74: W3 pentru (F) — `finish_wsf` + zona contoarelor; −49 QMD pe pas în SIMULARE / CALCUL → PREDARE `--pas-q8-wsf`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (20:43), l-am pus `ocupat`. Din hub: os-588 publicat, dar încă nerulat pe placă (niciun
