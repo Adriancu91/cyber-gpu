@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 356 — 4 decembrie 2026, ~07:10–07:40 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2: planul + programul `colsum_tab` în SIMULARE**
+## Sesiunea 356 — 4 decembrie 2026, ~07:10–07:50 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2 (`colsum_tab`, a doua trecere a sumelor într-o lansare) gata de legat, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. Din hub: **os-571 rulat pe placă** (`--pas-q8-wq`, 3 rânduri) →
 comparat întâi (au întâietate). os-576 (`--pas-atentie-v5` / `-v6`) a pornit la 07:12; la 07:30 doar primul martor (77,689 ms) era în hub.
@@ -14,13 +14,16 @@ comparat întâi (au întâietate). os-576 (`--pas-atentie-v5` / `-v6`) a pornit
 | C1 #513 (CALCUL) | 98 intrări, 474 blocuri, 26,7 MB parțiale la lot 6, −97 lansări | **CONFIRMAT** (CALCUL) |
 | C2 listare NAK 26.3.1 | 24 registre, 0 memorie comună / locală, `fadd.ftz` fără FFMA | **CONFIRMAT** |
 | C3 programul singur (SIMULARE, T378) | = câte un `colsum` bias pe intrare, bit cu bit, pe 8 intrări cu valori de margine; refuzurile nu scriu | **CONFIRMAT** (SIMULARE) |
-| C3 pe pas / C4 / C5 | legarea în pas e partea (b) | **NOT TESTED** |
-| Verificări | T377 (4) + T378 (4) + `gpu-sim` + biblioteca `nvidia-ga104` (586) + `sim_colsum_part` PASS; format, clippy (`-D warnings`) pe tot spațiul de lucru, build `no_std` curate. Rularea întreagă (~2 h) n-am repetat-o: biblioteca nu s-a schimbat în afara modulului nou; CI o face | **PASS** |
+| Partea (b) legarea în pas (§61, T379) | `q8_train::{cst_area, finish_cst}`, `StepProfile::with_cst` (doar adăugări); #513: 98 intrări, 474 blocuri, **687 → 590** QMD (591 → 494 cu `-wqa`), zona 26,72 MB la lot 6 | **CONFIRMAT** (CALCUL) |
+| C3 pe pas (modelul mic 5 pași) | pierderi, gradient, greutăți, copiile int8 = pasul cu 1b **bit cu bit**; refuzurile nu ating zona | **CONFIRMAT** (SIMULARE) |
+| C4 aceleași numere pe placă / C5 pasul −0,9…−1,3 ms | nota pentru OS `integration/cyber-universe/C-173_1a2_q8-cst.md` (`--pas-q8-cst`) | **NOT TESTED** |
+| Verificări | T377 (4) + T378 (4) + T379 (2) + T376 (2) + `gpu-sim` + biblioteca `nvidia-ga104` (586) + `sim_colsum_part` PASS; format, clippy (`-D warnings`) pe tot spațiul de lucru, build `no_std` curate. Rularea întreagă (~2 h) n-am repetat-o: biblioteca nu s-a schimbat în afara modulului nou; CI o face | **PASS** |
 
-**Ce e nou pentru placă:** nimic de rulat încă (`colsum_tab` intră pe placă abia după partea (b)). Fără registre ale plăcii, fără firmware.
+**Ce e nou pentru placă:** programul `colsum_tab` (1 520 B, SHA-256 `ae2e021d…81f7c1c0`, nerulat), ~27 MB VRAM, un tabel de 3 KiB —
+prin rândul `--pas-q8-cst`. Fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
 
-**Pasul următor:** comparațiile os-576 (`-v5` / `-v6`) când sunt în hub au întâietate; apoi C-173 (1a) pasul 2 partea (b): zonele de
-parțiale pe sumă, tabelul, lansarea înaintea primului `gnorm`, modelul mic 5 pași bit cu bit, nota `--pas-q8-cst`.
+**Pasul următor:** comparațiile de pe placă când vin (os-576 `-v5` / `-v6`, apoi `-wqa`, `-cst`) au întâietate; fără ele, următoarea
+piesă din „piese rămase”: rotunjirile activărilor înainte (`q8_rows` 24 × X, ~1,7 ms) lipite în LayerNorm (plan + predicții întâi).
 
 ## Sesiunea 355 — 4 decembrie 2026, ~04:10–06:46 (ora României; verificarea completă ~2 h pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (1a) pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b, gata de legat în SIMULARE**
 
