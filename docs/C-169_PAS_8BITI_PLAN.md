@@ -2172,3 +2172,64 @@ sub `--pas-q8`; 0,15–0,4 → opțiune; sub 0,15 → nu intră. Dacă doar unul
 c ≤ 768; (3) poate frâna altceva decât ce am dedus (de pildă scrierile lui y): atunci V4 iese sub bandă și piesa se oprește acolo.
 **Nou pentru placă (când se face codul):** două programe; niciun registru al plăcii, niciun firmware, fără VRAM nou. Codul: sesiunea
 următoare fără comparații de pe placă (NAK reconstruit, ~25 min).
+
+## 76. Codul §75: `ln_fwd_q8_w` și `q8_rows_w` (V1 pe listare, V2–V3 în SIMULARE / CALCUL) — sesiunea 370, 4 dec 2026 ~23:15–23:50
+
+Unealta NAK (Mesa 26.3.1) reconstruită în container. **Programele vechi recompilate: aceleași SHA-256** (`ln_fwd_q8` `048d65d5…`,
+`q8_rows` `5b974681…`). Sursele noi sunt fișiere separate (`tools/nak/ln_fwd_q8_w.comp`, `tools/nak/q8_rows_w.comp`), deci cele
+vechi nu se ating deloc.
+
+**O abatere de la plan, cu motiv:** blocul are **32 de fire (un warp), nu 256 cu 8 rânduri**. Așa grila rămâne „un bloc pe rând”
+și **cbuf-ul rămâne exact al programului vechi** (cu 8 rânduri pe bloc ar fi trebuit un argument nou, numărul de rânduri, pentru
+ultimul bloc). Limita de 16 blocuri pe SM nu costă nimic aici: registrele (144 / 136) opresc oricum la 14 / 15 warp-uri pe SM.
+
+| Program | SHA-256 | Registre | Comună | Ce se vede pe listare |
+|---|---|---|---|---|
+| `ln_fwd_q8_w` | `bc81e27d…0643f` | 144 | 0 | 0 `bar.sync`, 0 memorie locală; cele 32 de citiri ale rândului într-un singur bloc de cod; lanțurile de la +0.0 cu `FADD` adevărat, 8 × 5 `shfl.bfly` + `FADD`, W0…W7 în ordine; pătratele `FFMA`; `FFMA` + un `MUFU.RSQ`; y = `FADD`, `FMUL`, `FFMA`; o singură `MUFU.RCP` (toate împărțirile rândului au același s); 128 `shfl.idx` (16 pe tură × 8 ture; la c = 768 rulează 6 ture = 96, ca T396d); 2 943 instrucțiuni |
+| `q8_rows_w` | `6e57607d…a57e` | 136 | 0 | 0 bariere / comună / locală; cele 24 de citiri pe 128 de biți în primul bloc de cod; `subgroupMax` = 5 `shfl.bfly` + `FMNMX`; împărțirea și cuvintele ca `q8_rows` |
+
+**V1 — judecat:** ordinea fiecărei sume = cea din `ln_fwd_q8` (îndeplinit), fără barieră / comună / memorie locală (îndeplinit),
+**registrele peste margine** (144 față de ≤ 80, 136 față de ≤ 128) → **RATAT pe registre**, fără urmare pentru corectitudine;
+pentru viteză: 14 rânduri în zbor pe SM (~42 KiB) la `ln_fwd_q8_w`, 15 × 12 KiB la `q8_rows_w`, tot de câteva ori peste cât cere
+memoria (§75, legea lui Little). Au trebuit **trei forme** până la listarea bună (toate trei văzute pe listare, nu presupuse):
+1. **Citirile sub `if`** (prima formă): NAK așteaptă fiecare citire la ramificația de după ea → cele 24 de citiri ale rândului
+   **una după alta** (exact ce voia planul să evite). Leac: toate citirile fără condiție, cu indicele oprit la ultima valoare a
+   lane-ului (`min(l + 32i, c − 32 + l)`; dincolo de rând se recitește ultima valoare, care e în rând). Registrele ≥ n nu intră în
+   sume; y-ul lor e chiar y-ul ultimei valori, scris din nou în același loc cu aceiași biți. La `q8_rows_w` la fel (maximul nu se
+   schimbă de o valoare repetată).
+2. **`0.0 + x` strâns în `x`**: NAK a scos adunarea cu 0.0 de la începutul fiecărui lanț (`sel` în loc de `fadd.ftz`), chiar și cu
+   `precise`. `ln_fwd_q8` o face de adevăratelea (de la `rZ`): −0.0 → +0.0, subnormalele aduse la 0 — un rând numai din −0 ar fi dat
+   μ = −0 în loc de +0. Leac: lanțul pornește de la `zero = float(c >> 16)` (= +0.0 pentru orice c ≤ 1 024, dar necunoscut
+   compilatorului) → `FADD.FTZ` adevărat, ca înainte.
+3. **Fără contopire**: `r2 · (1/c) + ε` și `(x − μ)·rstd·γ + β` au ieșit `FMUL` + `FADD` (două rotunjiri), nu `FFMA` ca în
+   `ln_fwd_q8`. Leac: scrise cu `fma()` explicit (păstrat de `FMA_EXACT=1`) → aceleași `FFMA` ca în programul vechi.
+
+**V2 — SIMULARE, PASS (T397a–b, `crates/nvidia-ga104/tests/sim_c169_s75_rows_w.rs`):** înlocuitorul pe procesor al lui
+`ln_fwd_q8_w` **modelează lane cu lane** ce face programul (`gpu_sim::cmdproc::ln_fwd_q8_w_row`: cele 8 lanțuri ale fiecărui lane,
+fluturii, suma W0…W7, μ / rstd / s ținute de fiecare lane, împachetarea lui q prin lane-ul sursă (4l + b) % 32 și registrul
+4r + l / 8), nu refolosește funcția veche. Lansat prin pushbuffer + QMD lângă `ln_fwd_q8`: y, μ, rstd, q, s **bit cu bit** pe
+64 × 768, 32 × 256, 16 × 1 024, 13 × 128, 1 × 768 (cu rând constant, valoare mare izolată, rând cu subnormale și ±0, rând cu valori
+doar în ultimul registru); plus modelul lane cu lane față de ordinea veche pe **2 000 de rânduri** (c = 128…1 024, scări 1e−4…1e4).
+`q8_rows_w` = `q8_rows` bit cu bit pe 64 × 768, 16 × 3 072, 5 × 128, 7 × 764 (ultimul vec4 al ultimului lane lipsă), rând nul
+(s = 1). Refuzuri fără nimic scris: blocuri de 256, c % 128 ≠ 0, c > 1 024, cols > 3 072 (`fits_w` spune nu primul).
+
+**În pas — `q8_train::finish_rows_w` (doar adăugare):** ultima rescriere; fiecare `LnQ8` cu c % 128 = 0 → `ln_fwd_q8_w`, fiecare
+`Round { q8_rows }` cu cols ≤ 3 072 → `q8_rows_w`; în QMD doar adresa programului, registrele, blocul (32) și câmpurile memoriei
+comune; grila, cbuf-ul și lista neschimbate. Felul nou `Q8Kind::LnQ8W` (variantă adăugată; profilul îl numește `ln_fwd_q8_w`),
+rotunjirile devin `Round { prog: "q8_rows_w" }`.
+
+**V3 — PASS:** T397c (SIMULARE, modelul mic 5 pași, peste `-wqa -cst` și peste `-wqa -cst -csw -lns -pp`): 4 `ln_fwd_q8` + 4
+`q8_rows` mutate pe pas, același număr de QMD; pierderi, gradientul pasului 1, greutățile după 5 pași și copiile int8 **bit cu
+bit**; programele noi au rulat de câte ori trebuia; profilul le numește. T397d (CALCUL #513, lot 2 și 6, cu și fără
+`-cst -csw -lns -pp`): **24 + 24 mutate**, lista identică (583 / 414 QMD aici, fără copiile de intrare), în QMD-urile mutate doar
+programul, registrele, blocul 256 → 32 și memoria comună → 0; grila și cbuf-ul la fel; **orice alt octet al zonei neatins**;
+refuzurile (program lipsă / nealiniat / greșit / inversat, a doua trecere) nu ating zona.
+
+**Ce se schimbă la socoteala de viteză (V4–V5, neschimbate ca număr):** planul socotea ~400 de instrucțiuni pe rând; programul are
+~2 500 executate pe rând la c = 768 (din 2 943; sar doar registrele ≥ 24 și turele 6–7) (împărțirile, 24 × ~25, sunt și în programul vechi, doar împărțite pe 8 warp-uri — totalul pe
+rând e asemănător). La 3 072 de rânduri: ~7,7 M instrucțiuni de warp ≈ **~25 µs** (46 SM × 4 × 1,7 GHz) de emis pe toată placa, sub cele ~45 µs ale
+memoriei, deci nu ar trebui să frâneze — dar nu mai e „nimic” (risc nou, mic). Citirile lui γ / β (3 KiB, aceleași pentru toate
+rândurile, din L1) le pune NAK câte două, așteptate pe rând — tot din L1, ~1 µs pe warp.
+
+**Nota pentru OS:** `integration/cyber-universe/C-169_S75_q8-rw.md` (`--pas-q8-rw`). Pe placă rămân V4–V6; regula de citire din §75
+neschimbată (≥ 0,4 ms cu V6 → implicit; 0,15–0,4 → opțiune; sub 0,15 → nu intră; profilul le desparte).

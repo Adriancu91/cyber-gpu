@@ -1253,6 +1253,8 @@ pub enum Q8Kind {
     Round { prog: &'static str },
     /// An `ln_fwd` now on `ln_fwd_q8`.
     LnQ8,
+    /// C-169 §75: an `ln_fwd` now on `ln_fwd_q8_w` (one warp per row; [`finish_rows_w`]).
+    LnQ8W,
     /// A product now on its 8-bit program.
     Product { prog: &'static str },
 }
@@ -2969,6 +2971,142 @@ pub fn finish_pp(
         {
             *k = Q8Kind::Product { prog: pp.name };
         }
+    }
+    Ok((qs, kinds))
+}
+
+/// C-169 §75 (session 370): the row programs with ONE WARP PER ROW, as the LAST rewrite of the step [`finish`] (and any
+/// rewrite after it) returned (`out`: QMD addresses and kinds). `progs` = the addresses of `ln_fwd_q8`,
+/// `ln_fwd_q8_w`, `q8_rows`, `q8_rows_w`. Every [`Q8Kind::LnQ8`] whose rows take c % 128 == 0
+/// ([`lf::Q8Args::fits_w`]) moves to [`lf::LN_FWD_Q8_W`], every [`Q8Kind::Round`] on `q8_rows` with cols ≤ 3 072
+/// ([`RowsArgs::fits_w`]) to [`p8::ROWS_W`]: in their QMD only the program address, the register count, the block
+/// (32 × 1 × 1) and the shared-memory fields change — the grid (one block per row), the cbuf and the list do not. The
+/// QMD must still be exactly the one [`finish`] built (program at the old address, a cbuf inside `zone` that is
+/// exactly the old program's for the arguments it holds). The kinds become [`Q8Kind::LnQ8W`] /
+/// `Round { prog: "q8_rows_w" }`, so [`crate::train_profile::StepProfile::with_q8`] names them. Everything is checked
+/// before the zone is touched; on refusal the zone is unchanged. SIMULARE / CALCUL only (T397).
+pub fn finish_rows_w(
+    zone: &mut [u8],
+    zone_va: u64,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    progs: [u64; 4],
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let (qs, mut kinds) = out;
+    if qs.len() != kinds.len() {
+        return Err(bad("q8-rw: listele de alta lungime"));
+    }
+    if progs.iter().any(|v| *v == 0 || !v.is_multiple_of(256)) || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-rw: programele lipsa sau nealiniate"));
+    }
+    let [ln_va, lnw_va, rows_va, rowsw_va] = progs;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-rw: unitati necunoscute"))?;
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let inside = |va: u64, len: usize| {
+        va.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| o.checked_add(len).is_some_and(|e| e <= zone.len()))
+    };
+    let is_rows = |k: &Q8Kind| *k == (Q8Kind::Round { prog: ROWS.name });
+    let mut writes: Vec<(usize, [u8; nvidia_rm570::QMD_SIZE])> = Vec::new();
+    let mut moved = Vec::new();
+    for (i, (qva, k)) in qs.iter().zip(kinds.iter()).enumerate() {
+        if *k != Q8Kind::LnQ8 && !is_rows(k) {
+            continue;
+        }
+        if qs[..i].contains(qva) {
+            return Err(bad("q8-rw: acelasi QMD de doua ori in lista"));
+        }
+        let off = inside(*qva, n).ok_or(bad("q8-rw: un QMD in afara zonei"))?;
+        let w = words(zone, off);
+        let cva = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(&w))
+            | (u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(&w)) << 32);
+        let coff = inside(cva, c).ok_or(bad("q8-rw: cbuf in afara zonei"))?;
+        let cb = &zone[coff..coff + c];
+        let rows = q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH.get(&w);
+        let b = tc::PUSH_BASE;
+        let (old, new) = if *k == Q8Kind::LnQ8 {
+            let a = lf::Q8Args {
+                ln: lf::Args {
+                    x: cst_u64(cb, b),
+                    gamma: cst_u64(cb, b + 0x08),
+                    beta: cst_u64(cb, b + 0x10),
+                    y: cst_u64(cb, b + 0x18),
+                    mean: cst_u64(cb, b + 0x20),
+                    rstd: cst_u64(cb, b + 0x28),
+                    rows,
+                    c: cst_u32(cb, b + 0x40),
+                    eps: f32::from_bits(cst_u32(cb, b + 0x48)),
+                },
+                q: cst_u64(cb, b + 0x30),
+                s: cst_u64(cb, b + 0x38),
+            };
+            let l = ln_launch(&a).ok_or(bad("q8-rw: ln_fwd_q8 refuzat"))?;
+            if cb != &l.cbuf[..] {
+                return Err(bad("q8-rw: cbuf-ul nu e exact al lui ln_fwd_q8"));
+            }
+            let old = qmd_of(&l, ln_va, cva, units100)?;
+            if !a.fits_w() {
+                if zone[off..off + n] != old[..] {
+                    return Err(bad("q8-rw: QMD-ul nu e cel al lui ln_fwd_q8"));
+                }
+                continue; // c % 128 != 0: stays on ln_fwd_q8
+            }
+            let lw = Launch {
+                name: "ln_fwd_q8_w",
+                code: lf::LN_FWD_Q8_W,
+                sha256: lf::LN_FWD_Q8_W_SHA256,
+                registers: lf::Q8W_REGISTERS,
+                shared: lf::Q8W_SHARED,
+                block: lf::Q8W_BLOCK,
+                ..l
+            };
+            (old, qmd_of(&lw, lnw_va, cva, units100)?)
+        } else {
+            let a = RowsArgs {
+                x: cst_u64(cb, b),
+                q: cst_u64(cb, b + 0x08),
+                s: cst_u64(cb, b + 0x10),
+                rows,
+                cols: cst_u32(cb, b + 0x18),
+            };
+            let want = a.cbuf().ok_or(bad("q8-rw: q8_rows refuzat"))?;
+            if cb != &want[..] {
+                return Err(bad("q8-rw: cbuf-ul nu e exact al lui q8_rows"));
+            }
+            let l = small(&ROWS, Some(want), a.grid()).ok_or(bad("q8-rw: q8_rows"))?;
+            let old = qmd_of(&l, rows_va, cva, units100)?;
+            if !a.fits_w() {
+                if zone[off..off + n] != old[..] {
+                    return Err(bad("q8-rw: QMD-ul nu e cel al lui q8_rows"));
+                }
+                continue; // cols > 3 072: stays on q8_rows
+            }
+            let mut lw = small(&p8::ROWS_W, Some(want), a.grid()).ok_or(bad("q8-rw: q8_rows_w"))?;
+            lw.block = p8::BLOCK_W;
+            (old, qmd_of(&lw, rowsw_va, cva, units100)?)
+        };
+        if zone[off..off + n] != old[..] {
+            return Err(bad("q8-rw: QMD-ul nu e cel construit de finish"));
+        }
+        writes.push((off, new));
+        moved.push(i);
+    }
+    if moved.is_empty() {
+        return Err(bad("q8-rw: niciun ln_fwd_q8 / q8_rows de mutat"));
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    for i in moved {
+        kinds[i] = match kinds[i] {
+            Q8Kind::LnQ8 => Q8Kind::LnQ8W,
+            _ => Q8Kind::Round {
+                prog: p8::ROWS_W.name,
+            },
+        };
     }
     Ok((qs, kinds))
 }

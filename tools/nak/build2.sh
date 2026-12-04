@@ -57,6 +57,7 @@
 #   sh tools/nak/build2.sh q8_rows_cm    # C-169 S5-B: q8_rows + q8_colmax of a weight matrix in one pass (64 rows per block), same bits (session 345)
 #   sh tools/nak/build2.sh q8_wmax / q8_wscale / q8_wq  # C-173 (1b): the int8 copies of all the weight matrices in 3 launches (table of 48 entries), same bits (session 351)
 #   sh tools/nak/build2.sh q8_wmax_cs / q8_wscale_h  # C-169 §65: the pairs' q8_wmax on H-row tiles + the bias column sums folded in, and its q8_wscale (session 360)
+#   sh tools/nak/build2.sh ln_fwd_q8_w / q8_rows_w # C-169 §75: ln_fwd_q8 / q8_rows with one warp per row (32-thread blocks, row in registers, no barrier), same bits (session 370)
 #   sh tools/nak/build2.sh q8_wscale_u  # C-169 §72 (U): q8_wscale with 8 loads issued at once, same bits (session 367)
 #   sh tools/nak/build2.sh q8_wmax_sc   # C-169 §72 (F): q8_wmax.comp with -DSCALE: the scales made by the last block of each strip (tickets), no q8_wscale launch (session 367)
 #   sh tools/nak/build2.sh colsum_tab   # C-173 (1a) step 2: the second pass of all the step's split column sums in one launch (table), same bits as colsum (session 356)
@@ -290,6 +291,14 @@ f16_copy)
 ln_fwd_q8)
     FMA_EXACT=1; GLSL_DEFS=-DQ8; KSRC=ln_fwd; export FMA_EXACT GLSL_DEFS KSRC
     exec sh "$0" kernel ln_fwd_q8 76
+    ;;
+ln_fwd_q8_w)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel ln_fwd_q8_w 76
+    ;;
+q8_rows_w)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel q8_rows_w 28
     ;;
 q8_colmax)
     exec sh "$0" kernel q8_colmax 24

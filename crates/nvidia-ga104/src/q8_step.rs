@@ -181,6 +181,23 @@ pub const WMAX_SC: Program = Program {
     registers: 32,
     shared: shared(4096, 1),
 };
+/// C-169 §75 (session 370): [`ROWS`] with ONE WARP PER ROW (`tools/nak/q8_rows_w.comp`): blocks of 32 threads, the
+/// same grid (one block per row) and the same push constants ([`RowsArgs`]); lane l reads the vec4s l + 32r of its
+/// row once into registers, `subgroupMax`, no barrier, no shared memory. The maximum does not depend on the order, so
+/// the bits are [`ROWS`]' bits. Takes cols ≤ [`ROWS_W_MAX_COLS`] ([`RowsArgs::fits_w`]). Listed and SIMULATED only;
+/// not yet run on a board.
+pub const ROWS_W: Program = Program {
+    name: "q8_rows_w",
+    code: include_bytes!("../../../tools/nak/out2/q8_rows_w.sm86.sass"),
+    sha256: "6e57607d5e5c70eaf5d4b3d959a119dda59752ee0636460c43564cac9bda0fb7",
+    registers: 136,
+    shared: shared(0, 0),
+};
+/// Threads per block of [`ROWS_W`] and of `ln_fwd_q8_w` (`crate::ln_fwd::LN_FWD_Q8_W`): one warp.
+pub const BLOCK_W: [u32; 3] = [32, 1, 1];
+/// The widest row [`ROWS_W`] takes: 24 vec4 per lane.
+pub const ROWS_W_MAX_COLS: u32 = 3072;
+
 /// The two of C-169 §72.
 pub const SC_PROGRAMS: [Program; 2] = [WSCALE_U, WMAX_SC];
 /// The two of C-169 §65.
@@ -579,6 +596,11 @@ impl RowsArgs {
     pub fn grid(&self) -> [u32; 3] {
         [self.rows, 1, 1]
     }
+
+    /// What [`ROWS_W`] also needs (C-169 §75): [`Self::fits`] and cols ≤ [`ROWS_W_MAX_COLS`].
+    pub fn fits_w(&self) -> bool {
+        self.fits() && self.cols <= ROWS_W_MAX_COLS
+    }
 }
 
 /// `q8_colmax`: push `{ x, part, rows, cols }` at 0x700 / 0x708 / 0x710 / 0x714; `part` = [rows / 64, cols] f32.
@@ -720,7 +742,7 @@ mod tests {
     fn programs_are_the_compiled_ones() {
         for p in PROGRAMS
             .iter()
-            .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM])
+            .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM, &ROWS_W])
             .chain(W_PROGRAMS.iter())
             .chain(CS_PROGRAMS.iter())
             .chain(SC_PROGRAMS.iter())

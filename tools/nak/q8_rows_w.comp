@@ -1,0 +1,50 @@
+// C-169 §75 (docs/C-169_PAS_8BITI_PLAN.md §75-§76, session 370): q8_rows with ONE WARP PER ROW.
+// Block = 32 threads (one warp), grid x = rows, the same push constants as q8_rows: only the QMD changes.
+// Lane l holds the vec4 i = l + 32r of its row (r = 0 .. 23, cols <= 3072), read once; no barrier, no shared memory.
+// max|row| by subgroupMax: the maximum does not depend on the order, so the bits are q8_rows' bits
+// (gpu_compute::q8_step::quantize_rows_gpu_order); s, q8_div, q8_round and the packing of each word as q8_rows.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+layout(push_constant) uniform Args { In4 x; OutW q; OutF s; uint cols; } args;
+
+#include "q8_div.glsl"
+
+void main() {
+    uint row = gl_WorkGroupID.x;
+    uint l = gl_LocalInvocationID.x;
+    uint w = args.cols / 4u;
+    uint base = row * w;
+    // All 24 loads unconditional, in one basic block (a load inside a branch is waited for at the branch): past the
+    // row's end a lane re-reads the row's last vec4 (in bounds); the maximum does not change by a repeated value.
+    vec4 v[24];
+    [[unroll]] for (uint r = 0u; r < 24u; r++) {
+        v[r] = args.x.v[base + min(l + 32u * r, w - 1u)];
+    }
+    float m = 0.0;
+    [[unroll]] for (uint r = 0u; r < 24u; r++) {
+        vec4 a = abs(v[r]);
+        m = max(m, max(max(a.x, a.y), max(a.z, a.w)));
+    }
+    m = subgroupMax(m);
+    float s = q8_scale(m);
+    if (l == 0u) {
+        args.s.v[row] = s;
+    }
+    [[unroll]] for (uint r = 0u; r < 24u; r++) {
+        if (l + 32u * r < w) {
+            uint b0 = uint(q8_round(q8_div(v[r].x, s))) & 0xffu;
+            uint b1 = uint(q8_round(q8_div(v[r].y, s))) & 0xffu;
+            uint b2 = uint(q8_round(q8_div(v[r].z, s))) & 0xffu;
+            uint b3 = uint(q8_round(q8_div(v[r].w, s))) & 0xffu;
+            args.q.v[base + l + 32u * r] = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24);
+        }
+    }
+}

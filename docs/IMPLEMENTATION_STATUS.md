@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 370 — 4 decembrie 2026, ~23:15–23:55 (ora României), în cloud, FĂRĂ placă — **C-169 §75–§76: `ln_fwd_q8_w` și `q8_rows_w` (un warp pe rând) compilate, aceiași biți în SIMULARE, legate în pas cu `finish_rows_w` → PREDARE `--pas-q8-rw`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (22:20), l-am pus `ocupat`. Din hub: os-588 încă nerulat pe placă (niciun rezultat nou
+după os-582) → ramura „fără placă” a cozii C-157: codul planului §75.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK (Mesa 26.3.1) | reconstruită; `ln_fwd_q8` și `q8_rows` recompilate = aceleași SHA-256 | PASS |
+| V1 listare `ln_fwd_q8_w` | 0 bariere / comună / locală, citirile rândului într-un bloc, sumele în ordinea veche (`FADD` de la +0, fluturi, W0…W7), `FFMA` + `MUFU.RSQ`, y `FADD`/`FMUL`/`FFMA`; **144 registre** (prezis ≤ 80) | ordinea îndeplinită, registrele **RATAT** |
+| V1 listare `q8_rows_w` | 0 bariere / comună / locală, 24 citiri pe 128 biți împreună; **136 registre** (prezis ≤ 128) | idem |
+| Trei forme până la listarea bună | citiri sub `if` = una după alta → citiri fără condiție (indice oprit în rând); `0.0 + x` strâns de NAK → lanț de la `zero` necunoscut compilatorului; `FMUL`+`FADD` în loc de `FFMA` → `fma()` explicit | văzute pe listare, reparate |
+| V2 (T397a–b) | = `ln_fwd_q8` / `q8_rows` bit cu bit (y, μ, rstd, q, s) prin pushbuffer + QMD, modelul lane cu lane; 2 000 de rânduri pe model; refuzurile | **PASS (SIMULARE)** |
+| `finish_rows_w` + `Q8Kind::LnQ8W` | doar adăugări; în QMD doar programul, registrele, blocul 32, memoria comună | scris |
+| V3 (T397c) | modelul mic 5 pași, `-wqa -cst` și `-wqa -cst -csw -lns -pp`: 4 + 4 mutate, pierderi / gradient / greutăți / copii int8 bit cu bit | **PASS (SIMULARE)** |
+| V3 (T397d) | #513 lot 2 și 6: 24 + 24 mutate, lista / grila / cbuf neschimbate, restul zonei neatins, refuzurile | **PASS (CALCUL)** |
+| Nota pentru OS | `integration/cyber-universe/C-169_S75_q8-rw.md` (`--pas-q8-rw`) | predat |
+| Suita locală | fmt + clippy (`-D warnings`) + build `no_std` curate; `gpu-sim` 19 + `nvidia-ga104` 589 PASS; T397a–d, T328 PASS; restul probelor lente le termină CI | PASS |
+| V4–V6 (placa) | — | **NOT TESTED** |
+
+Abatere de la plan (cu motiv): blocuri de 32 de fire, un bloc pe rând, în loc de 256 cu 8 rânduri → cbuf-ul și grila rămân ale
+programelor vechi (fără argument nou). Risc nou: ~2 500 instrucțiuni pe rând (~25 µs de emis pe lansare la 3 072 de rânduri, sub
+cele ~45 µs ale memoriei).
+
+Următorul pas: comparațiile de pe placă au întâietate când rulează (os-588: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`; apoi D3,
+`--pas-q8-pp`, `--pas-q8-wsf` / `-wsu`, `--pas-q8-rw`); fără ele: altă piesă din profilul os-579 (de ales după `-rw`), de pildă
+`-DSCALE` pe `q8_wmax_cs` doar după `-csw` pe placă.
+
 ## Sesiunea 369 — 4 decembrie 2026, ~22:10–22:20 (ora României), în cloud, FĂRĂ placă — **planul C-169 §75: programele pe rânduri (`ln_fwd_q8`, `q8_rows`) cu un warp pe rând, aceiași biți; scris înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:30), l-am pus `ocupat`. Din hub: os-588 încă nerulat pe placă (niciun rezultat nou după

@@ -185,6 +185,34 @@ impl Q8Args {
     }
 }
 
+/// C-169 §75 (session 370): `tools/nak/out2/ln_fwd_q8_w.sm86.sass` — [`LN_FWD_Q8`] with ONE WARP PER ROW
+/// (`tools/nak/ln_fwd_q8_w.comp`, second NAK tool, `FMA_EXACT=1`): blocks of [`Q8W_BLOCK`] (32 threads), the same grid
+/// (one block per row) and the same constant buffer ([`Q8Args::cbuf`]); the row read once into registers, no barrier,
+/// no shared memory. Every sum in the order of [`LN_FWD_Q8`] (lane l makes the chains of the old threads l + 32w), so
+/// the same y, μ, rstd, q and s (T397, SIMULARE). Takes c % 128 == 0 ([`Q8Args::fits_w`]). Not yet run on a board.
+pub const LN_FWD_Q8_W: &[u8] = include_bytes!("../../../tools/nak/out2/ln_fwd_q8_w.sm86.sass");
+/// SHA-256 of [`LN_FWD_Q8_W`] (checked by a test; written in the note).
+pub const LN_FWD_Q8_W_SHA256: &str =
+    "bc81e27dfab6d5075c478f36b050db35158b2987be7155e761c4074108e0643f";
+/// Registers per thread (NAK dump `ln_fwd_q8_w.sm86.txt`).
+pub const Q8W_REGISTERS: u32 = 144;
+/// No shared memory, no barrier.
+pub const Q8W_SHARED: SharedMemory = SharedMemory {
+    bytes: 0,
+    max_bytes: MAX_SHARED_BYTES,
+    barriers: 0,
+};
+/// Threads per block of [`LN_FWD_Q8_W`]: one warp per row.
+pub const Q8W_BLOCK: [u32; 3] = [32, 1, 1];
+
+impl Q8Args {
+    /// What [`LN_FWD_Q8_W`] also needs: [`Self::fits`] and c % 128 == 0 (every lane holds c / 32 values, the packing
+    /// goes by 128 numbers).
+    pub fn fits_w(&self) -> bool {
+        self.fits() && self.ln.c.is_multiple_of(128)
+    }
+}
+
 // --- C-168 v10 F3a (`docs/C-168_V10_F16_PROPUNERE.md` §11, session 317): LayerNorm forward that also writes y as f16 ---
 
 /// `tools/nak/out2/ln_fwd_h16.sm86.sass`: `tools/nak/ln_fwd.comp` with `-DH16`, second NAK tool (Mesa 26.3.1, SM 8.6).
@@ -297,6 +325,17 @@ mod tests {
             .collect();
         assert_eq!(hex, LN_FWD_Q8_SHA256);
         assert_eq!(LN_FWD_Q8.len() % 16, 0);
+    }
+
+    #[test]
+    fn ln_fwd_q8_w_is_the_compiled_one() {
+        let hex: alloc::string::String = sha256(LN_FWD_Q8_W)
+            .iter()
+            .map(|b| alloc::format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, LN_FWD_Q8_W_SHA256);
+        assert_eq!(LN_FWD_Q8_W.len() % 16, 0);
+        assert_ne!(LN_FWD_Q8_W, LN_FWD_Q8);
     }
 
     #[test]

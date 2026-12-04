@@ -2764,6 +2764,7 @@ fn t338_b6_b7_mini_one_step() {
         let name = match k {
             Q8Kind::Weight { prog } | Q8Kind::Round { prog } | Q8Kind::Product { prog } => *prog,
             Q8Kind::LnQ8 => "ln_fwd_q8",
+            Q8Kind::LnQ8W => "ln_fwd_q8_w",
             Q8Kind::Same => continue,
         };
         want[Q8_NAMES.iter().position(|x| *x == name).unwrap()] += 1;
@@ -8132,12 +8133,30 @@ fn c_wmax_sc(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult
     gpu_sim::cmdproc::q8_wmax_sc_on_cpu(l)
 }
 
-/// The last rewrite of [`sim_run_q8_x`]: none, `finish_wsu` (C-169 §72 (U)) or `finish_wsf` (§72 (F)).
+/// The last rewrite of [`sim_run_q8_x`]: none, `finish_wsu` (C-169 §72 (U)), `finish_wsf` (§72 (F)) or
+/// `finish_rows_w` (§75: `ln_fwd_q8` / `q8_rows` on one warp per row).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum WsLast {
     No,
     U,
     F,
+    Rw,
+}
+
+/// C-169 §75: where `ln_fwd_q8_w` and `q8_rows_w` are loaded, and how many times each ran.
+const PLNW: u64 = PROGS + 0x1_0000 * 154;
+const PROWSW: u64 = PROGS + 0x1_0000 * 155;
+const _: () = assert!(PROGS + 0x1_0000 * 156 <= HEAP);
+static RUN_RW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+fn c_ln_q8_w(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_RW[0].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::ln_fwd_q8_w_on_cpu(l)
+}
+
+fn c_rows_w(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_RW[1].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_rows_w_on_cpu(l)
 }
 
 fn c_wscale_u(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
@@ -8239,6 +8258,18 @@ fn sim_run_q8_x(
         gpu_sim::cmdproc::Q8_WMAX_SC_NEEDS,
     );
     cp.mem.write(PWSF, nvidia_ga104::q8_step::WMAX_SC.code);
+    cp.register_program_with_needs(
+        nvidia_ga104::ln_fwd::LN_FWD_Q8_W,
+        c_ln_q8_w,
+        gpu_sim::cmdproc::ROWS_W_NEEDS,
+    );
+    cp.mem.write(PLNW, nvidia_ga104::ln_fwd::LN_FWD_Q8_W);
+    cp.register_program_with_needs(
+        nvidia_ga104::q8_step::ROWS_W.code,
+        c_rows_w,
+        gpu_sim::cmdproc::ROWS_W_NEEDS,
+    );
+    cp.mem.write(PROWSW, nvidia_ga104::q8_step::ROWS_W.code);
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -8329,6 +8360,13 @@ fn sim_run_q8_x(
                 }
                 qt::finish_wsf(&mut z, ZONE, (qo, k), &f, [PWQ.wmax, PWQ.wscale, PWSF]).unwrap()
             }
+            WsLast::Rw => qt::finish_rows_w(
+                &mut z,
+                ZONE,
+                (qo, k),
+                [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW],
+            )
+            .unwrap(),
         };
         launches = qo.len();
         kinds = k;
@@ -9564,6 +9602,204 @@ fn t395b_513_wsf() {
             let z1 = z.clone();
             assert!(qt::finish_wsf(&mut z, ZONE, r, &f, [PWQ.wmax, PWQ.wscale, PWSF]).is_err());
             assert_eq!(z, z1);
+        }
+    }
+}
+
+// ---- T397 (C-169 §75, `docs/C-169_PAS_8BITI_PLAN.md` §76): the row programs on one warp per row, in the step ----------
+
+fn is_rw(k: &Q8Kind) -> bool {
+    *k == Q8Kind::LnQ8W || *k == (Q8Kind::Round { prog: "q8_rows_w" })
+}
+
+fn is_rw_old(k: &Q8Kind) -> bool {
+    *k == Q8Kind::LnQ8 || *k == (Q8Kind::Round { prog: "q8_rows" })
+}
+
+/// T397c (V3, SIMULARE): the mini model, 5 steps — over `-wqa -cst` and over `-wqa -cst -csw -lns -pp` — with
+/// `finish_rows_w` = without, bit for bit (losses, step-1 gradient, weights after 5 steps, int8 copies); every
+/// `ln_fwd_q8` and every `q8_rows` rounding moved (n_emb = 128: c % 128 == 0, cols ≤ 3 072), the same number of QMDs;
+/// `ln_fwd_q8_w` / `q8_rows_w` ran once per moved launch and step; the profile names them.
+#[test]
+fn t397c_mini_rows_w() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    for (csw, lns, pp) in [(false, false, false), (true, true, true)] {
+        let (a, na, ka, ca, _) = sim_run_q8_x(csw, lns, pp, WsLast::No);
+        let r0 = [
+            RUN_RW[0].load(Ordering::SeqCst),
+            RUN_RW[1].load(Ordering::SeqCst),
+        ];
+        let (b, nb, kb, cb, areas) = sim_run_q8_x(csw, lns, pp, WsLast::Rw);
+        let r1 = [
+            RUN_RW[0].load(Ordering::SeqCst),
+            RUN_RW[1].load(Ordering::SeqCst),
+        ];
+        let ln = ka.iter().filter(|k| **k == Q8Kind::LnQ8).count();
+        let rows = ka.iter().filter(|k| is_rw_old(k)).count() - ln;
+        assert!(ln > 0 && rows > 0);
+        assert_eq!(kb.iter().filter(|k| **k == Q8Kind::LnQ8W).count(), ln);
+        assert_eq!(kb.iter().filter(|k| is_rw(k)).count(), ln + rows);
+        assert!(!kb.iter().any(is_rw_old));
+        assert_eq!(na, nb, "V3: acelasi numar de QMD");
+        assert_eq!([r1[0] - r0[0], r1[1] - r0[1]], [ln * s, rows * s]);
+        let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(lb(&a), lb(&b), "V3: pierderile");
+        for (x, y) in a.grad1.iter().zip(&b.grad1) {
+            assert_eq!(bits(x), bits(y), "V3: gradientul pasului 1");
+        }
+        for (x, y) in a.after.iter().zip(&b.after) {
+            assert_eq!(bits(x), bits(y), "V3: greutatile dupa 5 pasi");
+        }
+        assert_eq!(ca, cb, "V3: copiile int8 dupa pasul 5");
+        if let Some((cst, csw)) = areas {
+            let m1 = mini_step1();
+            let la = qt::lns_area(&m1.list, &cst).unwrap();
+            let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+                .unwrap()
+                .with_lns(&cst, Some(&csw), &la)
+                .unwrap()
+                .with_q8(&kb)
+                .unwrap();
+            assert_eq!(pr.launches(), nb);
+        }
+        println!(
+            "kt c397c SIMULARE: modelul mic -wqa{}: {ln} ln_fwd_q8 + {rows} q8_rows mutate pe pas, {nb} QMD, 5 pasi bit cu bit",
+            if csw { " -cst -csw -lns -pp" } else { " -cst" }
+        );
+    }
+    // refusal: before finish there is nothing to move
+    let m = mini_step1();
+    let mut zz = m.zone.clone();
+    let none = (m.qmds.clone(), vec![Q8Kind::Same; m.qmds.len()]);
+    assert!(
+        qt::finish_rows_w(&mut zz, ZONE, none, [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW]).is_err()
+    );
+    assert_eq!(zz, m.zone);
+}
+
+/// T397d (V3, CALCUL on #513, lot 2 and 6): over `-wqa` and over `-wqa -cst -csw -lns -pp`, the 24 `ln_fwd_q8` and the
+/// 24 `q8_rows` roundings (A of out [t, 768] and of proj [t, 3 072]) move; the list (591 at lot 6 in the OS, here
+/// without its copies) and its order unchanged; in a moved QMD only the program address, the register count, the
+/// block and the shared-memory fields differ (grid and cbuf address the same); every other byte of the zone
+/// untouched. Refusals (missing / unaligned / swapped programs, a second pass) leave the zone.
+#[test]
+fn t397d_513_rows_w() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let nq = nvidia_rm570::QMD_SIZE;
+    let progs = [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW];
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let s = p
+            .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        let la = qt::lns_area(&l, &c).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        for full in [false, true] {
+            let mut z = zone.clone();
+            let mut v =
+                qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+                    .unwrap();
+            if full {
+                let y = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, v, &c, PCST).unwrap();
+                let x =
+                    qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, y, &p, &d, &c, &s, PCSW).unwrap();
+                let x = qt::finish_lns(&mut z, ZONE, &l, &qmds, 0, x, &c, &la, PLNS).unwrap();
+                v = qt::finish_pp(&mut z, ZONE, x, Q8P.rs, PPP).unwrap();
+            }
+            let before = z.clone();
+            for bad in [
+                [0, PLNW, Q8P.rows, PROWSW],
+                [Q8P.ln_fwd_q8, PLNW + 8, Q8P.rows, PROWSW],
+                [Q8P.ln_fwd_q8 + 0x100, PLNW, Q8P.rows, PROWSW],
+                [Q8P.ln_fwd_q8, PLNW, Q8P.rows + 0x100, PROWSW],
+                [Q8P.rows, PLNW, Q8P.ln_fwd_q8, PROWSW],
+            ] {
+                let mut zz = before.clone();
+                assert!(qt::finish_rows_w(&mut zz, ZONE, v.clone(), bad).is_err());
+                assert_eq!(zz, before);
+            }
+            let r = qt::finish_rows_w(&mut z, ZONE, v.clone(), progs).unwrap();
+            {
+                // a second pass finds nothing left to move
+                let mut zz = z.clone();
+                assert!(qt::finish_rows_w(&mut zz, ZONE, r.clone(), progs).is_err());
+                assert_eq!(zz, z);
+            }
+            let ln = v.1.iter().filter(|k| **k == Q8Kind::LnQ8).count();
+            let rows = v.1.iter().filter(|k| is_rw_old(k)).count() - ln;
+            assert_eq!((ln, rows), (24, 24), "lot {bsz}");
+            assert_eq!(r.0, v.0, "V3: aceeasi lista, aceeasi ordine");
+            assert_eq!(r.1.iter().filter(|k| is_rw(k)).count(), 48);
+            let mut touched = vec![false; z.len()];
+            for (i, (qva, k)) in v.0.iter().zip(&v.1).enumerate() {
+                let off = (qva - ZONE) as usize;
+                if !is_rw_old(k) {
+                    assert_eq!(r.1[i], *k);
+                    continue;
+                }
+                touched[off..off + nq].iter_mut().for_each(|t| *t = true);
+                let wo: Vec<u32> = before[off..off + nq]
+                    .chunks(4)
+                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                    .collect();
+                let wn: Vec<u32> = z[off..off + nq]
+                    .chunks(4)
+                    .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+                    .collect();
+                let (wo, wn): ([u32; 64], [u32; 64]) =
+                    (wo.try_into().unwrap(), wn.try_into().unwrap());
+                let prog = |w: &[u32; 64]| {
+                    u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(w))
+                        | (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(w)) << 32)
+                };
+                let (po, pn) = if *k == Q8Kind::LnQ8 {
+                    (Q8P.ln_fwd_q8, PLNW)
+                } else {
+                    (Q8P.rows, PROWSW)
+                };
+                assert_eq!((prog(&wo), prog(&wn)), (po, pn));
+                assert_eq!(q::NVC6C0_QMDV03_00_CTA_THREAD_DIMENSION0.get(&wo), 256);
+                assert_eq!(q::NVC6C0_QMDV03_00_CTA_THREAD_DIMENSION0.get(&wn), 32);
+                for f in [
+                    q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH,
+                    q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT,
+                    q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH,
+                    q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0),
+                    q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0),
+                    q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_SIZE_SHIFTED4(0),
+                ] {
+                    assert_eq!(f.get(&wo), f.get(&wn), "grila / cbuf neschimbate");
+                }
+                assert_eq!(q::NVC6C0_QMDV03_00_SHARED_MEMORY_SIZE.get(&wn), 0);
+                assert_eq!(q::NVC6C0_QMDV03_00_BARRIER_COUNT.get(&wn), 0);
+            }
+            for (i, (a0, a1)) in before.iter().zip(&z).enumerate() {
+                if !touched[i] {
+                    assert_eq!(a0, a1, "octetul {i} din zona, in afara QMD-urilor mutate");
+                }
+            }
+            println!(
+                "kt c397d CALCUL: #513 lot {bsz}{}: {ln} ln_fwd_q8 + {rows} q8_rows -> _w, {} QMD neschimbate ca numar",
+                if full { " -cst -csw -lns -pp" } else { "" },
+                r.0.len()
+            );
         }
     }
 }

@@ -5074,6 +5074,246 @@ pub fn q8_rows_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+// --- C-169 §75 (session 370): the row programs with ONE WARP PER ROW (`ln_fwd_q8_w`, `q8_rows_w`) ---
+
+use gpu_compute::math::{add_f32_ftz, ftz};
+
+/// C-169 §75: what `ln_fwd_q8_w.sm86.sass` / `q8_rows_w.sm86.sass` need — no shared memory, no barrier.
+pub const ROWS_W_NEEDS: Needs = Needs {
+    shared_bytes: 0,
+    barriers: 0,
+};
+
+fn warp_add_bfly(v: &mut [f32; 32]) {
+    for m in [16usize, 8, 4, 2, 1] {
+        let b = *v;
+        for (l, vl) in v.iter_mut().enumerate() {
+            *vl = add_f32_ftz(b[l], b[l ^ m]);
+        }
+    }
+}
+
+fn warp_max_bfly(v: &mut [f32; 32]) {
+    for m in [16usize, 8, 4, 2, 1] {
+        let b = *v;
+        for (l, vl) in v.iter_mut().enumerate() {
+            *vl = b[l].max(b[l ^ m]);
+        }
+    }
+}
+
+/// One row of `tools/nak/ln_fwd_q8_w.comp` modelled LANE BY LANE (C-169 §75): lane l holds x[l + 32i]
+/// (i < n = c / 32), makes the 8 chains i = w, w + 8, w + 16, w + 24 from 0.0, the 5 butterfly steps on each chain,
+/// then W0 + … + W7 in order; every lane keeps its own μ / rstd / scale (they come out equal, the model does not
+/// assume it). The rounded row is packed as the program packs it: word 32r + l takes, for byte b, the value lane
+/// (4l + b) % 32 holds in its register 4r + l / 8. Returns (y, μ, rstd, q bytes in memory order, s) — lane 0's
+/// μ / rstd / s, as lane 0 writes them. Needs c % 128 == 0, 0 < c ≤ 1024 (checked by the caller).
+pub fn ln_fwd_q8_w_row(
+    x: &[f32],
+    gamma: &[f32],
+    beta: &[f32],
+    inv_c: f32,
+    eps: f32,
+) -> (Vec<f32>, f32, f32, Vec<u8>, f32) {
+    let c = x.len();
+    let n = c / 32;
+    let mul = |a: f32, b: f32| ftz(ftz(a) * ftz(b));
+    let v = |l: usize, i: usize| x[l + 32 * i];
+    // first sum
+    let mut chains = [[0.0f32; 32]; 8];
+    for (w, ch) in chains.iter_mut().enumerate() {
+        for (l, s) in ch.iter_mut().enumerate() {
+            *s = (0..4)
+                .map(|j| w + 8 * j)
+                .filter(|i| *i < n)
+                .fold(0.0f32, |s, i| add_f32_ftz(s, v(l, i)));
+        }
+        warp_add_bfly(ch);
+    }
+    let mu: [f32; 32] = core::array::from_fn(|l| {
+        let r = (1..8).fold(chains[0][l], |r, w| add_f32_ftz(r, chains[w][l]));
+        mul(r, inv_c)
+    });
+    // second sum
+    for (w, ch) in chains.iter_mut().enumerate() {
+        for (l, s) in ch.iter_mut().enumerate() {
+            *s = (0..4)
+                .map(|j| w + 8 * j)
+                .filter(|i| *i < n)
+                .fold(0.0f32, |q, i| {
+                    let d = add_f32_ftz(v(l, i), -mu[l]);
+                    gpu_compute::math::fma_f32_ftz(d, d, q)
+                });
+        }
+        warp_add_bfly(ch);
+    }
+    let rs: [f32; 32] = core::array::from_fn(|l| {
+        let r = (1..8).fold(chains[0][l], |r, w| add_f32_ftz(r, chains[w][l]));
+        ftz(1.0 / gpu_compute::math::sqrt(gpu_compute::math::fma_f32_ftz(r, inv_c, eps)))
+    });
+    // y and its maximum
+    let mut y = alloc::vec![0.0f32; c];
+    let mut m = [0.0f32; 32];
+    for (l, ml) in m.iter_mut().enumerate() {
+        for i in 0..n {
+            let k = l + 32 * i;
+            let yk = gpu_compute::math::fma_f32_ftz(
+                mul(add_f32_ftz(v(l, i), -mu[l]), rs[l]),
+                gamma[k],
+                beta[k],
+            );
+            y[k] = yk;
+            *ml = ml.max(yk.abs());
+        }
+    }
+    warp_max_bfly(&mut m);
+    let sc: [f32; 32] = core::array::from_fn(|l| gpu_compute::q8_step::scale_gpu_order(m[l], 0));
+    let qi = |l: usize, i: usize| {
+        gpu_compute::q8_step::round_q(gpu_compute::q8_step::div_gpu(y[l + 32 * i], sc[l], 0))
+    };
+    // the packing through shuffles
+    let mut q = alloc::vec![0u8; c];
+    for r in 0..n / 4 {
+        for l in 0..32 {
+            let g = l >> 3;
+            for b in 0..4 {
+                let src = (4 * l + b) & 31;
+                q[4 * (32 * r + l) + b] = qi(src, 4 * r + g) as u8;
+            }
+        }
+    }
+    (y, mu[0], rs[0], q, sc[0])
+}
+
+/// The CPU stand-in for C-169 §75's `ln_fwd_q8_w.sm86.sass` (`tools/nak/ln_fwd_q8_w.comp`): blocks of 32×1×1 (one warp
+/// per row), grid = rows, the cbuf of `ln_fwd_q8` (cbuf0 + 0x700: x/γ/β/y/μ/rstd/q/s, c at 0x740, 1/c at 0x744, ε at
+/// 0x748). Every row is [`ln_fwd_q8_w_row`] (lane by lane). c % 128, c ≤ 1024, every address at 4 bytes, q / s apart
+/// from each other and from the other buffers; otherwise REFUSED before anything is written.
+pub fn ln_fwd_q8_w_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [32, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: ln_fwd_q8_w cere blocuri de 32x1x1, grila = randuri",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let mut va = [0u64; 8];
+    for (i, v) in va.iter_mut().enumerate() {
+        *v = l.mem.read_u64(base + 8 * i as u64)?;
+    }
+    let [x, gm, bt, y, mu, rs, q, s] = va;
+    let c = l.mem.read_u32(base + 0x40)? as usize;
+    let inv_c = f32::from_bits(l.mem.read_u32(base + 0x44)?);
+    let eps = f32::from_bits(l.mem.read_u32(base + 0x48)?);
+    if c == 0 {
+        return Ok(()); // the program returns at once
+    }
+    let rows = l.grid[0] as usize;
+    let (r64, c64) = (rows as u64, c as u64);
+    let others = [
+        (x, 4 * r64 * c64),
+        (gm, 4 * c64),
+        (bt, 4 * c64),
+        (y, 4 * r64 * c64),
+        (mu, 4 * r64),
+        (rs, 4 * r64),
+    ];
+    let (qr, sr) = ((q, r64 * c64), (s, 4 * r64));
+    if rows == 0
+        || !c.is_multiple_of(128)
+        || c > 1024
+        || va.iter().any(|a| *a == 0 || !a.is_multiple_of(4))
+        || ranges_overlap(qr.0, qr.1, sr.0, sr.1)
+        || others
+            .iter()
+            .any(|o| ranges_overlap(qr.0, qr.1, o.0, o.1) || ranges_overlap(sr.0, sr.1, o.0, o.1))
+    {
+        return Err(bad(
+            "SIM: ln_fwd_q8_w: c > 1024 / nemultiplu de 128, adrese nealiniate sau suprapuse",
+        ));
+    }
+    let gamma = l.mem.read_f32s(gm, c)?;
+    let beta = l.mem.read_f32s(bt, c)?;
+    let mut out = Vec::with_capacity(rows);
+    for row in 0..rows {
+        let xr = l.mem.read_f32s(x + 4 * (row * c) as u64, c)?;
+        out.push(ln_fwd_q8_w_row(&xr, &gamma, &beta, inv_c, eps));
+    }
+    for (row, (yr, m, sd, qb, sc)) in out.iter().enumerate() {
+        let off = (row * c) as u64;
+        l.mem.write_f32s(y + 4 * off, yr);
+        l.mem.write_u32(mu + 4 * row as u64, m.to_bits());
+        l.mem.write_u32(rs + 4 * row as u64, sd.to_bits());
+        l.mem.write(q + off, qb);
+        l.mem.write_u32(s + 4 * row as u64, sc.to_bits());
+    }
+    Ok(())
+}
+
+/// The CPU stand-in for C-169 §75's `q8_rows_w.sm86.sass` (`tools/nak/q8_rows_w.comp`): blocks of 32×1×1 (one warp per
+/// row), grid = rows, the cbuf of `q8_rows` (x, q, s, cols). Modelled lane by lane: lane l takes the vec4s
+/// l + 32r of its row, its own maximum, then the maximum over the warp (any order), the scale and the words as
+/// `q8_rows`. cols % 4, cols ≤ 3 072, x at 16 bytes, q / s at 4; otherwise REFUSED before anything is written.
+pub fn q8_rows_w_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [32, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: q8_rows_w cere blocuri de 32x1x1, grila = randuri",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let (x, q, s) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 8)?,
+        l.mem.read_u64(base + 16)?,
+    );
+    let cols = l.mem.read_u32(base + 24)? as usize;
+    let rows = l.grid[0] as usize;
+    if rows == 0
+        || cols == 0
+        || !cols.is_multiple_of(4)
+        || cols > 3072
+        || !x.is_multiple_of(16)
+        || !q.is_multiple_of(4)
+        || !s.is_multiple_of(4)
+    {
+        return Err(bad(
+            "SIM: q8_rows_w: marimi sau adrese nealiniate, cols > 3072",
+        ));
+    }
+    let xv = q8_f32s(l, x, rows * cols)?;
+    let w = cols / 4;
+    let mut qb = alloc::vec![0u8; rows * cols];
+    let mut sv = alloc::vec![0f32; rows];
+    for row in 0..rows {
+        let xr = &xv[row * cols..(row + 1) * cols];
+        let mut m = [0.0f32; 32];
+        for (lane, ml) in m.iter_mut().enumerate() {
+            for i in (lane..w).step_by(32) {
+                let a = |j: usize| ftz(xr[4 * i + j]).abs();
+                *ml = ml.max(a(0).max(a(1)).max(a(2).max(a(3))));
+            }
+        }
+        let mx = m.iter().fold(0.0f32, |a, b| a.max(*b));
+        let sc = gpu_compute::q8_step::scale_gpu_order(mx, 0);
+        for (o, v) in qb[row * cols..(row + 1) * cols].iter_mut().zip(xr) {
+            *o = gpu_compute::q8_step::round_q(gpu_compute::q8_step::div_gpu(*v, sc, 0)) as u8;
+        }
+        sv[row] = sc;
+    }
+    l.mem.write(q, &qb);
+    q8_write_f32s(l, s, &sv);
+    Ok(())
+}
+
 /// The CPU stand-in for `q8_colmax.sm86.sass`: `part[g, c] = max |x[r, c]|` (flushed) over rows 64g … 64g + 63.
 pub fn q8_colmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     let base = l.cbuf0 + MMA16_PUSH_BASE;

@@ -445,6 +445,7 @@ impl StepProfile {
             let prog = match k {
                 K::Same => prog,
                 K::LnQ8 if prog == "ln_fwd" => "ln_fwd_q8",
+                K::LnQ8W if prog == "ln_fwd" => "ln_fwd_q8_w",
                 K::Product { prog: p } if prog.starts_with("mm_tc") => *p,
                 _ => {
                     return Err(bad("profil: q8 schimba alt program decat ln_fwd / mm_tc*"));

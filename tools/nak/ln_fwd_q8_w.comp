@@ -1,0 +1,138 @@
+// C-169 §75 (docs/C-169_PAS_8BITI_PLAN.md §75-§76, session 370): ln_fwd_q8 (ln_fwd.comp -DQ8) with ONE WARP PER ROW.
+// The row is read once into registers (lane l holds k = l + 32*i, i = 0 .. c/32 - 1), no barrier, no shared memory.
+// Block = 32 threads (one warp), grid x = rows: the same grid and the same push constants as ln_fwd_q8, so only the
+// QMD changes (program, registers, block, shared memory).
+// The same bits as ln_fwd_q8 (argument T396c, checked on the CPU model by T397):
+//  - ln_fwd_q8's thread t = l + 32w adds k = t, t + 256, ... from 0.0, i.e. i = w, w + 8, w + 16, w + 24 here:
+//    lane l makes those 8 chains (w = 0..7) in that order;
+//  - ln_fwd_q8's butterfly runs inside warp w between lanes l and l ^ m: here the same 5 xor steps on each chain;
+//  - then W0 + W1 + ... + W7 in that order (ln_fwd_q8's parts[] loop), μ `precise`, the second sum the same way,
+//    the same inversesqrt and the same y = (x - μ)·rstd·γ + β;
+//  - max|y| does not depend on the order; q8_scale / q8_div / q8_round as q8_rows (q8_div.glsl);
+//  - q packed 4 bytes per word as ln_fwd_q8 writes it: word i = 32r + l takes bytes k = 128r + 4l + b, held by lane
+//    (4l + b) % 32 in its register 4r + l / 8 -> 4 x 4 shuffles per r with a fixed source register, the lane keeps
+//    the one with g = l / 8.
+// Takes c % 128 == 0, c <= 1024 (at most 32 values per lane); the driver checks it (ln_fwd::Q8WArgs::fits).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutW { uint v[]; };
+layout(push_constant) uniform Args { In x; In gamma; In beta; Out y; Out mean; Out rstd; OutW q; Out s; uint c; float inv_c; float eps; } args;
+#include "q8_div.glsl"
+
+float bfly(float v) {
+    v = v + subgroupShuffleXor(v, 16u);
+    v = v + subgroupShuffleXor(v, 8u);
+    v = v + subgroupShuffleXor(v, 4u);
+    v = v + subgroupShuffleXor(v, 2u);
+    v = v + subgroupShuffleXor(v, 1u);
+    return v;
+}
+
+void main() {
+    uint l = gl_LocalInvocationID.x;
+    uint row = gl_WorkGroupID.x;
+    uint c = args.c;
+    if (c == 0u) {
+        return; // the launcher never sends c = 0
+    }
+    uint n = c >> 5u; // values per lane, the same for every lane (c % 128 == 0)
+    uint base = row * c;
+    float zero = float(c >> 16u); // +0.0 (c <= 1024)
+    // All loads unconditional, in one basic block (a load inside a branch is waited for at the branch: NAK listing
+    // of the first form, 24 loads one after the other). Registers i >= n re-read the lane's last value (i = n - 1),
+    // which is in bounds; they are never added (the sums skip them) and their y is the same bits as i = n - 1's.
+    uint last = c - 32u + l;
+    float v[32];
+    [[unroll]] for (uint i = 0u; i < 32u; i++) {
+        v[i] = args.x.v[base + min(l + 32u * i, last)];
+    }
+    float p[8];
+    [[unroll]] for (uint w = 0u; w < 8u; w++) {
+        // ln_fwd_q8 adds the first value to 0.0 for real (fadd.ftz from rZ: -0.0 -> +0.0, subnormals flushed); with a
+        // constant 0.0 NAK folds 0.0 + x into x here (listing of the first form, even with `precise`), so the chain
+        // starts from `zero`, which is +0.0 for every c the driver sends but not a constant to the compiler.
+        float s = zero;
+        [[unroll]] for (uint j = 0u; j < 4u; j++) {
+            if (w + 8u * j < n) {
+                s = s + v[w + 8u * j];
+            }
+        }
+        p[w] = bfly(s);
+    }
+    float r = p[0];
+    [[unroll]] for (uint w = 1u; w < 8u; w++) {
+        r = r + p[w];
+    }
+    precise float mu = r * args.inv_c;
+    [[unroll]] for (uint w = 0u; w < 8u; w++) {
+        // ln_fwd_q8's q = q + d * d is one FFMA from 0.0 (contracted); written here as that fma, kept exact.
+        float q = zero;
+        [[unroll]] for (uint j = 0u; j < 4u; j++) {
+            if (w + 8u * j < n) {
+                float d = v[w + 8u * j] - mu;
+                q = fma(d, d, q);
+            }
+        }
+        p[w] = bfly(q);
+    }
+    float r2 = p[0];
+    [[unroll]] for (uint w = 1u; w < 8u; w++) {
+        r2 = r2 + p[w];
+    }
+    // ln_fwd_q8: one FFMA then MUFU.RSQ (its listing); written as that fma, kept exact.
+    float rs = inversesqrt(fma(r2, args.inv_c, args.eps));
+    if (l == 0u) {
+        args.mean.v[row] = mu;
+        args.rstd.v[row] = rs;
+    }
+    // y for all 32 registers without a branch (γ, β read at the clamped k: i >= n gives i = n - 1's y again, written
+    // again to the same place with the same bits); the maximum skips i >= n by a select (max with 0 changes nothing).
+    float m = 0.0;
+    [[unroll]] for (uint i = 0u; i < 32u; i++) {
+        uint k = min(l + 32u * i, last);
+        v[i] = fma((v[i] - mu) * rs, args.gamma.v[k], args.beta.v[k]); // ln_fwd_q8: FADD, FMUL, FFMA (its listing)
+        args.y.v[base + k] = v[i];
+        m = max(m, i < n ? abs(v[i]) : 0.0);
+    }
+    m = max(m, subgroupShuffleXor(m, 16u));
+    m = max(m, subgroupShuffleXor(m, 8u));
+    m = max(m, subgroupShuffleXor(m, 4u));
+    m = max(m, subgroupShuffleXor(m, 2u));
+    m = max(m, subgroupShuffleXor(m, 1u));
+    float sc = q8_scale(m);
+    if (l == 0u) {
+        args.s.v[row] = sc;
+    }
+    int qi[32];
+    [[unroll]] for (uint i = 0u; i < 32u; i++) {
+        qi[i] = 0;
+        if (i < n) {
+            qi[i] = q8_round(q8_div(v[i], sc));
+        }
+    }
+    uint wq = c >> 2u;
+    uint g = l >> 3u;
+    [[unroll]] for (uint rr = 0u; rr < 8u; rr++) {
+        if (rr * 4u < n) {
+            uint word = 0u;
+            [[unroll]] for (uint b = 0u; b < 4u; b++) {
+                uint src = (4u * l + b) & 31u;
+                int got = 0;
+                [[unroll]] for (uint gg = 0u; gg < 4u; gg++) {
+                    int t = subgroupShuffle(qi[4u * rr + gg], src);
+                    got = gg == g ? t : got;
+                }
+                word |= (uint(got) & 0xffu) << (8u * b);
+            }
+            args.q.v[row * wq + 32u * rr + l] = word;
+        }
+    }
+}
