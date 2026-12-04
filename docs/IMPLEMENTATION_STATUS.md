@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 368 — 4 decembrie 2026, ~21:10–22:25 (ora României), în cloud, FĂRĂ placă — **C-169 §74: W3 pentru (F) — `finish_wsf` + zona contoarelor; −49 QMD pe pas în SIMULARE / CALCUL → PREDARE `--pas-q8-wsf`**
+## Sesiunea 368 — 4 decembrie 2026, ~21:10–21:40 (ora României), în cloud, FĂRĂ placă — **C-169 §74: W3 pentru (F) — `finish_wsf` + zona contoarelor; −49 QMD pe pas în SIMULARE / CALCUL → PREDARE `--pas-q8-wsf`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (20:43), l-am pus `ocupat`. Din hub: os-588 publicat, dar încă nerulat pe placă (niciun
 rezultat nou după os-582) → ramura „fără placă” a cozii: W3 pentru F.

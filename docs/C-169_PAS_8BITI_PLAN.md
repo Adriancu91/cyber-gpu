@@ -2095,7 +2095,7 @@ ating zona. Nota pentru OS: `integration/cyber-universe/C-169_S72_q8-wsu.md` (`-
 din listă), zona contoarelor în plan (greutăți + perechi; antetul diferă de la o pereche la alta → o zonă pe formă de pereche sau pe
 pereche), modelul mic 5 pași și #513 (−49 QMD).
 
-## 74. W3 pentru (F): `finish_wsf` și zona contoarelor — sesiunea 368, 4 dec 2026 ~21:15–22:20
+## 74. W3 pentru (F): `finish_wsf` și zona contoarelor — sesiunea 368, 4 dec 2026 ~21:15–21:35
 
 **Codul (doar adăugări în `q8_train`):** `Plan::wsf_area` (zona contoarelor: o regiune pentru tabelul greutăților + câte una pe
 formă de pereche, regiunile cu aceiași octeți împărțite — lansările pasului rulează una după alta și fiecare lasă contoarele pe 0,
