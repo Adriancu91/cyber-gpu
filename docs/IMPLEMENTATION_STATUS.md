@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 360 — 4 decembrie 2026, ~11:10–11:50 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele pe coloane, prima trecere”: cele 48 de sume bias lipite în `q8_wmax` al perechilor, gata de legat (`--pas-q8-csw`), aceiași biți în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (10:35), l-am pus `ocupat`. Din hub: os-579 (`-wqa` + `-cst`) încă în CI, `--mm-s8-desparte`
+nelegat în Release → nimic de comparat; am luat următoarea piesă din „piese rămase” (`colsum_part`, „de socotit”). Plan + predicțiile
+K1–K6 scrise și urcate înainte de cod (`1350a84`, `docs/C-169_PAS_8BITI_PLAN.md` §65); rezultatul §66; pentru OS
+`integration/cyber-universe/C-169_S65_q8-csw.md`. Unealta NAK 26.3.1 reconstruită în container.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| K1 sumele bias = dY-ul perechilor (T385a) | 48 ↔ 48, la +2 poziții după dX, nimic nu scrie dY între; bias 1,02 GB / LayerNorm 0,47 GB din `colsum_part` | **CONFIRMAT** (CALCUL) |
+| K2 listarea NAK 26.3.1 | `q8_wmax_cs` 24 registre, 4 096 B comună, 0 locală, suma = `fadd.ftz` în ordine, 0 FFMA; `q8_wscale_h` 24 / 0 / 0; `q8_wmax` / `q8_wscale` recompilate = aceleași SHA-256 | **CONFIRMAT** |
+| K3 programele singure (T385b–c) și modelul mic 5 pași peste `-wqa -cst` (T385e) | scări, copii int8, pierderi, gradient, greutăți bit cu bit; sumele parțiale = `colsum_part` bit cu bit; refuzurile nu scriu | **CONFIRMAT** (SIMULARE) |
+| K4 #513 (T385f) | 486 → **438** QMD fără cap (494 → 446 cu capul), lot 2 și 6; H 32 / 56; zona 1,22 MB la lot 6 (prezis ≤ 1 MB) | **CONFIRMAT** (lansări), zona puțin peste |
+| K5–K6 (placa: aceleași numere; pasul −1,4…−2,3 ms) | — | **NOT TESTED** |
+| Verificări | T385a–f PASS; `nvidia-ga104` lib (586) + `gpu-sim` lib (19) + T368 / T376a / T379a PASS; format, clippy (`-D warnings`) pe crate-urile atinse, build `no_std` curate. Suita întreagă o rulează CI | **PASS** |
+
+**Ce e nou pentru placă:** două programe mici (`q8_wmax_cs` 5 104 B SHA-256 `82689bfd…a59cc5`, `q8_wscale_h` 3 264 B `a773cb5e…b78306`,
+nerulate), ~1,2 MB VRAM, 6 KiB de tabele — prin rândul `--pas-q8-csw` (după `-wqa` și `-cst`). Fără registre ale plăcii, fără firmware.
+Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (os-579: `--pas-q8-wqa` L3–L5, `--pas-q8-cst` C4–C5; apoi `--mm-s8-desparte`
+M3–M5, apoi `--pas-q8-csw` K5–K6) au întâietate. Fără ele: piesele rămase sunt mici sau cer placa (sumele LayerNorm ~1,1 ms — aceeași
+problemă de ordine în `ln_back_res`, de socotit; programul persistent doar după proba `--mm-s8-desparte`).
+
 ## Sesiunea 359 — 4 decembrie 2026, ~10:10–10:30 (ora României), în cloud, FĂRĂ placă — **§63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2 din `--mm-s8-desparte`) gata de legat; M1 și M2 confirmate**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:30), l-am pus `ocupat`. Din hub: os-577 (`--pas-q8-wqa`) și `--pas-q8-cst` încă
