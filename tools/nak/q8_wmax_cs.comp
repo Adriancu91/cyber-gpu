@@ -1,0 +1,83 @@
+// C-173 "pieces left" (docs/C-169_PAS_8BITI_PLAN.md §65): q8_wmax for the -wqa pairs with tiles of H x 128 (H from the
+// arguments, H % 8 == 0, the last tile may be shorter, still a multiple of 8) and, for entry 0 of the table (the pair's
+// dY) when p0 != 0, the first pass of its bias column sum folded in: threads 0..127 add their column over the tile's
+// rows IN ORDER from 0.0 (s = s + dy[r * k + c], exactly colsum_part.comp in bias mode, second read from L1 / L2) and
+// write p0[ty * k + c]. With H = colsum_part's chunk the partials are colsum_part's, bit for bit. The maxima are of
+// values >= +0 (as in q8_wmax), exact in any split: the row partials rp[r, tx] are q8_wmax's, the column partials are
+// written as [ceil(n / H), k] and q8_wscale_h reads them. n % 8 == 0, k % 128 == 0, W at 16 bytes.
+// Grid: x = the sum of ceil(n / H) (k / 128) over the entries.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InF { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+
+#include "q8_wtab.glsl"
+
+layout(push_constant) uniform Args { Tab tab; OutF part; uint count; uint blocks; OutF p0; uint h; } args;
+
+shared float cs[8 * 128];
+
+void main() {
+    uint b = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint lane = gl_SubgroupInvocationID;
+    uint warp = gl_SubgroupID;
+    uint e = wt_find(args.tab, args.count, 12u, b);
+    uint64_t wa = wt_addr(args.tab, e, 0u);
+    In4 x = In4(wa);
+    uint n = args.tab.v[e * 16u + 10u];
+    uint k = args.tab.v[e * 16u + 11u];
+    uint lb = b - args.tab.v[e * 16u + 12u];
+    uint pofs = args.tab.v[e * 16u + 15u];
+    uint h = args.h;
+    uint kt = k / 128u;
+    uint ty = lb / kt;
+    uint tx = lb - ty * kt;
+    uint w4 = k / 4u;
+    uint col4 = tx * 32u + lane;
+    uint r0 = ty * h;
+    uint per = min(h, n - r0) / 8u;
+    vec4 cm = vec4(0.0);
+    for (uint i = 0u; i < per; i++) {
+        uint r = r0 + warp + 8u * i;
+        vec4 a = abs(x.v[r * w4 + col4]);
+        cm = max(cm, a);
+        float m = subgroupMax(max(max(a.x, a.y), max(a.z, a.w)));
+        if (lane == 0u) {
+            args.part.v[pofs + r * kt + tx] = m;
+        }
+    }
+    cs[warp * 128u + 4u * lane] = cm.x;
+    cs[warp * 128u + 4u * lane + 1u] = cm.y;
+    cs[warp * 128u + 4u * lane + 2u] = cm.z;
+    cs[warp * 128u + 4u * lane + 3u] = cm.w;
+    barrier();
+    if (t < 128u) {
+        float m = max(max(max(cs[t], cs[128u + t]), max(cs[256u + t], cs[384u + t])),
+                      max(max(cs[512u + t], cs[640u + t]), max(cs[768u + t], cs[896u + t])));
+        args.part.v[pofs + n * kt + ty * k + tx * 128u + t] = m;
+        if (e == 0u && uint64_t(args.p0) != 0ul) {
+            InF xf = InF(wa);
+            uint c = tx * 128u + t;
+            uint r1 = r0 + 8u * per;
+            float s = 0.0;
+            // 8 rows at a time (the tile has a multiple of 8): the 8 loads first, then the 8 additions in row order —
+            // the same additions, in the same order, as colsum_part's one-row loop.
+            for (uint r = r0; r < r1; r += 8u) {
+                float v[8];
+                for (uint j = 0u; j < 8u; j++) {
+                    v[j] = xf.v[(r + j) * k + c];
+                }
+                for (uint j = 0u; j < 8u; j++) {
+                    s = s + v[j];
+                }
+            }
+            args.p0.v[ty * k + c] = s;
+        }
+    }
+}

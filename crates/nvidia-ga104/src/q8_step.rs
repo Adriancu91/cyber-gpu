@@ -134,6 +134,30 @@ pub const WQ: Program = Program {
     registers: 32,
     shared: shared(4352, 1),
 };
+/// C-169 §65 (session 360): [`WMAX`] for the `-wqa` pairs on **H-row tiles** (H × 128, H from the arguments, the last
+/// tile possibly shorter; `tools/nak/q8_wmax_cs.comp`) with, for entry 0 of the table (the pair's dY) when `p0` ≠ 0, the
+/// first pass of its bias column sum folded in: threads 0…127 add their column over the tile's rows in order from 0.0
+/// (one `fadd.ftz` per row, as `colsum_part`) — with H = `colsum_part::default_chunk(t)` the partials are
+/// `colsum_part`'s. Its table is [`WTable::encode_h`]; push constants [`WCsArgs`]. Listed and SIMULATED only; not yet
+/// run on a board.
+pub const WMAX_CS: Program = Program {
+    name: "q8_wmax_cs",
+    code: include_bytes!("../../../tools/nak/out2/q8_wmax_cs.sm86.sass"),
+    sha256: "82689bfd0156f28aaa114382bd1828f0580a6865c53b93d4c1c34795a9a59cc5",
+    registers: 24,
+    shared: shared(4096, 1),
+};
+/// C-169 §65: [`WSCALE`] over [`WMAX_CS`]'s partials — the column maximum from ⌈n/H⌉ partials
+/// (`tools/nak/q8_wscale_h.comp`). Push constants [`WScaleHArgs`]. Listed and SIMULATED only.
+pub const WSCALE_H: Program = Program {
+    name: "q8_wscale_h",
+    code: include_bytes!("../../../tools/nak/out2/q8_wscale_h.sm86.sass"),
+    sha256: "a773cb5ecc4d80a4705341e94e672f9e8dae94739cbf034ee0f624caa5b78306",
+    registers: 24,
+    shared: shared(0, 0),
+};
+/// The two of C-169 §65.
+pub const CS_PROGRAMS: [Program; 2] = [WMAX_CS, WSCALE_H];
 /// The three, in the order they run.
 pub const W_PROGRAMS: [Program; 3] = [WMAX, WSCALE, WQ];
 /// Bytes of one [`WTable`] entry.
@@ -225,6 +249,147 @@ impl WTable {
             pofs += e.part_floats();
         }
         Some(v)
+    }
+}
+
+impl WEntry {
+    /// C-169 §65: [`WEntry::fits`] and H a multiple of 8 (≥ 8) — the matrix in [`WMAX_CS`] / [`WSCALE_H`].
+    pub fn fits_h(&self, h: u32) -> bool {
+        self.fits() && h >= 8 && h.is_multiple_of(8)
+    }
+    /// Blocks in [`WMAX_CS`] (H × 128 tiles, the last one possibly shorter) and [`WSCALE_H`] (as [`WSCALE`]).
+    pub fn blocks_h(&self, h: u32) -> [u32; 2] {
+        [
+            self.n.div_ceil(h) * (self.k / 128),
+            (self.n + self.k).div_ceil(256),
+        ]
+    }
+    /// Floats of partial maxima on H-row tiles: [n, k/128] for the rows, then [⌈n/H⌉, k] for the columns.
+    pub fn part_floats_h(&self, h: u32) -> u64 {
+        u64::from(self.n) * u64::from(self.k / 128)
+            + u64::from(self.n.div_ceil(h)) * u64::from(self.k)
+    }
+}
+
+impl WTable {
+    /// C-169 §65: the blocks of [`WMAX_CS`] and [`WSCALE_H`] with H-row tiles (`None` as [`WTable::blocks`], or H not a
+    /// multiple of 8).
+    pub fn blocks_h(&self, h: u32) -> Option<[u32; 2]> {
+        if self.entries.is_empty() || !self.entries.iter().all(|e| e.fits_h(h)) {
+            return None;
+        }
+        let mut s = [0u32; 2];
+        let mut p = 0u64;
+        for e in &self.entries {
+            for (a, b) in s.iter_mut().zip(e.blocks_h(h)) {
+                *a = a.checked_add(b).filter(|v| *v < (1 << 31))?;
+            }
+            p += e.part_floats_h(h);
+        }
+        (p <= u64::from(u32::MAX)).then_some(s)
+    }
+    /// Bytes of the partial maxima of all matrices on H-row tiles.
+    pub fn part_bytes_h(&self, h: u32) -> u64 {
+        4 * self.entries.iter().map(|e| e.part_floats_h(h)).sum::<u64>()
+    }
+    /// The table [`WMAX_CS`] / [`WSCALE_H`] read: [`WTable::encode`] with the first blocks of the two programs and the
+    /// partial offsets laid out with H (the first block of [`WQ`] as in [`WTable::encode`]). [`WQ`] keeps reading the
+    /// table of [`WTable::encode`].
+    pub fn encode_h(&self, h: u32) -> Option<alloc::vec::Vec<u8>> {
+        self.blocks_h(h)?;
+        self.blocks()?;
+        let mut v = alloc::vec::Vec::with_capacity(W_ENTRY_BYTES * self.entries.len());
+        let (mut first, mut q, mut pofs) = ([0u32; 2], 0u32, 0u64);
+        for e in &self.entries {
+            for a in [e.w, e.q_rows, e.s_rows, e.q_cols, e.s_cols] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            for a in [e.n, e.k, first[0], first[1], q, pofs as u32] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            for (a, b) in first.iter_mut().zip(e.blocks_h(h)) {
+                *a += b;
+            }
+            q += e.blocks()[2];
+            pofs += e.part_floats_h(h);
+        }
+        Some(v)
+    }
+}
+
+/// C-169 §65: the push constants of [`WMAX_CS`]: `{ tab, part, count, blocks, p0, h }` at 0x700 / 0x708 / 0x710 / 0x714
+/// / 0x718 / 0x720. `p0` = 0: no column sum (only the maxima); otherwise entry 0's bias column sum, [⌈n/H⌉, k] f32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WCsArgs {
+    pub tab: u64,
+    pub part: u64,
+    pub count: u32,
+    pub blocks: u32,
+    pub p0: u64,
+    pub h: u32,
+}
+
+impl WCsArgs {
+    pub fn fits(&self) -> bool {
+        WArgs {
+            tab: self.tab,
+            part: self.part,
+            count: self.count,
+            blocks: self.blocks,
+        }
+        .fits()
+            && self.p0.is_multiple_of(4)
+            && self.h >= 8
+            && self.h.is_multiple_of(8)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits().then(|| {
+            cb(
+                &[self.tab, self.part],
+                &[
+                    self.count,
+                    self.blocks,
+                    self.p0 as u32,
+                    (self.p0 >> 32) as u32,
+                    self.h,
+                ],
+            )
+        })
+    }
+    pub fn grid(&self) -> [u32; 3] {
+        [self.blocks, 1, 1]
+    }
+}
+
+/// C-169 §65: the push constants of [`WSCALE_H`]: `{ tab, part, count, blocks, h }` at 0x700 / 0x708 / 0x710 / 0x714 /
+/// 0x718.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WScaleHArgs {
+    pub tab: u64,
+    pub part: u64,
+    pub count: u32,
+    pub blocks: u32,
+    pub h: u32,
+}
+
+impl WScaleHArgs {
+    pub fn fits(&self) -> bool {
+        WArgs {
+            tab: self.tab,
+            part: self.part,
+            count: self.count,
+            blocks: self.blocks,
+        }
+        .fits()
+            && self.h >= 8
+            && self.h.is_multiple_of(8)
+    }
+    pub fn cbuf(&self) -> Option<[u8; CBUF_BYTES]> {
+        self.fits()
+            .then(|| cb(&[self.tab, self.part], &[self.count, self.blocks, self.h]))
+    }
+    pub fn grid(&self) -> [u32; 3] {
+        [self.blocks, 1, 1]
     }
 }
 
@@ -451,6 +616,7 @@ mod tests {
             .iter()
             .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM])
             .chain(W_PROGRAMS.iter())
+            .chain(CS_PROGRAMS.iter())
         {
             assert_eq!(p.code.len() % 16, 0, "{}", p.name);
             let hex: alloc::string::String = sha256(p.code)

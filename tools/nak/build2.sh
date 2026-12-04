@@ -55,6 +55,7 @@
 #   sh tools/nak/build2.sh q8_cols_t_v2  # C-169 S2b: q8_cols_t with the copy staged in shared memory and written along its rows, same bits (session 328)
 #   sh tools/nak/build2.sh q8_rows_cm    # C-169 S5-B: q8_rows + q8_colmax of a weight matrix in one pass (64 rows per block), same bits (session 345)
 #   sh tools/nak/build2.sh q8_wmax / q8_wscale / q8_wq  # C-173 (1b): the int8 copies of all the weight matrices in 3 launches (table of 48 entries), same bits (session 351)
+#   sh tools/nak/build2.sh q8_wmax_cs / q8_wscale_h  # C-169 §65: the pairs' q8_wmax on H-row tiles + the bias column sums folded in, and its q8_wscale (session 360)
 #   sh tools/nak/build2.sh colsum_tab   # C-173 (1a) step 2: the second pass of all the step's split column sums in one launch (table), same bits as colsum (session 356)
 #   sh tools/nak/build2.sh q8_cols_t_v3  # C-169 S2c: q8_cols_t_v2 with the column-maximum prologue on all 256 threads, same bits (session 342)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
@@ -257,6 +258,13 @@ q8_wscale)
 q8_wq)
     FMA_EXACT=1; export FMA_EXACT
     exec sh "$0" kernel q8_wq 24
+    ;;
+q8_wmax_cs)
+    exec sh "$0" kernel q8_wmax_cs 40
+    ;;
+q8_wscale_h)
+    FMA_EXACT=1; export FMA_EXACT
+    exec sh "$0" kernel q8_wscale_h 28
     ;;
 colsum_tab)
     exec sh "$0" kernel colsum_tab 16

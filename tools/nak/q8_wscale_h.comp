@@ -1,0 +1,45 @@
+// C-173 "pieces left" (docs/C-169_PAS_8BITI_PLAN.md §65): q8_wscale for the tiles of q8_wmax_cs — the column maximum is
+// taken over ceil(n / H) partials (H from the arguments) in place of n / 64. Everything else is q8_wscale: thread i of
+// a matrix is row i (i < n): s_rows[i] = q8_scale(max of its k/128 partial row maxima), or column c = i - n
+// (i < n + k): s_cols[c] = q8_scale(max of its partial column maxima). The maxima are of values >= +0, never NaN, so
+// the scales are q8_wscale's. Grid: x = the sum of ceil((n + k) / 256).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_GOOGLE_include_directive : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InF { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer OutF { float v[]; };
+
+#include "q8_div.glsl"
+#include "q8_wtab.glsl"
+
+layout(push_constant) uniform Args { Tab tab; InF part; uint count; uint blocks; uint h; } args;
+
+void main() {
+    uint b = gl_WorkGroupID.x;
+    uint t = gl_LocalInvocationID.x;
+    uint e = wt_find(args.tab, args.count, 13u, b);
+    uint n = args.tab.v[e * 16u + 10u];
+    uint k = args.tab.v[e * 16u + 11u];
+    uint i = (b - args.tab.v[e * 16u + 13u]) * 256u + t;
+    uint pofs = args.tab.v[e * 16u + 15u];
+    uint kt = k / 128u;
+    if (i < n) {
+        float m = 0.0;
+        for (uint j = 0u; j < kt; j++) {
+            m = max(m, args.part.v[pofs + i * kt + j]);
+        }
+        OutF s = OutF(wt_addr(args.tab, e, 4u));
+        s.v[i] = q8_scale(m);
+    } else if (i < n + k) {
+        uint c = i - n;
+        uint ng = (n + args.h - 1u) / args.h;
+        float m = 0.0;
+        for (uint g = 0u; g < ng; g++) {
+            m = max(m, args.part.v[pofs + n * kt + g * k + c]);
+        }
+        OutF s = OutF(wt_addr(args.tab, e, 8u));
+        s.v[c] = q8_scale(m);
+    }
+}

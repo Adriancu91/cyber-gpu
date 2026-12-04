@@ -5303,6 +5303,164 @@ pub fn q8_wq_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+// --- C-169 §65 (session 360): the -wqa pairs' `q8_wmax` on H-row tiles with the bias column sum of dY folded in
+// (`q8_wmax_cs`), and its `q8_wscale` (`q8_wscale_h`) -----------------------------------------------------------------
+
+/// What `q8_wmax_cs` needs: the same 4 KiB and barrier as `q8_wmax`.
+pub const Q8_WMAX_CS_NEEDS: Needs = Q8_WMAX_NEEDS;
+
+/// Blocks of one matrix in `q8_wmax_cs` (H × 128 tiles, the last one possibly shorter) and in `q8_wscale_h`.
+pub fn q8_w_blocks_h(n: u32, k: u32, h: u32) -> [u32; 2] {
+    [n.div_ceil(h) * (k / 128), (n + k).div_ceil(256)]
+}
+
+/// Floats of partial maxima of one matrix on H-row tiles: [n, k/128] for the rows, then [⌈n/H⌉, k] for the columns.
+pub fn q8_w_part_floats_h(n: u32, k: u32, h: u32) -> u64 {
+    u64::from(n) * u64::from(k / 128) + u64::from(n.div_ceil(h)) * u64::from(k)
+}
+
+/// [`q8_w_table`] for the H-row tiles: push constants `{ tab, part, count, blocks }` then H at `h_at` (bytes from the
+/// push base); the first blocks of program `prog` (0 = `q8_wmax_cs`, 1 = `q8_wscale_h`) and the partial offsets laid
+/// out with H. H % 8 == 0 and H ≥ 8; n % 64 and k % 128 as for the other programs of the table (the same table shape
+/// `q8_wq` reads); otherwise REFUSED, nothing written.
+fn q8_w_table_h(
+    l: &Launch<'_>,
+    prog: usize,
+    h_at: u64,
+    what: &'static str,
+) -> GpuResult<(u64, u32, Vec<Q8WEntry>)> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let tab = l.mem.read_u64(base)?;
+    let part = l.mem.read_u64(base + 8)?;
+    let count = l.mem.read_u32(base + 16)? as usize;
+    let blocks = l.mem.read_u32(base + 20)?;
+    let h = l.mem.read_u32(base + h_at)?;
+    q8_check(l, [blocks, 1, 1], what)?;
+    if h < 8 || !h.is_multiple_of(8) {
+        return Err(bad("SIM: q8_w*_h: H nu e multiplu de 8"));
+    }
+    if count == 0 || blocks == 0 || !tab.is_multiple_of(16) || !part.is_multiple_of(4) {
+        return Err(bad("SIM: q8_w*_h: tabel gol sau adrese nealiniate"));
+    }
+    let mut v = Vec::with_capacity(count);
+    let mut sum = 0u32;
+    let mut pofs = 0u64;
+    for e in 0..count {
+        let at = tab + 64 * e as u64;
+        let u = |o: u64| l.mem.read_u32(at + o);
+        let d = |o: u64| l.mem.read_u64(at + o);
+        let x = Q8WEntry {
+            w: d(0)?,
+            q_rows: d(8)?,
+            s_rows: d(16)?,
+            q_cols: d(24)?,
+            s_cols: d(32)?,
+            n: u(40)?,
+            k: u(44)?,
+            first: [u(48)?, u(52)?, u(56)?],
+            pofs: u(60)?,
+        };
+        if x.n == 0
+            || x.k == 0
+            || !x.n.is_multiple_of(64)
+            || !x.k.is_multiple_of(128)
+            || !x.w.is_multiple_of(16)
+            || [x.q_rows, x.s_rows, x.q_cols, x.s_cols]
+                .iter()
+                .any(|a| !a.is_multiple_of(4))
+        {
+            return Err(bad("SIM: q8_w*_h: o matrice nealiniata in tabel"));
+        }
+        if x.first[prog] != sum || u64::from(x.pofs) != pofs {
+            return Err(bad(
+                "SIM: q8_w*_h: primul bloc sau locul partialelor nu e suma celor dinainte",
+            ));
+        }
+        sum = sum
+            .checked_add(q8_w_blocks_h(x.n, x.k, h)[prog])
+            .ok_or(bad("SIM: q8_w*_h: prea multe blocuri"))?;
+        pofs += q8_w_part_floats_h(x.n, x.k, h);
+        if pofs > u64::from(u32::MAX) {
+            return Err(bad("SIM: q8_w*_h: partialele trec de 2^32 valori"));
+        }
+        v.push(x);
+    }
+    if sum != blocks {
+        return Err(bad("SIM: q8_w*_h: grila nu e suma blocurilor din tabel"));
+    }
+    Ok((part, h, v))
+}
+
+/// The CPU stand-in for `q8_wmax_cs.sm86.sass` (C-169 §65): [`q8_wmax_on_cpu`] on H-row tiles — the partial row
+/// maxima `rp[r, j]` as `q8_wmax`, the partial column maxima `cp[g, c]` = max |W[H g .. min(H g + H, n) − 1, c]| — and,
+/// when `p0` (push 0x718) ≠ 0, for entry 0 of the table: `p0[g, c]` = the rows H g … of column c added in order from 0.0
+/// (`gpu_compute::layer::colsum_part_gpu` in bias mode with chunk H, what `colsum_part` writes). H at push 0x720.
+pub fn q8_wmax_cs_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let (part, h, tab) = q8_w_table_h(l, 0, 32, "SIM: q8_wmax_cs cere blocuri de 256x1x1")?;
+    let p0 = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 24)?;
+    if !p0.is_multiple_of(4) {
+        return Err(bad("SIM: q8_wmax_cs: p0 nealiniat"));
+    }
+    let h = h as usize;
+    let mut sums: Option<Vec<f32>> = None;
+    for (e, x) in tab.iter().enumerate() {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let kt = k / 128;
+        let ng = n.div_ceil(h);
+        let w = q8_f32s(l, x.w, n * k)?;
+        let mut p = alloc::vec![0f32; n * kt + ng * k];
+        for r in 0..n {
+            for j in 0..kt {
+                p[r * kt + j] = w[r * k + 128 * j..r * k + 128 * j + 128]
+                    .iter()
+                    .fold(0f32, |m, v| m.max(q8_abs_ftz(*v)));
+            }
+        }
+        for g in 0..ng {
+            let r1 = (h * g + h).min(n);
+            for c in 0..k {
+                p[n * kt + g * k + c] =
+                    (h * g..r1).fold(0f32, |m, r| m.max(q8_abs_ftz(w[r * k + c])));
+            }
+        }
+        if e == 0 && p0 != 0 {
+            sums = Some(gpu_compute::layer::colsum_part_gpu(&w, n, k, None, h).0);
+        }
+        q8_write_f32s(l, part + 4 * u64::from(x.pofs), &p);
+    }
+    if let Some(s) = sums {
+        q8_write_f32s(l, p0, &s);
+    }
+    Ok(())
+}
+
+/// The CPU stand-in for `q8_wscale_h.sm86.sass` (C-169 §65): [`q8_wscale_on_cpu`] over the partials of
+/// [`q8_wmax_cs_on_cpu`] — the column maximum from ⌈n/H⌉ partials. H at push 0x718.
+pub fn q8_wscale_h_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::q8_step::scale_gpu_order;
+    let (part, h, tab) = q8_w_table_h(l, 1, 24, "SIM: q8_wscale_h cere blocuri de 256x1x1")?;
+    for x in tab {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let kt = k / 128;
+        let ng = n.div_ceil(h as usize);
+        let p = q8_f32s(l, part + 4 * u64::from(x.pofs), n * kt + ng * k)?;
+        let sr: Vec<f32> = (0..n)
+            .map(|r| {
+                scale_gpu_order(
+                    p[r * kt..r * kt + kt].iter().fold(0f32, |m, v| m.max(*v)),
+                    0,
+                )
+            })
+            .collect();
+        let sc: Vec<f32> = (0..k)
+            .map(|c| scale_gpu_order((0..ng).fold(0f32, |m, g| m.max(p[n * kt + g * k + c])), 0))
+            .collect();
+        q8_write_f32s(l, x.s_rows, &sr);
+        q8_write_f32s(l, x.s_cols, &sc);
+    }
+    Ok(())
+}
+
 fn q8_cols_t_with(
     l: &mut Launch<'_>,
     colmax: impl Fn(&[f32], usize, usize, usize) -> f32,
