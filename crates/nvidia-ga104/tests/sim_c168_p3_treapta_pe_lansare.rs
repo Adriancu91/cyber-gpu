@@ -8412,3 +8412,95 @@ fn t385f_513_csw() {
         );
     }
 }
+
+/// T386a (§67, CALCUL): the 25 LayerNorm `colsum_part` (hat = 1) on #513 lot 2 and 6. Each one reads exactly the
+/// dy, x, μ and rstd of one LayerNorm-backward launch (24 `ln_back_res`, 1 `ln_back` for the final LayerNorm), with
+/// the chunk of `default_chunk(t)`, and the programs between the two positions in the list are only other column
+/// sums (nothing that writes) — so the sums could be made by the LayerNorm-backward block itself.
+#[test]
+fn t386a_ln_sums_are_the_ln_back_inputs() {
+    for bsz in [2usize, 6] {
+        let (_plan, l) = list_513(bsz, true);
+        let t = bsz as u32 * 512;
+        let chunk = nvidia_ga104::colsum_part::default_chunk(t);
+        let u64_at = |cb: &[u8], o: usize| u64::from_le_bytes(cb[o..o + 8].try_into().unwrap());
+        // (index, prog, x, dy, mean, rstd)
+        let mut backs = Vec::new();
+        for (i, m) in l.iter().enumerate() {
+            let MixedLaunch::Std(s) = m else { continue };
+            if s.prog == Prog::LnBackRes || s.prog == Prog::LnBack {
+                let cb = &s.cbuf;
+                backs.push((
+                    i,
+                    s.prog,
+                    u64_at(cb, 0x28),
+                    u64_at(cb, 0x30),
+                    u64_at(cb, 0x40),
+                    u64_at(cb, 0x48),
+                ));
+            }
+        }
+        assert_eq!(
+            backs.iter().filter(|b| b.1 == Prog::LnBackRes).count(),
+            24,
+            "lot {bsz}"
+        );
+        assert_eq!(backs.iter().filter(|b| b.1 == Prog::LnBack).count(), 1);
+        let mut deltas = std::collections::BTreeMap::new();
+        let mut between = std::collections::BTreeMap::new();
+        let mut used = std::collections::BTreeSet::new();
+        let mut n_ln = 0;
+        for (ci, m) in l.iter().enumerate() {
+            let Some(a) = t385_part(m) else { continue };
+            if a.4 != 1 {
+                continue;
+            }
+            n_ln += 1;
+            assert_eq!(
+                (a.2, a.3, a.5),
+                (t, 768, chunk),
+                "lot {bsz}: rows / c / chunk"
+            );
+            let MixedLaunch::Std(s) = m else {
+                unreachable!()
+            };
+            let cb = &s.cbuf;
+            let (dy, x, mean, rstd) = (
+                u64_at(cb, 0x28),
+                u64_at(cb, 0x30),
+                u64_at(cb, 0x38),
+                u64_at(cb, 0x40),
+            );
+            let b = backs
+                .iter()
+                .filter(|b| (b.2, b.3, b.4, b.5) == (x, dy, mean, rstd))
+                .min_by_key(|b| (b.0 as i64 - ci as i64).abs())
+                .expect("un LayerNorm inapoi cu aceleasi intrari");
+            assert!(
+                used.insert(b.0),
+                "lot {bsz}: doua sume pe acelasi LayerNorm"
+            );
+            *deltas
+                .entry((b.1 == Prog::LnBack, ci as i64 - b.0 as i64))
+                .or_insert(0usize) += 1;
+            let (lo, hi) = (ci.min(b.0), ci.max(b.0));
+            for (j, mm) in l.iter().enumerate().take(hi).skip(lo + 1) {
+                let name = match mm {
+                    MixedLaunch::Std(s2) => format!("{:?}", s2.prog),
+                    _ => "altul".to_string(),
+                };
+                let _ = j;
+                *between.entry(name).or_insert(0usize) += 1;
+            }
+        }
+        assert_eq!(n_ln, 25, "lot {bsz}");
+        eprintln!(
+            "T386a lot {bsz}: chunk {chunk}, G {}, deltas (lnf?, suma - ln_back) {deltas:?}, intre {between:?}",
+            t.div_ceil(chunk)
+        );
+        // nothing between the LayerNorm backward and its sums except other column sums (read-only on dy / x)
+        for k in between.keys() {
+            assert!(k == "ColsumPart" || k == "Colsum", "lot {bsz}: {k} intre");
+        }
+    }
+}

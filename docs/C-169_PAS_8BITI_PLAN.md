@@ -1812,3 +1812,46 @@ păstrat-o ca 8 perechi citire + `fadd.ftz`, aceeași ordine. (b) Legarea: `Plan
 **Notă cinstită la K3:** modelul CPU al sumei e chiar `colsum_part_gpu` (ca modelul lui `colsum_part`), deci egalitatea din
 SIMULARE arată că legarea e corectă (adresele, ordinea, plăcile, tabelele); că programul compilat adună la fel o arată listarea (K2).
 Pe placă K5 verifică totul împreună. **Ce e nou pentru placă:** două programe mici, ~1,2 MB VRAM; nimic în registre, niciun firmware.
+
+## 67. Piesa rămasă „sumele LayerNorm” (25 × `colsum_part` cu hat = 1): socoteala, planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 361, 4 dec 2026 ~12:30)
+
+**De ce acum.** Din hub: os-579 (`-wqa` + `-cst`) încă în CI la OS, `--mm-s8-desparte` și `--pas-q8-csw` nerulate → nimic de
+comparat. După §65 (`-csw`), din `colsum_part` rămân **25 de lansări**: dγ și dβ ale celor 24 de LayerNorm din straturi + al celui
+final. Socoteala: **T386** (`crates/nvidia-ga104/tests/calc_c173_ln_sums.rs` T386b–d; T386a în
+`sim_c168_p3_treapta_pe_lansare.rs`).
+
+| Întrebare | Răspuns |
+|---|---|
+| Ce citesc (T386a, CALCUL pe lista #513, lot 2 și 6) | fiecare sumă LayerNorm citește **exact** x, dy, μ, rstd ale lansării `ln_back_res` (24) / `ln_back` (1, LayerNorm-ul final) de **imediat dinaintea ei** (poziția +1, nimic între); c = 768, chunk = `default_chunk(t)` (lot 6: 56, G = 55; lot 2: 32, G = 32) | 
+| Cât costă azi (T386b, os-576 ciclul 09:01) | `ln_back_res` 81,5 µs pe lansare (37,7 MB → **463 GB/s**, deja la viteza memoriei); suma LayerNorm 19,2 MB → ~43,8 µs (aceeași viteză pe octet ca toate `colsum_part`, 437 GB/s); cele 25 = **~1,1 ms pe pas** |
+| De ce nu se lipea simplu | în `ln_back_res` un bloc = un rând; suma pe coloane cere rândurile unei bucăți adunate **în ordine** de același fir |
+| Ideea | **`ln_back_res_cs`**: un bloc = **o bucată** (56 de rânduri la lot 6), blocul parcurge rândurile bucății în ordine și pe fiecare face **exact** `ln_back_res` (același fir → aceleași coloane t, t+256, t+512, aceeași `block_sum2`) → dx **bit cu bit**; în plus firul t ține 6 acumulatori (dγ, dβ pentru coloanele lui) și adună rând după rând de la 0,0 cu exact operațiile din listarea lui `colsum_part`: `sg = ffma(dy, x̂, sg)`, `sb = sb + dy` (x̂ = `(x + (−μ)) · rstd`, aceeași formă în ambele listări) → p0 / p1 = `colsum_part` **bit cu bit**. dy și x nu se mai citesc a doua oară: **−0,47 GB, −24 lansări pe pas** |
+| Prețul | doar 55 de blocuri (unul pe SM; lot 2: 32 pe 48 de SM-uri) → timpul pe rând e dat de latența citirilor, nu de lățimea de bandă |
+| Câștigul socotit (T386c, DEDUS) | (a) scris ca `ln_back_res` (dres citit în a doua trecere): 2 drumuri la memorie pe rând, 1,4–1,9 µs → 78–106 µs pe lansare → **−0,45…−1,03 ms**; (b) dres citit în prima trecere odată cu x / dy (nu schimbă niciun bit): 1 drum, 0,8–1,1 µs pe rând → sub limita de bandă (82 µs) → **~−1,0 ms**. Plafonul: 24 × 43,8 µs = 1,05 ms |
+| Lot 2 (T386d) | între −0,4 și +0,5 ms — comparația pe placă doar la lot 6 |
+
+**Hotărârea:** merită un rând, cu varianta (b). Programul nou, doar adăugări în crate-uri; cel de-al 25-lea (LayerNorm-ul final, pe
+`ln_back`) rămâne pe `colsum_part`.
+
+**Forma exactă (pentru sesiunea care scrie codul).** `tools/nak/ln_back_res_cs.comp` = `ln_back_res.comp` + argumentele `p0, p1,
+rows, chunk`; grila x = G; `r0 = g·chunk`, `r1 = min(r0 + chunk, rows)`; bucla pe r în ordine, cu corpul lui `ln_back_res` neschimbat
+(rândul = r în loc de `gl_WorkGroupID.x`) + un `barrier()` după citirea lui `parts[]` (altfel rândul următor îl scrie peste: WAR;
+barierele nu schimbă biți); dres încărcat în prima buclă; acumulatorii scriși cu `fma()` explicit (nu depindem de contopirea lui
+NAK); refuz dacă c > 768 (3 coloane pe fir) sau `p0` / `p1` se suprapun cu dx. Legarea (`--pas-q8-lns`, peste `-cst`, fără să
+ceară `-csw`): cele 24 de perechi `ln_back_res` + `colsum_part` (hat = 1) → o lansare `ln_back_res_cs` cu aceleași adrese p0 / p1
+(zona lui `-cst`); `colsum_tab` neschimbat.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| N1 | CALCUL #513 lot 2 și 6: 25 sume ↔ 24 `ln_back_res` + 1 `ln_back`, la +1, nimic între | da | — (T386a, verificat la scrierea planului) |
+| N2 | NAK 26.3.1: `ln_back_res_cs` ≤ 40 registre, 64 B memorie comună (ca azi), 0 locală; acumulatorii = `ffma` / `fadd` ca în `colsum_part`; `ln_back_res` recompilat = același SHA-256 | da | 80 % |
+| N3 | SIMULARE: dx = `ln_back_res` bit cu bit; p0 / p1 = `colsum_part` (hat = 1, același chunk) bit cu bit (forme cu ultima bucată mai scurtă, valori de margine); modelul mic 5 pași cu `-lns` = fără bit cu bit | da | 80 % |
+| N4 | CALCUL #513 lot 6: **−24 QMD** (cu capul: 446 → 422 peste `-wqa -cst -csw`; 494 → 470 fără `-csw`); zona neschimbată (aceleași parțiale) | da | 85 % |
+| N5 | placa: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+| N6 | placa: `ln_back_res_cs` **75–100 µs** pe lansare (azi `ln_back_res` 81,5 + suma 43,8); pasul **−0,5…−1,1 ms** față de martor | da | 45 % |
+
+**Regula de citire (scrisă acum):** ca la §65 — câștig ≥ 0,5 ms și N5 → implicit sub `--pas-q8`; 0,2–0,5 ms → opțiune; sub 0,2 ms
+→ nu intră. **Riscuri:** latența reală sub sarcină mai mare decât 0,8 µs (atunci câștigul cade spre capătul de jos al lui (a));
+un bloc pe SM nu ascunde întârzierea barierelor. **Nou pentru placă la sfârșit:** un program mic; nicio scriere în registre, niciun
+firmware. **Ordinea lucrului:** (a) programul + modelul CPU în `gpu-sim` + N2 / N3 pe programul singur; (b) legarea + N4 + N3 pe pas;
+(c) nota pentru OS cu rândul martor / `-lns` / martor.
