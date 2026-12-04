@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 369 — 4 decembrie 2026, ~22:10–22:45 (ora României), în cloud, FĂRĂ placă — **planul C-169 §75: programele pe rânduri (`ln_fwd_q8`, `q8_rows`) cu un warp pe rând, aceiași biți; scris înainte de cod**
+## Sesiunea 369 — 4 decembrie 2026, ~22:10–22:20 (ora României), în cloud, FĂRĂ placă — **planul C-169 §75: programele pe rânduri (`ln_fwd_q8`, `q8_rows`) cu un warp pe rând, aceiași biți; scris înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:30), l-am pus `ocupat`. Din hub: os-588 încă nerulat pe placă (niciun rezultat nou după
 os-582) → ramura „fără placă” a cozii C-157; `-DSCALE` pe `q8_wmax_cs` așteaptă `-csw` pe placă → piesa următoare din profilul os-579.

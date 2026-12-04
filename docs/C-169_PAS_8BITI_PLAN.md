@@ -2122,7 +2122,7 @@ citește doar cele 128 de coloane ale fâșiei (exact ce citește programul). Ac
 rămân W4–W6; regula de citire din §72 neschimbată. Pasul următor pe 8 biți, fără placă: `-DSCALE` și pe `q8_wmax_cs` (perechile sub
 `-csw`) — abia după ce os-588 arată `-csw` pe placă.
 
-## 75. Programele „pe rânduri” cu un warp pe rând (`ln_fwd_q8_w`, `q8_rows_w`): planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 369, 4 dec 2026 ~22:30)
+## 75. Programele „pe rânduri” cu un warp pe rând (`ln_fwd_q8_w`, `q8_rows_w`): planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 369, 4 dec 2026 ~22:15)
 
 **De ce acum.** Nicio comparație nouă de pe placă (os-588 nerulat: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`, apoi D3,
 `--pas-q8-pp`, `--pas-q8-wsf` / `-wsu`); `-DSCALE` pe `q8_wmax_cs` așteaptă `-csw` pe placă. Din profilul os-579 (`-wqa`, 72,79 ms)
