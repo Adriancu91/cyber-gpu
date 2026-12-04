@@ -1879,3 +1879,86 @@ doar adăugări: modulul `ln_back_res_cs`, `q8_train::{lns_area, finish_lns, Lns
 că legarea, argumentele și bucățile sunt corecte; că programul compilat calculează la fel o arată listarea (N2), instrucțiune cu
 instrucțiune față de `ln_back_res` și `colsum_part`. **Ce e nou pentru placă:** un program mic (`ln_back_res_cs`, 5 520 B, SHA-256
 `3d3459dd…2b88a314`, nerulat), fără VRAM nou; nimic în registre, niciun firmware.
+
+## 69. Rezultat §63 pe placă (os-582, rândul `--mm-s8-desparte`, ciclul 15:43, sesiunea 364, 4 dec 2026 ~16:30): partea fixă e pornirea valurilor, nu scrierea → programul persistent
+
+**Ce a rulat** (MĂSURAT; `Cyber-hub/rezultate/os-automat/2026-12-04/ciclu-auto-20261204-1543.txt`, `gpu-jurnal-445.txt`): cele 7
+seturi mici — D0 **aceiași biți** ca oracolul pe toate 7, D2 **C neatins** pe 2 (9 / 9 trec); apoi cele 8 forme la lot 6, câte 20 de
+lansări @100k, mediana. Socoteala: testul **T390** (`crates/nvidia-ga104/tests/calc_c169_mm_s8_desparte_placa.rs`).
+
+| Forma | valuri | D0 (µs) | model §63 | D1 (K = 64) | D2 (fără scrieri) | D1 − D2 | D1 / val | D2 / val |
+|---|---|---|---|---|---|---|---|---|
+| înainte qkv | 6 | 172,9 | 186,2 (−7 %) | 79,6 | 57,0 | 22,7 | 13,3 | 9,5 |
+| dX qkv | 2 | 125,7 | 120,6 (+4 %) | 29,5 | 17,7 | 11,8 | 14,8 | 8,8 |
+| dX out | 2 | 59,9 | 62,1 (−4 %) | 29,6 | 17,6 | 12,0 | 14,8 | 8,8 |
+| dX fc | 2 | 164,6 | 149,9 (+10 %) | 29,4 | 17,6 | 11,8 | 14,7 | 8,8 |
+| dW qkv | 2 (1,5) | 147,1 | 149,9 (−2 %) | 26,8 | 16,1 | 10,7 | 13,4 | 8,0 |
+| dW out | 1 (0,5) | 71,5 | 75,0 (−5 %) | 9,4 | 8,9 | 0,5 | 9,4 | 8,9 |
+| dW fc | 2 | 163,8 | 149,9 (+9 %) | 29,7 | 17,5 | 12,1 | 14,8 | 8,8 |
+| dW proj | 2 | 166,6 | 149,9 (+11 %) | 30,0 | 17,4 | 12,6 | 15,0 | 8,7 |
+| **× 12** | 19 × 12 | **12,864 ms** | 12,52 | **3,170 ms** | **2,038 ms** | **1,132 ms** | — | — |
+
+| # | Predicția (§63) | Rezultat | Stare |
+|---|---|---|---|
+| M3 | D0 × 12 = 11,6–12,6 ms; nicio formă la mai mult de ±25 % de model | **12,864 ms** (cu 0,26 peste bandă; +8,5 % față de profilul din pas, 11,86); fiecare formă între −7 % și +11 % de model | suma **RATAT** puțin; formele **CONFIRMAT** |
+| M4 | D1 ~17,6 µs pe val (11–25); × 12 ≈ 4,0 ms (2,6–5,5) | 13,3–15,0 µs pe val la valurile pline (9,4 la jumătatea de val); × 12 = **3,17 ms** | **CONFIRMAT** (în bandă, partea de jos) |
+| M5 | D1 − D2 ~9 µs pe val (5–13) | **5,0 µs** în medie pe cele 19 valuri; 5,3–6,3 la formele cu 2 valuri, 3,8 la forma cu 6, 0,5 la jumătatea de val | **RATAT** (la marginea de jos) |
+
+**Ce înseamnă (CALCUL + DEDUS):**
+- **Modelul refăcut din probă** (T390c; dX out și dX fc au aceleași valuri și blocuri, diferă doar K): **1,45 µs pe felie·val** (nu
+  1,22) și **12,5 µs fix pe val** (nu 16,4) — fixul se potrivește cu D1 singur (13,4–15,0 = 12,5 + o felie). Bucla merge deci la
+  **54 %** din vârf (nu 65 %), iar partea fixă a pasului e 19 × 12 × 12,5 = **2,86 ms**.
+- **Scrierea lui C nu e frâna**: 85 MB pe strat apar ca 94 µs expuși = 900 GB/s, peste cei 608 GB/s ai memoriei → o parte se
+  ascunde deja (la forma cu 6 valuri, scrierile valurilor 1–5 intră sub valul următor: ~13 µs ascunși din ~36, T390e). Ipoteza
+  din §63 („3 blocuri termină odată, memoria scrie în timp ce circuitele stau”) e adevărată doar pe **ultimul** val al unei lansări.
+- **Partea grea e pornirea fiecărui val**: D2 = 8,0–9,5 µs pe val pe **toate** formele, aproape fără parte pe lansare (1 val 8,9;
+  2 valuri 17,6; 6 valuri 57,0) — adică pornirea blocurilor, prima felie citită fără nimic de suprapus, citirile capătului și
+  socoteala lui (~0,4 µs din ele sunt instrucțiunile în plus ale lui `_ns`, §64).
+- **De ce D0 e cu 1 ms peste profilul din pas** (nedeslușit; două ipoteze, DEDUS ~50 % fiecare): (a) operanzii probei sunt int8
+  aleatori pe toată plaja (mai multă putere pe circuitele tensoriale → ceas mai mic; formele cu K = 3 072 sunt cele cu +9…+11 %);
+  (b) fiecare lansare a probei e cronometrată singură, fără următoarea deja în coadă. Nu schimbă concluzia: și D1, și D2 vin din
+  același fel de cronometrare.
+
+**Regula din §63, în ordinea ei (T390d):** (1) D1 × 12 = 3,17 ≥ 3,0 dar scrierea 5,0 < 6 µs pe val → **nu** (la limită);
+(2) **D2 ≥ 8 µs pe val pe toate formele → DA**: pârghia e numărul de porniri de val, adică **programul persistent**, cu câștigul
+socotit din D2; (3) D1 × 12 < 2,0 → nu. **Plafonul** (T390e): 19 − 8 = 11 schimbări de val în interiorul lansărilor pe strat =
+**132 pe pas**; dacă fiecare n-ar mai costa decât bucla ei: 132 × (12,5 − 1,45) = **1,46 ms** (primul val al fiecărei lansări rămâne).
+Planul: §70.
+
+**Ce e nou pentru placă:** nimic (doar citirea). Rândul `--mm-s8-desparte` și-a făcut treaba; nu mai trebuie rulat.
+
+## 70. Programul persistent `mm_s8_v9n_nt_rs_pp`: planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 364, 4 dec 2026 ~16:40)
+
+**Ideea.** Azi, o formă cu 288 de plăci 128 × 64 pornește 288 de blocuri, 144 odată (3 pe SM): valul 2 începe abia când blocurile
+valului 1 s-au terminat, și fiecare bloc nou își citește prima felie (A 128 × 64 + B 64 × 64 int8) fără nimic de suprapus.
+Programul persistent pornește **cel mult 144 de blocuri**; fiecare ia plăcile pe rând (`placa = blockIdx + j · 144`, aceeași
+numerotare ca azi) și, **înainte de capătul plăcii curente, trimite citirile primei felii a plăcii următoare** în registrele
+`ra` / `rb` (aceleași pe care bucla le folosește deja pentru felia următoare — nimic în plus de ținut în viață față de buclă).
+După capăt + o barieră, le scrie în etapa 0 și pornește bucla plăcii următoare. Scrierile lui C (`st.global`) nu opresc firul,
+deci se suprapun cu citirile și bucla plăcii următoare.
+
+**Aceiași biți (de ce):** fiecare placă face exact aceeași buclă K, aceeași ordine a `imma` și același capăt cu aceleași citiri
+(`sa`, `sb`, bias); doar ordinea în timp a plăcilor diferă, iar plăcile nu se ating între ele.
+
+**Forma codului (doar adăugări):** `tools/nak/mm_s8_v9.comp` primește `-DPERSIST` (doar cu `-DRESCALE` singur, ca `-DNOSTORE`;
+fără el sursa dă aceiași octeți ca azi); un cuvânt nou în constante = numărul de plăci pe x (`n / 64`) și numărul total de
+plăci; grila QMD = `min(plăci, 144) × 1 × 1`. Memoria comună: scratch-ul capătului stă în primii 2 KiB ai etapelor, deci felia
+următoare se scrie în memoria comună **după** capăt (cu o barieră), din registre — de aceea citirile pleacă înainte de capăt, nu
+scrierea. În crate-uri: `mm_s8_v9::{MM_S8_V9N_NT_RS_PP, V9N_NT_RS_PP, cbuf_rs_pp}`, `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_pp_on_cpu`
+(= `_rs` pe fiecare placă, în ordinea persistentă), apoi `q8_train` cu un slot nou pentru cele 96 de produse simple.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| R1 | listare: ≤ 128 registre, 0 memorie locală; bucla K = aceleași 127 de instrucțiuni (32 `imma`); fără `-DPERSIST` aceleași SHA-256 | da | 70 % |
+| R2 | SIMULARE: = `_rs` bit cu bit pe seturi cu plăci < 144, = 144 și > 144 (inclusiv 216 = 1,5 valuri și 864 = 6), cu și fără bias | da | 85 % |
+| R3 | #513 / modelul mic 5 pași bit cu bit; în QMD-urile celor 96 de produse se schimbă doar adresa programului, grila și cuvântul nou | da | 80 % |
+| R4 | placa, probă (un D3 în `--mm-s8-desparte`, aceleași forme, fără nimic în pas): Σ × 12 față de D0 −0,4…−1,0 ms; dW out (1 val) ±2 µs; formele cu 2 valuri −4…−9 µs fiecare; înainte qkv −15…−40 µs | da | 35 % |
+| R5 | placa, în pas: aceleași 10 pierderi și norme; pasul −0,4…−1,0 ms | da | 30 % |
+
+**Regula (scrisă acum):** în pas ≥ 0,3 ms → implicit sub `--pas-q8`; 0,1–0,3 → opțiune; < 0,1 → renunțat, iar piesa „partea fixă a
+lui `mm_s8`” se închide (ce rămâne e bucla la 54 % din vârf, unde singura pârghie cunoscută — al patrulea bloc pe SM — nu încape).
+**Riscul principal** (scris înainte): blocurile de pe un SM rămân în pas unul cu altul, deci la schimbarea plăcii toate trei
+așteaptă aceeași citire — câștigul vine doar din citirea pornită înainte de capăt și din scrierile suprapuse, nu din alt bloc care
+lucrează între timp. **Respins prin socoteală:** decalarea voită a blocurilor (ar strica ultimul val), plăcile în altă ordine
+(schimbă doar timpul, nu numărul de porniri). Ordinea lucrului: codul + R1–R3 (sesiunea următoare), apoi PREDARE cu rândul de
+probă D3 și opțiunea de pas, în aceeași notă.

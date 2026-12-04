@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 364 — 4 decembrie 2026, ~16:10–16:50 (ora României), în cloud, FĂRĂ placă — **proba `--mm-s8-desparte` (os-582) comparată: partea fixă a lui `mm_s8_v9n_nt_rs` e pornirea valurilor (D2 8–9,5 µs pe val), nu scrierea → planul programului persistent (§70)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: rândul `--mm-s8-desparte` a rulat pe placă (ciclul 15:43,
+`gpu-jurnal-445`) → punctul 2 al cozii (comparația) are întâietate. `-cst` / `-csw` / `-lns` așteaptă legarea `mark_cst` la OS.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Seturile mici ale probei | D0 aceiași biți pe 7 / 7, D2 C neatins pe 2 / 2 | **MĂSURAT** pe placă (PASS) |
+| M3 (D0 × 12 = 11,6–12,6 ms) | 12,864 ms (+0,26 peste bandă, +8,5 % față de profilul din pas); fiecare formă −7…+11 % de model | suma RATAT puțin; formele CONFIRMAT |
+| M4 (D1 × 12 ≈ 4,0 ms, 2,6–5,5) | 3,17 ms; 13,3–15,0 µs pe val | **CONFIRMAT** |
+| M5 (scrierea ~9 µs pe val, 5–13) | 5,0 µs (900 GB/s „aparent” → o parte se ascunde deja) | **RATAT** (marginea de jos) |
+| Modelul refăcut | 1,45 µs pe felie·val (bucla la 54 % din vârf), 12,5 µs fix pe val → 2,86 ms fix pe pas | CALCUL pe MĂSURAT (T390) |
+| Regula §63 | ramura (2): D2 ≥ 8 µs pe val pe toate formele → programul persistent; plafon 132 × 11,1 µs = 1,46 ms | T390 **PASS (CALCUL)** |
+| Planul `mm_s8_v9n_nt_rs_pp` | §70: R1–R5 scrise înainte de cod (R4 probă −0,4…−1,0 ms, R5 pas −0,4…−1,0 ms, sigur 30 %) | plan |
+| Nota pentru OS | `integration/cyber-universe/C-157_OS582_mm-s8-desparte.md`: citit, nimic de legat, rândul nu mai trebuie rulat | predat |
+| Suita locală | `cargo test` pe testul nou + fmt + clippy curate; restul neschimbat (fără cod de bibliotecă) | PASS |
+
+Următorul pas: codul `-DPERSIST` + R1–R3 în SIMULARE (§70), apoi PREDARE cu rândul de probă D3 și opțiunea de pas; rândurile
+`-cst` / `-csw` / `-lns` din nou după ce OS-ul leagă `mark_cst`; `--proba-gol-lansari` de comparat când rulează.
+
 ## Sesiunea 363 — 4 decembrie 2026, ~15:10–16:20 (ora României), în cloud, FĂRĂ placă — **os-579 comparat: `-wqa` −2,62 ms (record 42 202 simb/s); rândul `-cst` oprit de nota noastră (profilul cu capul v10) → remediu `mark_cst` + `apply_cst_marks`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (14:52), l-am pus `ocupat`. Din hub: os-579 rulat pe placă (`-wqa` 13:39–14:11, `-cst`
