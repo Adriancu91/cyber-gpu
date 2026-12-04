@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 372 — 5 decembrie 2026, ~01:10–01:40 (ora României), în cloud, FĂRĂ placă — **C-169 §77: planul „maximele făcute de producători” (`--pas-q8-pmax`, pasul 1: Fc și Proj), scris înainte de cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 371), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (ciclurile
+5 dec 00:11 și 00:59 = martorul `-wqa -cst`, 71 714 µs, 494 lansări, totul trece; `-lns`, proba golului, D3, `-pp`, `-wsf` / `-wsu`,
+`-rw` încă nerulate) → ramura „fără placă” a cozii C-157: piesa cea mai mare din profil fără plan, `q8_wmax` pe perechi (3,62 ms).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| T400a (lista #513, lot 2 și 6) | 48 de perechi, 12 pe Linear; dY al lui Fc = C-ul lui `proj-dX+gelu` (`GeluBack`), X al lui Proj = `act` al lui `fc+gelu` (`GeluFwd`), ultimul scriitor înaintea perechii, nerescris până după dW; forme pe plăcile 128 × 64; 50 % din coloanele lui `q8_wmax` | **PASS (CALCUL)** |
+| T400b | `q8_wmax` pe perechi: 1,812 GB la ~500 GB/s (560–572 fără pornirea valurilor) — așteaptă memoria | **PASS (CALCUL)** |
+| T400c | câștig net −1,36 … −1,70 ms pe pas (banda scrisă −0,9 … −1,9); producătorii +2…+10 µs pe lansare | **PASS (CALCUL)** |
+| T400d | zona parțialelor 15,34 MB în VRAM | **PASS (CALCUL)** |
+| Planul §77 (`docs/C-169_PAS_8BITI_PLAN.md`) | producătorii scriu parțialele din registre (coloane pe 64 de rânduri ca azi, rânduri pe 64 de coloane), fără atomice; `q8_wmax` sare intrările mutate; `q8_wscale_g` citește n/64; aceiași biți (maxime fără ordine); P1–P6 + regula de citire; nu merge cu `-wsf` deocamdată | scris |
+| Suita locală | fmt + clippy (`-D warnings`) pe testele noi; T400a–d PASS; restul o rulează CI | PASS |
+| P1–P3 (cod, SIMULARE), P4–P6 (placa) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic (doar plan și socoteli). Niciun registru, niciun firmware.
+
+**Pasul următor:** comparațiile de pe placă au întâietate când rulează (`-lns`, `--proba-gol-lansari`, D3, `-pp`, `-wsf` / `-wsu`,
+`-rw`); fără ele: codul §77 — întâi P1–P2 (cele două capete `-DPMAX` ale lui `mm_s8_v9` + `q8_wscale_g`, listarea NAK, SIMULAREA).
+
 ## Sesiunea 371 — 5 decembrie 2026, ~00:15–01:30 (ora României), în cloud, FĂRĂ placă — **C-178 (analiză pe hârtie: verdict DOAR (2)) + comparațiile os-588 (`-cst` DA, `-csw` ~0)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (23:45), l-am pus `ocupat`. Din hub: comanda nouă **C-178** (Adrian, 4 dec 16:22) și

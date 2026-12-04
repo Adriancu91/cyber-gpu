@@ -2233,3 +2233,66 @@ rândurile, din L1) le pune NAK câte două, așteptate pe rând — tot din L1,
 
 **Nota pentru OS:** `integration/cyber-universe/C-169_S75_q8-rw.md` (`--pas-q8-rw`). Pe placă rămân V4–V6; regula de citire din §75
 neschimbată (≥ 0,4 ms cu V6 → implicit; 0,15–0,4 → opțiune; sub 0,15 → nu intră; profilul le desparte).
+
+## 77. Maximele făcute de producători (`--pas-q8-pmax`, pasul 1: Fc și Proj): planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 372, 5 dec 2026 ~01:15–01:35)
+
+**De ce acum.** Nicio comparație nouă de pe placă: ciclurile din 5 dec 00:11 și 00:59 sunt martorul obișnuit (`-wqa -cst`, 71 714 µs,
+494 lansări, totul trece); `-lns`, proba golului, D3, `-pp`, `-wsf` / `-wsu`, `-rw` încă nerulate. Piesa din profilul os-588 cea mai
+mare neatinsă de un plan: **`q8_wmax` pe perechi = 3 621 µs pe pas** (48 de lansări, 75,4 µs fiecare). Socoteala: **T400a–d**
+(`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` T400a, `crates/nvidia-ga104/tests/calc_c169_s77_pmax.rs` T400b–d).
+
+**Ce face azi (CALCUL, T400b).** Pentru fiecare pereche dX / dW (`-wqa`, §56), `q8_wmax` citește dY [t, n] și X [t, k] (f32) doar ca
+să le ia maximele parțiale (rânduri pe 128 de coloane, coloane pe 64 de rânduri): **1,812 GB pe pas la ~500 GB/s** (560–572 fără
+pornirea valurilor) — adică programul doar așteaptă memoria. Dar matricile acestea **tocmai au fost scrise** de alt program, care
+avea valorile în registre.
+
+**Cine le scrie (CALCUL pe lista #513, T400a, lot 2 și 6).** Din cele 48 de perechi (12 pe Linear), jumătate din coloane au un
+producător care e chiar înmulțirea noastră pe 8 biți, cu o coadă:
+- **dY al perechii Fc** [t, 3 072] = C-ul lui `proj-dX+gelu` din același strat (coada `GeluBack`, azi `mm_s8_v9n_nt_rs_gelu`);
+- **X al perechii Proj** [t, 3 072] = `act` al lui `fc+gelu` înainte din același strat (coada `GeluFwd`, azi `mm_s8_v9n_nt_rs_geluf`).
+Amândouă: ultimul produs care scrie acea adresă înaintea perechii și niciun produs nu o rescrie până după dW-ul perechii; formele
+se potrivesc cu plăcile producătorului (t % 128, n % 64). Celelalte (X al lui qkv / fc = LayerNorm, X al lui out = atenția, dY al
+lui qkv = atenția înapoi, dY al lui out / proj = `ln_back_res`) au producători cu alte forme — **pasul 2, alt plan**.
+Limită cinstită a lui T400a: verifică doar produsele (lista Linear), nu și celelalte lansări; că nimic altceva nu atinge cele două
+matrici între producător și pereche o arată SIMULAREA pasului întreg (P3).
+
+**Ideea.** Producătorul (128 × 64 de C pe bloc, 4 warp-uri 2 × 2, fiecare 64 × 32) face, în capăt, din valoarea pe care o scrie
+(`C` la `-DGELU`, `act` la `-DGELU_FWD`), **aceleași maxime parțiale** pe care le-ar face `q8_wmax`:
+- coloanele pe 64 de rânduri: fiecare warp are exact 64 de rânduri → maximul pe coloană în registre + `shfl` între lane-urile cu
+  aceeași coloană → 32 de valori pe warp, scrise direct în locul lor (`cp[ty, c]`, forma de azi);
+- rândurile: blocul are doar **64 de coloane** din cele 128 ale unei parțiale de azi → scrie parțiale **pe 64 de coloane**
+  (`rp[r, n/64]`, două warp-uri unite prin 512 B de memorie comună). Nicio operație atomică, niciun contor, nicio zonă pusă pe 0:
+  fiecare parțială are un singur scriitor.
+- `q8_wmax` sare intrările mutate (0 blocuri: tabelul permite deja, căutarea ia ultima intrare cu primul bloc ≤ b);
+  `q8_wscale` citește pentru ele **n/64** parțiale pe rând în loc de n/128 (semn în bitul 31 al lui `pofs`; programul nou
+  `q8_wscale_g` din aceeași sursă, `-DPMAX`); `q8_wq` neschimbat (citește scările).
+- Zona: parțialele lui X_proj trăiesc de la înainte la înapoi → una pe strat; ale lui dY_fc, una refolosită. **15,34 MB** (T400d).
+
+**Aceiași biți (argumentul).** Maximele sunt ale acelorași valori f32 (cele scrise, din același registru), după `abs` și `FMNMX` ca în
+`q8_wmax` (≥ +0; NaN ignorat la fel; subnormalele aplatizate la fel dacă ambele programe au `FMNMX.FTZ` — se verifică pe listare,
+P1); maximul nu depinde de ordine sau grupare, iar maximul pe 128 de coloane = maximul celor două parțiale pe 64. Deci aceleași scări,
+aceleași copii int8, aceleași produse. C și `act` ale producătorului: aceiași biți (capătul doar citește valorile).
+
+**Opțiune nouă pentru OS (doar adăugare):** `--pas-q8-pmax` peste `--pas-q8-wqa` (merge cu `-cst`, `-lns`, `-pp`, `-rw`, `-wsu`).
+**Cu `-wsf` nu, deocamdată:** acolo scările se fac în `q8_wmax`, iar intrările mutate nu mai au blocuri acolo → driverul refuză
+amestecul. Dacă `-wsf` câștigă pe placă, pasul 1b pune „biletele” lui §72 în capătul producătorului (plan separat).
+Lansări: aceleași (494 la martorul de azi); programe noi: 2 variante ale lui `mm_s8_v9` (`-DPMAX` cu `-DGELU` / `-DGELU_FWD`) +
+`q8_wscale_g`.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| P1 | listare NAK: cele două programe noi fără memorie locală, registre ≤ cele de azi + 16 (3 blocuri pe SM rămân), `FMNMX` cu același mod FTZ ca `q8_wmax`; toate programele vechi recompilate = aceleași SHA-256 | da | 60 % |
+| P2 | SIMULARE: producătorii noi = cei vechi bit cu bit pe C / `act`, iar parțialele lor = cele ale lui `q8_wmax` (după unirea perechilor pe 64 de coloane) pe formele mici + ±0, subnormale, NaN, coloane nule; `q8_wscale_g` = `q8_wscale` bit cu bit pe scări | da | 85 % |
+| P3 | SIMULARE: modelul mic 5 pași cu `-wqa -cst` și `-wqa -cst -lns -pp -rw` + `-pmax` = fără el **bit cu bit** (pierderi, gradient, greutăți, copii int8); CALCUL #513 lot 2 și 6: 24 de intrări mutate, aceeași listă de lansări, `q8_wmax` pe perechi cu 50 % din coloane | da | 80 % |
+| P4 | pe placă: `q8_wmax` pe perechi 3 621 → **1 700–1 900 µs**; `mm_s8_v9n_nt_rs_gelu` + `_geluf` +**50–250 µs** împreună (azi 7 419) | da | 50 % |
+| P5 | pe placă: pasul **−1,3 … −1,7 ms** față de martorul de aceeași pornire (banda scrisă −0,9 … −1,9; T400c) | da | 45 % |
+| P6 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,8 ms cu P6 → **implicit** sub `--pas-q8-wqa`; 0,3–0,8 → opțiune; sub 0,3 → nu intră.
+Dacă P4 arată producătorii mult mai scumpi (> +400 µs), capătul se mută într-un program care citește C din L2 imediat după (alt plan).
+
+**Riscuri:** (1) registrele capătului — `_geluf` are deja capătul cel mai greu; dacă trece de pragul de 3 blocuri pe SM, înmulțirea
+încetinește (P1 prinde, înainte de placă); (2) ordinea memoriei: parțialele sunt citite de `q8_wscale` mult mai târziu, după alte
+lansări, deci nu e nevoie de barieră în plus față de cea dintre lansări; (3) `-wsf` (vezi sus). **Nou pentru placă (când vine codul):**
+3 programe + 15,34 MB în VRAM; niciun registru al plăcii, niciun firmware. Codul: sesiunile următoare, pe rând (P1–P2 programele,
+P3 legarea în pas, apoi nota pentru OS).

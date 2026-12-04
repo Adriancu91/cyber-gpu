@@ -9803,3 +9803,105 @@ fn t397d_513_rows_w() {
         }
     }
 }
+
+/// T400a (CALCUL, C-169 §77 — the plan "the maxima in the producers", written before any code): on the #513 list (lot 2
+/// and 6) the 48 `dyx_pairs` are 12 per Linear, and in every Fc pair dY is EXACTLY the C of the same layer's
+/// `proj-dX+gelu` product (tail `GeluBack`, an `mm_s8_v9n_nt_rs_gelu` today), in every Proj pair X is EXACTLY the `act`
+/// of the same layer's `fc+gelu` forward (tail `GeluFwd`, an `mm_s8_v9n_nt_rs_geluf` today) — the last product that
+/// writes it before the pair, and no product writes it again before the pair's dW. Their shapes fit the producers' 128 x 64 tiles (t % 128, n % 64), and every 64-row
+/// / 128-column tile of `q8_wmax` lies inside two whole producer tiles (so the producer can make the same partials).
+#[test]
+fn t400a_513_pmax_producers() {
+    use nvidia_ga104::mm_s8_v9::Tail as S9;
+    use nvidia_ga104::q8_linear::Product;
+    use nvidia_ga104::q8_train::Linear;
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let pairs = p.dyx_pairs();
+        assert_eq!(pairs.len(), 48, "lot {bsz}");
+        let mut per = [0u32; 4];
+        let (mut fc, mut proj) = (0u32, 0u32);
+        let mut moved_cols = 0u64;
+        let mut all_cols = 0u64;
+        for &(j, k) in &pairs {
+            let (a, b) = (p.jobs[j], p.jobs[k]);
+            let li = Linear::ALL.iter().position(|x| *x == a.linear).unwrap();
+            per[li] += 1;
+            all_cols += u64::from(a.n) + u64::from(a.k);
+            // who else writes an address: the out and the tail matrix of every product
+            let writers = |addr: u64| -> Vec<usize> {
+                p.jobs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, f)| f.out == addr || f.tail.is_some_and(|t| t.1 == addr))
+                    .map(|(i, _)| i)
+                    .collect()
+            };
+            match a.linear {
+                Linear::Fc => {
+                    // the buffer may be reused layer after layer: the LAST writer before the pair, and nobody
+                    // writes it again until the pair's dW has run
+                    let w = writers(a.dy);
+                    let last = *w
+                        .iter()
+                        .filter(|&&i| i < j)
+                        .max()
+                        .expect("dY of fc: a writer before");
+                    assert!(
+                        !w.iter().any(|&i| i > last && i <= k),
+                        "dY of fc: written in between"
+                    );
+                    let f = p.jobs[last];
+                    assert_eq!(
+                        (f.layer, f.linear, f.product),
+                        (a.layer, Linear::Proj, Product::Dx)
+                    );
+                    assert_eq!(f.out, a.dy);
+                    assert!(matches!(f.tail, Some((S9::GeluBack, _))));
+                    // C of proj-dX is [t, k_proj] = [t, n_fc]
+                    assert_eq!((f.t, f.k), (a.t, a.n));
+                    assert_eq!((f.t % 128, f.k % 64), (0, 0));
+                    moved_cols += u64::from(a.n);
+                    fc += 1;
+                }
+                Linear::Proj => {
+                    // the buffer may be reused layer after layer: the LAST writer before the pair, and nobody
+                    // writes it again until the pair's dW has run
+                    let w = writers(b.x);
+                    let last = *w
+                        .iter()
+                        .filter(|&&i| i < j)
+                        .max()
+                        .expect("X of proj: a writer before");
+                    assert!(
+                        !w.iter().any(|&i| i > last && i <= k),
+                        "X of proj: written in between"
+                    );
+                    let f = p.jobs[last];
+                    assert_eq!(
+                        (f.layer, f.linear, f.product),
+                        (a.layer, Linear::Fc, Product::Fwd)
+                    );
+                    assert_eq!(f.tail.map(|t| t.1), Some(b.x));
+                    assert!(matches!(f.tail, Some((S9::GeluFwd, _))));
+                    assert_eq!((f.t, f.n), (b.t, b.k));
+                    assert_eq!((f.t % 128, f.n % 64), (0, 0));
+                    moved_cols += u64::from(b.k);
+                    proj += 1;
+                }
+                _ => {}
+            }
+            assert_eq!((a.t % 64, a.n % 128, a.k % 128), (0, 0, 0));
+        }
+        assert_eq!(per, [12, 12, 12, 12], "lot {bsz}");
+        assert_eq!((fc, proj), (12, 12));
+        // the columns (of t rows) q8_wmax would no longer read: 2 x 3 072 of the 12 288 per layer = 50 %
+        assert_eq!((moved_cols, all_cols), (12 * 6_144, 12 * 12_288));
+        println!(
+            "kt c400a: lot {bsz}: 48 perechi (12 pe Linear); fc dY = C al lui proj-dX+gelu, proj X = act al lui fc+gelu (12 + 12); {moved_cols} din {all_cols} coloane"
+        );
+    }
+}
