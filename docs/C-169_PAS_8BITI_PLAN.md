@@ -1962,3 +1962,43 @@ așteaptă aceeași citire — câștigul vine doar din citirea pornită înaint
 lucrează între timp. **Respins prin socoteală:** decalarea voită a blocurilor (ar strica ultimul val), plăcile în altă ordine
 (schimbă doar timpul, nu numărul de porniri). Ordinea lucrului: codul + R1–R3 (sesiunea următoare), apoi PREDARE cu rândul de
 probă D3 și opțiunea de pas, în aceeași notă.
+
+## 71. Rezultat §70 în cloud (sesiunea 365, 4 dec 2026 ~17:10–17:50): programul persistent compilat, R1 parțial, R2–R3 în SIMULARE; R4–R5 așteaptă placa
+
+**Ce s-a făcut.** `tools/nak/mm_s8_v9.comp` primește `-DPERSIST` (doar cu `-DV9N -DRESCALE`); bucla K și capătul unei plăci au
+trecut în `tools/nak/mm_s8_v9_tile.glsl` (inclus o dată în programele de azi), iar trecerea dintre plăci în `mm_s8_v9_next.glsl`.
+Compilat cu a doua unealtă NAK (Mesa 26.3.1, reconstruită în container). **Toate cele 12 programe păstrate în repo din aceeași
+sursă au ieșit cu aceleași SHA-256** (v9_nt, v9n_nt, cele două `_rs`, `_ns`, cele trei cozi, cele patru `_pf`). În crate-uri doar
+adăugări: `mm_s8_v9::{MM_S8_V9N_NT_RS_PP, V9N_NT_RS_PP, PP_GRID, PP_ROUNDS, TILES_X_AT, TILES_AT, tiles_pp, grid_pp, cbuf_rs_pp}`,
+`gpu_sim::cmdproc::{mm_s8_v9n_nt_rs_pp_on_cpu, MM_S8_V9N_RS_PP_NEEDS, MM_S8_PP_GRID}`, `q8_train::finish_pp`. Nota pentru OS:
+`integration/cyber-universe/C-169_S70_mm-s8-pp.md`.
+
+**Drumul până la forma finală (3 încercări, toate pe listare):**
+1. Buclă de plăci în jurul buclei K (ca în planul §70): **260 de instrucțiuni pe felie, 131 de copieri, 160 de registre** —
+   NAK 26.3.1 ține acumulatorii pe poziții nealiniate și îi trece prin r0..r3 la fiecare `imma` (aceeași boală ca la
+   `mm_s8_v9_nt` 128 × 128, §I3). Mutarea citirilor în avans după capăt sau punerea la zero la începutul plăcii nu schimbă nimic
+   (aceiași octeți). Fără bucla exterioară (o singură placă): 127 / 15 / 128 = ca `_rs` → bucla în buclă e cauza.
+2. O singură buclă peste toate feliile tuturor plăcilor, cu capătul într-o ramură: 182 de instrucțiuni, 67 de copieri, 168 de
+   registre — mai bine, tot rău.
+3. **Rundele scrise una după alta** (corpul plăcii inclus de 6 ori, `return` când nu mai e placă): **6 bucle K curate de
+   117–128 de instrucțiuni** (32 `imma`, 16 `ldsm`, 6 citiri globale, 3–15 copieri), **160 de registre, 0 memorie locală**,
+   100 080 B de cod. Limita: cel mult 6 × 144 = **864 de plăci** pe produs = exact cel mai mare produs al pasului la lot 6
+   (`înainte qkv`); mai mult → `tiles_pp` = `None`, produsul rămâne pe `_rs`.
+
+| # | Predicția | Rezultat | Stare |
+|---|---|---|---|
+| R1 | listare: ≤ 128 registre, 0 locală; bucla K = aceleași 127 de instrucțiuni (32 `imma`); fără `-DPERSIST` aceleași SHA-256 | **160 de registre** (dar tot **3 blocuri pe SM**: 3 × 20 480 ≤ 65 536, T391d), 0 locală; 6 bucle K de 117–128 instrucțiuni, 32 `imma` fiecare; cele 12 programe vechi aceleași SHA-256 | registrele **RATAT**; bucla și octeții vechi **CONFIRMAT** |
+| R2 | SIMULARE: = `_rs` bit cu bit pe < 144, = 144, > 144 (216, 864) plăci, cu și fără bias | 1 / 6 / 144 / 144 / 216 / 216 / 864 de plăci, K = 64…192, cu și fără bias: aceiași biți (T391a); grilă greșită, cuvinte greșite, scări lipsă, bloc greșit, 144 de blocuri pe 6 plăci → refuzate, C neatins (T391c) | **CONFIRMAT** (SIMULARE) |
+| R3 | #513 / modelul mic 5 pași bit cu bit; în QMD-uri doar adresa, grila și cuvântul nou | modelul mic 5 pași peste `-wqa -cst -csw -lns`: pierderi, gradient, greutăți, copii int8 bit cu bit, 16 produse mutate, 84 = 84 QMD (T391e); #513 lot 2 și 6: **96** de produse, 414 = 414 QMD, în QMD se schimbă doar adresa programului, registrele și grila, în cbuf doar 0x740 / 0x744 (T391f) | **CONFIRMAT** (registrele se schimbă și ele: 128 → 160) |
+| R4 / R5 | placa | — | **NOT TESTED** |
+
+**Plăcile pe formă la lot 6** (T391f, CALCUL): `înainte qkv` 864 (6 runde), `dX qkv` / `dX fc` / `dW fc` / `dW proj` / `dX out`
+288 (2), `dW qkv` 216 (1,5), `dW out` 72 (0,5 — o placă pe bloc, nimic de câștigat). La lot 2: 288 / 216 / 96 / 72.
+
+**Riscuri noi (scrise acum, înainte de placă):** (a) 160 de registre: dacă placa alocă registrele altfel decât socotim (unitatea de
+256 pe warp), ar porni doar 2 blocuri pe SM, iar 144 de blocuri ar lucra în 2 valuri — D3 ar ieși **mai lent** decât D0; (b) 100 KB
+de cod: fiecare rundă își aduce codul din L2 o dată (~2 KB bucla, ~14 KB capătul) — socotit neglijabil față de ~60 µs pe placă, dar
+nemăsurat; (c) blocurile unui SM rămân în pas (riscul din §70). De aceea întâi rândul de probă D3, apoi pasul.
+
+**Ce e nou pentru placă:** un program (`mm_s8_v9n_nt_rs_pp`, 100 080 B, SHA-256 `9210c22a…9151e0`, nerulat), o grilă mai mică și
+două cuvinte noi în cbuf-urile celor 96 de produse; nimic în registre, niciun firmware.

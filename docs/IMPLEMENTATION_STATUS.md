@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 365 — 4 decembrie 2026, ~17:10–17:50 (ora României), în cloud, FĂRĂ placă — **programul persistent `mm_s8_v9n_nt_rs_pp` (C-169 §70–§71): compilat, aceiași biți în SIMULARE, legat în pas cu `finish_pp`; gata de probă pe placă**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (16:27), l-am pus `ocupat`. Din hub: nimic nou rulat pe placă de la os-582 (OS: CI 584 roșu doar pe
+timp, CI 587 cu `-csw` / `-lns` / `--proba-gol-lansari` în lucru, os-587 ~18:45–19:15) → punctul următor al cozii: codul `-DPERSIST` + R1–R3 (§70). Unealta NAK (Mesa 26.3.1) reconstruită în
+container (~25 min).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Sursa `-DPERSIST` | corpul plăcii mutat în `tools/nak/mm_s8_v9_tile.glsl` (inclus o dată azi, de 6 ori cu `-DPERSIST`); **cele 12 programe vechi din aceeași sursă: aceleași SHA-256** | **PASS** (listare) |
+| Forma programului | 3 încercări pe listare: bucla în buclă = 260 instr. / felie (131 copieri); o buclă plată = 182 / 67; **6 runde una după alta = 6 bucle K de 117–128 instr.**, 32 `imma` fiecare | CALCUL (listare NAK) |
+| R1 | **160 de registre** (prezis ≤ 128 → RATAT), dar tot **3 blocuri pe SM** (T391d); 0 memorie locală; 100 080 B; cel mult 864 de plăci (mai mult → rămâne pe `_rs`) | parțial |
+| R2 (programul singur) | = `_rs` bit cu bit pe 1 / 6 / 144 / 216 / 864 de plăci, cu și fără bias; refuzurile nu scriu (T391a–c) | **PASS (SIMULARE)** |
+| R3 (pasul) | modelul mic 5 pași peste `-wqa -cst -csw -lns`: aceiași biți, 84 = 84 QMD (T391e); #513 lot 2 / 6: **96** de produse mutate, 414 QMD, în QMD doar adresa / registrele / grila (T391f) | **PASS (SIMULARE / CALCUL)** |
+| R4 / R5 (placa: −0,4…−1,0 ms) | — | **NOT TESTED** |
+| Nota pentru OS | `integration/cyber-universe/C-169_S70_mm-s8-pp.md`: rândul de probă D3 + opțiunea `--pas-q8-pp` | predat |
+| Suita locală (`tools/check.sh`) | fmt + clippy + teste + build `no_std` | vezi commit-ul |
+
+Următorul pas: rândul D3 (probă) și apoi `--pas-q8-pp` când rulează OS-ul (comparația are întâietate); `-cst` / `-csw` / `-lns` din
+nou după legarea `mark_cst` (os-583); `--proba-gol-lansari` de comparat când rulează; candidat de plan: scara lui `q8_wscale` făcută
+de `q8_wq` (~0,9 ms pe pas).
+
 ## Sesiunea 364 — 4 decembrie 2026, ~16:10–16:50 (ora României), în cloud, FĂRĂ placă — **proba `--mm-s8-desparte` (os-582) comparată: partea fixă a lui `mm_s8_v9n_nt_rs` e pornirea valurilor (D2 8–9,5 µs pe val), nu scrierea → planul programului persistent (§70)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: rândul `--mm-s8-desparte` a rulat pe placă (ciclul 15:43,

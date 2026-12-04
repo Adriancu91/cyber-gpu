@@ -412,6 +412,59 @@ pub fn cbuf_rs_ns(args: &RsArgs, sentinel: u32) -> Option<[u8; CBUF_BYTES]> {
     Some(cb)
 }
 
+// ---- C-169 §70 (session 365, `docs/C-169_PAS_8BITI_PLAN.md` §69–§71): the persistent program --------------------
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_pp.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE -DPERSIST`.
+pub const MM_S8_V9N_NT_RS_PP: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_pp.sm86.sass");
+
+/// [`V9N_NT_RS`] with persistent blocks: at most [`PP_GRID`] blocks, block b works the 128×64 tiles b, b + 144, …
+/// (tile t = row tile t / (n / 64), column tile t % (n / 64)), at most [`PP_ROUNDS`] of them, and issues the loads of
+/// its next tile's first slice before the ending of the current one. Every tile runs `_rs`'s K loop and ending (the
+/// six rounds are written one after the other: 100 080 B, 6 clean K loops of 117–128 instructions, 32 `imma` each):
+/// the same bits in C. 160 registers (3 blocks of 128 threads still fit on an SM: 3 × 20 480 ≤ 65 536); the same block
+/// and shared memory as [`V9N_NT_RS`]; the grid is [`grid_pp`], cbuf0 [`cbuf_rs_pp`]. SIMULARE only.
+pub const V9N_NT_RS_PP: Program = Program {
+    name: "mm_s8_v9n_nt_rs_pp",
+    code: MM_S8_V9N_NT_RS_PP,
+    sha256: "9210c22a0db46462af4b4bad8a0154189633405b6f8978bb4e6bbb0be09151e0",
+    registers: 160,
+    narrow: true,
+};
+
+/// Blocks of the persistent grid (`PP_GRID` in `mm_s8_v9.comp`): 48 SM × 3 blocks of 30 KiB.
+pub const PP_GRID: u32 = 144;
+/// Where `tiles_x` (u32, n / 64) and `tiles` (u32, all tiles) go in constant buffer 0 (after `sa`, `sb`).
+pub const TILES_X_AT: usize = tc::PUSH_BASE + 0x40;
+pub const TILES_AT: usize = tc::PUSH_BASE + 0x44;
+
+/// The most tiles one persistent block works (`PP_ROUNDS` in `mm_s8_v9.comp`): 6 × 144 = 864 = the largest product of
+/// the step at lot 6 (`inainte qkv`).
+pub const PP_ROUNDS: u32 = 6;
+
+/// 128×64 tiles of the product (`None` when [`V9N_NT_RS`] does not fit it, or above [`PP_ROUNDS`] × [`PP_GRID`]:
+/// such a product stays on [`V9N_NT_RS`]).
+pub fn tiles_pp(args: &RsArgs) -> Option<u32> {
+    fits_rs(&V9N_NT_RS, args).then_some(())?;
+    (args.mm.n / 64)
+        .checked_mul(args.mm.m / BLOCK_M)
+        .filter(|t| *t <= PP_ROUNDS * PP_GRID)
+}
+
+/// The persistent grid: `[min(tiles, 144), 1, 1]` (`None` when the product does not fit).
+pub fn grid_pp(args: &RsArgs) -> Option<[u32; 3]> {
+    Some([tiles_pp(args)?.min(PP_GRID), 1, 1])
+}
+
+/// Constant buffer 0 for [`V9N_NT_RS_PP`]: [`cbuf_rs`] for [`V9N_NT_RS`] (the same checks) plus `tiles_x` at
+/// [`TILES_X_AT`] and `tiles` at [`TILES_AT`]; `None` when the product does not fit.
+pub fn cbuf_rs_pp(args: &RsArgs) -> Option<[u8; CBUF_BYTES]> {
+    let tiles = tiles_pp(args)?;
+    let mut cb = cbuf_rs(&V9N_NT_RS, args)?;
+    cb[TILES_X_AT..TILES_X_AT + 4].copy_from_slice(&(args.mm.n / 64).to_le_bytes());
+    cb[TILES_AT..TILES_AT + 4].copy_from_slice(&tiles.to_le_bytes());
+    Some(cb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

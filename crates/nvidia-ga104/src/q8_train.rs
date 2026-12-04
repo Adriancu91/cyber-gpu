@@ -2543,3 +2543,140 @@ pub fn finish_lns(
     }
     Ok((q_out, k_out))
 }
+
+/// C-169 §70 (session 365, `docs/C-169_PAS_8BITI_PLAN.md` §70–§71): applied to what any `finish*` of this module
+/// returned (`out`: QMD addresses and kinds), as the LAST rewrite: every product still on the plain
+/// `mm_s8_v9n_nt_rs` (no tail: at #513 the 96 = 12 layers × (qkv forward + 3 dX + 4 dW)) moves to the persistent
+/// [`crate::mm_s8_v9::V9N_NT_RS_PP`] — in its QMD only the program address (`rs_va` → `pp_va`), the register count
+/// and the grid (`[min(tiles, 144), 1, 1]`) change; in its cbuf only the two words `tiles_x` / `tiles` at 0x740 /
+/// 0x744 (0 before). The QMD must still be the one [`finish`] built (program at `rs_va`, `_rs`'s registers and exact
+/// grid, a cbuf of 0x800 inside `zone` that is exactly [`crate::mm_s8_v9::cbuf_rs`] of the arguments it holds).
+/// A product with more than 6 × 144 tiles stays on `_rs` (none at lot ≤ 6). The list of QMDs and its order do not change; the kinds of those products become
+/// `Product { prog: "mm_s8_v9n_nt_rs_pp" }`, so [`crate::train_profile::StepProfile::with_q8`] names them. Everything
+/// is checked before the zone is touched; on refusal the zone is unchanged. SIMULARE / CALCUL only (T391).
+pub fn finish_pp(
+    zone: &mut [u8],
+    zone_va: u64,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    rs_va: u64,
+    pp_va: u64,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let pp = s9::V9N_NT_RS_PP;
+    let (qs, mut kinds) = out;
+    if qs.len() != kinds.len() {
+        return Err(bad("q8-pp: listele de alta lungime"));
+    }
+    let aligned = |va: u64| va != 0 && va.is_multiple_of(256);
+    if !aligned(rs_va) || !aligned(pp_va) || rs_va == pp_va || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-pp: programele lipsa sau nealiniate"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let inside = |va: u64, len: usize| {
+        va.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| o.checked_add(len).is_some_and(|e| e <= zone.len()))
+    };
+    let u64_at =
+        |cb: &[u8], at: usize| u64::from_le_bytes(cb[at..at + 8].try_into().unwrap_or([0; 8]));
+    let u32_at =
+        |cb: &[u8], at: usize| u32::from_le_bytes(cb[at..at + 4].try_into().unwrap_or([0; 4]));
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut done = 0usize;
+    for (i, (qva, k)) in qs.iter().zip(kinds.iter()).enumerate() {
+        if *k
+            != (Q8Kind::Product {
+                prog: V9N_NT_RS.name,
+            })
+        {
+            continue;
+        }
+        if qs[..i].contains(qva) {
+            return Err(bad("q8-pp: acelasi QMD de doua ori in lista"));
+        }
+        let off = inside(*qva, n).ok_or(bad("q8-pp: un QMD in afara zonei"))?;
+        let mut w = words(zone, off);
+        let prog = u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(&w))
+            | (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(&w)) << 32);
+        let cva = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(&w))
+            | (u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(&w)) << 32);
+        let csize = q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_SIZE_SHIFTED4(0).get(&w) << 4;
+        if prog != rs_va
+            || q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&w) != V9N_NT_RS.registers
+            || csize as usize != s9::CBUF_BYTES
+        {
+            return Err(bad("q8-pp: QMD-ul nu e al lui mm_s8_v9n_nt_rs"));
+        }
+        let coff = inside(cva, s9::CBUF_BYTES).ok_or(bad("q8-pp: cbuf in afara zonei"))?;
+        let cb = &zone[coff..coff + s9::CBUF_BYTES];
+        let base = tc::PUSH_BASE;
+        let rs = RsArgs {
+            mm: tc::Args {
+                a: u64_at(cb, base),
+                b: u64_at(cb, base + 0x08),
+                c: u64_at(cb, base + 0x10),
+                bias: u64_at(cb, base + 0x18),
+                m: u32_at(cb, base + 0x20),
+                n: u32_at(cb, base + 0x24),
+                k: u32_at(cb, base + 0x28),
+                flags: u32_at(cb, base + 0x2c),
+            },
+            sa: u64_at(cb, s9::SA_AT),
+            sb: u64_at(cb, s9::SB_AT),
+        };
+        let old = s9::cbuf_rs(&V9N_NT_RS, &rs).ok_or(bad("q8-pp: produs refuzat de _rs"))?;
+        if s9::tiles_pp(&rs).is_none() {
+            continue; // more than 6 × 144 tiles: stays on _rs
+        }
+        if cb != &old[..] {
+            return Err(bad("q8-pp: cbuf-ul nu e exact al lui _rs"));
+        }
+        let grid = [
+            q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH.get(&w),
+            q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT.get(&w),
+            q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH.get(&w),
+        ];
+        if grid != V9N_NT_RS.grid(&rs.mm) {
+            return Err(bad("q8-pp: grila nu e a lui _rs"));
+        }
+        let new_cb = s9::cbuf_rs_pp(&rs).ok_or(bad("q8-pp: produs refuzat de _pp"))?;
+        let g = s9::grid_pp(&rs).ok_or(bad("q8-pp: produs refuzat de _pp"))?;
+        let set = |w: &mut [u32; nvidia_rm570::QMD_SIZE / 4], f: nvidia_rm570::QmdField, v: u32| {
+            f.set(w, v).map_err(GpuError::InvalidArgument)
+        };
+        set(
+            &mut w,
+            q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+            pp_va as u32,
+        )?;
+        set(
+            &mut w,
+            q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER,
+            (pp_va >> 32) as u32,
+        )?;
+        set(&mut w, q::NVC6C0_QMDV03_00_REGISTER_COUNT_V, pp.registers)?;
+        set(&mut w, q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH, g[0])?;
+        set(&mut w, q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT, g[1])?;
+        set(&mut w, q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH, g[2])?;
+        let qb: Vec<u8> = w.iter().flat_map(|x| x.to_le_bytes()).collect();
+        writes.push((coff, new_cb.to_vec()));
+        writes.push((off, qb));
+        done += 1;
+    }
+    if done == 0 {
+        return Err(bad("q8-pp: niciun produs pe mm_s8_v9n_nt_rs"));
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    for k in kinds.iter_mut() {
+        if *k
+            == (Q8Kind::Product {
+                prog: V9N_NT_RS.name,
+            })
+        {
+            *k = Q8Kind::Product { prog: pp.name };
+        }
+    }
+    Ok((qs, kinds))
+}

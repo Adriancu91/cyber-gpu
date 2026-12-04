@@ -4934,6 +4934,16 @@ pub const MM_S8_V9N_NEEDS: Needs = Needs {
 /// m % 128, n % `tile_n`, k % 64 (all non-zero), A / B / C (and the bias when used) at multiples of 16, a grid that
 /// covers C exactly.
 fn mm_s8_v9_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
+    mm_s8_v9_check_grid(l, threads, tile_n, true)
+}
+
+/// [`mm_s8_v9_check`]; `exact_grid = false` leaves the grid to the caller (the persistent program, §70).
+fn mm_s8_v9_check_grid(
+    l: &Launch<'_>,
+    threads: u32,
+    tile_n: u32,
+    exact_grid: bool,
+) -> GpuResult<()> {
     if l.block != [threads, 1, 1] || l.grid[2] != 1 {
         return Err(bad(
             "SIM: mm_s8_v9: dimensiunea blocului nu e a programului",
@@ -4961,7 +4971,7 @@ fn mm_s8_v9_check(l: &Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<()> {
     if a % 16 != 0 || b % 16 != 0 || c % 16 != 0 || (flags & 4 != 0 && bias % 16 != 0) {
         return Err(bad("SIM: mm_s8_v9: adrese nealiniate (multiplu de 16)"));
     }
-    if l.grid[0] != n / tile_n || l.grid[1] != m / 128 {
+    if exact_grid && (l.grid[0] != n / tile_n || l.grid[1] != m / 128) {
         return Err(bad("SIM: mm_s8_v9: grila nu e exact C (nemodelat)"));
     }
     Ok(())
@@ -5709,8 +5719,18 @@ impl RsValues {
 
 /// `mm_s8_v9_rs_on_cpu`'s checks and arithmetic, without the write (shared with the S3b tails).
 fn mm_s8_v9_rs_values(l: &mut Launch<'_>, threads: u32, tile_n: u32) -> GpuResult<RsValues> {
+    mm_s8_v9_rs_values_grid(l, threads, tile_n, true)
+}
+
+/// [`mm_s8_v9_rs_values`]; `exact_grid = false`: the grid is checked by the caller (§70).
+fn mm_s8_v9_rs_values_grid(
+    l: &mut Launch<'_>,
+    threads: u32,
+    tile_n: u32,
+    exact_grid: bool,
+) -> GpuResult<RsValues> {
     use gpu_compute::{mm_tc, mma_s8};
-    mm_s8_v9_check(l, threads, tile_n)?;
+    mm_s8_v9_check_grid(l, threads, tile_n, exact_grid)?;
     if l.mem.read_u64(l.cbuf0)? != 0 {
         return Err(bad(
             "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
@@ -5875,6 +5895,71 @@ pub fn mm_s8_v9n_nt_rs_ns_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     for (i, v) in r.out.iter().enumerate() {
         if v.to_bits() == sentinel {
             l.mem.write(r.c + 4 * i as u64, &v.to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
+/// C-169 §70 (session 365, `docs/C-169_PAS_8BITI_PLAN.md` §70): what `tools/nak/out2/mm_s8_v9n_nt_rs_pp.sm86.sass`
+/// needs — exactly `mm_s8_v9n_nt`'s shared memory and barrier (the same two stages; only the order of the tiles differs).
+pub const MM_S8_V9N_RS_PP_NEEDS: Needs = MM_S8_V9N_NEEDS;
+
+/// C-169 §70: the most blocks the persistent program is launched with (`PP_GRID` in `mm_s8_v9.comp`): 48 SM × 3.
+pub const MM_S8_PP_GRID: u32 = 144;
+
+/// C-169 §70 (session 365): the CPU stand-in for the persistent `mm_s8_v9n_nt_rs_pp` (`-DPERSIST`). cbuf0 as
+/// [`mm_s8_v9n_nt_rs_on_cpu`] plus `tiles_x` (u32) at 0x740 and `tiles` (u32) at 0x744; they must be exactly
+/// n / 64 and n / 64 · m / 128 (at most 6 × 144: the program has 6 rounds), and the grid exactly
+/// `[min(tiles, 144), 1, 1]` (else REFUSED before any write: the program would read and write outside A, B, C, or
+/// leave tiles unwritten). Then block b writes tiles b, b + 144, …
+/// (tile t = rows 128 · (t / tiles_x), columns 64 · (t % tiles_x)), each with `mm_s8_v9n_nt_rs`'s values: every tile
+/// runs the same K loop and ending, so C gets the same bits.
+pub fn mm_s8_v9n_nt_rs_pp_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let m = l.mem.read_u32(base + 0x20)?;
+    let n = l.mem.read_u32(base + 0x24)?;
+    let tiles_x = l.mem.read_u32(base + 0x40)?;
+    let tiles = l.mem.read_u32(base + 0x44)?;
+    if m == 0 || n == 0 || m % 128 != 0 || n % 64 != 0 {
+        return Err(bad("SIM: mm_s8_v9n_nt_rs_pp: produs nealiniat"));
+    }
+    let want = (n / 64).checked_mul(m / 128);
+    if tiles_x != n / 64 || Some(tiles) != want {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_pp: tiles_x / tiles nu sunt ale lui C",
+        ));
+    }
+    if tiles > 6 * MM_S8_PP_GRID {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_pp: mai mult de 6 x 144 placi (programul are 6 runde)",
+        ));
+    }
+    if l.grid != [tiles.min(MM_S8_PP_GRID), 1, 1] {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_pp: grila trebuie sa fie min(placi, 144) x 1 x 1",
+        ));
+    }
+    let r = mm_s8_v9_rs_values_grid(l, 128, 64, false)?;
+    let mut seen = alloc::vec![false; tiles as usize];
+    let mut order = Vec::with_capacity(tiles as usize);
+    for b in 0..l.grid[0] {
+        let mut t = b;
+        while t < tiles {
+            if core::mem::replace(&mut seen[t as usize], true) {
+                return Err(bad("SIM: mm_s8_v9n_nt_rs_pp: placa lucrata de doua ori"));
+            }
+            order.push(t);
+            t += MM_S8_PP_GRID;
+        }
+    }
+    if seen.iter().any(|s| !s) {
+        return Err(bad("SIM: mm_s8_v9n_nt_rs_pp: placa nelucrata"));
+    }
+    for t in order {
+        let (r0, c0) = (128 * (t / tiles_x) as usize, 64 * (t % tiles_x) as usize);
+        for row in r0..r0 + 128 {
+            let at = row * r.n + c0;
+            q8_write_f32s(l, r.c + 4 * at as u64, &r.out[at..at + 64]);
         }
     }
     Ok(())

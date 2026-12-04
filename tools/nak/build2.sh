@@ -47,6 +47,7 @@
 #   sh tools/nak/build2.sh mm_s8_v9_nt_rs / mm_s8_v9n_nt_rs  # C-169 S3a: -DRESCALE, the scale back (+ f32 bias) in the ending, f32 out (session 314)
 #   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_{res,geluf,gelu}  # C-169 S3b: -DRESCALE + today's tails (residual / GELU forward / GELU') after the scale (session 315)
 #   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_ns  # C-169 §63 D2: -DRESCALE -DNOSTORE, stores only on the sentinel's bits, a MEASURING program (session 359)
+#   sh tools/nak/build2.sh mm_s8_v9n_nt_rs_pp  # C-169 §70: -DRESCALE -DPERSIST, at most 144 persistent blocks, the next tile's first slice read ahead, same bits (session 365)
 #   sh tools/nak/build2.sh mm_s8_v9n_nt_rs{,_res,_geluf,_gelu}_pf  # C-169 S7: -DPF, the ending's reads of the next piece issued ahead, same bits (session 349)
 #   sh tools/nak/build2.sh ln_fwd_h16  # C-168 v10 F3a: ln_fwd.comp with -DH16, y also written as an f16 copy (RN, as v9) (session 317)
 #   sh tools/nak/build2.sh f16_copy    # C-168 v10 F3a: dst = f16(src), 8 per thread, 128-bit loads / store (session 317)
@@ -317,6 +318,10 @@ mm_s8_v9n_nt_rs)
 mm_s8_v9n_nt_rs_ns)
     GLSL_DEFS="-DV9N -DRESCALE -DNOSTORE"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel mm_s8_v9n_nt_rs_ns 72
+    ;;
+mm_s8_v9n_nt_rs_pp)
+    GLSL_DEFS="-DV9N -DRESCALE -DPERSIST"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel mm_s8_v9n_nt_rs_pp 72
     ;;
 mm_s8_v9n_nt_rs_res)
     GLSL_DEFS="-DV9N -DRESCALE -DRES"; KSRC=mm_s8_v9; export GLSL_DEFS KSRC

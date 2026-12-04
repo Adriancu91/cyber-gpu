@@ -40,6 +40,20 @@
 //   ONLY when its bits equal `sentinel` (push constant at +0x40); the OS picks a sentinel no element can take, so C stays
 //   unwritten and the probe times the ending without its stores. The compiler cannot drop the arithmetic: every y is
 //   compared. Without -DNOSTORE the source compiles to the same bytes as before.
+// C-169 §70-§71 (session 365, docs/C-169_PAS_8BITI_PLAN.md §70 — the plan and predictions R1-R5 written before this
+//   change), only with -DV9N -DRESCALE and none of RES / GELU_FWD / GELU / PF / NOSTORE: -DPERSIST makes the block
+//   persistent. The grid is min(tiles, PP_GRID) x 1 x 1; block b works tiles b, b + PP_GRID, b + 2 * PP_GRID, ... (tile
+//   t = row tile t / tiles_x, column tile t % tiles_x: the order the hardware starts today's (x, y) grid in), at most
+//   PP_ROUNDS of them (the driver refuses more tiles). The K loop and the ending of one tile are mm_s8_v9_tile.glsl,
+//   included once in today's programs and PP_ROUNDS times, one after the other, here: a K loop inside a tile loop made
+//   NAK 26.3.1 cycle the accumulators through r0..r3 on every imma (260 instructions and 131 moves per slice instead of
+//   127 / 15; one flat loop over all slices: 182 / 67), while straight-line rounds keep every K loop clean. Before the
+//   ending of a tile the next tile's first-slice loads go out into ra / rb (dead during the ending); after the ending
+//   they are written into stage 1 (the ending's scratch lives in the first 2 KiB of stage 0), then one barrier and the
+//   next round starts on stage 1. Every tile runs the same K loop, the same imma order and the same ending reads and
+//   arithmetic, and tiles never touch each other, so C gets the same bits as mm_s8_v9n_nt_rs. Push constants: tiles_x
+//   (= n / 64) at +0x40, tiles (= tiles_x * m / 128) at +0x44. Without -DPERSIST the source compiles to the same bytes
+//   as before (every program of this source, checked on the SHA-256).
 // Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
 // fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
 #version 460
@@ -50,6 +64,7 @@
 #extension GL_KHR_memory_scope_semantics : require
 #extension GL_KHR_cooperative_matrix : require
 #extension GL_KHR_shader_subgroup_basic : require
+#extension GL_GOOGLE_include_directive : require
 
 #if defined(PF) && !defined(RESCALE)
 #error "-DPF needs -DRESCALE"
@@ -57,6 +72,13 @@
 #if defined(NOSTORE) && (!defined(RESCALE) || defined(RES) || defined(GELU_FWD) || defined(GELU) || defined(PF))
 #error "-DNOSTORE needs -DRESCALE alone"
 #endif
+#if defined(PERSIST) && (!defined(RESCALE) || !defined(V9N) || defined(RES) || defined(GELU_FWD) || defined(GELU) || defined(PF) || defined(NOSTORE))
+#error "-DPERSIST needs -DV9N -DRESCALE alone"
+#endif
+// Blocks of the persistent grid: 48 SM x 3 blocks of 30 KiB (the most that start at once on the RTX 3070 Ti), and the
+// most tiles one block works (6 x 144 = 864 = the largest product of the step at lot 6).
+#define PP_GRID 144u
+#define PP_ROUNDS 6
 #ifdef V9N
 #define BN 64u
 #define THREADS 128u
@@ -111,6 +133,10 @@ layout(push_constant) uniform Args {
     uint sentinel;  // f32 bits: a component of y is stored only when its bits equal these
     uint pad_;
 #endif
+#ifdef PERSIST
+    uint tiles_x;   // tiles of 128 x 64 along the columns of C (n / 64)
+    uint tiles;     // all tiles (tiles_x * m / 128), at most PP_ROUNDS * PP_GRID
+#endif
 #endif
 } args;
 
@@ -145,8 +171,14 @@ void main() {
     uint w = tid / 32u;
     uint wr = (w / WCOLS) * 64u;
     uint wc = (w % WCOLS) * 32u;
+#ifdef PERSIST
+    uint tile = gl_WorkGroupID.x;
+    uint row0 = (tile / args.tiles_x) * BM;
+    uint col0 = (tile % args.tiles_x) * BN;
+#else
     uint row0 = gl_WorkGroupID.y * BM;
     uint col0 = gl_WorkGroupID.x * BN;
+#endif
     uint kq = args.k / 16u;     // uvec4 per stored row (both operands are [rows][k])
 
     coopmat<int, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
@@ -189,213 +221,35 @@ void main() {
     uint fao = wr * 5u;
     uint fbo = AST + wc * 5u;
     uint sa = 0u;
-    for (uint it = 0u; it < nk; it++) {
-        // The next slice's loads go out now and land while the tensor cores work on this one. No branch: after the last
-        // slice the step is 0, the loads re-read the current slice (valid addresses) and what they write into the other
-        // stage is never read.
-        uint st = it + 1u < nk ? 4u : 0u;
-        for (uint s = 0u; s < NUA; s++) {
-            ga[s] += st;
-            ra[s] = args.a.v[ga[s]];
-        }
-        for (uint s = 0u; s < NUB; s++) {
-            gb[s] += st;
-            rb[s] = args.b.v[gb[s]];
-        }
-#ifdef REREADB
-        for (uint i = 0u; i < 4u; i++) {
-            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa0;
-            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa1;
-            coopMatLoad(fa0, sh_, sa + fao + 80u * i, SS, gl_CooperativeMatrixLayoutRowMajor);
-            coopMatLoad(fa1, sh_, sa + fao + 80u * i + 2u, SS, gl_CooperativeMatrixLayoutRowMajor);
-            for (uint j = 0u; j < 4u; j++) {
-                coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb0;
-                coopMatLoad(fb0, sh_, sa + fbo + 40u * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
-                acc[i][j] = coopMatMulAdd(fa0, fb0, acc[i][j]);
-            }
-            for (uint j = 0u; j < 4u; j++) {
-                coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb1;
-                coopMatLoad(fb1, sh_, sa + fbo + 40u * j + 2u, SS, gl_CooperativeMatrixLayoutColumnMajor);
-                acc[i][j] = coopMatMulAdd(fa1, fb1, acc[i][j]);
-            }
-        }
-#elif defined(HOLDB)
-        // The 8 B fragments first (k 0..31 and 32..63 of the 4 column groups of 8), then one A row of 16 at a time.
-        coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb0[4];
-        coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb1[4];
-        for (uint j = 0u; j < 4u; j++) {
-            coopMatLoad(fb0[j], sh_, sa + fbo + 40u * j, SS, gl_CooperativeMatrixLayoutColumnMajor);
-            coopMatLoad(fb1[j], sh_, sa + fbo + 40u * j + 2u, SS, gl_CooperativeMatrixLayoutColumnMajor);
-        }
-        for (uint i = 0u; i < 4u; i++) {
-            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa0;
-            coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa1;
-            coopMatLoad(fa0, sh_, sa + fao + 80u * i, SS, gl_CooperativeMatrixLayoutRowMajor);
-            coopMatLoad(fa1, sh_, sa + fao + 80u * i + 2u, SS, gl_CooperativeMatrixLayoutRowMajor);
-            for (uint j = 0u; j < 4u; j++) {
-                acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
-            }
-            for (uint j = 0u; j < 4u; j++) {
-                acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
-            }
-        }
-#else
-        // Default: the K half outside. For k 0..31, then k 32..63: the 4 B fragments of the half (8 registers), then one
-        // A fragment of 16 rows at a time (4 registers) and its 4 imma. The same ldsm as holding all 8 B fragments
-        // (8 x2 + 8 x4 per slice) with 12 fragment registers instead of 24; each accumulator's two imma are 15 apart.
-        // Integer sums do not depend on the order, so no order here changes a bit.
-        for (uint h = 0u; h < 2u; h++) {
-            coopmat<int8_t, gl_ScopeSubgroup, 32, 8, gl_MatrixUseB> fb[4];
-            for (uint j = 0u; j < 4u; j++) {
-                coopMatLoad(fb[j], sh_, sa + fbo + 40u * j + 2u * h, SS, gl_CooperativeMatrixLayoutColumnMajor);
-            }
-            for (uint i = 0u; i < 4u; i++) {
-                coopmat<int8_t, gl_ScopeSubgroup, 16, 32, gl_MatrixUseA> fa;
-                coopMatLoad(fa, sh_, sa + fao + 80u * i + 2u * h, SS, gl_CooperativeMatrixLayoutRowMajor);
-                for (uint j = 0u; j < 4u; j++) {
-                    acc[i][j] = coopMatMulAdd(fa, fb[j], acc[i][j]);
-                }
-            }
-        }
-#endif
-        // Writing the other stage is safe: everybody passed the barrier that ended the slice which last read it.
-        uint nx = STAGE - sa;
-        for (uint s = 0u; s < NUA; s++) {
-            sh_[nx + oa[s]] = ra[s];
-        }
-        for (uint s = 0u; s < NUB; s++) {
-            sh_[nx + ob[s]] = rb[s];
-        }
-        barrier();
-        sa = nx;
+#ifdef PERSIST
+    bool more = false;
+    {
+#include "mm_s8_v9_tile.glsl"
     }
-
-    // Ending: after the last barrier nobody reads the stages. Warp w stores one accumulator (16x8 i32 = 32 uvec4, two per
-    // row) into its own 32 uvec4; lane L copies uvec4 L out = row L / 2, columns 4 * (L % 2) .. +3, as one 16-byte store
-    // (+ the 4 bias values, one 16-byte load). A subgroup barrier orders the store, the reads and the next store.
-    uint lane = tid % 32u;
-    uint so = w * 32u;
-    bool bias = (args.flags & BIAS) != 0u;
-    uint nq = args.n / 4u;
-#ifdef PF
-    // S7: the reads of piece (0, 0), issued before its store; inside the loop the reads of the next piece go out before
-    // the current one is worked (same values: each index is the one the plain ending would use for that piece).
-    uint pr = row0 + wr + lane / 2u;
-    uint pq = (col0 + wc) / 4u + lane % 2u;
-    float pfa = args.sa.v[pr];
-    vec4 pfb = args.sb.v[pq];
-#ifndef GELU
-    vec4 pfc = vec4(0.0);
-    if (bias) {
-        pfc = args.bias.v[pq];
+#include "mm_s8_v9_next.glsl"
+    {
+#include "mm_s8_v9_tile.glsl"
     }
-#endif
-#if defined(RES)
-    vec4 pft = args.tail.v[pr * nq + pq];
-#elif defined(GELU)
-    vec4 pft = args.bias.v[pr * nq + pq];
-#endif
-#endif
-    for (uint i = 0u; i < 4u; i++) {
-        for (uint j = 0u; j < 4u; j++) {
-#ifdef PF
-            uint f1 = min(i * 4u + j + 1u, 15u);
-            uint nr = row0 + wr + 16u * (f1 / 4u) + lane / 2u;
-            uint nqq = (col0 + wc + 8u * (f1 % 4u)) / 4u + lane % 2u;
-            float nfa = args.sa.v[nr];
-            vec4 nfb = args.sb.v[nqq];
-#ifndef GELU
-            vec4 nfc = vec4(0.0);
-            if (bias) {
-                nfc = args.bias.v[nqq];
-            }
-#endif
-#if defined(RES)
-            vec4 nft = args.tail.v[nr * nq + nqq];
-#elif defined(GELU)
-            vec4 nft = args.bias.v[nr * nq + nqq];
-#endif
-#endif
-            coopMatStore(acc[i][j], sh_, so, 2u, gl_CooperativeMatrixLayoutRowMajor);
-            subgroupBarrier();
-            uint gr = row0 + wr + 16u * i + lane / 2u;
-            uint gq = (col0 + wc + 8u * j) / 4u + lane % 2u;
-            ivec4 v = ivec4(sh_[so + lane]);
-#if defined(RESCALE) && defined(GELU)
-            // S3b -DGELU: v = the scaled sum (no bias), then mm_tc_gelu.comp's store per component.
-#ifdef PF
-            precise vec4 y = (vec4(v) * pfa) * pfb;
-            vec4 u = pft;
-#else
-            precise vec4 y = (vec4(v) * args.sa.v[gr]) * args.sb.v[gq];
-            vec4 u = args.bias.v[gr * nq + gq];
-#endif
-            vec4 o;
-            for (uint e = 0u; e < 4u; e++) {
-                float cdf;
-                float pdf;
-                gelu_parts(u[e], cdf, pdf);
-                o[e] = y[e] * fma(u[e], pdf, cdf);
-            }
-            args.c.v[gr * nq + gq] = o;
-#elif defined(RESCALE)
-#ifdef PF
-            precise vec4 y = (vec4(v) * pfa) * pfb;
-            if (bias) {
-                y = y + pfc;
-            }
-#else
-            precise vec4 y = (vec4(v) * args.sa.v[gr]) * args.sb.v[gq];
-            if (bias) {
-                y = y + args.bias.v[gq];
-            }
-#endif
-#ifdef RES
-            // S3b -DRES: vadd.comp's add on the value C would get.
-#ifdef PF
-            precise vec4 r = y + pft;
-#else
-            precise vec4 r = y + args.tail.v[gr * nq + gq];
-#endif
-            args.c.v[gr * nq + gq] = r;
-#elif defined(NOSTORE)
-            // §63 D2: one compare and one branch per component; a store only on the sentinel's exact bits.
-            for (uint e = 0u; e < 4u; e++) {
-                if (floatBitsToUint(y[e]) == args.sentinel) {
-                    Out1(uint64_t(args.c)).v[(gr * nq + gq) * 4u + e] = y[e];
-                }
-            }
-#else
-            args.c.v[gr * nq + gq] = y;
-#endif
-#ifdef GELU_FWD
-            // S3b -DGELU_FWD: gelu_tr.comp mode 0 on the value just written (u = y).
-            vec4 act;
-            for (uint e = 0u; e < 4u; e++) {
-                float cdf;
-                float pdf;
-                gelu_parts(y[e], cdf, pdf);
-                act[e] = y[e] * cdf;
-            }
-            Act4(uint64_t(args.tail)).v[gr * nq + gq] = act;
-#endif
-#else
-            if (bias) {
-                v += args.bias.v[gq];
-            }
-            args.c.v[gr * nq + gq] = v;
-#endif
-            subgroupBarrier();
-#ifdef PF
-            pfa = nfa;
-            pfb = nfb;
-#ifndef GELU
-            pfc = nfc;
-#endif
-#if defined(RES) || defined(GELU)
-            pft = nft;
-#endif
-#endif
-        }
+#include "mm_s8_v9_next.glsl"
+    {
+#include "mm_s8_v9_tile.glsl"
     }
+#include "mm_s8_v9_next.glsl"
+    {
+#include "mm_s8_v9_tile.glsl"
+    }
+#include "mm_s8_v9_next.glsl"
+    {
+#include "mm_s8_v9_tile.glsl"
+    }
+#include "mm_s8_v9_next.glsl"
+    {
+#include "mm_s8_v9_tile.glsl"
+    }
+#if PP_ROUNDS != 6
+#error "PP_ROUNDS: one round above per tile"
+#endif
+#else
+#include "mm_s8_v9_tile.glsl"
+#endif
 }

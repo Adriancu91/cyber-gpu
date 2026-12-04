@@ -8113,6 +8113,15 @@ fn c_ln_back_res_cs(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::Gp
 
 static RUN_CSW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
+const PPP: u64 = PROGS + 0x1_0000 * 150;
+const _: () = assert!(PROGS + 0x1_0000 * 151 <= HEAP);
+static RUN_PP: AtomicUsize = AtomicUsize::new(0);
+
+fn c_q8_rs_pp(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_PP.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::mm_s8_v9n_nt_rs_pp_on_cpu(l)
+}
+
 fn c_wmax_cs(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
     RUN_CSW[0].fetch_add(1, Ordering::SeqCst);
     gpu_sim::cmdproc::q8_wmax_cs_on_cpu(l)
@@ -8129,6 +8138,7 @@ fn c_wscale_h(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResul
 fn sim_run_q8_csw(
     csw: bool,
     lns: bool,
+    pp: bool,
 ) -> (
     Run8,
     usize,
@@ -8164,6 +8174,12 @@ fn sim_run_q8_csw(
     );
     cp.mem
         .write(PLNS, nvidia_ga104::ln_back_res_cs::LN_BACK_RES_CS);
+    cp.register_program_with_needs(
+        nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code,
+        c_q8_rs_pp,
+        gpu_sim::cmdproc::MM_S8_V9N_RS_PP_NEEDS,
+    );
+    cp.mem.write(PPP, nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP.code);
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -8233,6 +8249,11 @@ fn sim_run_q8_csw(
         } else {
             out
         };
+        let (qo, k) = if pp {
+            qt::finish_pp(&mut z, ZONE, (qo, k), Q8P.rs, PPP).unwrap()
+        } else {
+            (qo, k)
+        };
         launches = qo.len();
         kinds = k;
         submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
@@ -8263,9 +8284,9 @@ fn sim_run_q8_csw(
 fn t385e_mini_csw() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let s = STEPS as usize;
-    let (a, na, _ka, ca, _) = sim_run_q8_csw(false, false);
+    let (a, na, _ka, ca, _) = sim_run_q8_csw(false, false, false);
     let r0: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
-    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, false);
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, false, false);
     let r1: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
     let (cst, csw) = areas.unwrap();
     assert_eq!(csw.pairs.len(), 8, "8 perechi in modelul mic");
@@ -8534,9 +8555,9 @@ fn t386a_ln_sums_are_the_ln_back_inputs() {
 fn t386g_mini_lns() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let s = STEPS as usize;
-    let (a, na, _ka, ca, _) = sim_run_q8_csw(true, false);
+    let (a, na, _ka, ca, _) = sim_run_q8_csw(true, false, false);
     let r0 = RUN_LNS.load(Ordering::SeqCst);
-    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, true);
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, true, false);
     let r1 = RUN_LNS.load(Ordering::SeqCst);
     let (cst, csw) = areas.unwrap();
     let m1 = mini_step1();
@@ -8853,5 +8874,208 @@ fn t388_513_cst_profile_with_head() {
         let mut st = m.clone();
         st.add_step(&vec![1; st.launches()]).unwrap();
         assert!(st.apply_cst_marks().is_err());
+    }
+}
+
+/// T391e (C-169 §70, R3 on the step), SIMULARE: the mini model, 5 steps, over `-wqa -cst -csw -lns` — the plain
+/// products on the persistent `mm_s8_v9n_nt_rs_pp` (`finish_pp`, the last rewrite) = on `mm_s8_v9n_nt_rs`, bit for bit
+/// (losses, step-1 gradient, weights after 5 steps, int8 copies); the same number of QMDs; `_pp` ran once per plain
+/// product and step; the profile names them. Refusals leave the zone.
+#[test]
+fn t391e_mini_pp() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let (a, na, ka, ca, _) = sim_run_q8_csw(true, true, false);
+    let r0 = RUN_PP.load(Ordering::SeqCst);
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, true, true);
+    let r1 = RUN_PP.load(Ordering::SeqCst);
+    let rs_k = Q8Kind::Product {
+        prog: "mm_s8_v9n_nt_rs",
+    };
+    let pp_k = Q8Kind::Product {
+        prog: "mm_s8_v9n_nt_rs_pp",
+    };
+    let plain = ka.iter().filter(|k| **k == rs_k).count();
+    let moved = kb.iter().filter(|k| **k == pp_k).count();
+    assert!(plain >= 8, "modelul mic: {plain} produse simple");
+    eprintln!("T391e: {plain} produse simple pe mm_s8_v9n_nt_rs_pp; {na} = {nb} QMD");
+    assert_eq!(
+        (moved, nb),
+        (plain, na),
+        "R3: aceleasi QMD-uri, doar programul altul"
+    );
+    assert!(!kb.contains(&rs_k));
+    assert_eq!(r1 - r0, plain * s);
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "R3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "R3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "R3: greutatile dupa 5 pasi");
+    }
+    assert_eq!(ca, cb, "R3: copiile int8 dupa pasul 5");
+    let (cst, csw) = areas.unwrap();
+    let m1 = mini_step1();
+    let la = qt::lns_area(&m1.list, &cst).unwrap();
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+        .unwrap()
+        .with_lns(&cst, Some(&csw), &la)
+        .unwrap()
+        .with_q8(&kb)
+        .unwrap();
+    assert_eq!(pr.launches(), nb);
+
+    // refusals: missing / unaligned / equal programs, another program at rs_va, a second pass, a kind that lies
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let mut z = m.zone.clone();
+    let out = qt::finish(&mut z, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P).unwrap();
+    for (rs, ppv) in [
+        (0, PPP),
+        (Q8P.rs, 0),
+        (Q8P.rs, PPP + 8),
+        (Q8P.rs, Q8P.rs),
+        (Q8P.rs + 0x100, PPP),
+    ] {
+        let mut zz = z.clone();
+        assert!(qt::finish_pp(&mut zz, ZONE, out.clone(), rs, ppv).is_err());
+        assert_eq!(zz, z);
+    }
+    let mut zz = z.clone();
+    let once = qt::finish_pp(&mut zz, ZONE, out.clone(), Q8P.rs, PPP).unwrap();
+    let z1 = zz.clone();
+    assert!(qt::finish_pp(&mut zz, ZONE, once.clone(), Q8P.rs, PPP).is_err());
+    assert_eq!(zz, z1);
+    let (q1, mut k1) = once;
+    let i = k1.iter().position(|k| *k == pp_k).unwrap();
+    k1[i] = rs_k;
+    assert!(qt::finish_pp(&mut zz, ZONE, (q1, k1), Q8P.rs, PPP).is_err());
+    assert_eq!(zz, z1);
+}
+
+/// T391f (C-169 §70, R3 on #513), CALCUL on lot 2 and 6 over `-wqa -cst -csw -lns`: exactly 96 products move
+/// (12 layers × qkv forward + 3 dX + 4 dW), the QMD list keeps its length (414); in each moved QMD only the program
+/// address, the register count and the grid differ, in its cbuf only the words at 0x740 / 0x744; the tiles per shape.
+#[test]
+fn t391f_513_pp() {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let nq = nvidia_rm570::QMD_SIZE;
+    let rs_k = Q8Kind::Product {
+        prog: "mm_s8_v9n_nt_rs",
+    };
+    let pp_k = Q8Kind::Product {
+        prog: "mm_s8_v9n_nt_rs_pp",
+    };
+    let pp_prog = nvidia_ga104::mm_s8_v9::V9N_NT_RS_PP;
+    let tx = nvidia_ga104::mm_s8_v9::TILES_X_AT;
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let s = p
+            .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        let la = qt::lns_area(&l, &c).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let wqa =
+            qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3).unwrap();
+        let y = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, wqa, &c, PCST).unwrap();
+        let x = qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, y, &p, &d, &c, &s, PCSW).unwrap();
+        let v = qt::finish_lns(&mut z, ZONE, &l, &qmds, 0, x, &c, &la, PLNS).unwrap();
+        let before = z.clone();
+        let pp = qt::finish_pp(&mut z, ZONE, v.clone(), Q8P.rs, PPP).unwrap();
+        assert_eq!(pp.0, v.0, "R3: aceeasi lista de QMD-uri");
+        assert_eq!(pp.0.len(), 414);
+        assert_eq!(v.1.iter().filter(|k| **k == rs_k).count(), 96, "lot {bsz}");
+        assert_eq!(pp.1.iter().filter(|k| **k == pp_k).count(), 96);
+        assert!(!pp.1.contains(&rs_k));
+        let words = |b: &[u8]| -> [u32; nvidia_rm570::QMD_SIZE / 4] {
+            core::array::from_fn(|i| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()))
+        };
+        let mut shapes: Vec<(u32, u32, u32, usize)> = Vec::new();
+        for (qva, (k0, k1)) in v.0.iter().zip(v.1.iter().zip(&pp.1)) {
+            let off = (*qva - ZONE) as usize;
+            if *k0 != rs_k {
+                assert_eq!(z[off..off + nq], before[off..off + nq]);
+                assert_eq!(k0, k1);
+                continue;
+            }
+            let (a0, a1) = (words(&before[off..off + nq]), words(&z[off..off + nq]));
+            let (mut m0, mut m1) = (a0, a1);
+            for f in [
+                q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+                q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER,
+                q::NVC6C0_QMDV03_00_REGISTER_COUNT_V,
+                q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH,
+                q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT,
+                q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH,
+            ] {
+                f.set(&mut m0, 0).unwrap();
+                f.set(&mut m1, 0).unwrap();
+            }
+            assert_eq!(m0, m1, "R3: alt camp schimbat in QMD");
+            assert_eq!(
+                u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(&a1))
+                    | (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(&a1)) << 32),
+                PPP
+            );
+            assert_eq!(
+                q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&a1),
+                pp_prog.registers
+            );
+            let cva = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(&a1))
+                | (u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(&a1)) << 32);
+            let co = (cva - ZONE) as usize;
+            assert_eq!(z[co..co + tx], before[co..co + tx]);
+            assert_eq!(z[co + tx + 8..co + 0x800], before[co + tx + 8..co + 0x800]);
+            assert!(before[co + tx..co + tx + 8].iter().all(|b| *b == 0));
+            let rd = |at: usize| u32::from_le_bytes(z[co + at..co + at + 4].try_into().unwrap());
+            let (m, n, kk) = (rd(0x720), rd(0x724), rd(0x728));
+            let tiles = (m / 128) * (n / 64);
+            assert_eq!((rd(tx), rd(tx + 4)), (n / 64, tiles));
+            let grid = [
+                q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH.get(&a1),
+                q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT.get(&a1),
+                q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH.get(&a1),
+            ];
+            assert_eq!(grid, [tiles.min(144), 1, 1]);
+            match shapes.iter_mut().find(|s| (s.0, s.1, s.2) == (m, n, kk)) {
+                Some(s) => s.3 += 1,
+                None => shapes.push((m, n, kk, 1)),
+            }
+        }
+        shapes.sort();
+        assert_eq!(shapes.iter().map(|s| s.3).sum::<usize>(), 96);
+        let txt: Vec<String> = shapes
+            .iter()
+            .map(|(m, n, k, c)| {
+                let t = (m / 128) * (n / 64);
+                format!(
+                    "{c} x {m}x{n}x{k}: {t} placi ({:.2} valuri)",
+                    t as f64 / 144.0
+                )
+            })
+            .collect();
+        println!(
+            "kt c391f CALCUL: #513 lot {bsz}: 96 produse pe mm_s8_v9n_nt_rs_pp, {} QMD; {}",
+            pp.0.len(),
+            txt.join("; ")
+        );
     }
 }
