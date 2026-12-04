@@ -1791,3 +1791,24 @@ aici sunt *mai multe*, nu mai puține); a doua citire a plăcii din L2 dacă L1 
 deja în banda K6). **Ce rămâne după:** cele 25 de sume LayerNorm (0,47 GB, ~1,1 ms) — lipirea lor în `ln_back_res` are aceeași
 problemă de ordine (un bloc = un rând acolo); nu o planific acum. Nou pentru placă la sfârșit: două programe mici, < 1 MB VRAM; nicio
 scriere în registre, niciun firmware.
+
+## 66. Rezultat §65 în cloud (sesiunea 360: listarea NAK + SIMULARE + CALCUL); K5–K6 așteaptă placa
+
+**Ce s-a făcut.** (a) `tools/nak/q8_wmax_cs.comp` și `q8_wscale_h.comp` compilate cu Mesa NAK 26.3.1 (reconstruit în container;
+`q8_wmax` / `q8_wscale` recompilate dau aceleași SHA-256 ca înainte); modelele CPU în `gpu-sim`; în crate-uri doar adăugări:
+`q8_step::{WMAX_CS, WSCALE_H, CS_PROGRAMS, WCsArgs, WScaleHArgs}`, `WEntry::{fits_h, blocks_h, part_floats_h}`,
+`WTable::{blocks_h, part_bytes_h, encode_h}`. Bucla sumei e scrisă câte 8 rânduri (8 citiri, apoi 8 adunări în ordine) — NAK a
+păstrat-o ca 8 perechi citire + `fadd.ftz`, aceeași ordine. (b) Legarea: `Plan::csw_area`, `q8_train::finish_csw` (după
+`finish_cst`), `StepProfile::with_csw`. (c) Nota pentru OS: `integration/cyber-universe/C-169_S65_q8-csw.md` (rândul `--pas-q8-csw`).
+
+| # | Predicția | Rezultat | Stare |
+|---|---|---|---|
+| K1 | 48 sume bias ↔ 48 perechi, +2 poziții după dX, nimic nu scrie dY între | da, lot 2 și 6 (bufferele dY se refolosesc între straturi → potrivirea pe poziție) | **CONFIRMAT** (CALCUL, T385a) |
+| K2 | `q8_wmax_cs` ≤ 40 registre, 4 096 B comună, 0 locală; suma = FADD în ordine, fără FFMA; `q8_wscale_h` ≤ 24 | `q8_wmax_cs` **24** registre, 4 096 B, 0 locală, 8 × `fadd.ftz` pe tura de 8 rânduri, 0 `ffma`; `q8_wscale_h` 24 registre, 0 / 0 (`colsum_part` pe bias: același `fadd.ftz`) | **CONFIRMAT** |
+| K3 | programele singure + pasul pe modelul mic bit cu bit | programele: 6 forme (H = 8 / 32 / 48 / 56 / 64, ultima placă mai scurtă, valori de margine) — scări și copii int8 = azi, sumele = `colsum_part` bit cu bit (T385b); refuzurile nu scriu, p0 = 0 nu scrie sume (T385c); modelul mic 5 pași peste `-wqa -cst` = fără `-csw` bit cu bit (pierderi, gradient, greutăți, copii), H = 16 (T385e) | **CONFIRMAT** (SIMULARE) |
+| K4 | −48 QMD (494 → 446 cu capul); zona +≤ 1 MB | **486 → 438** fără cap la lot 2 și 6 (= 494 → 446 cu capul); zona **1,22 MB** la lot 6 (0,62 la lot 2): tabelele 6 KiB + parțialele maxime ale celei mai mari perechi pe plăci de 56 | **CONFIRMAT** la lansări; zona **RATAT** puțin (1,22 > 1 MB) |
+| K5 / K6 | placa: aceleași numere; pasul −1,4…−2,3 ms | — | **NOT TESTED** |
+
+**Notă cinstită la K3:** modelul CPU al sumei e chiar `colsum_part_gpu` (ca modelul lui `colsum_part`), deci egalitatea din
+SIMULARE arată că legarea e corectă (adresele, ordinea, plăcile, tabelele); că programul compilat adună la fel o arată listarea (K2).
+Pe placă K5 verifică totul împreună. **Ce e nou pentru placă:** două programe mici, ~1,2 MB VRAM; nimic în registre, niciun firmware.
