@@ -1549,3 +1549,13 @@ riscul: lansări mici, puțin de lucru).
 ~20 MB de VRAM (dY↕ᵀ, copia de aruncat, parțialele unei perechi). Niciun registru al plăcii, niciun firmware. Legarea:
 `q8_train::{Plan::dyx_pairs, Plan::dyx_area, Plan::job_launches_dyx, DyxArea, DyxPair, finish_wq_dyx}` (doar adăugări); nota pentru
 OS: `integration/cyber-universe/C-173_1a_q8-wqa.md` (rândul `--pas-q8-wqa`).
+
+## 58. Rezultat C-173 (1b) pe placă (os-571, sesiunea 356, 4 dec 2026 ~07:30): −2,06 ms, aceleași numere → implicit
+
+Martor / `-wq` / martor în aceeași pornire (`ciclu-auto-20261204-0504 / -0520 / -0536`): **78,006 / 75,931 / 77,980 ms** → −2,062 ms
+față de media martorilor = **40 457 simb/s** (103,4 % din Windows + PyTorch). Etapa `q8` 3 577 → **1 631 µs** (`q8_wq` 973, `q8_wmax`
+624, `q8_wscale` 31), 828 → 687 lansări, aceleași 10 pierderi și norme. **B4 RATAT în bine** (prezis etapa 2,0–2,8 ms, pasul
+−0,7…−1,6), **B5 CONFIRMAT**. Cele trei programe merg cu ~530 GB/s = 95 % din minimul socotit la viteza copierii (1,54 ms; CALCUL,
+T377). Regula §51 → **implicit sub `--pas-q8`**. Detalii: `docs/C-157_OS571.md`; nota pentru OS `C-157_OS571_q8-wq.md`.
+Pentru L4 (`-wqa`, §56): banda rămâne; recitită pe cifrele os-571 (DEDUS): −1,8 ms la viteza de azi a rotunjirilor, −4,1 ms plafon la
+viteza lui 1b.
