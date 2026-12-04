@@ -1,0 +1,135 @@
+// C-169 §67 (docs/C-169_PAS_8BITI_PLAN.md): ln_back_res.comp walking a chunk of rows, with the LayerNorm column sums
+// (the first pass of colsum_part, hat = 1) made on the way.
+// Block g takes rows g*chunk .. min((g+1)*chunk, rows) - 1 in order (grid x = ceil(rows/chunk)). On each row it does
+// exactly ln_back_res.comp (read its header): thread t takes k = t, t+256, t+512, the same block_sum2, the same
+// rounding of dx — so dx is ln_back_res bit for bit. Besides, thread t keeps for each of its columns
+//   sg = fma(dy, x̂, sg)   (dγ part)      sb = sb + dy   (dβ part)
+// added row after row in order from 0.0: exactly the operations colsum_part (hat = 1) makes (its NAK listing: x̂ as
+// (x + (-μ)) * rstd, then one FFMA and one FADD), so p0[g*c + k] / p1[g*c + k] are colsum_part's partials bit for
+// bit for the same chunk, without reading dy and x a second time. The FMA is written out (fma) so that it does not
+// depend on NAK contracting it. The column loops are ln_back_res's (k = t; k < c; k += 256), kept as loops, so the
+// row sums and dx are computed by the same instructions; the column sums of the thread's three columns sit in six
+// registers picked by j (c ≤ 768: the launcher refuses more; columns past 768 would get dx but no sums). dres is
+// loaded in the first pass with x / dy (the same value, read earlier). One barrier after the warp sums are read keeps
+// the next row from writing parts[] before every thread has read them. Compiled with the first NAK tool (Mesa
+// 25.0.7, as ln_back_res and colsum_part), so the instructions can be compared one for one.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+layout(push_constant) uniform Args {
+    In x; In dy; In gamma; In mean; In rstd; Out dx; In dres; uint c; float inv_c;
+    Out p0; Out p1; uint rows; uint chunk;
+} args;
+shared float parts[16];
+
+// Two block sums at once (one barrier pair): parts[0..8] for a, parts[8..16] for b. As ln_back_res.comp.
+vec2 block_sum2(float a, float b, uint t) {
+    a = a + subgroupShuffleXor(a, 16u);
+    b = b + subgroupShuffleXor(b, 16u);
+    a = a + subgroupShuffleXor(a, 8u);
+    b = b + subgroupShuffleXor(b, 8u);
+    a = a + subgroupShuffleXor(a, 4u);
+    b = b + subgroupShuffleXor(b, 4u);
+    a = a + subgroupShuffleXor(a, 2u);
+    b = b + subgroupShuffleXor(b, 2u);
+    a = a + subgroupShuffleXor(a, 1u);
+    b = b + subgroupShuffleXor(b, 1u);
+    if ((t & 31u) == 0u) {
+        parts[t >> 5u] = a;
+        parts[8u + (t >> 5u)] = b;
+    }
+    barrier();
+    float ra = parts[0];
+    float rb = parts[8];
+    for (uint w = 1u; w < 8u; w++) {
+        ra = ra + parts[w];
+        rb = rb + parts[8u + w];
+    }
+    return vec2(ra, rb);
+}
+
+// As ln_back_res.comp: the residual addition alone as one rounding.
+float add_exact(float a, float b) {
+    precise float s = a + b;
+    return s;
+}
+
+void main() {
+    uint t = gl_LocalInvocationID.x;
+    uint g = gl_WorkGroupID.x;
+    uint c = args.c;
+    if (c == 0u) {
+        return; // the same for every thread, before any barrier; the launcher never sends c = 0
+    }
+    uint r0 = g * args.chunk;
+    uint r1 = min(r0 + args.chunk, args.rows);
+    // The column sums of this thread's columns k = t + 256*j, j = 0, 1, 2 (the launcher refuses c > 768).
+    float sg0 = 0.0;
+    float sg1 = 0.0;
+    float sg2 = 0.0;
+    float sb0 = 0.0;
+    float sb1 = 0.0;
+    float sb2 = 0.0;
+    for (uint row = r0; row < r1; row++) {
+        uint base = row * c;
+        float mu = args.mean.v[row];
+        float rs = args.rstd.v[row];
+        float s1 = 0.0;
+        float s2 = 0.0;
+        float dr0 = 0.0;
+        float dr1 = 0.0;
+        float dr2 = 0.0;
+        // The loops of ln_back_res.comp, unchanged (c is not known: NAK keeps them as loops, as in ln_back_res).
+        uint j = 0u;
+        for (uint k = t; k < c; k += 256u) {
+            float d = args.dy.v[base + k];
+            float h = (args.x.v[base + k] - mu) * rs;
+            float gg = d * args.gamma.v[k];
+            s1 = s1 + gg;
+            s2 = s2 + gg * h;
+            float dr = args.dres.v[base + k];
+            if (j == 0u) {
+                sg0 = fma(d, h, sg0);
+                sb0 = sb0 + d;
+                dr0 = dr;
+            } else if (j == 1u) {
+                sg1 = fma(d, h, sg1);
+                sb1 = sb1 + d;
+                dr1 = dr;
+            } else if (j == 2u) {
+                sg2 = fma(d, h, sg2);
+                sb2 = sb2 + d;
+                dr2 = dr;
+            }
+            j++;
+        }
+        vec2 s = block_sum2(s1, s2, t);
+        barrier(); // every thread has read parts[]: the next row may write it
+        float m1 = s.x * args.inv_c;
+        float m2 = s.y * args.inv_c;
+        j = 0u;
+        for (uint k = t; k < c; k += 256u) {
+            float h = (args.x.v[base + k] - mu) * rs;
+            float gg = args.dy.v[base + k] * args.gamma.v[k];
+            float r = rs * ((gg - m1) - h * m2);
+            float dr = (j == 0u) ? dr0 : ((j == 1u) ? dr1 : dr2);
+            args.dx.v[base + k] = add_exact(r, dr);
+            j++;
+        }
+    }
+    uint j = 0u;
+    for (uint k = t; k < c; k += 256u) {
+        if (j < 3u) {
+            float a = (j == 0u) ? sg0 : ((j == 1u) ? sg1 : sg2);
+            float b = (j == 0u) ? sb0 : ((j == 1u) ? sb1 : sb2);
+            args.p0.v[g * c + k] = a;
+            args.p1.v[g * c + k] = b;
+        }
+        j++;
+    }
+}

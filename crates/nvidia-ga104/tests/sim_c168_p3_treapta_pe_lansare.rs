@@ -8102,6 +8102,14 @@ fn t385a_bias_sums_are_the_pairs_dy() {
 
 const PCSW: [u64; 2] = [PROGS + 0x1_0000 * 147, PROGS + 0x1_0000 * 148];
 const _: () = assert!(PROGS + 0x1_0000 * 149 <= HEAP);
+const PLNS: u64 = PROGS + 0x1_0000 * 149;
+const _: () = assert!(PROGS + 0x1_0000 * 150 <= HEAP);
+static RUN_LNS: AtomicUsize = AtomicUsize::new(0);
+
+fn c_ln_back_res_cs(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_LNS.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::ln_back_res_cs_on_cpu(l)
+}
 
 static RUN_CSW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 
@@ -8120,6 +8128,7 @@ fn c_wscale_h(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResul
 #[allow(clippy::type_complexity)]
 fn sim_run_q8_csw(
     csw: bool,
+    lns: bool,
 ) -> (
     Run8,
     usize,
@@ -8148,6 +8157,13 @@ fn sim_run_q8_csw(
     cp.register_program_with_needs(WSCALE_H.code, c_wscale_h, Needs::default());
     cp.mem.write(PCSW[0], WMAX_CS.code);
     cp.mem.write(PCSW[1], WSCALE_H.code);
+    cp.register_program_with_needs(
+        nvidia_ga104::ln_back_res_cs::LN_BACK_RES_CS,
+        c_ln_back_res_cs,
+        gpu_sim::cmdproc::LN_BACK_RES_CS_NEEDS,
+    );
+    cp.mem
+        .write(PLNS, nvidia_ga104::ln_back_res_cs::LN_BACK_RES_CS);
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -8206,6 +8222,12 @@ fn sim_run_q8_csw(
             }
             let r =
                 qt::finish_csw(&mut z, ZONE, &list, &qmds, 0, out, &p, &d, &c, &s, PCSW).unwrap();
+            let r = if lns {
+                let la = qt::lns_area(&list, &c).unwrap();
+                qt::finish_lns(&mut z, ZONE, &list, &qmds, 0, r, &c, &la, PLNS).unwrap()
+            } else {
+                r
+            };
             areas = Some((c, s));
             r
         } else {
@@ -8241,9 +8263,9 @@ fn sim_run_q8_csw(
 fn t385e_mini_csw() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let s = STEPS as usize;
-    let (a, na, _ka, ca, _) = sim_run_q8_csw(false);
+    let (a, na, _ka, ca, _) = sim_run_q8_csw(false, false);
     let r0: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
-    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true);
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, false);
     let r1: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
     let (cst, csw) = areas.unwrap();
     assert_eq!(csw.pairs.len(), 8, "8 perechi in modelul mic");
@@ -8502,5 +8524,156 @@ fn t386a_ln_sums_are_the_ln_back_inputs() {
         for k in between.keys() {
             assert!(k == "ColsumPart" || k == "Colsum", "lot {bsz}: {k} intre");
         }
+    }
+}
+
+/// T386g (N3 on the step), SIMULARE: the mini model, 5 steps, over `-wqa -cst -csw` — the LayerNorm sums made by
+/// `ln_back_res_cs` = without, bit for bit (losses, step-1 gradient, weights after 5 steps, int8 copies); one QMD fewer
+/// per `ln_back_res`; `ln_back_res_cs` ran once per LayerNorm and step; the profile follows. Refusals leave the zone.
+#[test]
+fn t386g_mini_lns() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let (a, na, _ka, ca, _) = sim_run_q8_csw(true, false);
+    let r0 = RUN_LNS.load(Ordering::SeqCst);
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true, true);
+    let r1 = RUN_LNS.load(Ordering::SeqCst);
+    let (cst, csw) = areas.unwrap();
+    let m1 = mini_step1();
+    let la = qt::lns_area(&m1.list, &cst).unwrap();
+    let n_ln = la.pairs.len();
+    assert!(n_ln >= 2, "modelul mic are LayerNorm-uri inapoi: {n_ln}");
+    eprintln!("T386g: {n_ln} LayerNorm pe ln_back_res_cs; {na} -> {nb} QMD");
+    assert_eq!(nb + n_ln, na, "N4: o lansare mai putin pe LayerNorm");
+    assert_eq!(r1 - r0, n_ln * s);
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "N3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "N3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "N3: greutatile dupa 5 pasi");
+    }
+    assert_eq!(ca, cb, "N3: copiile int8 dupa pasul 5");
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+        .unwrap()
+        .with_lns(&cst, Some(&csw), &la)
+        .unwrap()
+        .with_q8(&kb)
+        .unwrap();
+    assert_eq!(pr.launches(), nb);
+
+    // refusals: an unaligned / missing program, a changed area, an ln_back_res cbuf that is not the list's
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let bytes = 4 * m.plan.n_params as u64;
+    let (w, g) = ((m.plan.w, bytes), (m.plan.g, bytes));
+    let wa = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let d = p.dyx_area(up_mib(wa.table + wa.bytes), w, g, &wa).unwrap();
+    let c = qt::cst_area(&m.list, up_mib(d.base + d.bytes), &[]).unwrap();
+    let mut zw = m.zone.clone();
+    let out = qt::finish_wq_dyx(
+        &mut zw, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P, &wa, PWQ, &d, 3,
+    )
+    .unwrap();
+    let out = qt::finish_cst(&mut zw, ZONE, &m.list, &m.qmds, 0, out, &c, PCST).unwrap();
+    let l1 = qt::lns_area(&m.list, &c).unwrap();
+    let mut changed = l1.clone();
+    changed.pairs[0].args.chunk += 1;
+    for (ar, pv) in [(&changed, PLNS), (&l1, 0), (&l1, PLNS + 8)] {
+        let mut z = zw.clone();
+        assert!(
+            qt::finish_lns(&mut z, ZONE, &m.list, &m.qmds, 0, out.clone(), &c, ar, pv).is_err()
+        );
+        assert_eq!(z, zw, "refuzul nu atinge zona");
+    }
+    let qb = m.qmds[l1.pairs[0].back];
+    let mut zb = zw.clone();
+    zb[(qb - ZONE) as usize - 0x100 + 0x30] ^= 0x40;
+    let before = zb.clone();
+    assert!(
+        qt::finish_lns(
+            &mut zb,
+            ZONE,
+            &m.list,
+            &m.qmds,
+            0,
+            out.clone(),
+            &c,
+            &l1,
+            PLNS
+        )
+        .is_err()
+    );
+    assert_eq!(zb, before, "refuzul nu atinge zona");
+}
+
+/// T386h (N4), CALCUL on #513's lists (lot 2 and 6): 24 LayerNorms on `ln_back_res_cs`; 438 → 414 QMDs over
+/// `-wqa -cst -csw` without the head (446 → 422 with it), 486 → 462 without `-csw`; the final LayerNorm keeps its sum.
+#[test]
+fn t386h_513_lns() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let s = p
+            .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        let la = qt::lns_area(&l, &c).unwrap();
+        assert_eq!(la.pairs.len(), 24, "lot {bsz}");
+        let chunk = nvidia_ga104::colsum_part::default_chunk(bsz as u32 * 512);
+        assert!(
+            la.pairs
+                .iter()
+                .all(|q| q.args.chunk == chunk && q.part == q.back + 1)
+        );
+        assert!(
+            la.pairs
+                .iter()
+                .all(|q| q.args.grid()[0] == (bsz as u32 * 512).div_ceil(chunk))
+        );
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        // over -wqa -cst -csw
+        let mut z = zone.clone();
+        let wqa =
+            qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3).unwrap();
+        let y = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, wqa, &c, PCST).unwrap();
+        let x = qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, y, &p, &d, &c, &s, PCSW).unwrap();
+        let nx = x.0.len();
+        let v = qt::finish_lns(&mut z, ZONE, &l, &qmds, 0, x, &c, &la, PLNS).unwrap();
+        assert_eq!((nx, v.0.len()), (438, 414), "N4: -24 (cu capul 446 -> 422)");
+        let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_lns(&c, Some(&s), &la)
+            .unwrap()
+            .with_q8(&v.1)
+            .unwrap();
+        assert_eq!(pr.launches(), 414);
+        // over -wqa -cst only
+        let mut z2 = zone.clone();
+        let wqa = qt::finish_wq_dyx(&mut z2, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+            .unwrap();
+        let y = qt::finish_cst(&mut z2, ZONE, &l, &qmds, 0, wqa, &c, PCST).unwrap();
+        let v2 = qt::finish_lns(&mut z2, ZONE, &l, &qmds, 0, y, &c, &la, PLNS).unwrap();
+        assert_eq!(v2.0.len(), 462, "N4: fara -csw 486 -> 462");
+        println!(
+            "kt c386h CALCUL: #513 lot {bsz}: {} LayerNorm pe ln_back_res_cs, bucata {chunk}; {nx} -> {} QMD (fara cap, peste -csw)",
+            la.pairs.len(),
+            v.0.len()
+        );
     }
 }

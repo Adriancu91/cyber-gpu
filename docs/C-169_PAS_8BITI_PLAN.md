@@ -1855,3 +1855,27 @@ ceară `-csw`): cele 24 de perechi `ln_back_res` + `colsum_part` (hat = 1) → o
 un bloc pe SM nu ascunde întârzierea barierelor. **Nou pentru placă la sfârșit:** un program mic; nicio scriere în registre, niciun
 firmware. **Ordinea lucrului:** (a) programul + modelul CPU în `gpu-sim` + N2 / N3 pe programul singur; (b) legarea + N4 + N3 pe pas;
 (c) nota pentru OS cu rândul martor / `-lns` / martor.
+
+## 68. Rezultat §67 în cloud (sesiunea 361: listarea NAK + SIMULARE + CALCUL); N5–N6 așteaptă placa
+
+**Ce s-a făcut.** (a) `tools/nak/ln_back_res_cs.comp` compilat cu **prima unealtă, Mesa NAK 25.0.7** (cea cu care sunt compilate
+`ln_back_res` și `colsum_part`; reconstruită în container, cele două recompilate dau aceleași SHA-256). O primă încercare cu NAK
+26.3.1 a arătat de ce contează: acolo bucla pe cele 3 coloane a fost desfăcută, iar NAK a scris `0 + g` ca `g` (și `0 + g·x̂` ca o
+înmulțire simplă) și pasul 2 ca `(μ − x)·rstd` în loc de `−((x − μ)·rstd)` — aceleași valori, dar alt semn al lui zero în cazuri de
+margine. Sursa finală păstrează buclele lui `ln_back_res` așa cum sunt (`k = t; k < c; k += 256`, c necunoscut → NAK le lasă bucle),
+cu cei 6 acumulatori aleși după j; încercarea 26.3.1 nu e păstrată. Modelul CPU în `gpu-sim` (`ln_back_res_cs_on_cpu`); în crate-uri
+doar adăugări: modulul `ln_back_res_cs`, `q8_train::{lns_area, finish_lns, LnsArea, LnsPair}`, `StepProfile::with_lns`. (b) Legarea
+`--pas-q8-lns`. (c) Nota pentru OS: `integration/cyber-universe/C-169_S67_q8-lns.md`.
+
+| # | Predicția | Rezultat | Stare |
+|---|---|---|---|
+| N1 | 25 sume ↔ 24 `ln_back_res` + 1 `ln_back`, la +1 | da, lot 2 și 6 (T386a) | **CONFIRMAT** (CALCUL) |
+| N2 | ≤ 40 registre, 64 B comună, 0 locală; acumulatorii `ffma` / `fadd` ca `colsum_part`; `ln_back_res` recompilat = același SHA-256 | listarea: pasul 1 = `fadd(x, −μ)`, `fmul rstd`, `fmul dy·γ`, `fadd s1`, `ffma s2` (= `ln_back_res`) + `ffma(dy, x̂, sg)`, `fadd(sb, dy)` (= `colsum_part`); pasul 2 = `ffma(dy, γ, −m1)`, `−x̂`, `ffma`, `fmul rstd`, `fadd dres` (= `ln_back_res`); 64 B comună, 0 memorie locală, 2 bariere pe rând; `ln_back_res` / `colsum_part` recompilate = aceleași SHA-256; dar **53 registre** (cei 6 acumulatori + 3 dres + adresele) | **CONFIRMAT** la instrucțiuni; registrele **RATAT** (53 > 40 — fără urmare: un bloc pe SM oricum) |
+| N3 | dx și p0 / p1 bit cu bit; modelul mic 5 pași bit cu bit | programul singur pe 5 forme (bucata 56 / 32 / 24 / 64 / 1, ultima bucată mai scurtă, c = 768 / 640 / 300, valori de margine): dx = `ln_back_res`, p0 / p1 = `colsum_part` bit cu bit (T386e); refuzurile nu scriu (T386f); modelul mic 5 pași peste `-wqa -cst -csw`: pierderi, gradient, greutăți, copii int8 bit cu bit, 4 LayerNorm, 88 → 84 QMD (T386g) | **CONFIRMAT** (SIMULARE) |
+| N4 | −24 QMD; zona neschimbată | #513 lot 2 și 6: **438 → 414** fără cap peste `-csw` (= 446 → 422 cu capul), **486 → 462** fără `-csw`; fără VRAM nou (T386h) | **CONFIRMAT** |
+| N5 / N6 | placa: aceleași numere; `ln_back_res_cs` 75–100 µs; pasul −0,5…−1,1 ms | — | **NOT TESTED** |
+
+**Notă cinstită la N3:** ca la §66, modelul CPU al programului nou e compunerea celor două modele cu care e comparat; SIMULAREA arată
+că legarea, argumentele și bucățile sunt corecte; că programul compilat calculează la fel o arată listarea (N2), instrucțiune cu
+instrucțiune față de `ln_back_res` și `colsum_part`. **Ce e nou pentru placă:** un program mic (`ln_back_res_cs`, 5 520 B, SHA-256
+`3d3459dd…2b88a314`, nerulat), fără VRAM nou; nimic în registre, niciun firmware.

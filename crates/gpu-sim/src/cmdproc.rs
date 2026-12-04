@@ -1948,6 +1948,109 @@ fn ln_back_res_rows(l: &mut Launch<'_>, row_fn: LnBackResRow) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 §67: what `tools/nak/out/ln_back_res_cs.sm86.sass` needs — the same as [`LN_BACK_NEEDS`] (the 16 warp sums;
+/// one barrier id, used twice per row).
+pub const LN_BACK_RES_CS_NEEDS: Needs = LN_BACK_NEEDS;
+
+/// The CPU stand-in for `ln_back_res_cs.sm86.sass` (C-169 §67, `docs/C-169_PAS_8BITI_PLAN.md`): `ln_back_res` walking
+/// a chunk of rows per block, with the LayerNorm column sums made on the way. cbuf0 as [`ln_back_res_on_cpu`]
+/// (x/dy/γ/μ/rstd/dx/dres at 0x28..0x58, c at 0x60, 1/c at 0x64) plus p0 / p1 at 0x68 / 0x70, rows at 0x78, chunk at
+/// 0x7c; grid x = number of chunks. Block g: rows g·chunk .. min((g+1)·chunk, rows) - 1; each row is
+/// `gpu_compute::layer::ln_back_res_gpu256` (dx), and p0[g, ·] / p1[g, ·] are `colsum_part_gpu` (LayerNorm, the same
+/// chunk) over those rows — the operations the program makes (NAK listing: one FFMA and one FADD per element, in row
+/// order). Refused like the program's launcher: c > 768, chunk 0, dx overlapping dres / dy / p0 / p1. All rows' inputs
+/// are read before any output is written.
+pub fn ln_back_res_cs_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[1] != 1 || l.grid[2] != 1 {
+        return Err(bad(
+            "SIM: ln_back_res_cs cere blocuri de 256x1x1, grila = bucati",
+        ));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (x, dy, gm, mu, rs, dx, dres, p0, p1) = (
+        r(l, 0x28)?,
+        r(l, 0x30)?,
+        r(l, 0x38)?,
+        r(l, 0x40)?,
+        r(l, 0x48)?,
+        r(l, 0x50)?,
+        r(l, 0x58)?,
+        r(l, 0x68)?,
+        r(l, 0x70)?,
+    );
+    let c = l.mem.read_u32(l.cbuf0 + 0x60)? as usize;
+    let inv_c = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x64)?);
+    let rows = l.mem.read_u32(l.cbuf0 + 0x78)? as usize;
+    let chunk = l.mem.read_u32(l.cbuf0 + 0x7c)? as usize;
+    if c == 0 || c > 768 {
+        return Ok(()); // the program returns at once
+    }
+    if chunk == 0 {
+        return Err(bad("SIM: ln_back_res_cs cu bucata 0, nemodelat"));
+    }
+    let groups = l.grid[0] as usize;
+    let bytes = 4 * (rows * c) as u64;
+    let pbytes = 4 * (groups * c) as u64;
+    let overlap = |a: u64, la: u64, b: u64, lb: u64| a < b + lb && b < a + la;
+    if overlap(dx, bytes, dres, bytes)
+        || overlap(dx, bytes, dy, bytes)
+        || overlap(dx, bytes, p0, pbytes)
+        || overlap(dx, bytes, p1, pbytes)
+        || overlap(p0, pbytes, p1, pbytes)
+    {
+        return Err(bad(
+            "SIM: ln_back_res_cs: dx / p0 / p1 se suprapun cu intrari sau intre ele",
+        ));
+    }
+    let done = rows.min(groups * chunk);
+    let gamma = l.mem.read_f32s(gm, c)?;
+    let xv = l.mem.read_f32s(x, done * c)?;
+    let dyv = l.mem.read_f32s(dy, done * c)?;
+    let drv = l.mem.read_f32s(dres, done * c)?;
+    let mv = l.mem.read_f32s(mu, done)?;
+    let rv = l.mem.read_f32s(rs, done)?;
+    let st = gpu_compute::layer::LnStats {
+        x: &xv,
+        mean: &mv,
+        rstd: &rv,
+    };
+    let (a, b) = gpu_compute::layer::colsum_part_gpu(&dyv, done, c, Some(st), chunk);
+    let mut outs = alloc::vec::Vec::with_capacity(done);
+    for row in 0..done {
+        let o = row * c;
+        outs.push(gpu_compute::layer::ln_back_res_gpu256(
+            &xv[o..o + c],
+            &dyv[o..o + c],
+            &gamma,
+            mv[row],
+            rv[row],
+            inv_c,
+            &drv[o..o + c],
+        ));
+    }
+    for (row, out) in outs.iter().enumerate() {
+        l.mem.write_f32s(dx + 4 * (row * c) as u64, out);
+    }
+    let real = done.div_ceil(chunk);
+    let zeros = alloc::vec![0.0f32; c];
+    for g in 0..groups {
+        let off = 4 * (g * c) as u64;
+        if g < real {
+            l.mem.write_f32s(p0 + off, &a[g * c..(g + 1) * c]);
+            l.mem.write_f32s(p1 + off, &b[g * c..(g + 1) * c]);
+        } else {
+            l.mem.write_f32s(p0 + off, &zeros);
+            l.mem.write_f32s(p1 + off, &zeros);
+        }
+    }
+    Ok(())
+}
+
 /// C-160 point 4, program 3: what `tools/nak/out/ln_fwd.sm86.sass` needs — 32 bytes of shared memory (the 8 warp
 /// results, reused by both sums) and one barrier.
 pub const LN_FWD_NEEDS: Needs = Needs {

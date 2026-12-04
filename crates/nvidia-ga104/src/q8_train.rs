@@ -2366,3 +2366,180 @@ pub fn finish_csw(
     }
     Ok((q_out, k_out))
 }
+
+/// C-169 §67 (session 361): one LayerNorm backward whose column sums are made by the backward block itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LnsPair {
+    /// List index of the `ln_back_res` launch (its QMD and cbuf are rewritten in place for `ln_back_res_cs`).
+    pub back: usize,
+    /// List index of the LayerNorm `colsum_part` right after it (it leaves the list).
+    pub part: usize,
+    /// The new launch's arguments (p0 / p1 = the sum's partial areas from [`CstArea`]).
+    pub args: crate::ln_back_res_cs::Args,
+}
+
+/// C-169 §67: what [`finish_lns`] rewrites — every `ln_back_res` of the list followed right away by the LayerNorm
+/// `colsum_part` of the same x / dy / μ / rstd (T386a: 24 at #513; the final LayerNorm, on `ln_back`, stays).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LnsArea {
+    pub pairs: Vec<LnsPair>,
+    /// Length of the list it was made for.
+    pub list_len: usize,
+}
+
+/// The `ln_back_res` arguments of a launch of the list (`None`: another program, or a cbuf that is not exactly what
+/// `ln_back_res::Args::cbuf` writes).
+fn lns_res_args(l: &MixedLaunch) -> Option<crate::ln_back_res::Args> {
+    use crate::train_step::Prog;
+    let MixedLaunch::Std(x) = l else { return None };
+    if x.prog != Prog::LnBackRes {
+        return None;
+    }
+    let cb = &x.cbuf;
+    let a = crate::ln_back_res::Args {
+        x: cst_u64(cb, 0x28),
+        dy: cst_u64(cb, 0x30),
+        gamma: cst_u64(cb, 0x38),
+        mean: cst_u64(cb, 0x40),
+        rstd: cst_u64(cb, 0x48),
+        dx: cst_u64(cb, 0x50),
+        dres: cst_u64(cb, 0x58),
+        rows: x.grid[0],
+        c: cst_u32(cb, 0x60),
+    };
+    let re = a.cbuf()?;
+    let n = re.len();
+    (x.grid == a.grid() && cb[..n] == re[..] && cb[n..].iter().all(|b| *b == 0)).then_some(a)
+}
+
+/// C-169 §67: finds in `list` every `ln_back_res` whose next launch is the LayerNorm `colsum_part` of the same x, dy,
+/// μ, rstd, rows and c (c ≤ 768), and gives each the partial areas `cst` assigned to that sum. `cst` must be this
+/// list's ([`cst_area`]): the partials are read only by `colsum_tab` at the end of the step.
+pub fn lns_area(list: &[MixedLaunch], cst: &CstArea) -> GpuResult<LnsArea> {
+    use crate::colsum::Mode;
+    if cst.list_len != list.len() {
+        return Err(bad("q8-lns: zona sumelor nu e a acestei liste"));
+    }
+    let mut pairs = Vec::new();
+    for s in &cst.sums {
+        if s.p1 == 0 || s.part == 0 {
+            continue;
+        }
+        let Some(r) = lns_res_args(&list[s.part - 1]) else {
+            continue; // the final LayerNorm (ln_back) keeps its colsum_part
+        };
+        let a = cst_part_args(&list[s.part]).ok_or(bad("q8-lns: suma schimbata"))?;
+        if a.mode != Mode::LayerNorm
+            || (a.dy, a.x, a.mean, a.rstd, a.rows, a.c) != (r.dy, r.x, r.mean, r.rstd, r.rows, r.c)
+        {
+            return Err(bad("q8-lns: dupa ln_back_res vine suma altui LayerNorm"));
+        }
+        let args = crate::ln_back_res_cs::Args {
+            res: r,
+            p0: s.p0,
+            p1: s.p1,
+            chunk: a.chunk,
+        };
+        if args.cbuf().is_none() || args.groups() != a.groups() {
+            return Err(bad("q8-lns: ln_back_res_cs refuzat"));
+        }
+        pairs.push(LnsPair {
+            back: s.part - 1,
+            part: s.part,
+            args,
+        });
+    }
+    if pairs.is_empty() {
+        return Err(bad("q8-lns: niciun ln_back_res urmat de suma lui"));
+    }
+    Ok(LnsArea {
+        pairs,
+        list_len: list.len(),
+    })
+}
+
+/// C-169 §67: applied to what [`finish_cst`] (or [`finish_csw`] after it) returned (`out`: QMD addresses and kinds)
+/// for the same `list` / `qmds` / `n_in`: every `ln_back_res` of `area` gets its cbuf (0x100, right before its QMD)
+/// and its QMD rewritten in place for `ln_back_res_cs` (the cbuf must still be the one the list packed), and the
+/// LayerNorm `colsum_part` after it leaves the list. `prog_va`: where `ln_back_res_cs`'s code is (256-byte aligned).
+/// Profile: [`crate::train_profile::StepProfile::with_lns`]. Everything is checked before the zone is touched; on
+/// refusal the zone is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_lns(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    cst: &CstArea,
+    area: &LnsArea,
+    prog_va: u64,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::ln_back_res_cs as lcs;
+    let (q_in, k_in) = out;
+    if prog_va == 0 || !prog_va.is_multiple_of(256) {
+        return Err(bad("q8-lns: ln_back_res_cs lipsa sau nealiniat"));
+    }
+    if q_in.len() != k_in.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-lns: listele de alta lungime"));
+    }
+    if area.list_len != list.len() || lns_area(list, cst).as_ref() != Ok(area) {
+        return Err(bad("q8-lns: zona nu e a acestei liste"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let cbs = 0x100usize;
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    for p in &area.pairs {
+        let MixedLaunch::Std(x) = &list[p.back] else {
+            return Err(bad("q8-lns: ln_back_res disparut"));
+        };
+        let qva = qmds[n_in + p.back];
+        if q_in.iter().filter(|q| **q == qva).count() != 1 {
+            return Err(bad("q8-lns: ln_back_res lipseste din lista trimisa"));
+        }
+        let off = qva
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= cbs && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-lns: un QMD in afara zonei"))?;
+        if zone[off - cbs..off] != x.cbuf[..] {
+            return Err(bad("q8-lns: cbuf-ul lui ln_back_res nu e cel din lista"));
+        }
+        let re = p.args.cbuf().ok_or(bad("q8-lns: ln_back_res_cs refuzat"))?;
+        let mut cb = [0u8; 0x100];
+        cb[..re.len()].copy_from_slice(&re);
+        let qb = ComputeQmd {
+            program_va: prog_va,
+            registers: lcs::REGISTERS,
+            cbuf0_va: qva - cbs as u64,
+            cbuf0_size: cbs as u32,
+            grid: p.args.grid(),
+            block: lcs::BLOCK,
+            release: None,
+        }
+        .to_bytes_with_sm_config(&lcs::SHARED, 64 << 10)?;
+        let qb = with_step(qb, [17; 3])?;
+        writes.push((off - cbs, cb.to_vec()));
+        writes.push((off, qb.to_vec()));
+    }
+    let gone: Vec<u64> = area.pairs.iter().map(|p| qmds[n_in + p.part]).collect();
+    for g in &gone {
+        if q_in.iter().filter(|q| *q == g).count() != 1 {
+            return Err(bad("q8-lns: un colsum_part lipseste din lista trimisa"));
+        }
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    let mut q_out = Vec::with_capacity(q_in.len() - gone.len());
+    let mut k_out = Vec::with_capacity(q_out.capacity());
+    for (q, k) in q_in.iter().zip(&k_in) {
+        if gone.contains(q) {
+            continue;
+        }
+        q_out.push(*q);
+        k_out.push(*k);
+    }
+    Ok((q_out, k_out))
+}

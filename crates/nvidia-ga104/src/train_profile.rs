@@ -509,6 +509,38 @@ impl StepProfile {
         Ok(s)
     }
 
+    /// C-169 §67: for a list finished with [`crate::q8_train::finish_lns`] after [`crate::q8_train::finish_cst`] (and
+    /// [`crate::q8_train::finish_csw`] when `csw` is given): the `ln_back_res` launches of `lns` are named
+    /// `ln_back_res_cs` and the LayerNorm `colsum_part` after each is gone. Apply it in place of `with_cst` /
+    /// `with_csw` (same conditions).
+    pub fn with_lns(
+        mut self,
+        cst: &crate::q8_train::CstArea,
+        csw: Option<&crate::q8_train::CswArea>,
+        lns: &crate::q8_train::LnsArea,
+    ) -> GpuResult<Self> {
+        if lns.list_len != cst.list_len
+            || lns.pairs.iter().any(|p| {
+                self.names.get(p.back).map(|n| n.1) != Some("ln_back_res")
+                    || self.names.get(p.part).map(|n| n.1) != Some("colsum_part")
+            })
+        {
+            return Err(bad(
+                "profil: la locul unui LayerNorm nu e ln_back_res + colsum_part",
+            ));
+        }
+        for p in &lns.pairs {
+            self.names[p.back].1 = "ln_back_res_cs";
+            self.names[p.part].1 = "colsum_part (lns)";
+        }
+        let mut s = match csw {
+            Some(w) => self.with_csw(cst, w)?,
+            None => self.with_cst(cst)?,
+        };
+        s.names.retain(|n| n.1 != "colsum_part (lns)");
+        Ok(s)
+    }
+
     /// Launches per step (copies included).
     pub fn launches(&self) -> usize {
         self.names.len()
