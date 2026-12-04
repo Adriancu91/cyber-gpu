@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 355 — 4 decembrie 2026, ~04:10–06:55 (ora României; verificarea completă ~2 h pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (1a) pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b, gata de legat în SIMULARE**
+## Sesiunea 355 — 4 decembrie 2026, ~04:10–06:46 (ora României; verificarea completă ~2 h pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (1a) pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b, gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:33), l-am pus `ocupat`. Din hub: niciun rând nou de pe placă (`--pas-q8-wq`,
 `--pas-atentie-v5` / `-v6` nerulate; os-576 cu `-v6` în CI) → am luat C-173 (1a). Plan + predicțiile L1–L5 scrise și urcate înainte
