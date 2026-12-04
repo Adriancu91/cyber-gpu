@@ -8071,7 +8071,9 @@ fn t385a_bias_sums_are_the_pairs_dy() {
             for f in &p.jobs {
                 if f.index > lo && f.index < hi {
                     let out_len = match f.product {
-                        nvidia_ga104::q8_linear::Product::Fwd => 4 * u64::from(f.t) * u64::from(f.n),
+                        nvidia_ga104::q8_linear::Product::Fwd => {
+                            4 * u64::from(f.t) * u64::from(f.n)
+                        }
                         nvidia_ga104::q8_linear::Product::Dx => 4 * u64::from(f.t) * u64::from(f.k),
                         nvidia_ga104::q8_linear::Product::Dw => 4 * u64::from(f.n) * u64::from(f.k),
                     };
