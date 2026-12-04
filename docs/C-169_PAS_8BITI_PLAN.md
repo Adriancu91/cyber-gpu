@@ -2002,3 +2002,55 @@ nemăsurat; (c) blocurile unui SM rămân în pas (riscul din §70). De aceea î
 
 **Ce e nou pentru placă:** un program (`mm_s8_v9n_nt_rs_pp`, 100 080 B, SHA-256 `9210c22a…9151e0`, nerulat), o grilă mai mică și
 două cuvinte noi în cbuf-urile celor 96 de produse; nimic în registre, niciun firmware.
+
+## 72. Scara făcută fără lansarea `q8_wscale` (−49 de lansări pe pas): planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 366, 4 dec 2026 ~19:30)
+
+**De ce acum.** Nicio comparație nouă de pe placă (os-587 / os-588 nerulate încă: `-csw`, `-lns`, `--proba-gol-lansari`, D3,
+`--pas-q8-pp`). Piesa notată după os-579: `q8_wscale` = **952 µs pe pas în 49 de lansări** (48 pe perechi, ~19,2 µs fiecare; 31 µs
+pe greutăți). Socoteala: **T392a–d** (`crates/nvidia-ga104/tests/calc_c169_s72_wscale.rs`, CALCUL).
+
+**Unde se duc cele 19,2 µs (CALCUL + DEDUS, ~70 %):** o lansare de perechi citește ≤ 1,1 MB (< 2 µs la viteza memoriei). Restul:
+pornirea unui val de blocuri (8,0–9,5 µs, măsurat în os-582 / T390) și **lanțul celor 48 de citiri ale coloanei una după alta** —
+pe listare (`tools/nak/out2/q8_wscale.sm86.txt`, blocul 20) bucla are o singură citire pe tură, iar `fmnmx` o așteaptă (~0,2 µs din
+L2 fiecare → ~10 µs).
+
+**Trei variante socotite:**
+- **(A) `q8_wq` face singur scara** (ideea notată după os-579): fiecare placă 64 × 64 ar citi parțialele celor 64 de rânduri și 48 de
+  parțiale pentru fiecare din cele 64 de coloane — fiecare scară făcută de 12–48 de ori. **+1,85 GB citiți pe pas** (cât citește
+  `q8_wq` din dY și X înșiși, 1,81 GB); chiar din L2 la viteză triplă ≈ 1,3 ms > 0,92 ms câștigați. **Respinsă** (T392b).
+- **(U) `q8_wscale_u`**: același program, buclele cu **8 citiri pornite deodată** (8 maxime parțiale în registre, apoi maximul lor —
+  maximul nu depinde de ordine, deci aceiași biți). Lansarea rămâne. Ca rezervă, fără operații atomice.
+- **(F) `q8_wmax` cu `-DSCALE` (`q8_wmax_sc`)**: după ce scrie parțialele, blocul face `memoryBarrierBuffer()` și ia câte un
+  „bilet” (`atomicAdd` pe un contor) pentru **fâșia lui de rânduri** (64 de rânduri, k/128 plăci) și pentru **fâșia lui de coloane**
+  (128 de coloane, n/64 plăci). Blocul care ia **ultimul** bilet al fâșiei face scările ei (64 de rânduri: maximul celor k/128 parțiale;
+  128 de coloane: maximul celor n/64 parțiale, cu 8 citiri deodată, citiri `coherent` din L2) și pune contorul înapoi pe 0. Fiecare
+  scară e făcută **o singură dată** (aceleași citiri ca azi `q8_wscale`), fără lansare, fără așteptare între blocuri (nimeni nu stă
+  după nimeni, deci nu se poate bloca). Contoarele: o zonă de **≤ 8 KiB** (126 de cuvinte pentru perechi, refolosite pereche după
+  pereche, + 1 800 pentru greutăți), pusă pe 0 o dată de driver la facerea planului; fiecare lansare o lasă pe 0.
+  Biletele: 2 pe bloc, ~131 000 pe pas (nimic față de ce duce L2).
+
+**Aceiași biți (argumentul):** scările vin din aceleași maxime (≥ +0, fără NaN: nu depind de ordine sau grupare) și din același
+`q8_scale`; `q8_wq` citește aceleași scări. Doar cine le scrie se schimbă. Sub `-csw` (perechile pe `q8_wmax_cs` + `q8_wscale_h`)
+același `-DSCALE` se pune pe `q8_wmax_cs` (fâșia de coloane = ⌈n/H⌉ plăci) — al doilea pas, după ce se vede pe placă `-csw`.
+
+**Opțiuni noi pentru OS (doar adăugare):** `--pas-q8-wsu` (U) și `--pas-q8-wsf` (F), peste `--pas-q8-wqa`.
+Lansări: **591 → 542** cu F (−49), 591 cu U.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| W1 | listare NAK: `q8_wscale_u` ≤ 32 registre, buclele cu ≥ 4 `ld.global` înainte de primul `fmnmx` al turei; `q8_wmax_sc` ≤ 40 registre, 4 096 B comună (ca azi), 0 memorie locală, un `membar.gpu` înainte de bilete, citirile parțialelor `strong.gpu`; programele vechi recompilate = aceleași SHA-256 | da | 70 % |
+| W2 | SIMULARE: U și F = `q8_wscale` **bit cu bit** pe scări (formele mici ale T368a + ±0, subnormale, rânduri / coloane nule, k = 128 adică o singură placă pe fâșie); la F contoarele ies toate 0 după lansare; F dă aceleași scări și cu blocurile în ordine inversă | da | 85 % |
+| W3 | SIMULARE: modelul mic 5 pași cu `-wqa` + U sau F = fără ele **bit cu bit** (pierderi, gradient, greutăți, copii int8); CALCUL #513 lot 2 și 6: F 591 → 542 QMD, în rest aceeași listă | da | 85 % |
+| W4 | pe placă: U — o lansare de perechi 19,2 → **9,5–12,5 µs**; pasul **−0,3…−0,5 ms** | da | 50 % |
+| W5 | pe placă: F — `q8_wscale` dispare, `q8_wmax` +3…+8 µs pe lansare; pasul **−0,55…−0,80 ms** (bandă largă −0,4…−0,9) | da | 50 % |
+| W6 | pe placă: aceleași 10 pierderi și norme ca martorul, pe ambele rânduri | da | 90 % |
+
+**Regula de citire (scrisă acum):** F câștigă ≥ 0,4 ms cu W6 → **implicit** sub `--pas-q8-wqa`; 0,15–0,4 ms → opțiune; sub 0,15 → nu
+intră. Dacă F dă alte numere (W6 ratat) sau nu merge, U intră după aceeași regulă (≥ 0,25 ms implicit). Diferența F − U spune cât
+din lansare e pornirea valului — se potrivește cu proba golului (P1–P5) când vine.
+
+**Riscuri:** (1) ordinea memoriei între blocuri — dacă bariera nu e pusă cum trebuie, ultimul bloc poate citi o parțială veche → alte
+scări (W6 le-ar prinde; pe listare se vede `membar.gpu` și citirile `strong.gpu`); (2) un pas oprit la jumătate lasă contoare ≠ 0 →
+driverul le pune pe 0 la fiecare facere a planului (oprirea refăcea oricum planul); (3) coada ultimelor fâșii poate fi mai lungă
+decât socotită (W5). **Nou pentru placă (când se face codul):** două programe + o zonă de contoare ≤ 8 KiB în VRAM; niciun registru,
+niciun firmware. Codul: sesiunea următoare (NAK reconstruit, ~25 min).

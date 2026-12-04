@@ -1,5 +1,22 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 366 — 4 decembrie 2026, ~19:10–19:50 (ora României), în cloud, FĂRĂ placă — **planul C-169 §72: scara fără lansarea `q8_wscale` (−49 de lansări pe pas), scris înainte de cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (18:30), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (os-587 / os-588 nerulate
+încă) → ramura „fără placă” a cozii: planul și predicțiile pentru `q8_wscale`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| De unde vin cele 19,2 µs pe lansarea unei perechi | pornirea valului (8–9,5 µs) + lanțul celor 48 de citiri ale coloanei una după alta (listarea `q8_wscale`, blocul 20) | CALCUL + DEDUS (T392a) |
+| (A) scara făcută de `q8_wq` | +1,85 GB citiți pe pas (fiecare scară de 12–48 de ori) → mai scump decât lansarea scoasă | **respinsă** (T392b, CALCUL) |
+| (F) bilete pe fâșii în `q8_wmax` (`-DSCALE`) | ultimul bloc al fâșiei face scările, contorul înapoi pe 0; ≤ 8 KiB contoare; 591 → 542 lansări | plan (T392c) |
+| (U) `q8_wscale_u` cu 8 citiri deodată | rezervă fără atomice | plan |
+| Predicții W1–W6 | W4 (U) −0,3…−0,5 ms, W5 (F) −0,55…−0,80 ms, W6 aceleași numere 90 % | scrise înainte de cod (T392d **PASS**, CALCUL) |
+| Suita locală | testul nou + fmt + clippy curate; fără cod de bibliotecă | PASS |
+
+Următorul pas: codul (U) și (F) — NAK reconstruit, W1–W3 în SIMULARE, nota pentru OS cu `--pas-q8-wsu` / `--pas-q8-wsf`. Comparațiile de
+pe placă au întâietate când rulează: os-587 (`-csw`, `-lns`, `--proba-gol-lansari`), apoi D3 și `--pas-q8-pp`.
+
 ## Sesiunea 365 — 4 decembrie 2026, ~17:10–18:35 (ora României), în cloud, FĂRĂ placă — commit cod `f6c6318` — **programul persistent `mm_s8_v9n_nt_rs_pp` (C-169 §70–§71): compilat, aceiași biți în SIMULARE, legat în pas cu `finish_pp`; gata de probă pe placă**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (16:27), l-am pus `ocupat`. Din hub: nimic nou rulat pe placă de la os-582 (OS: CI 584 roșu doar pe
