@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 355 — 4 decembrie 2026, ~04:10–06:55 (ora României; verificarea completă ~2 h pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (1a) pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b, gata de legat în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (03:33), l-am pus `ocupat`. Din hub: niciun rând nou de pe placă (`--pas-q8-wq`,
+`--pas-atentie-v5` / `-v6` nerulate; os-576 cu `-v6` în CI) → am luat C-173 (1a). Plan + predicțiile L1–L5 scrise și urcate înainte
+de cod (`948fbb5`, `docs/C-169_PAS_8BITI_PLAN.md` §56); rezultatul §57; pentru OS `integration/cyber-universe/C-173_1a_q8-wqa.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| L1 lansările (#513 lot 2 și 6, CALCUL) | 48 de perechi (= S6); 679 → 583 QMD fără cap (**687 → 591** cu capul); `q8_rows` 72 → 24, `q8_colmax` / `q8_cols_t` 96 → 0, `q8_wmax` / `q8_wscale` / `q8_wq` 1 → 49; restul listei neschimbat; 5,41 → 4,66 GB pe pas | **CONFIRMAT** |
+| L1 zona ≤ 14 MB | **20,0 MB** la lot 6 — planul a socotit cu lățimea 512 / 2 048 în loc de 768 / 3 072 (corectat în §57) | **RATAT** (CALCUL) |
+| L2 modelul mic, 5 pași (SIMULARE) | pierderi, gradientul pasului 1, greutățile, copiile int8 = pasul cu 1b **bit cu bit**; 129 → 113 QMD; refuzurile nu ating zona | **CONFIRMAT** (SIMULARE) |
+| L3 aceleași numere pe placă / L4 pasul −1,0…−3,5 ms / L5 `q8_wscale` ≤ 15 µs | — | **NOT TESTED** |
+| T376 (2 teste) + `tools/check.sh` (format, clippy `-D warnings`, toate testele, build `no_std`) | 1 843 PASS, 0 FAIL (8 ignorate); curate. (Rularea întreagă a depășit limita de 2 h pusă de mine; ultimele 35 de fișiere de test + build-ul `no_std` rulate separat, toate PASS) | **PASS** |
+
+**Ce e nou pentru placă:** niciun program nou — `q8_wmax` / `q8_wscale` / `q8_wq` (aceiași octeți ca la `-wq`) pe alte matrici, 48 de
+tabele de 128 B, ~20 MB de VRAM. Fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8-wq`, `--pas-atentie-v5`, `--pas-atentie-v6`, `--pas-q8-wqa`) au
+întâietate; fără ele C-173 (1a) pasul 2: planul + predicțiile pentru `colsum` / `colsum_part` (171 de lansări mici), înainte de cod.
+
 ## Sesiunea 354 — 4 decembrie 2026, ~01:10–03:35 (ora României), în cloud, FĂRĂ placă — **C-173 (2) treapta A2: `attn_back_tile0_tc_v6` (programul dS fără dP în memorie) gata de legat, în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (00:30), l-am pus `ocupat`. Din hub: niciun rând nou de pe placă (os-571 cu `--pas-q8-wq`
