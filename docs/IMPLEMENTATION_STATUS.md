@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 363 — 4 decembrie 2026, ~15:10–16:20 (ora României), în cloud, FĂRĂ placă — **os-579 comparat: `-wqa` −2,62 ms (record 42 202 simb/s); rândul `-cst` oprit de nota noastră (profilul cu capul v10) → remediu `mark_cst` + `apply_cst_marks`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (14:52), l-am pus `ocupat`. Din hub: os-579 rulat pe placă (`-wqa` 13:39–14:11, `-cst`
+14:44–15:00) → punctul 2 al cozii (comparația) are întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| os-579 `--pas-q8-wqa` (3 rânduri, aceeași pornire) | 72,792 ms față de martorii 75,409 / 75,422 → **−2,62 ms**, 42 202 simb/s (107,9 % din Windows + PyTorch); aceleași 10 pierderi; 687 → 591 lansări; rotunjirile −2,67 ms, restul zgomot; perechile ~462 GB/s | **MĂSURAT** pe placă; T389 **PASS (CALCUL)** |
+| Predicțiile §56 | L3 CONFIRMAT, L4 CONFIRMAT (în jumătatea de sus), L5 RATAT (`q8_wscale` ~19,2 µs pe lansare, prezis ≤ 15), profilul exact | judecate |
+| Hotărârea | `-wqa` implicit sub `-wq` (regula ≥ 0,8 ms) | DEDUS (= centrul) |
+| os-579 `--pas-q8-cst` (15:00) | oprit înainte de primul pas: `profil: v10 cu alt numar de lansari decat profilul`; `colsum_tab` nerulat, nimic stricat | **MĂSURAT** (jurnalul 442) |
+| Cauza | nota noastră `C-173_1a2_q8-cst.md` cerea `with_cst` direct pe `from_mixed`; cu capul v10 (implicit) felurile `with_v10*` socotesc lista dinainte de `finish_cst`; la fel ar fi oprit `-csw` / `-lns` | CALCUL (T388a reproduce mesajul) |
+| Remediul: `StepProfile::mark_cst` + `apply_cst_marks` (doar adăugare) | T388: lanțul OS pe #513 lot 2 / 6 (cap f16 + `-wqa` + `-cst` ± `-csw` / `-lns`) → 487 / 439 / 415 / 463 nume = QMD-uri; `colsum_tab` și `ln_back_res_cs` pe QMD-urile lor; fără v10 = funcțiile vechi | **PASS (CALCUL)** |
+| Nota pentru OS | `integration/cyber-universe/C-157_OS579_cst-profil.md`; nota veche marcată CORECTAT | predat |
+| Suita locală (`tools/check.sh`) | vezi rândul de commit | PASS |
+
+Următorul pas: rândurile `-cst`, `-csw`, `-lns` din nou după ce OS-ul leagă profilul cu marcaje (nimic nou pe placă față de notele
+lor); `--mm-s8-desparte` și `--proba-gol-lansari` de comparat când rulează; candidat de plan: scara lui `q8_wscale` făcută de `q8_wq`
+(~0,9 ms pe pas, plan + predicții înainte de cod).
+
 ## Sesiunea 362 — 4 decembrie 2026, ~13:10–14:30 (ora României), în cloud, FĂRĂ placă — **C-173 3a: golul dintre lansări — înregistratorul nu merită (`kl` 1,44 µs pe placă), proba invalidărilor `--proba-gol-lansari` gata de legat (SIMULARE); CI reparat**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (12:53), l-am pus `ocupat`. Din hub: os-579 publicat, încă nerulat pe placă → nimic de

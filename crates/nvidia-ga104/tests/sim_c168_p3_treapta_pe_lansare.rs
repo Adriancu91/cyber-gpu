@@ -8677,3 +8677,181 @@ fn t386h_513_lns() {
         );
     }
 }
+
+/// T388 (C-157 point 2 after os-579, `docs/C-157_OS579.md` §3), CALCUL on #513 lot 2 / 6, the chain the OS runs: the
+/// f16 head (v10 + head + `xent_h16` + `xent_o16`), then `-wqa`, `-cst` (and `-csw` / `-lns`). (a) The order of the
+/// `-cst` note (`with_cst` right after `from_mixed`, then `with_v10`) is refused with the message os-579's `-cst` row
+/// stopped on. (b) `mark_cst` + `apply_cst_marks` around the v10 rewrites: as many names as QMDs sent, and the names sit
+/// on the right QMDs — a step timed by program address puts `colsum_tab` (and `ln_back_res_cs`) exactly on their
+/// QMDs; no `colsum` left. (c) Without v10 the two orders give the same profile.
+#[test]
+fn t388_513_cst_profile_with_head() {
+    use nvidia_ga104::train_profile::StepProfile;
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8), V8R, Some(ALL9), P3P).unwrap();
+        for (csw_on, lns_on) in [(false, false), (true, false), (true, true), (false, true)] {
+            let mut z = zone.clone();
+            let f16 = up_mib(p.base + p.bytes);
+            let v = qt::plan_v10_head(&l, &p, w, f16).unwrap();
+            let (q1, k10) = vs::finish(&mut z, ZONE, &l, &qmds, 0, &picks, &v, V10P).unwrap();
+            let first = v.copies.len();
+            let h = vh::plan(&l, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
+            let (q2, kh) = vh::finish(&mut z, ZONE, &l, &q1, first, &picks, &h, HP).unwrap();
+            let (q3, kx) = vx::finish(&mut z, ZONE, &l, &q2, &kh, first, &h, PXH).unwrap();
+            let ko = vo16::finish(&mut z, ZONE, &l, &q3, first, &h, PXO).unwrap();
+            let after = up_mib(up_mib(f16 + v.f16_bytes) + h.f16_bytes);
+            let a = p.wq_area(after, w, g).unwrap();
+            let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+            let avoid = [
+                (VA + (1 << 30), plan.bytes()),
+                (p.base, p.bytes),
+                (f16, after - f16),
+                (a.table, a.bytes),
+                (d.base, d.bytes),
+            ];
+            let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+            let out = qt::finish_wq_dyx(
+                &mut z, ZONE, &l, &q3, first, &picks, &p, Q8P, &a, PWQ, &d, 3,
+            )
+            .unwrap();
+            let out = qt::finish_cst(&mut z, ZONE, &l, &q3, first, out, &c, PCST).unwrap();
+            let mut av = avoid.to_vec();
+            av.push((c.base, c.bytes));
+            let s = csw_on.then(|| {
+                p.csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+                    .unwrap()
+            });
+            let out = match &s {
+                Some(s) => {
+                    qt::finish_csw(&mut z, ZONE, &l, &q3, first, out, &p, &d, &c, s, PCSW).unwrap()
+                }
+                None => out,
+            };
+            let la = lns_on.then(|| qt::lns_area(&l, &c).unwrap());
+            let out = match &la {
+                Some(la) => {
+                    qt::finish_lns(&mut z, ZONE, &l, &q3, first, out, &c, la, PLNS).unwrap()
+                }
+                None => out,
+            };
+            let (qo, k8) = out;
+            // (a) the note's order: refused, as on the board
+            let early = StepProfile::from_mixed(&l, &picks).unwrap();
+            let early = match (&s, &la) {
+                (s, Some(la)) => early.with_lns(&c, s.as_ref(), la),
+                (Some(s), None) => early.with_csw(&c, s),
+                (None, None) => early.with_cst(&c),
+            }
+            .unwrap();
+            let e = early.with_v10(&k10).unwrap_err();
+            assert!(
+                format!("{e:?}").contains("profil: v10 cu alt numar de lansari decat profilul"),
+                "T388a: {e:?}"
+            );
+            // (b) marked, then applied after the v10 rewrites
+            let mut pr = StepProfile::from_mixed(&l, &picks)
+                .unwrap()
+                .mark_cst(&c, s.as_ref(), la.as_ref())
+                .unwrap()
+                .with_v10(&k10)
+                .unwrap()
+                .with_v10_head(&kh)
+                .unwrap()
+                .with_v10_xent16(&kx)
+                .unwrap()
+                .with_v10_xent_o16(&ko)
+                .unwrap()
+                .apply_cst_marks()
+                .unwrap()
+                .with_q8(&k8)
+                .unwrap();
+            assert_eq!(
+                pr.launches(),
+                qo.len(),
+                "T388b lot {bsz}: profilul = QMD-urile"
+            );
+            let ns: Vec<u64> = progs_of(&z, &qo)
+                .iter()
+                .map(|(pa, _)| match *pa {
+                    PCST => 1_000_000,
+                    PLNS => 1_000,
+                    _ => 1,
+                })
+                .collect();
+            pr.add_step(&ns).unwrap();
+            let grp = |name: &str| pr.by_prog().into_iter().find(|g| g.name == name);
+            let tab = grp("colsum_tab").expect("colsum_tab");
+            assert_eq!(
+                (tab.launches, tab.median_ns),
+                (1, 1_000_000),
+                "T388b: colsum_tab pe QMD-ul lui"
+            );
+            assert!(grp("colsum").is_none(), "T388b: niciun colsum");
+            if lns_on {
+                let lb = grp("ln_back_res_cs").expect("ln_back_res_cs");
+                assert_eq!(
+                    (lb.launches, lb.median_ns),
+                    (24, 24_000),
+                    "T388b: ln_back_res_cs pe QMD-urile lui"
+                );
+            }
+            // (c) without the v10 rewrites, marks = the immediate version
+            let direct = match (&s, &la) {
+                (s, Some(la)) => {
+                    StepProfile::from_mixed(&l, &picks)
+                        .unwrap()
+                        .with_lns(&c, s.as_ref(), la)
+                }
+                (Some(s), None) => StepProfile::from_mixed(&l, &picks).unwrap().with_csw(&c, s),
+                (None, None) => StepProfile::from_mixed(&l, &picks).unwrap().with_cst(&c),
+            }
+            .unwrap();
+            let marked = StepProfile::from_mixed(&l, &picks)
+                .unwrap()
+                .mark_cst(&c, s.as_ref(), la.as_ref())
+                .unwrap()
+                .apply_cst_marks()
+                .unwrap();
+            assert_eq!(marked.launches(), direct.launches());
+            let flat = |mut x: StepProfile| {
+                let n = x.launches();
+                x.add_step(&(1..=n as u64).collect::<Vec<_>>()).unwrap();
+                x.lines(usize::MAX)
+            };
+            assert_eq!(
+                flat(marked),
+                flat(direct),
+                "T388c: aceleasi nume, aceeasi ordine"
+            );
+            println!(
+                "kt c388 CALCUL: #513 lot {bsz} cap f16 + wqa + cst{}{}: {} QMD = {} nume",
+                if csw_on { " + csw" } else { "" },
+                if lns_on { " + lns" } else { "" },
+                qo.len(),
+                pr.launches()
+            );
+        }
+        // refusals: twice marked, applied without marks, after steps
+        let c = qt::cst_area(&l, up_mib(VA + (3u64 << 30) + plan.bytes()), &[]).unwrap();
+        let m = StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .mark_cst(&c, None, None)
+            .unwrap();
+        assert!(m.clone().mark_cst(&c, None, None).is_err());
+        assert!(
+            StepProfile::from_mixed(&l, &picks)
+                .unwrap()
+                .apply_cst_marks()
+                .is_err()
+        );
+        let mut st = m.clone();
+        st.add_step(&vec![1; st.launches()]).unwrap();
+        assert!(st.apply_cst_marks().is_err());
+    }
+}

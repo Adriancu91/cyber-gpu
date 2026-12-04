@@ -55,6 +55,19 @@ pub const Q8_COPY_TAG: &str = "q8:copie-greutati";
 /// C-173 (1a) step 2: the tag of the one `colsum_tab` launch (the deferred second pass of the column sums).
 pub const CST_TAG: &str = "inapoi:sume-coloane";
 
+// The marks of `StepProfile::mark_cst` (program names no real launch has).
+const CST_MARK_GONE: &str = "colsum (cst)";
+const CST_MARK_GNORM: &str = "gnorm (cst)";
+const CST_MARK_CSW: &str = "colsum_part (csw, marcat)";
+const CST_MARK_LNS: &str = "colsum_part (lns, marcat)";
+
+fn is_cst_mark(p: &str) -> bool {
+    matches!(
+        p,
+        CST_MARK_GONE | CST_MARK_GNORM | CST_MARK_CSW | CST_MARK_LNS
+    )
+}
+
 /// The stage of a tag: the text before `:` (`inainte`, `inapoi`, `opt`, `lot`), or the whole tag (`eroarea`).
 pub fn stage(tag: &'static str) -> &'static str {
     match tag.find(':') {
@@ -447,7 +460,9 @@ impl StepProfile {
     /// [`crate::q8_train::finish_cst`] — the second-pass `colsum` launches of `area` gone, `colsum_tab` (tag
     /// [`CST_TAG`]) right before the first `gnorm`. Apply it to [`StepProfile::from_mixed`]'s names, before
     /// [`StepProfile::with_copies`] and [`StepProfile::with_q8`]; refused for another list length or once steps
-    /// were added.
+    /// were added. **Only when no `with_v10*` rewrite follows** (their kinds count the list before `finish_cst`;
+    /// os-579 stopped on that): with the v10 head (the default under `--pas-q8`) use [`StepProfile::mark_cst`] +
+    /// [`StepProfile::apply_cst_marks`] instead.
     pub fn with_cst(mut self, area: &crate::q8_train::CstArea) -> GpuResult<Self> {
         if !self.steps.is_empty() {
             return Err(bad("profil: sumele se adauga inaintea pasilor"));
@@ -539,6 +554,75 @@ impl StepProfile {
         };
         s.names.retain(|n| n.1 != "colsum_part (lns)");
         Ok(s)
+    }
+
+    /// C-157 point 2 after os-579 (`docs/C-157_OS579.md` §3): [`StepProfile::with_cst`] / [`StepProfile::with_csw`] /
+    /// [`StepProfile::with_lns`] on a profile that still has other `with_*` rewrites to take (`with_v10`,
+    /// `with_v10_head`, the `xent` / `opt` ones: their kinds count the list **before** `finish_cst`). Same checks as
+    /// those three (applied right after [`StepProfile::from_mixed`]), but nothing leaves the list yet: the launches that
+    /// will leave and the first `gnorm` are only marked, so the length stays and the other rewrites line up. Then
+    /// [`StepProfile::apply_cst_marks`], after the last of them and before [`StepProfile::with_q8`] (whose kinds come
+    /// after `finish_cst`). `ln_back_res_cs` gets its final name here.
+    pub fn mark_cst(
+        mut self,
+        cst: &crate::q8_train::CstArea,
+        csw: Option<&crate::q8_train::CswArea>,
+        lns: Option<&crate::q8_train::LnsArea>,
+    ) -> GpuResult<Self> {
+        if !self.steps.is_empty() {
+            return Err(bad("profil: sumele se adauga inaintea pasilor"));
+        }
+        if self.names.iter().any(|n| is_cst_mark(n.1)) {
+            return Err(bad("profil: sumele sunt deja marcate"));
+        }
+        // the same checks as the immediate versions, on a copy (nothing guessed, nothing different)
+        let checked = self.clone();
+        match (csw, lns) {
+            (s, Some(la)) => checked.with_lns(cst, s, la).map(|_| ())?,
+            (Some(s), None) => checked.with_csw(cst, s).map(|_| ())?,
+            (None, None) => checked.with_cst(cst).map(|_| ())?,
+        }
+        if let Some(la) = lns {
+            for p in &la.pairs {
+                self.names[p.back].1 = "ln_back_res_cs";
+                self.names[p.part].1 = CST_MARK_LNS;
+            }
+        }
+        if let Some(s) = csw {
+            for p in &s.pairs {
+                self.names[p.part].1 = CST_MARK_CSW;
+            }
+        }
+        for j in cst.sums.iter().flat_map(|s| s.sums.iter().flatten()) {
+            self.names[*j].1 = CST_MARK_GONE;
+        }
+        self.names[cst.before].1 = CST_MARK_GNORM;
+        Ok(self)
+    }
+
+    /// The second half of [`StepProfile::mark_cst`]: the marked launches leave, `colsum_tab` (tag [`CST_TAG`]) goes
+    /// right before the marked `gnorm`, which is `gnorm` again. Refused without exactly one marked `gnorm` or once
+    /// steps were added.
+    pub fn apply_cst_marks(mut self) -> GpuResult<Self> {
+        if !self.steps.is_empty() {
+            return Err(bad("profil: sumele se adauga inaintea pasilor"));
+        }
+        if self.names.iter().filter(|n| n.1 == CST_MARK_GNORM).count() != 1 {
+            return Err(bad("profil: sumele nu sunt marcate (mark_cst lipsa)"));
+        }
+        let mut names = Vec::with_capacity(self.names.len());
+        for n in &self.names {
+            match n.1 {
+                CST_MARK_GNORM => {
+                    names.push((CST_TAG, "colsum_tab"));
+                    names.push((n.0, "gnorm"));
+                }
+                CST_MARK_GONE | CST_MARK_CSW | CST_MARK_LNS => {}
+                _ => names.push(*n),
+            }
+        }
+        self.names = names;
+        Ok(self)
     }
 
     /// Launches per step (copies included).
