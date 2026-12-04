@@ -2097,3 +2097,272 @@ pub fn finish_cst(
     }
     Ok((q_out, k_out))
 }
+
+/// C-169 §65 (session 360): one `-wqa` pair whose bias column sum is folded into its `q8_wmax`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CswPair {
+    /// Index in [`DyxArea::pairs`].
+    pub pair: usize,
+    /// List index of the bias `colsum_part` that leaves the list.
+    pub part: usize,
+    /// Its partial area (from [`CstArea`]): where `q8_wmax_cs` writes the sums.
+    pub p0: u64,
+    /// The pair's H table ([`WTable::encode_h`]) in VRAM.
+    pub table: u64,
+    /// Blocks of `q8_wmax_cs` and `q8_wscale_h`.
+    pub blocks: [u32; 2],
+}
+
+/// C-169 §65: the VRAM and the bookkeeping of [`finish_csw`] — the pairs' H tables (written once, before the first
+/// step), the partial maxima of one pair on H-row tiles (rewritten pair after pair), H = `colsum_part`'s chunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CswArea {
+    /// The tables at `base` (256-byte aligned, 128 bytes per pair), then the partial maxima at `part`.
+    pub base: u64,
+    pub part: u64,
+    /// Bytes from `base`.
+    pub bytes: u64,
+    pub h: u32,
+    pub pairs: Vec<CswPair>,
+    /// The tables, in [`CswArea::pairs`] order, to write at `base`.
+    pub table_bytes: Vec<u8>,
+    /// Length of the list it was made for.
+    pub list_len: usize,
+}
+
+impl Plan {
+    /// C-169 §65: matches every pair of `dyx` with the bias `colsum_part` of `list` that sums its dY — the one whose
+    /// `dy` is the pair's dY, with rows = t, c = n, chunk = H = [`crate::colsum_part::default_chunk`]`(t)`, sitting
+    /// exactly 2 positions after the pair's dX product (dX, dW, the sum: nothing else runs between the pair's
+    /// `q8_wmax` and the sum's old place, and dW writes into the gradient) — and lays out at `base` the H tables and
+    /// the partial maxima. Every pair must find its sum and every sum at most one pair; `cst` must be this list's
+    /// ([`cst_area`]: each sum has its own partial area, read only by `colsum_tab` at the end). `avoid`: the regions
+    /// (start, bytes) the area must not touch.
+    pub fn csw_area(
+        &self,
+        list: &[MixedLaunch],
+        dyx: &DyxArea,
+        cst: &CstArea,
+        base: u64,
+        avoid: &[(u64, u64)],
+    ) -> GpuResult<CswArea> {
+        use crate::colsum::Mode;
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8-csw: baza zonei lipsa sau nealiniata"));
+        }
+        if !self.dyx_is_mine(dyx) || cst.list_len != list.len() {
+            return Err(bad(
+                "q8-csw: zona perechilor sau a sumelor nu e a acestei liste",
+            ));
+        }
+        let t = self
+            .jobs
+            .get(dyx.pairs.first().ok_or(bad("q8-csw: nicio pereche"))?.dx)
+            .ok_or(bad("q8-csw: pereche in afara listei"))?
+            .t;
+        let h = crate::colsum_part::default_chunk(t);
+        if h < 8 || !h.is_multiple_of(8) {
+            return Err(bad("q8-csw: bucata sumelor nu e multiplu de 8"));
+        }
+        let mut pairs = Vec::with_capacity(dyx.pairs.len());
+        let mut table_bytes = Vec::with_capacity(128 * dyx.pairs.len());
+        let mut part_b = 0u64;
+        for (i, p) in dyx.pairs.iter().enumerate() {
+            let f = self
+                .jobs
+                .get(p.dx)
+                .ok_or(bad("q8-csw: pereche in afara listei"))?;
+            if f.t != t {
+                return Err(bad("q8-csw: perechi cu alt numar de randuri"));
+            }
+            let at = f.index + 2;
+            let s = cst
+                .sums
+                .iter()
+                .find(|s| s.part == at)
+                .ok_or(bad("q8-csw: dupa dX si dW nu vine suma perechii"))?;
+            let a = cst_part_args(list.get(at).ok_or(bad("q8-csw: index in afara listei"))?)
+                .ok_or(bad("q8-csw: dupa dX si dW nu vine un colsum_part"))?;
+            if a.mode != Mode::Bias
+                || s.p1 != 0
+                || a.dy != f.dy
+                || a.rows != t
+                || a.c != f.n
+                || a.chunk != h
+                || self.jobs.get(p.dw).map(|w| w.index) != Some(f.index + 1)
+            {
+                return Err(bad("q8-csw: suma nu e cea a dY-ului perechii"));
+            }
+            let tab = self
+                .dyx_table(p.dx, p.dw, dyx.qc, dyx.sc, dyx.dump_q, dyx.dump_s)
+                .ok_or(bad("q8-csw: pereche fara tabel"))?;
+            let blocks = tab.blocks_h(h).ok_or(bad("q8-csw: pereche refuzata"))?;
+            table_bytes.extend(tab.encode_h(h).ok_or(bad("q8-csw: tabelul refuzat"))?);
+            part_b = part_b.max(tab.part_bytes_h(h));
+            pairs.push(CswPair {
+                pair: i,
+                part: at,
+                p0: s.p0,
+                table: base + 128 * i as u64,
+                blocks,
+            });
+        }
+        let part = up(base + table_bytes.len() as u64, 256);
+        let bytes = up(part + part_b, 256) + 256 - base;
+        if avoid
+            .iter()
+            .chain([(dyx.base, dyx.bytes), (cst.base, cst.bytes)].iter())
+            .any(|(a, n)| *n != 0 && overlaps(base, bytes, *a, *n))
+        {
+            return Err(bad("q8-csw: zona se suprapune peste alta zona"));
+        }
+        Ok(CswArea {
+            base,
+            part,
+            bytes,
+            h,
+            pairs,
+            table_bytes,
+            list_len: list.len(),
+        })
+    }
+}
+
+/// C-169 §65: applied to what [`finish_cst`] returned over [`finish_wq_dyx`] (`out`: QMD addresses and kinds) for the
+/// same `list` / `qmds` / `n_in`: the `q8_wmax` and `q8_wscale` of every pair of `area` are rewritten in place onto
+/// `q8_wmax_cs` (with the pair's H table and its sum's partial area as `p0`) and `q8_wscale_h` (their cbufs must still
+/// be the ones [`Plan::job_launches_dyx`] made), and the pairs' bias `colsum_part` launches leave the list. `progs`:
+/// where `q8_wmax_cs` / `q8_wscale_h` are (256-byte aligned). The tables must already be at `area.base` (written once).
+/// Everything is checked before the zone is touched; on refusal the zone is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_csw(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    plan: &Plan,
+    dyx: &DyxArea,
+    cst: &CstArea,
+    area: &CswArea,
+    progs: [u64; 2],
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::q8_step::{WCsArgs, WMAX_CS, WSCALE_H, WScaleHArgs};
+    let (q_in, k_in) = out;
+    if progs.iter().any(|v| *v == 0 || !v.is_multiple_of(256)) {
+        return Err(bad("q8-csw: q8_wmax_cs / q8_wscale_h lipsa sau nealiniat"));
+    }
+    if q_in.len() != k_in.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-csw: listele de alta lungime"));
+    }
+    if area.list_len != list.len()
+        || plan.csw_area(list, dyx, cst, area.base, &[]).as_ref() != Ok(area)
+    {
+        return Err(bad("q8-csw: zona nu e a acestei liste"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-csw: unitati necunoscute"))?;
+    // The pairs' q8_wmax / q8_wscale QMDs, in pair order (the roundings of the pairs, after the weight copies).
+    let at = |name: &str| -> Vec<u64> {
+        q_in.iter()
+            .zip(&k_in)
+            .filter(|(_, k)| matches!(k, Q8Kind::Round { prog } if *prog == name))
+            .map(|(q, _)| *q)
+            .collect()
+    };
+    let (wm, ws) = (at(WMAX.name), at(WSCALE.name));
+    if wm.len() != dyx.pairs.len() || ws.len() != dyx.pairs.len() {
+        return Err(bad(
+            "q8-csw: lansarile perechilor nu sunt cele din lista trimisa",
+        ));
+    }
+    let off_of = |va: u64| -> GpuResult<usize> {
+        va.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-csw: un QMD in afara zonei"))
+    };
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    for cp in &area.pairs {
+        let p = &dyx.pairs[cp.pair];
+        // today's cbufs, as job_launches_dyx wrote them
+        let old = |blocks: u32| WArgs {
+            tab: p.table,
+            part: dyx.part,
+            count: 2,
+            blocks,
+        };
+        let new_wm = small(
+            &WMAX_CS,
+            WCsArgs {
+                tab: cp.table,
+                part: area.part,
+                count: 2,
+                blocks: cp.blocks[0],
+                p0: cp.p0,
+                h: area.h,
+            }
+            .cbuf(),
+            [cp.blocks[0], 1, 1],
+        )
+        .ok_or(bad("q8-csw: q8_wmax_cs refuzat"))?;
+        let new_ws = small(
+            &WSCALE_H,
+            WScaleHArgs {
+                tab: cp.table,
+                part: area.part,
+                count: 2,
+                blocks: cp.blocks[1],
+                h: area.h,
+            }
+            .cbuf(),
+            [cp.blocks[1], 1, 1],
+        )
+        .ok_or(bad("q8-csw: q8_wscale_h refuzat"))?;
+        for (qva, was, l, prog) in [
+            (wm[cp.pair], old(p.blocks[0]), new_wm, progs[0]),
+            (ws[cp.pair], old(p.blocks[1]), new_ws, progs[1]),
+        ] {
+            let off = off_of(qva)?;
+            let want = was
+                .cbuf()
+                .ok_or(bad("q8-csw: argumentele de azi refuzate"))?;
+            if zone[off - c..off] != want[..] {
+                return Err(bad("q8-csw: cbuf-ul perechii nu e cel din lista"));
+            }
+            let qb = qmd_of(&l, prog, qva - c as u64, units100)?;
+            writes.push((off - c, l.cbuf.to_vec()));
+            writes.push((off, qb.to_vec()));
+        }
+    }
+    let gone: Vec<u64> = area.pairs.iter().map(|p| qmds[n_in + p.part]).collect();
+    for g in &gone {
+        if q_in.iter().filter(|q| *q == g).count() != 1 {
+            return Err(bad("q8-csw: un colsum_part lipseste din lista trimisa"));
+        }
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    let mut q_out = Vec::with_capacity(q_in.len() - gone.len());
+    let mut k_out = Vec::with_capacity(q_out.capacity());
+    for (q, k) in q_in.iter().zip(&k_in) {
+        if gone.contains(q) {
+            continue;
+        }
+        q_out.push(*q);
+        k_out.push(match k {
+            Q8Kind::Round { prog } if *prog == WMAX.name && wm.contains(q) => {
+                Q8Kind::Round { prog: WMAX_CS.name }
+            }
+            Q8Kind::Round { prog } if *prog == WSCALE.name && ws.contains(q) => Q8Kind::Round {
+                prog: WSCALE_H.name,
+            },
+            other => *other,
+        });
+    }
+    Ok((q_out, k_out))
+}

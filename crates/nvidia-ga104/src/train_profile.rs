@@ -481,6 +481,34 @@ impl StepProfile {
         Ok(self)
     }
 
+    /// C-169 §65: [`StepProfile::with_cst`] for a list finished with [`crate::q8_train::finish_csw`] after
+    /// [`crate::q8_train::finish_cst`] — in addition, the pairs' bias `colsum_part` launches of `csw` are gone. Apply it
+    /// in place of `with_cst` (same conditions).
+    pub fn with_csw(
+        mut self,
+        cst: &crate::q8_train::CstArea,
+        csw: &crate::q8_train::CswArea,
+    ) -> GpuResult<Self> {
+        if csw.list_len != cst.list_len
+            || csw
+                .pairs
+                .iter()
+                .any(|p| self.names.get(p.part).map(|n| n.1) != Some("colsum_part"))
+        {
+            return Err(bad(
+                "profil: la locul unei sume a perechilor nu e colsum_part",
+            ));
+        }
+        let parts: Vec<usize> = csw.pairs.iter().map(|p| p.part).collect();
+        // mark the parts, apply with_cst, then drop the marked names (with_cst keeps the order of the others)
+        for i in &parts {
+            self.names[*i].1 = "colsum_part (csw)";
+        }
+        let mut s = self.with_cst(cst)?;
+        s.names.retain(|n| n.1 != "colsum_part (csw)");
+        Ok(s)
+    }
+
     /// Launches per step (copies included).
     pub fn launches(&self) -> usize {
         self.names.len()

@@ -8099,3 +8099,316 @@ fn t385a_bias_sums_are_the_pairs_dy() {
         );
     }
 }
+
+const PCSW: [u64; 2] = [PROGS + 0x1_0000 * 147, PROGS + 0x1_0000 * 148];
+const _: () = assert!(PROGS + 0x1_0000 * 149 <= HEAP);
+
+static RUN_CSW: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+
+fn c_wmax_cs(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_CSW[0].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wmax_cs_on_cpu(l)
+}
+fn c_wscale_h(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_CSW[1].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::q8_wscale_h_on_cpu(l)
+}
+
+/// C-169 §65: 5 steps of the 8-bit step with 1b, the pairs (`finish_wq_dyx`) and the sums' second pass on `colsum_tab`
+/// (`finish_cst`), with or without the pairs' bias sums folded into `q8_wmax_cs` (`finish_csw`). Returns the run, the
+/// QMDs of one step, the kinds of the last step, the int8 copies after step 5 and the areas.
+#[allow(clippy::type_complexity)]
+fn sim_run_q8_csw(
+    csw: bool,
+) -> (
+    Run8,
+    usize,
+    Vec<Q8Kind>,
+    Vec<u8>,
+    Option<(qt::CstArea, qt::CswArea)>,
+) {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_CS_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
+    use nvidia_ga104::colsum_tab::COLSUM_TAB;
+    use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WMAX_CS, WQ, WSCALE, WSCALE_H};
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(WMAX.code, c_wmax, Q8_WMAX_NEEDS);
+    cp.register_program_with_needs(WSCALE.code, c_wscale, Needs::default());
+    cp.register_program_with_needs(WQ.code, c_wq, Q8_WQ_NEEDS);
+    for (va, p) in [(PWQ.wmax, WMAX), (PWQ.wscale, WSCALE), (PWQ.wq, WQ)] {
+        cp.mem.write(va, p.code);
+    }
+    cp.register_program_with_needs(COLSUM_TAB.code, c_cst, Needs::default());
+    cp.mem.write(PCST, COLSUM_TAB.code);
+    cp.register_program_with_needs(WMAX_CS.code, c_wmax_cs, Q8_WMAX_CS_NEEDS);
+    cp.register_program_with_needs(WSCALE_H.code, c_wscale_h, Needs::default());
+    cp.mem.write(PCSW[0], WMAX_CS.code);
+    cp.mem.write(PCSW[1], WSCALE_H.code);
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut run = Run8 {
+        losses: Vec::new(),
+        grad1: Vec::new(),
+        after: Vec::new(),
+    };
+    let (mut launches, mut kinds, mut copies, mut areas) = (0, Vec::new(), Vec::new(), None);
+    for step in 1..=STEPS {
+        let list = plan
+            .step_mixed(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(HEAP + plan.bytes());
+        let p = qt::plan(&list, w, g, base).unwrap();
+        let mut z = zone.clone();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (HEAP, plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&list, up_mib(d.base + d.bytes), &avoid).unwrap();
+        if step == 1 {
+            cp.mem.write(a.table, &a.table_bytes);
+            cp.mem.write(d.base, &d.table_bytes);
+            cp.mem.write(c.base, &c.table_bytes);
+        }
+        let out = qt::finish_wq_dyx(
+            &mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3,
+        )
+        .unwrap();
+        let out = qt::finish_cst(&mut z, ZONE, &list, &qmds, 0, out, &c, PCST).unwrap();
+        let (qo, k) = if csw {
+            let mut av = avoid.to_vec();
+            av.push((c.base, c.bytes));
+            let s = p
+                .csw_area(&list, &d, &c, up_mib(c.base + c.bytes), &av)
+                .unwrap();
+            if step == 1 {
+                cp.mem.write(s.base, &s.table_bytes);
+            }
+            let r =
+                qt::finish_csw(&mut z, ZONE, &list, &qmds, 0, out, &p, &d, &c, &s, PCSW).unwrap();
+            areas = Some((c, s));
+            r
+        } else {
+            out
+        };
+        launches = qo.len();
+        kinds = k;
+        submit(&mut cp, &mut first, &z, &qo).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        run.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        if step == 1 {
+            let inv = 1.0 / scale();
+            let g = cp.mem.read_f32s(plan.g, plan.n_params).unwrap();
+            let g: Vec<f32> = g.iter().map(|x| x * inv).collect();
+            run.grad1 = plan.unflat(&g).unwrap();
+        }
+        if step == STEPS {
+            let mut v = vec![0u8; p.weight_bytes as usize];
+            cp.mem.read(p.base, &mut v).unwrap();
+            copies = v;
+        }
+    }
+    run.after = plan
+        .unflat(&cp.mem.read_f32s(plan.w, plan.n_params).unwrap())
+        .unwrap();
+    (run, launches, kinds, copies, areas)
+}
+
+/// T385e (K3 on the step), SIMULARE: the mini model, 5 steps, over `-wqa -cst` — the pairs' bias sums folded into
+/// `q8_wmax_cs` = without, bit for bit (losses, step-1 gradient, weights after 5 steps, int8 copies); one QMD fewer per
+/// pair (8); `q8_wmax_cs` / `q8_wscale_h` ran once per pair and step; the profile follows. Refusals leave the zone.
+#[test]
+fn t385e_mini_csw() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    let (a, na, _ka, ca, _) = sim_run_q8_csw(false);
+    let r0: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
+    let (b, nb, kb, cb, areas) = sim_run_q8_csw(true);
+    let r1: [usize; 2] = core::array::from_fn(|i| RUN_CSW[i].load(Ordering::SeqCst));
+    let (cst, csw) = areas.unwrap();
+    assert_eq!(csw.pairs.len(), 8, "8 perechi in modelul mic");
+    assert_eq!(csw.h, 16, "H = bucata lui colsum_part la t = 128");
+    assert_eq!(nb + 8, na, "K4: o lansare mai putin pe pereche");
+    assert_eq!([r1[0] - r0[0], r1[1] - r0[1]], [8 * s, 8 * s]);
+    let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&a), lb(&b), "K3: pierderile");
+    for (x, y) in a.grad1.iter().zip(&b.grad1) {
+        assert_eq!(bits(x), bits(y), "K3: gradientul pasului 1");
+    }
+    for (x, y) in a.after.iter().zip(&b.after) {
+        assert_eq!(bits(x), bits(y), "K3: greutatile dupa 5 pasi");
+    }
+    assert_eq!(ca, cb, "K3: copiile int8 dupa pasul 5");
+    let m1 = mini_step1();
+    let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&m1.list, &m1.picks)
+        .unwrap()
+        .with_csw(&cst, &csw)
+        .unwrap()
+        .with_q8(&kb)
+        .unwrap();
+    assert_eq!(pr.launches(), nb);
+
+    // refusals: a moved area, a missing / unaligned program, another list; the zone is left as it was
+    let m = mini_step1();
+    let p = q8_mini(&m);
+    let bytes = 4 * m.plan.n_params as u64;
+    let (w, g) = ((m.plan.w, bytes), (m.plan.g, bytes));
+    let wa = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let d = p.dyx_area(up_mib(wa.table + wa.bytes), w, g, &wa).unwrap();
+    let c = qt::cst_area(&m.list, up_mib(d.base + d.bytes), &[]).unwrap();
+    let s1 = p
+        .csw_area(&m.list, &d, &c, up_mib(c.base + c.bytes), &[])
+        .unwrap();
+    assert!(p.csw_area(&m.list, &d, &c, d.base, &[]).is_err());
+    assert!(p.csw_area(&m.list, &d, &c, s1.base + 8, &[]).is_err());
+    let mut zw = m.zone.clone();
+    let out = qt::finish_wq_dyx(
+        &mut zw, ZONE, &m.list, &m.qmds, 0, &m.picks, &p, Q8P, &wa, PWQ, &d, 3,
+    )
+    .unwrap();
+    let out = qt::finish_cst(&mut zw, ZONE, &m.list, &m.qmds, 0, out, &c, PCST).unwrap();
+    let moved = qt::CswArea {
+        base: s1.base + 256,
+        ..s1.clone()
+    };
+    for (ar, pv) in [
+        (&moved, PCSW),
+        (&s1, [0, PCSW[1]]),
+        (&s1, [PCSW[0], PCSW[1] + 8]),
+    ] {
+        let mut z = zw.clone();
+        assert!(
+            qt::finish_csw(
+                &mut z,
+                ZONE,
+                &m.list,
+                &m.qmds,
+                0,
+                out.clone(),
+                &p,
+                &d,
+                &c,
+                ar,
+                pv
+            )
+            .is_err()
+        );
+        assert_eq!(z, zw, "refuzul nu atinge zona");
+    }
+    // a pair's cbuf that is not the one job_launches_dyx made: refused, zone untouched
+    let (q, _) = out
+        .0
+        .iter()
+        .zip(&out.1)
+        .find(|(_, k)| matches!(k, Q8Kind::Round { prog } if *prog == "q8_wmax"))
+        .unwrap();
+    let mut zb = zw.clone();
+    zb[(q - ZONE) as usize - nvidia_ga104::q8_step::CBUF_BYTES + 0x700] ^= 0x40;
+    let before = zb.clone();
+    assert!(
+        qt::finish_csw(
+            &mut zb,
+            ZONE,
+            &m.list,
+            &m.qmds,
+            0,
+            out.clone(),
+            &p,
+            &d,
+            &c,
+            &s1,
+            PCSW
+        )
+        .is_err()
+    );
+    assert_eq!(zb, before, "refuzul nu atinge zona");
+}
+
+/// T385f (K4), CALCUL on #513's lists (lot 2 and 6): 48 pairs folded; 486 → 438 QMDs over `-wqa -cst` without the
+/// head (494 → 446 with it); H; the area; `q8_wmax_cs` blocks per pair.
+#[test]
+fn t385f_513_csw() {
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let s = p
+            .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        assert_eq!(s.pairs.len(), 48);
+        assert_eq!(s.h, if bsz == 6 { 56 } else { 32 });
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let mut z = zone.clone();
+        let wqa =
+            qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3).unwrap();
+        let y = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, wqa, &c, PCST).unwrap();
+        let ny = y.0.len();
+        let x = qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, y, &p, &d, &c, &s, PCSW).unwrap();
+        assert_eq!((ny, x.0.len()), (486, 438), "K4: -48 (cu capul 494 -> 446)");
+        let cnt = |name: &str| {
+            x.1.iter()
+                .filter(|k| matches!(k, Q8Kind::Round { prog } if *prog == name))
+                .count()
+        };
+        assert_eq!(
+            [
+                cnt("q8_wmax"),
+                cnt("q8_wscale"),
+                cnt("q8_wmax_cs"),
+                cnt("q8_wscale_h")
+            ],
+            [0, 0, 48, 48]
+        );
+        let pr = nvidia_ga104::train_profile::StepProfile::from_mixed(&l, &picks)
+            .unwrap()
+            .with_csw(&c, &s)
+            .unwrap()
+            .with_q8(&x.1)
+            .unwrap();
+        assert_eq!(pr.launches(), 438);
+        let (bmin, bmax) = s.pairs.iter().fold((u32::MAX, 0), |(lo, hi), q| {
+            (lo.min(q.blocks[0]), hi.max(q.blocks[0]))
+        });
+        println!(
+            "kt c385f CALCUL: #513 lot {bsz}: H {} ; {ny} -> {} QMD (fara cap); q8_wmax_cs {bmin}-{bmax} blocuri pe pereche; zona {} B (tabele {} B)",
+            s.h,
+            x.0.len(),
+            s.bytes,
+            s.table_bytes.len()
+        );
+    }
+}
