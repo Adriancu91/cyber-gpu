@@ -1559,3 +1559,39 @@ față de media martorilor = **40 457 simb/s** (103,4 % din Windows + PyTorch). 
 T377). Regula §51 → **implicit sub `--pas-q8`**. Detalii: `docs/C-157_OS571.md`; nota pentru OS `C-157_OS571_q8-wq.md`.
 Pentru L4 (`-wqa`, §56): banda rămâne; recitită pe cifrele os-571 (DEDUS): −1,8 ms la viteza de azi a rotunjirilor, −4,1 ms plafon la
 viteza lui 1b.
+
+## 59. C-173 (1a) — lipirea comenzilor mici, pasul 2: a doua trecere a sumelor pe coloane (98 × `colsum`) într-o singură lansare la sfârșitul întoarcerii (plan și predicții scrise ÎNAINTE de cod, sesiunea 356, 4 dec 2026 ~07:50)
+
+**De ce aici.** După os-571 (§58), pe profilul rândului `-wq` (`ciclu-auto-20261204-0520`) sumele pe coloane (gradientul bias-urilor
+și γ / β ale LayerNorm-urilor) sunt **171 de lansări**: 73 `colsum_part` (3 415 µs, 47 µs pe lansare) + 98 `colsum` (1 347 µs,
+**13,7 µs pe lansare**). Socoteala pe octeți (CALCUL, T378): `colsum_part` citește dY (și X la LayerNorm) — ~1,96 GB pe pas în 3,4 ms =
+~575 GB/s, adică **e deja la viteza memoriei**; nu are ce câștiga singur (doar lipit de altă trecere peste dY: alt pas, alt plan).
+`colsum` (a doua trecere) adună doar G = 55 de rânduri de parțiale (lot 6: 3 072 de rânduri, bucăți de 56) pe c = 768 / 2 304 /
+3 072 de coloane → **3–12 blocuri pe lansare**, 98 de lansări: timpul e aproape tot capătul lansărilor, nu lucru (lecția os-566).
+
+**Ideea.** Nimeni nu citește dB / dγ / dβ până la norma gradientului (`gnorm`) și pasul optimizatorului, la sfârșit. Deci:
+1. fiecare sumă primește **zona ei de parțiale** (azi toate refolosesc aceeași zonă, de aceea a doua trecere trebuie făcută imediat);
+   `colsum_part` rămâne pe loc, neschimbat, doar cu alte adrese p0 / p1;
+2. cele 98 de lansări `colsum` dispar din întoarcere; în locul lor, **o singură lansare** a unui program nou, `colsum_tab`, chiar
+   înaintea primului `gnorm`, peste un tabel de 98 de intrări (sursa = parțialele, destinația = s0 sau s1, G, c, primul bloc), scris
+   o dată, ca tabelul lui 1b. Un fir = o coloană a unei intrări, adună cele G rânduri **în aceeași ordine, cu aceeași adunare**
+   (`s = s + p[r·c + k]`, de la 0,0) ca `colsum` în modul bias → **aceiași biți** (fără FMA, fără atomice, fără memorie comună).
+
+Lansări: **−97** (687 → 590 cu `-wq` implicit; peste `-wqa` 591 → 494). Blocurile lansării noi: Σ⌈c/256⌉ = 27 pe strat × 12 (bias) +
+50 × 3 (LayerNorm) = **474**. Zona: parțialele tuturor sumelor, Σ G·c·4 B = **26,7 MB la lot 6** (în loc de ~0,7 MB azi), tabelul 3 136 B.
+Octeți în plus: parțialele citite din memorie la sfârșit în loc de din L2 (26,7 MB ≈ 50 µs; CALCUL). Opțiunea nouă: **`--pas-q8-cst`**
+(se combină cu `-wq` / `-wqa`, capul, `-pf`; cere sumele împărțite, care sunt implicite).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| C1 | CALCUL #513 lot 2 și 6: 98 de intrări, 474 de blocuri la lot 6; −97 lansări; zona ≤ 28 MB la lot 6; `colsum_part` neschimbat (aceleași 73, aceleași grile), doar p0 / p1 mutate | da | 85 % |
+| C2 | NAK: `colsum_tab` ≤ 24 registre, 0 memorie locală, 0 memorie comună; bucla = aceeași adunare ca `colsum` (FADD, fără FFMA) | da | 80 % |
+| C3 | SIMULARE: `colsum_tab` = `colsum` (bias) bit cu bit pe fiecare intrare, inclusiv G = 1, c nemultiplu de 256, valori ±0 / subnormale / mari; modelul mic 5 pași = pasul fără opțiune bit cu bit (pierderi, gradient, greutăți) | da | 85 % |
+| C4 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+| C5 | pe placă: `colsum_tab` 40–150 µs (o lansare) în locul celor 1 347 µs; pasul **−0,9…−1,3 ms** față de martor | da | 50 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,5 ms și C4 → implicit sub `--pas-q8`; 0,2–0,5 ms → opțiune; sub 0,2 ms → nu intră.
+**Ordinea lucrului:** (a) programul + modelul CPU din `gpu-sim` + C2 / C3 pe programul singur; (b) legarea în listă (zonele, tabelul,
+lansarea înaintea lui `gnorm`) + C1 + C3 pe pas; (c) nota pentru OS. Riscuri: dacă `gnorm` nu e primul cititor al lui dB (de verificat
+în listă înainte de (b); altfel lansarea se mută înaintea primului cititor); parțialele reci în L2 (socotite mai sus). Nou pentru placă
+la sfârșit: un program mic (`colsum_tab`), ~27 MB VRAM; nicio scriere în registre, niciun firmware.
