@@ -1480,3 +1480,47 @@ Ciclurile `ciclu-auto-20261203-2054 / -2110` (martor / `--pas-q8-pf`; al treilea
 toate patru benzile, G6 **RATAT** (prezis −1,0…−3,0), G7 **CONFIRMAT** (aceleași numere). Regula §48 pe cifra prudentă: sub 0,3 ms →
 **`-pf` nu intră**. Cauza probabilă (DEDUS): la 8 biți capătul e mai scurt față de buclă decât pe f16, iar `_geluf` își bate citirile
 pornite înainte cu scrierea copiei pentru GELU'. Socoteala T371, nota `docs/C-157_OS568.md`.
+
+## 56. C-173 (1a) — lipirea comenzilor mici, pasul 1: rotunjirile lui dY și X din fiecare pereche dX / dW pe cele trei programe ale lui 1b (plan și predicții scrise ÎNAINTE de cod, sesiunea 355, 4 dec 2026 ~04:40)
+
+**De ce aici.** Nicio comparație nouă de pe placă (`--pas-q8-wq`, `--pas-atentie-v5` / `-v6` nerulate). Inventarul lansărilor pasului
+`--pas-q8 --pas-q8-wq` (lot 6, 687; profilul martorului os-568, `ciclu-auto-20261203-2126`): după 1b, cele mai multe lansări mici sunt
+rotunjirile activărilor — **72** `q8_rows` (24 X înainte, 48 dY pentru dX), **96** `q8_colmax`, **96** `q8_cols_t_v3` (dY și X pentru
+dW) — plus 98 `colsum`, 73 `colsum_part`, 24 `ln_back_res`, 24 `ln_fwd_q8`, 7 `copy_b128`. Socoteala pe octeți (CALCUL, eficiența
+etapei azi ~250 GB/s: `q8_rows` 1,51 GB în 6,22 ms, `q8_colmax` 1,36 GB în 5,44 ms, `q8_cols_t_v3` 1,70 GB în 6,52 ms): rotunjirile
+celor 48 de perechi dX / dW cer **~3,61 GB pe pas ≈ 14 ms**, 240 de lansări. Acolo e cea mai mare grămadă de lansări mici.
+
+**Ideea (fără program nou, fără NAK):** în fiecare pereche dX / dW a aceluiași Linear (dX urmat imediat de dW, același dY — exact
+perechile S6, `Plan::dy_pairs`, 48 la #513), dY și X intră într-un **tabel de 2 intrări** citit de `q8_wmax` + `q8_wscale` + `q8_wq`
+(programele lui 1b, deja verificate bit cu bit: W↔ = `q8_rows`, W↕ᵀ = `q8_colmax` → `q8_cols_t_v3`, T368a):
+- intrarea dY [t, n]: copia pe rânduri → `qa` / `sa` (A-ul lui dX, ca azi `q8_rows(dY)`), copia transpusă → o zonă nouă `qc` / `sc`
+  (A-ul lui dW; azi `qa` / `sa` după dX);
+- intrarea X [t, k]: copia transpusă → `qb` / `sb` (B-ul lui dW, ca azi), copia pe rânduri → o zonă de aruncat (nu o citește nimeni).
+
+Lansările perechii: azi `q8_rows(dY)`, dX, `q8_colmax(dY)`, `q8_cols_t(dY)`, `q8_colmax(X)`, `q8_cols_t(X)`, dW = **7**; după:
+`q8_wmax`, `q8_wscale`, `q8_wq`, dX, dW = **5**. Doar dX citește `qa` între ele; dW citește `qc` în loc de `qa`. **Condiții în plus față
+de S6** (altfel perechea rămâne cum e): t % 64, n % 128, k % 128, dY și X la 16 B; ieșirea lui dX nu atinge X (X se citește acum
+**înainte** de dX). Zona nouă (după zona lui 1b): 48 de tabele × 2 × 64 B = 6 KiB (scrise o dată, ca tabelul lui 1b), `qc` + `sc`
+(6,3 MB), zona de aruncat (6,3 MB), parțialele unei perechi (0,74 MB, refolosite pereche după pereche) — **~13,4 MB**. Opțiune nouă
+peste `--pas-q8-wq` (folosește programele lui): **`--pas-q8-wqa`**.
+
+**Aceiași biți (argumentul):** fiecare copie și scară vine din aceeași funcție ca azi (B2/T368a), din același dY / X (nimic nu le
+scrie între timp: dX scrie doar ieșirea lui, verificat), iar produsele citesc aceiași octeți (doar adresa lui A în dW se schimbă).
+Socoteala pe octeți (CALCUL): azi 300,5 MB pe strat → **259,0 MB** (dY citit de 2 ori în loc de 3; X tot de 2 ori; în plus copia pe
+rânduri a lui X, aruncată) = 3,61 → **3,11 GB** pe pas; lansări **687 → 591** (−96; fără `-wq`: 828 → 732). Blocuri pe pereche:
+`q8_wmax` 576–1 152 (azi `q8_colmax` 48 pe lansare — lecția os-566 / os-567), `q8_wq` 1 536–3 072, `q8_wscale` 26–32.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| L1 | CALCUL #513 lot 2 și 6: 48 de perechi luate, toate cu tabelul primit; QMD-uri −96 față de `finish_wq` (687 → 591 la lot 6); `q8_rows` 72 → 24, `q8_colmax` / `q8_cols_t` 96 → 0, `q8_wmax` / `q8_wscale` / `q8_wq` 1 → 49 fiecare; zona nouă ≤ 14 MB | da | 85 % |
+| L2 | SIMULARE, modelul mic, 5 pași: = pasul cu `-wq` **bit cu bit** (pierderi, gradientul pasului 1, greutățile după 5 pași, copiile int8); fiecare pereche a modelului mic luată; refuzurile (zonă nealiniată / peste alt buffer, tabel al altui plan, program lipsă) nu ating zona | da | 85 % |
+| L3 | pe placă: aceleași 10 pierderi și norme ca martorul `--pas-q8 --pas-q8-wq` | da | 90 % |
+| L4 | pe placă: suma `q8_rows` + `q8_colmax` + `q8_cols_t_v3` + `q8_wmax` + `q8_wscale` + `q8_wq` scade cu **1,0–3,5 ms**; pasul **−1,0…−3,5 ms** față de martorul `-wq` | da | 40 % |
+| L5 | pe placă: `q8_wscale` pe perechi ≤ 15 µs pe lansare (26–32 de blocuri, puțin de lucru) | da | 60 % |
+
+**Regula de citire (scrisă acum):** câștig ≥ 0,8 ms și L3 → devine implicit sub `--pas-q8-wq`; 0,3–0,8 ms → opțiune; sub 0,3 ms → nu
+intră. Riscuri: eficiența lui `q8_wmax` / `q8_wq` pe placă e încă necunoscută (B4 nerulat) — dacă `-wq` iese mai lent decât martorul,
+`-wqa` se rulează totuși (aici câștigul vine din dY citit o dată mai puțin și din 96 de lansări), dar cu așteptarea coborâtă;
+`q8_wscale` cu puține blocuri poate fi o mică coadă pe fiecare pereche (L5). Pasul 2 al lui (1a), după L4: `colsum` (98) /
+`colsum_part` (73) — sumele lui dY pentru bias, în aceeași trecere cu maximul coloanelor (cere program nou; plan separat).
+Nimic nou pentru placă în afară de folosirea programelor lui 1b pe alte matrici; niciun registru, niciun firmware.
