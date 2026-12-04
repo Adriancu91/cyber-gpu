@@ -1709,3 +1709,31 @@ Verdict: D0 = oracolul bit cu bit pe seturile mici (ca la os-531); D1, D2 doar t
 pornite înainte în capăt (S7, măsurat: −0,185 ms în total, nu intră); scrierea lui C în f16 (ar schimba numerele pasului — decizie
 de antrenament, nu de viteză, nu o propun). Nou pentru placă la probă: **un program de probă** (`_ns`, aceeași instrucțiune
 `imma`, aceleași citiri, mai puține scrieri); nicio scriere nouă în registre, niciun firmware, nimic în pas.
+
+## 64. Rezultat §63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2) gata de legat — M1 și M2 (sesiunea 359, 4 dec 2026 ~10:40, SIMULARE + CALCUL pe listare)
+
+**Ce s-a făcut.** `tools/nak/mm_s8_v9.comp` primește `-DNOSTORE` (doar cu `-DRESCALE` singur; altfel `#error`): bucla K și
+valoarea y neschimbate, dar fiecare componentă a lui y se scrie (4 octeți) **doar dacă biții ei sunt egali cu santinela** din
+constante (`+0x40`, cbuf0 0x740). Santinela probei: `PROBE_SENTINEL = 0x7fa5_5a5a` (NaN de semnalizare — FMUL / FADD pe placă
+dau numere, ±inf sau NaN-ul liniștit canonic, niciodată unul de semnalizare) → nu se scrie nimic. În crate-uri, doar adăugări:
+`mm_s8_v9::{MM_S8_V9N_NT_RS_NS, V9N_NT_RS_NS, SENTINEL_AT, PROBE_SENTINEL, cbuf_rs_ns}`,
+`gpu_sim::cmdproc::{mm_s8_v9n_nt_rs_ns_on_cpu, MM_S8_V9N_RS_NS_NEEDS}`. Programul: 26 640 B, SHA-256
+`646e2173cdec9843fa66824b59a3bb8ae452b2a95b758989ce35f4ffad1c35d2` (același în două compilări), 128 de registre.
+
+| # | Predicția (§63) | Rezultat | Stare |
+|---|---|---|---|
+| M1a | `_ns` cu santinela probei nu scrie nimic în C | C păstrează umplutura cuvânt cu cuvânt (128×64×64 și 256×192×192, cu și fără bias) | **CONFIRMAT** (SIMULARE, T384a–b) |
+| M1b | cu santinela = valoarea unui element scrie exact elementele acelea, cu biții lui `_rs` | fără bias santinela 0 → exact rândul de zerouri (+ orice alt 0 exact); cu bias un element oarecare → doar el; restul = umplutura | **CONFIRMAT** (SIMULARE, T384a–b) |
+| M1c | fără `-DNOSTORE` programele de azi ies cu aceleași SHA-256 | recompilate cu NAK 26.3.1: `_rs`, `_v9_nt_rs`, `v9n_nt`, `_rs_res`, `_rs_pf` — octeți și listări neschimbate (git curat în `out2/`) | **CONFIRMAT** |
+| M1d | refuzurile | `cbuf_rs_ns` refuză ce refuză `fits_rs` (m = 100, sa = 0, sb nealiniat); programul refuză scările lipsă și blocul greșit, C neatins | **CONFIRMAT** (SIMULARE, T384c) |
+| M2 | listarea: `_rs` + o comparație și un salt pe element; bucla K identică; ≤ 136 registre | **128 registre**; bucla K: aceleași **127 instrucțiuni** (32 `imma`), literă cu literă; aceleași 256 de operații în virgulă mobilă; 16 × `st.global.b128` → 64 × `st.global.b32`, fiecare după un `isetp.eq` + `bra`; NAK pune fiecare scriere condiționată într-o zonă de reconvergență (`bssy` / `bsync` + `nop`) — mai mult decât „o comparație și un salt”. Capătul pe drumul fără scrieri: **788 → 1 058 instrucțiuni pe fir** (+270; dispar cele 64 de mutări care împachetau y pentru `b128`) | **CONFIRMAT**, cu nuanța de mai jos (`tools/nak/compara_ns_s8.py`) |
+
+**Nuanța pentru citirea lui M5 (CALCUL):** D2 execută ~270 de instrucțiuni în plus pe fir în capăt. Pe un SM: 12 warp-uri pe 4
+planificatori = 3 × 270 ≈ 810 cicluri de emisie ≈ **0,42 µs pe val** la 1,95 GHz, în cel mai rău caz (dacă nimic nu se
+suprapune). Deci D1 − D2 **subestimează** scrierea cu cel mult ~0,4 µs pe val (~5 % din cei ~9 prezisi); regula de citire din §63
+rămâne cum e scrisă (pragurile 6 µs / 8 µs au marjă mai mare decât abaterea).
+
+**Ce e nou pentru placă:** un program de probă (`mm_s8_v9n_nt_rs_ns`, aceeași instrucțiune `imma`, aceleași citiri, scrieri pe 4
+octeți doar pe santinelă — cu santinela probei niciuna), prin rândul `--mm-s8-desparte` (nota
+`integration/cyber-universe/C-169_S63_mm-s8-desparte.md`). Nicio scriere în registre, niciun firmware, nimic în pas.
+M3–M5 așteaptă placa.

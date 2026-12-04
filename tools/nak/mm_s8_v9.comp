@@ -34,6 +34,12 @@
 //   the same values, the same arithmetic letter for letter, the same bits; the memory waits overlap. After the last piece
 //   the last piece's values are read again (valid addresses: fits_rs already asks m % 128 and n % 64). Without -DPF the
 //   source compiles to the same bytes as before.
+// C-169 §63 (session 359, docs/C-169_PAS_8BITI_PLAN.md §63 — the split probe, predictions M1-M5 written before this
+//   change), only with -DRESCALE and none of RES / GELU_FWD / GELU / PF: -DNOSTORE is a MEASURING program, never a step
+//   program. The K loop and the scaled value y are the same, but each f32 component of y is written (one 4-byte store)
+//   ONLY when its bits equal `sentinel` (push constant at +0x40); the OS picks a sentinel no element can take, so C stays
+//   unwritten and the probe times the ending without its stores. The compiler cannot drop the arithmetic: every y is
+//   compared. Without -DNOSTORE the source compiles to the same bytes as before.
 // Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
 // fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
 #version 460
@@ -47,6 +53,9 @@
 
 #if defined(PF) && !defined(RESCALE)
 #error "-DPF needs -DRESCALE"
+#endif
+#if defined(NOSTORE) && (!defined(RESCALE) || defined(RES) || defined(GELU_FWD) || defined(GELU) || defined(PF))
+#error "-DNOSTORE needs -DRESCALE alone"
 #endif
 #ifdef V9N
 #define BN 64u
@@ -98,11 +107,18 @@ layout(push_constant) uniform Args {
 #if defined(RES) || defined(GELU_FWD)
     Bias4 tail;     // RES: res (read); GELU_FWD: act (written through Act4)
 #endif
+#ifdef NOSTORE
+    uint sentinel;  // f32 bits: a component of y is stored only when its bits equal these
+    uint pad_;
+#endif
 #endif
 } args;
 
 #if defined(RESCALE) && defined(GELU_FWD)
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Act4 { vec4 v[]; };
+#endif
+#ifdef NOSTORE
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out1 { float v[]; };
 #endif
 
 #if defined(RESCALE) && (defined(GELU) || defined(GELU_FWD))
@@ -342,6 +358,13 @@ void main() {
             precise vec4 r = y + args.tail.v[gr * nq + gq];
 #endif
             args.c.v[gr * nq + gq] = r;
+#elif defined(NOSTORE)
+            // §63 D2: one compare and one branch per component; a store only on the sentinel's exact bits.
+            for (uint e = 0u; e < 4u; e++) {
+                if (floatBitsToUint(y[e]) == args.sentinel) {
+                    Out1(uint64_t(args.c)).v[(gr * nq + gq) * 4u + e] = y[e];
+                }
+            }
 #else
             args.c.v[gr * nq + gq] = y;
 #endif

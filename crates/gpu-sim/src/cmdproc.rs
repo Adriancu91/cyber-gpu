@@ -5600,6 +5600,25 @@ pub fn mm_s8_v9n_nt_rs_gelu_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 §63 (session 359, `docs/C-169_PAS_8BITI_PLAN.md` §63): what `tools/nak/out2/mm_s8_v9n_nt_rs_ns.sm86.sass`
+/// needs — exactly `mm_s8_v9n_nt`'s shared memory and barrier (only the ending differs).
+pub const MM_S8_V9N_RS_NS_NEEDS: Needs = MM_S8_V9N_NEEDS;
+
+/// C-169 §63 (session 359): the CPU stand-in for the MEASURING program `mm_s8_v9n_nt_rs_ns` (`-DNOSTORE`, proba
+/// `--mm-s8-desparte` D2) — [`mm_s8_v9n_nt_rs_on_cpu`]'s checks and value y, but element `i` of C is written (4 bytes)
+/// ONLY when `y[i].to_bits()` equals the sentinel at cbuf0 0x740 (u32); every other element of C keeps what it held.
+/// Anything `mm_s8_v9n_nt_rs` refuses is REFUSED here too, before any write.
+pub fn mm_s8_v9n_nt_rs_ns_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let sentinel = l.mem.read_u32(l.cbuf0 + MMA16_PUSH_BASE + 0x40)?;
+    for (i, v) in r.out.iter().enumerate() {
+        if v.to_bits() == sentinel {
+            l.mem.write(r.c + 4 * i as u64, &v.to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
 /// `mm_s8`'s cbuf0 reading, refusals and product after the block check (shared by `mm_s8` and `mm_s8_v9*`).
 fn mm_s8_arith_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     use gpu_compute::{mm_tc, mma_s8};

@@ -380,6 +380,38 @@ pub fn cbuf_tail(args: &TailArgs) -> Option<[u8; CBUF_BYTES]> {
     Some(cb)
 }
 
+// ---- C-169 §63 (session 359, `docs/C-169_PAS_8BITI_PLAN.md` §63–§64): the split probe's MEASURING program -----------
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_ns.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE -DNOSTORE`.
+pub const MM_S8_V9N_NT_RS_NS: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_ns.sm86.sass");
+
+/// D2 of the probe `--mm-s8-desparte`: [`V9N_NT_RS`]'s K loop (the same 127 instructions on the listing) and value y,
+/// but an element of C is written only when its f32 bits equal the sentinel at [`SENTINEL_AT`] — with
+/// [`PROBE_SENTINEL`] nothing is written, so the launch times the ending without its stores. A MEASURING program:
+/// never in the step (C stays unwritten). The same block, grid, shared memory and registers (128) as [`V9N_NT_RS`].
+pub const V9N_NT_RS_NS: Program = Program {
+    name: "mm_s8_v9n_nt_rs_ns",
+    code: MM_S8_V9N_NT_RS_NS,
+    sha256: "646e2173cdec9843fa66824b59a3bb8ae452b2a95b758989ce35f4ffad1c35d2",
+    registers: 128,
+    narrow: true,
+};
+
+/// Where the sentinel (u32, f32 bits) goes in constant buffer 0 (after `sa`, `sb`; 0x744 stays 0).
+pub const SENTINEL_AT: usize = tc::PUSH_BASE + 0x40;
+
+/// A sentinel no element of C can take: a signalling NaN. The board's FMUL / FADD return finite values, ±inf or the
+/// quiet canonical NaN, never a signalling one, so with this sentinel [`V9N_NT_RS_NS`] writes nothing.
+pub const PROBE_SENTINEL: u32 = 0x7fa5_5a5a;
+
+/// Constant buffer 0 for [`V9N_NT_RS_NS`]: [`cbuf_rs`] (for [`V9N_NT_RS`]: the same checks) plus `sentinel` at
+/// [`SENTINEL_AT`]; `None` when the product does not fit.
+pub fn cbuf_rs_ns(args: &RsArgs, sentinel: u32) -> Option<[u8; CBUF_BYTES]> {
+    let mut cb = cbuf_rs(&V9N_NT_RS, args)?;
+    cb[SENTINEL_AT..SENTINEL_AT + 4].copy_from_slice(&sentinel.to_le_bytes());
+    Some(cb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
