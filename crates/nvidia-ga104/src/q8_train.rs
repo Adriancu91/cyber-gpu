@@ -159,6 +159,38 @@ pub struct WqPrograms {
     pub wq: u64,
 }
 
+/// C-173 (1a) (`docs/C-169_PAS_8BITI_PLAN.md` §56): one dX / dW pair of [`Plan::dyx_pairs`] whose dY and X are rounded
+/// by `q8_wmax` + `q8_wscale` + `q8_wq` over a 2-entry table, right before the dX product.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DyxPair {
+    /// Indices in [`Plan::jobs`] of the dX job and of the dW job right after it.
+    pub dx: usize,
+    pub dw: usize,
+    /// Where this pair's table (2 × 64 B: dY, then X) sits.
+    pub table: u64,
+    /// Blocks of `q8_wmax`, `q8_wscale`, `q8_wq` for the pair.
+    pub blocks: [u32; 3],
+}
+
+/// C-173 (1a): the VRAM of [`finish_wq_dyx`] — the pairs' tables (written once, before the first step), dY↕ᵀ and its
+/// scales (`qc` / `sc`, the A of dW), the row copy of X nobody reads (`dump_q` / `dump_s`) and the partial maxima of one
+/// pair (rewritten pair after pair).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DyxArea {
+    /// Where the tables go (= the `base` given to [`Plan::dyx_area`]).
+    pub base: u64,
+    pub qc: u64,
+    pub sc: u64,
+    pub dump_q: u64,
+    pub dump_s: u64,
+    pub part: u64,
+    /// Bytes from `base`.
+    pub bytes: u64,
+    pub pairs: Vec<DyxPair>,
+    /// The tables, in [`DyxArea::pairs`] order, to write at `base`.
+    pub table_bytes: Vec<u8>,
+}
+
 /// One `ln_fwd` that becomes `ln_fwd_q8` (the A of the qkv / fc right after it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LnJob {
@@ -652,6 +684,247 @@ impl Plan {
             v.extend(cols_launches(f.x, s.part, s.qb, s.sb, f.t, f.k)?);
             v.push(product_launch(f, s.qa, s.sa, s.qb, s.sb)?);
             return Some(v);
+        }
+        self.job_launches(j)
+    }
+
+    /// C-173 (1a) (§56): the dX / dW pairs whose dY and X can be rounded together by `q8_wmax` + `q8_wscale` +
+    /// `q8_wq` before the dX product — the S6 pairs ([`Plan::dy_pairs`]: same layer and Linear, dW right after dX, the
+    /// same dY, t and n, the dX result clear of dY) whose dY [t, n] and X [t, k] fit the table (t % 64, n % 128,
+    /// k % 128, both at 16 bytes) and whose dX result is clear of X too (X is now read before the dX product).
+    pub fn dyx_pairs(&self) -> Vec<(usize, usize)> {
+        let mut v = Vec::new();
+        for (j, a) in self.jobs.iter().enumerate() {
+            let Some(b) = self.jobs.get(j + 1) else {
+                continue;
+            };
+            let (t, k, n) = (u64::from(a.t), u64::from(a.k), u64::from(a.n));
+            let fits = |m: u64, rows: u32, cols: u32| {
+                WEntry {
+                    w: m,
+                    q_rows: 4,
+                    s_rows: 4,
+                    q_cols: 4,
+                    s_cols: 4,
+                    n: rows,
+                    k: cols,
+                }
+                .fits()
+            };
+            let ok = a.product == Product::Dx
+                && b.product == Product::Dw
+                && b.index == a.index + 1
+                && a.layer == b.layer
+                && a.linear == b.linear
+                && a.dy != 0
+                && b.x != 0
+                && a.dy == b.dy
+                && a.t == b.t
+                && a.n == b.n
+                && a.k == b.k
+                && !overlaps(a.out, 4 * t * k, a.dy, 4 * t * n)
+                && !overlaps(a.out, 4 * t * k, b.x, 4 * t * k)
+                && fits(a.dy, a.t, a.n)
+                && fits(b.x, b.t, b.k);
+            if ok {
+                v.push((j, j + 1));
+            }
+        }
+        v
+    }
+
+    /// True when `[base, base + bytes)` touches this plan's 8-bit area, the weights, the gradient or a buffer a product
+    /// of the plan reads or writes.
+    fn touches(&self, base: u64, bytes: u64, weights: (u64, u64), grads: (u64, u64)) -> bool {
+        if overlaps(base, bytes, self.base, self.bytes)
+            || overlaps(base, bytes, weights.0, weights.1)
+            || overlaps(base, bytes, grads.0, grads.1)
+        {
+            return true;
+        }
+        self.jobs.iter().any(|f| {
+            let (tt, k, n) = (u64::from(f.t), u64::from(f.k), u64::from(f.n));
+            let out_len = match f.product {
+                Product::Fwd => 4 * tt * n,
+                Product::Dx => 4 * tt * k,
+                Product::Dw => 4 * n * k,
+            };
+            [
+                (f.x, 4 * tt * k),
+                (f.dy, 4 * tt * n),
+                (f.bias, 4 * n),
+                (f.out, out_len),
+                (f.tail.map_or(0, |t| t.1), out_len),
+            ]
+            .iter()
+            .any(|&(a, l)| a != 0 && overlaps(base, bytes, a, l))
+        })
+    }
+
+    /// The 2-entry table of one pair: dY (rows → `qa` / `sa`, columns → `qc` / `sc`), then X (rows → the dump,
+    /// columns → `qb` / `sb`).
+    fn dyx_table(
+        &self,
+        dx: usize,
+        dw: usize,
+        qc: u64,
+        sc: u64,
+        dq: u64,
+        ds: u64,
+    ) -> Option<WTable> {
+        let (a, b) = (self.jobs.get(dx)?, self.jobs.get(dw)?);
+        let s = &self.scratch;
+        Some(WTable {
+            entries: alloc::vec![
+                WEntry {
+                    w: a.dy,
+                    q_rows: s.qa,
+                    s_rows: s.sa,
+                    q_cols: qc,
+                    s_cols: sc,
+                    n: a.t,
+                    k: a.n,
+                },
+                WEntry {
+                    w: b.x,
+                    q_rows: dq,
+                    s_rows: ds,
+                    q_cols: s.qb,
+                    s_cols: s.sb,
+                    n: b.t,
+                    k: b.k,
+                },
+            ],
+        })
+    }
+
+    /// The layout of [`Plan::dyx_area`] from `base`: `[qc, sc, dump_q, dump_s, part, bytes]`.
+    fn dyx_layout(&self, base: u64, pairs: &[(usize, usize)]) -> Option<[u64; 6]> {
+        let (mut qc_b, mut sc_b, mut dq_b, mut ds_b, mut part_f) = (0u64, 0u64, 0u64, 0u64, 0u64);
+        for &(dx, dw) in pairs {
+            let (a, b) = (self.jobs.get(dx)?, self.jobs.get(dw)?);
+            let (t, n, k) = (u64::from(a.t), u64::from(a.n), u64::from(b.k));
+            qc_b = qc_b.max(n * t);
+            sc_b = sc_b.max(4 * n);
+            dq_b = dq_b.max(t * k);
+            ds_b = ds_b.max(4 * t);
+            part_f = part_f.max(self.dyx_table(dx, dw, 4, 4, 4, 4)?.part_bytes());
+        }
+        let qc = up(base + 128 * pairs.len() as u64, 256);
+        let sc = up(qc + qc_b, 256);
+        let dump_q = up(sc + sc_b, 256);
+        let dump_s = up(dump_q + dq_b, 256);
+        let part = up(dump_s + ds_b, 256);
+        Some([qc, sc, dump_q, dump_s, part, up(part + part_f, 256) - base])
+    }
+
+    /// C-173 (1a) (§56): where the tables, `qc` / `sc`, the dump and the partials of [`finish_wq_dyx`] go, from `base`
+    /// (256-byte aligned, non-zero): the tables (128 B per pair of [`Plan::dyx_pairs`]), then the rest, each 256-byte
+    /// aligned. Refused when there is no pair, or when the area overlaps this plan's 8-bit area, the weights, the
+    /// gradient, a buffer of the step or the 1b area `wq`. The table bytes are the same every step (written once).
+    pub fn dyx_area(
+        &self,
+        base: u64,
+        weights: (u64, u64),
+        grads: (u64, u64),
+        wq: &WqArea,
+    ) -> GpuResult<DyxArea> {
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8: zona perechilor nealiniata"));
+        }
+        let pairs = self.dyx_pairs();
+        if pairs.is_empty() {
+            return Err(bad("q8: nicio pereche dX / dW pentru q8_wq"));
+        }
+        let [qc, sc, dump_q, dump_s, part, bytes] = self
+            .dyx_layout(base, &pairs)
+            .ok_or(bad("q8: pereche fara tabel"))?;
+        let tables = base;
+        if self.touches(base, bytes, weights, grads) || overlaps(base, bytes, wq.table, wq.bytes) {
+            return Err(bad(
+                "q8: zona perechilor peste alta zona / un buffer al pasului",
+            ));
+        }
+        let mut out = Vec::with_capacity(pairs.len());
+        let mut table_bytes = Vec::with_capacity(128 * pairs.len());
+        for (i, &(dx, dw)) in pairs.iter().enumerate() {
+            let tab = self
+                .dyx_table(dx, dw, qc, sc, dump_q, dump_s)
+                .ok_or(bad("q8: pereche fara tabel"))?;
+            let blocks = tab.blocks().ok_or(bad("q8: pereche refuzata de q8_wq"))?;
+            table_bytes.extend(tab.encode().ok_or(bad("q8: tabelul refuzat"))?);
+            out.push(DyxPair {
+                dx,
+                dw,
+                table: tables + 128 * i as u64,
+                blocks,
+            });
+        }
+        Ok(DyxArea {
+            base,
+            qc,
+            sc,
+            dump_q,
+            dump_s,
+            part,
+            bytes,
+            pairs: out,
+            table_bytes,
+        })
+    }
+
+    /// True when `a` is what [`Plan::dyx_area`] gives for this plan at `a.base` (the same pairs and tables).
+    fn dyx_is_mine(&self, a: &DyxArea) -> bool {
+        let pairs = self.dyx_pairs();
+        if pairs.len() != a.pairs.len()
+            || self.dyx_layout(a.base, &pairs)
+                != Some([a.qc, a.sc, a.dump_q, a.dump_s, a.part, a.bytes])
+        {
+            return false;
+        }
+        let mut tb = Vec::with_capacity(a.table_bytes.len());
+        for (i, (&(dx, dw), p)) in pairs.iter().zip(&a.pairs).enumerate() {
+            let Some(tab) = self.dyx_table(dx, dw, a.qc, a.sc, a.dump_q, a.dump_s) else {
+                return false;
+            };
+            if p.dx != dx
+                || p.dw != dw
+                || p.table != a.base + 128 * i as u64
+                || tab.blocks() != Some(p.blocks)
+            {
+                return false;
+            }
+            match tab.encode() {
+                Some(b) => tb.extend(b),
+                None => return false,
+            }
+        }
+        tb == a.table_bytes
+    }
+
+    /// [`Plan::job_launches`] with the pairs of `a` (C-173 (1a), §56): a paired dX job has `q8_wmax` + `q8_wscale` +
+    /// `q8_wq` over its pair's table, then its product (A = `qa` / `sa` as today); a paired dW job has only its product,
+    /// with A = `qc` / `sc`. Every other job is as in [`Plan::job_launches`].
+    pub fn job_launches_dyx(&self, j: usize, a: &DyxArea) -> Option<Vec<Launch>> {
+        let f = self.jobs.get(j)?;
+        let s = &self.scratch;
+        if let Some(p) = a.pairs.iter().find(|p| p.dx == j) {
+            let w = self.weight(f.layer, f.linear)?;
+            let mut v = Vec::with_capacity(4);
+            for (prog, blocks) in [WMAX, WSCALE, WQ].iter().zip(p.blocks) {
+                let args = WArgs {
+                    tab: p.table,
+                    part: a.part,
+                    count: 2,
+                    blocks,
+                };
+                v.push(small(prog, args.cbuf(), args.grid())?);
+            }
+            v.push(product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?);
+            return Some(v);
+        }
+        if a.pairs.iter().any(|p| p.dw == j) {
+            return Some(alloc::vec![product_launch(f, a.qc, a.sc, s.qb, s.sb)?]);
         }
         self.job_launches(j)
     }
@@ -1211,6 +1484,59 @@ pub fn finish_wq(
     )
 }
 
+/// C-173 (1a) (`docs/C-169_PAS_8BITI_PLAN.md` §56): [`finish_wq`] with the dY and X of every [`Plan::dyx_pairs`] pair
+/// rounded by `q8_wmax` + `q8_wscale` + `q8_wq` (the programs of 1b, at `wprogs`) over the pair's 2-entry table, right
+/// before the dX product — 7 → 5 QMDs per pair (48 pairs, 96 QMDs fewer at #513). The tables
+/// ([`DyxArea::table_bytes`]) must already be in VRAM at `dyx.base` (written once, as the 1b table). The same bits as
+/// [`finish_wq`] (SIMULARE). An area that is not this plan's, or anything [`finish_wq`] refuses, is refused with `zone`
+/// untouched.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_wq_dyx(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    wq: &WqArea,
+    wprogs: WqPrograms,
+    dyx: &DyxArea,
+    cols_t: u8,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if !(cols_t == 2 || cols_t == 3) {
+        return Err(bad("q8: q8_wq doar cu q8_cols_t v2 sau v3"));
+    }
+    if [wprogs.wmax, wprogs.wscale, wprogs.wq]
+        .iter()
+        .any(|v| *v == 0 || !v.is_multiple_of(256))
+    {
+        return Err(bad("q8: q8_wmax / q8_wscale / q8_wq lipsa sau nealiniat"));
+    }
+    if plan.weight_launches_wq(wq).is_none() {
+        return Err(bad("q8: tabelul nu e al acestui plan"));
+    }
+    if !plan.dyx_is_mine(dyx) {
+        return Err(bad("q8: zona perechilor nu e a acestui plan"));
+    }
+    finish_inner_dyx(
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        picks,
+        plan,
+        progs,
+        cols_t,
+        None,
+        WMode::Wq(wq, wprogs),
+        false,
+        Some(dyx),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn finish_with(
     zone: &mut Vec<u8>,
@@ -1253,6 +1579,27 @@ fn finish_inner(
     rows_cm: Option<u64>,
     wmode: WMode<'_>,
     dy_cm: bool,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    finish_inner_dyx(
+        zone, zone_va, list, qmds, n_in, picks, plan, progs, cols_t, rows_cm, wmode, dy_cm, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_inner_dyx(
+    zone: &mut Vec<u8>,
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    picks: &[Option<TcPick>],
+    plan: &Plan,
+    progs: Q8Programs,
+    cols_t: u8,
+    rows_cm: Option<u64>,
+    wmode: WMode<'_>,
+    dy_cm: bool,
+    dyx: Option<&DyxArea>,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     // which q8_cols_t: 1 = v1 (as planned), 2 = v2 (S2b), 3 = v3 (S2c)
     let v2l = |l: Launch| match cols_t {
@@ -1356,12 +1703,14 @@ fn finish_inner(
         if picks[f.index].is_none() {
             return Err(bad("q8: produsul nu e impachetat ca mm_tc"));
         }
-        let v: Vec<Launch> = plan
-            .job_launches_dy_cm(jn, &pairs)
-            .ok_or(bad("q8: lansarile produsului refuzate"))?
-            .into_iter()
-            .map(v2l)
-            .collect();
+        let v: Vec<Launch> = match dyx {
+            Some(a) => plan.job_launches_dyx(jn, a),
+            None => plan.job_launches_dy_cm(jn, &pairs),
+        }
+        .ok_or(bad("q8: lansarile produsului refuzate"))?
+        .into_iter()
+        .map(v2l)
+        .collect();
         let (prod, rounds) = v.split_last().ok_or(bad("q8: produs fara lansari"))?;
         let qva = qmds[n_in + f.index];
         let off = qoff(qva, c)?;

@@ -1524,3 +1524,28 @@ intră. Riscuri: eficiența lui `q8_wmax` / `q8_wq` pe placă e încă necunoscu
 `q8_wscale` cu puține blocuri poate fi o mică coadă pe fiecare pereche (L5). Pasul 2 al lui (1a), după L4: `colsum` (98) /
 `colsum_part` (73) — sumele lui dY pentru bias, în aceeași trecere cu maximul coloanelor (cere program nou; plan separat).
 Nimic nou pentru placă în afară de folosirea programelor lui 1b pe alte matrici; niciun registru, niciun firmware.
+
+## 57. Rezultat C-173 (1a) pasul 1 în cloud (sesiunea 355: SIMULARE + CALCUL); L3–L5 așteaptă placa
+
+Fără program nou, fără NAK: `q8_wmax` / `q8_wscale` / `q8_wq` (1b) primesc acum și tabele de 2 intrări, câte unul pe pereche.
+Socoteala și proba: **T376** (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`, `t376a_mini_dyx`, `t376b_513_dyx`).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| L1 | #513 lot 2 și 6: **48 de perechi** (aceleași ca S6), toate primite; **679 → 583** QMD fără cap (**687 → 591** cu capul); `q8_rows` 72 → 24, `q8_colmax` / `q8_cols_t` 96 → 0, `q8_wmax` / `q8_wscale` / `q8_wq` 1 → 49; produsele și restul listei neschimbate, în aceeași ordine. **Zona: 20,0 MB la lot 6** (6,7 MB la lot 2), nu ≤ 14 MB: socoteala din §56 a folosit lățimi greșite (512 / 2 048); #513 are **768 / 2 304 / 3 072** (formele (t, n, k): (3 072, 768, 768), (3 072, 768, 3 072), (3 072, 2 304, 768), (3 072, 3 072, 768)) | lansările **CONFIRMAT**; zona **RATAT** (CALCUL) |
+| L2 | modelul mic, 5 pași, 8 perechi: pierderile (9,732143 … 8,073760), gradientul pasului 1, greutățile după 5 pași și copiile int8 = pasul cu 1b **bit cu bit**; 129 → 113 QMD; fiecare program de 1 + 8 ori pe pas; refuzurile (un octet de tabel schimbat, parțialele mutate, tabelul 1b al altui plan, alt `q8_cols_t`, program lipsă; zona nealiniată / peste zona 1b / peste zona pe 8 biți / peste greutăți) nu ating zona | **CONFIRMAT** (SIMULARE) |
+| L3 | aceleași 10 pierderi și norme pe placă | **NETESTAT** (fără placă) |
+| L4 | pasul −1,0…−3,5 ms față de martorul `-wq` | **NETESTAT** |
+| L5 | `q8_wscale` pe perechi ≤ 15 µs pe lansare | **NETESTAT** |
+
+**Cifrele corectate (CALCUL, cu lățimile adevărate; predicțiile §56 rămân cum au fost scrise):** rotunjirile celor 48 de perechi mută
+**5,41 GB** pe pas azi → **4,66 GB** cu perechile (−0,75 GB, −14 %). Pe profilul martorului os-568, `q8_rows` + `q8_colmax` +
+`q8_cols_t_v3` = 18,2 ms pentru ~7,3 GB (perechile 5,41 + rotunjirile înainte 0,71 + copiile greutăților 1,19) → ~400 GB/s, nu 250 cum
+am scris în §56; perechile azi ≈ **13,5 ms**. La aceeași eficiență: 4,66 GB ≈ 11,6 ms → **≈ −1,9 ms**, plus 96 de lansări mai puțin;
+banda L4 (−1,0…−3,5 ms) rămâne, cu mijlocul mai jos (~−2). Blocuri pe pereche la lot 6: `q8_wmax` 576–1 440, `q8_wscale` ≥ 30 (L5 e
+riscul: lansări mici, puțin de lucru).
+
+**Ce e nou pentru placă:** nimic în afară de programele lui 1b (aceiași octeți) folosite pe alte matrici; 48 de tabele de 128 B și
+~20 MB de VRAM (dY↕ᵀ, copia de aruncat, parțialele unei perechi). Niciun registru al plăcii, niciun firmware. Legarea:
+`q8_train::{Plan::dyx_pairs, Plan::dyx_area, Plan::job_launches_dyx, DyxArea, DyxPair, finish_wq_dyx}` (doar adăugări); nota pentru
+OS: `integration/cyber-universe/C-173_1a_q8-wqa.md` (rândul `--pas-q8-wqa`).
