@@ -869,3 +869,7 @@ din FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691), citite doa
 **C-173 3a (4 dec, sesiunea 362):** `launch_cost::{encode_gap_probe, analyze_gap_probe}` — scrise de noi pe metoda C-69 (marcaj de
 timp după fiecare lansare) și pe cuvintele deja folosite de `work_queue::{invalidate_caches, launch}`; câmpurile
 `INVALIDATE_SHADER_CACHES_NO_WFI` din `clc7c0.h` (NVIDIA, MIT) prin `nvidia-rm570`. Nicio sursă nouă citită.
+
+**C-178 (5 dec, sesiunea 371):** analiză doar pe hârtie (`docs/C-178_TENSOR_RATE.md`, T399). Surse: foaia publică NVIDIA Ampere GA102
+Whitepaper V1 (vârfurile f16/int8) și propriile măsurători. Proiectul `Zagitta/gpu-unlock` (GPL-2.0) **nu a fost citit, copiat sau
+rulat**; din el folosim doar afirmațiile rezumate în comanda C-178 și în presă. Niciun cod nou pentru placă.

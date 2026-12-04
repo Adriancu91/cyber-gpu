@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 371 — 5 decembrie 2026, ~00:15–01:30 (ora României), în cloud, FĂRĂ placă — **C-178 (analiză pe hârtie: verdict DOAR (2)) + comparațiile os-588 (`-cst` DA, `-csw` ~0)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (23:45), l-am pus `ocupat`. Din hub: comanda nouă **C-178** (Adrian, 4 dec 16:22) și
+rezultatele os-588 de pe placă (`-cst` set a întreg, `-csw` set b 2 rânduri din 3).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| C-178 nota `docs/C-178_TENSOR_RATE.md` | verdict **DOAR (2)**: deblocarea NU (registre nedocumentate, ocolirea protecției microcontrolerului, sursa doar GPL + inginerie inversă); suma f16 doar ca experiment pe trepte, cu poarta Kronos; codul GPL necitit | scris |
+| T399a–d (C-178) | hmma f32 = 21,5 ms (30,0 %) din pas, int8 22,4 ms (31,3 %, 0 câștig); capul 31–37 TFLOP/s = 77–91 % din d3, atenția ~7,9 = ~20 %; ritm dublu **−2,2 … −4,3 ms** (44 300 … 45 700 simb/s); reperul Windows deblocat 48 900 … 58 700 → noi 73 … 88 % | **PASS (CALCUL)** |
+| T398a `-cst` (os-588 set a) | −1 389 µs, 42 948 simb/s, 591 → 494, aceleași pierderi; C4 CONFIRMAT, C5 peste bandă (în bine) → implicit | **CONFIRMAT (placa, prin OS)** |
+| T398b–c `-csw` (set b, 2 rânduri) | −47 µs (prezis −1,4 … −2,3 ms): K5 CONFIRMAT (aceleași pierderi, 494 → 446), **K6 RATAT**; programele atinse 8 620 → 8 622 µs: suma lipită costă 48,6 µs pe lansare, cât `colsum_part` scos (50,5) → costul era suma în ordine, nu citirea | **RATAT (placa)**; `-csw` rămâne opțiune, `-DSCALE` pe `q8_wmax_cs` nu se mai face |
+| Suita locală | fmt + clippy (`-D warnings`) pe testele noi; T398, T399 PASS; restul o rulează CI | PASS |
+
+**Ce e nou pentru placă:** nimic (doar documente și socoteli). Nicio scriere în registre, niciun firmware, nimic din `gpu-unlock`.
+
+**Pasul următor:** comparațiile de pe placă când rulează (`-lns` N5–N6, `--proba-gol-lansari` P1–P5, D3, `--pas-q8-pp`, `-wsf` / `-wsu`,
+`-rw`; martorul de închidere al setului b doar se adaugă). Dacă Adrian spune DA la C-178 (2): întâi proba ritmului `d3h` (sume f16,
+prezis 75 … 85 TFLOP/s), plan + predicții înainte de cod. Fără ele: altă piesă din profilul os-588 (plan + predicții întâi).
+
 ## Sesiunea 370 — 4 decembrie 2026, ~23:15–23:45 (ora României), în cloud, FĂRĂ placă — **C-169 §75–§76: `ln_fwd_q8_w` și `q8_rows_w` (un warp pe rând) compilate, aceiași biți în SIMULARE, legate în pas cu `finish_rows_w` → PREDARE `--pas-q8-rw`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (22:20), l-am pus `ocupat`. Din hub: os-588 încă nerulat pe placă (niciun rezultat nou
