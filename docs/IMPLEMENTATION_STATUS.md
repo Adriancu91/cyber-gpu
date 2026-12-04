@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 365 — 4 decembrie 2026, ~17:10–17:50 (ora României), în cloud, FĂRĂ placă — **programul persistent `mm_s8_v9n_nt_rs_pp` (C-169 §70–§71): compilat, aceiași biți în SIMULARE, legat în pas cu `finish_pp`; gata de probă pe placă**
+## Sesiunea 365 — 4 decembrie 2026, ~17:10–18:35 (ora României), în cloud, FĂRĂ placă — commit cod `f6c6318` — **programul persistent `mm_s8_v9n_nt_rs_pp` (C-169 §70–§71): compilat, aceiași biți în SIMULARE, legat în pas cu `finish_pp`; gata de probă pe placă**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (16:27), l-am pus `ocupat`. Din hub: nimic nou rulat pe placă de la os-582 (OS: CI 584 roșu doar pe
 timp, CI 587 cu `-csw` / `-lns` / `--proba-gol-lansari` în lucru, os-587 ~18:45–19:15) → punctul următor al cozii: codul `-DPERSIST` + R1–R3 (§70). Unealta NAK (Mesa 26.3.1) reconstruită în
@@ -15,7 +15,7 @@ container (~25 min).
 | R3 (pasul) | modelul mic 5 pași peste `-wqa -cst -csw -lns`: aceiași biți, 84 = 84 QMD (T391e); #513 lot 2 / 6: **96** de produse mutate, 414 QMD, în QMD doar adresa / registrele / grila (T391f) | **PASS (SIMULARE / CALCUL)** |
 | R4 / R5 (placa: −0,4…−1,0 ms) | — | **NOT TESTED** |
 | Nota pentru OS | `integration/cyber-universe/C-169_S70_mm-s8-pp.md`: rândul de probă D3 + opțiunea `--pas-q8-pp` | predat |
-| Suita locală (`tools/check.sh`) | fmt + clippy + teste + build `no_std` | vezi commit-ul |
+| Suita locală | format + clippy (`-D warnings`) + build `no_std` curate; 182 de binare de test PASS, 0 FAIL; din fișierul mare al pasului T391e/f, T385e, T386g și testele până la T346 PASS; cele 9 fișiere care ating `mm_s8_v9*` PASS (51); restul probelor lente (~1 h pe 2 nuclee) le termină CI | PASS |
 
 Următorul pas: rândul D3 (probă) și apoi `--pas-q8-pp` când rulează OS-ul (comparația are întâietate); `-cst` / `-csw` / `-lns` din
 nou după legarea `mark_cst` (os-583); `--proba-gol-lansari` de comparat când rulează; candidat de plan: scara lui `q8_wscale` făcută

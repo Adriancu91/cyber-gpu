@@ -1963,7 +1963,7 @@ lucrează între timp. **Respins prin socoteală:** decalarea voită a blocurilo
 (schimbă doar timpul, nu numărul de porniri). Ordinea lucrului: codul + R1–R3 (sesiunea următoare), apoi PREDARE cu rândul de
 probă D3 și opțiunea de pas, în aceeași notă.
 
-## 71. Rezultat §70 în cloud (sesiunea 365, 4 dec 2026 ~17:10–17:50): programul persistent compilat, R1 parțial, R2–R3 în SIMULARE; R4–R5 așteaptă placa
+## 71. Rezultat §70 în cloud (sesiunea 365, 4 dec 2026 ~17:10–18:35): programul persistent compilat, R1 parțial, R2–R3 în SIMULARE; R4–R5 așteaptă placa
 
 **Ce s-a făcut.** `tools/nak/mm_s8_v9.comp` primește `-DPERSIST` (doar cu `-DV9N -DRESCALE`); bucla K și capătul unei plăci au
 trecut în `tools/nak/mm_s8_v9_tile.glsl` (inclus o dată în programele de azi), iar trecerea dintre plăci în `mm_s8_v9_next.glsl`.
