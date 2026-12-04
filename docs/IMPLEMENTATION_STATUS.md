@@ -1,9 +1,9 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 356 — 4 decembrie 2026, ~07:10–08:15 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2: planul + programul `colsum_tab` în SIMULARE**
+## Sesiunea 356 — 4 decembrie 2026, ~07:10–07:40 (ora României), în cloud, FĂRĂ placă — **os-571 comparat: `--pas-q8-wq` −2,06 ms (40 457 simb/s, record), implicit; C-173 (1a) pasul 2: planul + programul `colsum_tab` în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:46), l-am pus `ocupat`. Din hub: **os-571 rulat pe placă** (`--pas-q8-wq`, 3 rânduri) →
-comparat întâi (au întâietate). os-576 (`--pas-atentie-v5` / `-v6`) a pornit la 07:12; la 08:05 doar primul martor (77,689 ms) era în hub.
+comparat întâi (au întâietate). os-576 (`--pas-atentie-v5` / `-v6`) a pornit la 07:12; la 07:30 doar primul martor (77,689 ms) era în hub.
 
 | Ce | Rezultat | Stare |
 |---|---|---|

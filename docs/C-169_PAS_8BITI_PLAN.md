@@ -1560,7 +1560,7 @@ T377). Regula §51 → **implicit sub `--pas-q8`**. Detalii: `docs/C-157_OS571.m
 Pentru L4 (`-wqa`, §56): banda rămâne; recitită pe cifrele os-571 (DEDUS): −1,8 ms la viteza de azi a rotunjirilor, −4,1 ms plafon la
 viteza lui 1b.
 
-## 59. C-173 (1a) — lipirea comenzilor mici, pasul 2: a doua trecere a sumelor pe coloane (98 × `colsum`) într-o singură lansare la sfârșitul întoarcerii (plan și predicții scrise ÎNAINTE de cod, sesiunea 356, 4 dec 2026 ~07:50)
+## 59. C-173 (1a) — lipirea comenzilor mici, pasul 2: a doua trecere a sumelor pe coloane (98 × `colsum`) într-o singură lansare la sfârșitul întoarcerii (plan și predicții scrise ÎNAINTE de cod, sesiunea 356, 4 dec 2026 ~07:15)
 
 **De ce aici.** După os-571 (§58), pe profilul rândului `-wq` (`ciclu-auto-20261204-0520`) sumele pe coloane (gradientul bias-urilor
 și γ / β ale LayerNorm-urilor) sunt **171 de lansări**: 73 `colsum_part` (3 415 µs, 47 µs pe lansare) + 98 `colsum` (1 347 µs,
