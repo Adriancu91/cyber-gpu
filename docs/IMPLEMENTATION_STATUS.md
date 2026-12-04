@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 362 — 4 decembrie 2026, ~13:10–14:30 (ora României), în cloud, FĂRĂ placă — **C-173 3a: golul dintre lansări — înregistratorul nu merită (`kl` 1,44 µs pe placă), proba invalidărilor `--proba-gol-lansari` gata de legat (SIMULARE); CI reparat**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (12:53), l-am pus `ocupat`. Din hub: os-579 publicat, încă nerulat pe placă → nimic de
+comparat. Am luat cererea OS rămasă fără răspuns din C-173 (`idei/2026-12-03-cyber-universe-c173-inregistrator.md`: „programul gol,
+cu predicția scrisă înainte”). Plan + predicții P1–P5 urcate înainte de cod (`c5b3389`, `docs/C-173_3a_GOLUL_LANSARILOR.md`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Golul pe placă, din jurnalele existente (T387a, `tools/golul/kl_din_jurnale.py`) | `kl` (16 × `add64` + înregistrare cu WFI): mediana **1 440 ns**, 266 / 268 seturi ≤ 1 500 ns | **CALCUL** pe jurnale de pe placă |
+| Răspunsul pentru 3a | sub pragul OS de 2 µs → **înregistratorul nu se face** | DEDUS |
+| Diferența nelămurită | în pas lansările mici ~4,7–5 µs (`copy_b128`, `mm_train`) față de 1,44 → ipoteza: invalidarea completă dinaintea fiecărei lansări | DEDUS, de măsurat |
+| Proba `encode_gap_probe` / `analyze_gap_probe` (G1 nimic / G2 ca pasul / G3 doar datele globale / G4 martor) | T387b: medianele modelului exact metoda în plus; T387c: seriile diferă doar prin cuvântul invalidării; T387d: refuzuri fără cifre | **PASS (SIMULARE)** |
+| Nota pentru OS | `integration/cyber-universe/C-173_3a_proba-gol.md` (rândul `--proba-gol-lansari`, n = 64) | predat |
+| CI roșu pe `0ff732d` | Z2 (`lint_c157_os467`): `ln_back_res_cs` = al 12-lea listing al uneltei vechi cu barieră în bloc nemarcat uniform (bucla rândurilor e uniformă în sursă) → testul îl numără explicit | reparat, **PASS** local |
+| P1–P5 | rămân de judecat pe placă | NOT TESTED |
+
+Următorul pas: comparațiile de pe placă (os-579 `-wqa` / `-cst`, apoi `--mm-s8-desparte`, `--pas-q8-csw`, `--pas-q8-lns`,
+`--proba-gol-lansari`); după proba golului, dacă G2 − G3 ≥ 0,5 µs: pasul cu invalidarea doar a datelor globale.
+
 ## Sesiunea 361 — 4 decembrie 2026, ~12:10–12:55 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele LayerNorm”: `ln_back_res_cs` face și dγ / dβ pe drum, gata de legat (`--pas-q8-lns`), aceiași biți în SIMULARE, −24 lansări pe pas**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:52), l-am pus `ocupat`. Din hub: os-579 (`-wqa` + `-cst`) încă la OS (CI 579),
