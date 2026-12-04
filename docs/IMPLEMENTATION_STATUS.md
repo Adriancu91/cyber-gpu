@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 359 — 4 decembrie 2026, ~10:10–10:50 (ora României), în cloud, FĂRĂ placă — **§63 pasul 2: programul de probă `mm_s8_v9n_nt_rs_ns` (D2 din `--mm-s8-desparte`) gata de legat; M1 și M2 confirmate**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (09:30), l-am pus `ocupat`. Din hub: os-577 (`--pas-q8-wqa`) și `--pas-q8-cst` încă
+nerulate pe placă → nimic de comparat; am luat §63 pasul 2. Unealta NAK 26.3.1 reconstruită în container (~10 min). Rezultatul:
+`docs/C-169_PAS_8BITI_PLAN.md` §64; pentru OS `integration/cyber-universe/C-169_S63_mm-s8-desparte.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| M1 `_ns` cu santinela probei nu scrie nimic; cu santinela = un element scrie exact elementele acelea, cu biții lui `_rs` (T384a–b) | 128×64×64 și 256×192×192, cu și fără bias: C neatins / exact elementele potrivite | **CONFIRMAT** (SIMULARE) |
+| M1 fără `-DNOSTORE` aceleași SHA-256 | `_rs`, `v9_nt_rs`, `v9n_nt`, `_rs_res`, `_rs_pf` recompilate: octeți și listări neschimbate | **CONFIRMAT** |
+| M1 refuzuri (T384c) | `cbuf_rs_ns` refuză ce refuză `fits_rs`; programul refuză scările lipsă / blocul greșit, C neatins | **CONFIRMAT** (SIMULARE) |
+| M2 listarea (`tools/nak/compara_ns_s8.py`) | 128 registre; bucla K aceleași 127 instrucțiuni (32 `imma`); aceleași 256 op. virgulă mobilă; 16 × b128 → 64 × b32 condiționate; capătul fără scrieri 788 → 1 058 instr. pe fir (zone `bssy`/`bsync` în plus) → D1 − D2 subestimează scrierea cu ≤ ~0,4 µs pe val | **CONFIRMAT** (CALCUL), cu nuanța scrisă |
+| M3–M5 (placa: D0 suma 11,6–12,6 ms; D1 × 12 ~4,0 ms; D1 − D2 ~9 µs pe val) | — | **NOT TESTED** |
+| Verificări | T384 (5) PASS; `nvidia-ga104` lib (586) + `gpu-sim` lib (19) + T323/T326 (15) + T336 + T383 PASS; format, clippy (`-D warnings`) pe crate-urile atinse, build `no_std` curate. Suita întreagă (~2 h) o rulează CI (în lucru la push) | **PASS** |
+
+**Ce e nou pentru placă:** programul de probă `mm_s8_v9n_nt_rs_ns` (26 640 B, SHA-256 `646e2173…ad1c35d2`, nerulat) prin rândul
+`--mm-s8-desparte` — nu intră în pas. Fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8-wqa` os-577, `--pas-q8-cst`, apoi `--mm-s8-desparte`) au
+întâietate; fără ele, punctul următor din coadă (planul §63: programul persistent se socotește doar după citirea probei — nu
+înainte).
+
 ## Sesiunea 358 — 4 decembrie 2026, ~09:10–09:30 (ora României), în cloud, FĂRĂ placă — **os-576 a doua serie: v5 confirmat peste `-wq` (75,381 ms = 40 752 simb/s, record); studiul lui `mm_s8_v9n_nt_rs`: proba de despărțire și predicțiile scrise**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:20), l-am pus `ocupat`. Din hub: centrul a pornit la 08:17 confirmarea lui v5 peste
