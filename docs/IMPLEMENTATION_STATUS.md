@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 358 — 4 decembrie 2026, ~09:10–09:45 (ora României), în cloud, FĂRĂ placă — **os-576 a doua serie: v5 confirmat peste `-wq` (75,381 ms = 40 752 simb/s, record); studiul lui `mm_s8_v9n_nt_rs`: proba de despărțire și predicțiile scrise**
+## Sesiunea 358 — 4 decembrie 2026, ~09:10–09:30 (ora României), în cloud, FĂRĂ placă — **os-576 a doua serie: v5 confirmat peste `-wq` (75,381 ms = 40 752 simb/s, record); studiul lui `mm_s8_v9n_nt_rs`: proba de despărțire și predicțiile scrise**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:20), l-am pus `ocupat`. Din hub: centrul a pornit la 08:17 confirmarea lui v5 peste
 `-wq` (ciclurile 08:29 / 08:45 / 09:01: martor / `-v5` / martor, aceeași construcție ca os-576) → comparată întâi. Nota:
