@@ -2121,3 +2121,54 @@ citește doar cele 128 de coloane ale fâșiei (exact ce citește programul). Ac
 **Nota pentru OS:** `integration/cyber-universe/C-169_S72_q8-wsf.md` (`--pas-q8-wsf`, în locul lui `-wsu`, nu împreună). Pe placă
 rămân W4–W6; regula de citire din §72 neschimbată. Pasul următor pe 8 biți, fără placă: `-DSCALE` și pe `q8_wmax_cs` (perechile sub
 `-csw`) — abia după ce os-588 arată `-csw` pe placă.
+
+## 75. Programele „pe rânduri” cu un warp pe rând (`ln_fwd_q8_w`, `q8_rows_w`): planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 369, 4 dec 2026 ~22:30)
+
+**De ce acum.** Nicio comparație nouă de pe placă (os-588 nerulat: `-cst`, `-csw`, `-lns`, `--proba-gol-lansari`, apoi D3,
+`--pas-q8-pp`, `--pas-q8-wsf` / `-wsu`); `-DSCALE` pe `q8_wmax_cs` așteaptă `-csw` pe placă. Din profilul os-579 (`-wqa`, 72,79 ms)
+am luat cele două programe care mută octeți **încet**: `ln_fwd_q8` **1 466 µs** (24 lansări) și `q8_rows` **1 844 µs** (24 lansări:
+A-ul lui `out` [t, 768] și al lui `proj` [t, 3 072]). §62 lăsase `q8_rows` „doar dacă celelalte piese se termină” (≤ 0,35 ms) —
+acum toate celelalte așteaptă placa. Socoteala: **T396a–e** (`crates/nvidia-ga104/tests/calc_c169_s75_rows.rs`, CALCUL).
+
+**Cât de încet (CALCUL, T396a):** `ln_fwd_q8` mută 21,3 MB pe lansare (x citit o dată, y f32, q int8, s / μ / rstd) → **348 GB/s**
+(~400 fără pornirea valului); `q8_rows` 59,0 MB pe strat → **384 GB/s**. 1b și copiile merg pe aceeași placă la 530–560 GB/s.
+
+**De ce (DEDUS, ~65 %, T396b):** azi un bloc de 256 de fire pe un rând de 3 KiB: fiecare fir are 3 valori (`ln_fwd_q8`) sau 0–1
+vec4 (`q8_rows`: 192 din 256 de fire lucrează la c = 768); `ln_fwd_q8` trece prin **6 bariere pe rând** (listarea `out2/ln_fwd_q8`).
+Citirile pornesc doar la începutul fiecărei treceri; restul vieții blocului e așteptare (bariere, shuffle, RSQ). 6 blocuri pe SM
+= cel mult 6 rânduri (18 KiB) în zbor, și doar o parte din timp → la limita celor ~8 KB pe SM de care are nevoie memoria (legea lui
+Little la 560 GB/s), adică exact ~400 GB/s.
+
+**Planul: un warp pe rând, rândul ținut în registre, fără barieră, fără memorie comună.**
+- **`ln_fwd_q8_w`** (`ln_fwd.comp -DQ8 -DWARP`, aceeași unealtă, `FMA_EXACT=1`): blocul de 256 de fire face **8 rânduri** (un warp
+  pe rând; grila = ⌈rânduri / 8⌉). Lane-ul l ține valorile k = l + 32·idx (idx = w + 8j) — adică exact cele ale „firelor vechi”
+  t = l + 32w. **Aceiași biți (T396c):** lane-ul face cele 8 sume vechi pe fir în ordinea veche (de la 0.0, k = t, t + 256, …),
+  rulează cei 5 pași fluture (xor 16…1) pe toate 8 deodată (partenerul lane-ului vechi l e lane-ul l ^ m, în ambele), apoi adună
+  W0 + W1 + … + W7 în ordine; μ `precise`, a doua sumă la fel, același `inversesqrt`, același y = (x − μ)·rstd·γ + β. Maximul e
+  exact în orice ordine. Împachetarea lui q (4 octeți pe cuvânt, ca azi) fără memorie comună: cuvântul i = 32r + l ia octeții de
+  la lane-urile (4l + b) % 32 prin 16 `shuffle` pe tură cu registrul sursă fix (T396d: 96 pe rând la c = 768; ~400 instrucțiuni
+  pe rând în total → < 4 µs pe lansare, nimic față de ~45 µs de memorie). c ≤ 1 024 (≤ 32 valori pe lane), c % 128 = 0.
+- **`q8_rows_w`** (`q8_rows.comp -DWARP`): un warp pe rând, vec4 consecutive pe lane (cuvântul int8 scris direct, fără shuffle),
+  `subgroupMax` — maximul nu depinde de ordine → aceiași biți fără nicio grijă. c ≤ 3 072 (≤ 24 vec4 = 96 registre de valori).
+  **Rezervă** dacă NAK varsă în memoria locală la c = 3 072: rândurile late rămân pe `q8_rows`, doar `out` (c = 768) trece pe `_w`.
+- **În pas:** `finish_rows_w` (ultima rescriere, doar adăugare în `q8_train`): în cele 24 + 24 de QMD-uri doar adresa programului,
+  registrele, mărimea blocului și grila (rânduri / 8); cbuf-ul și lista neschimbate (591 de lansări). Opțiunea nouă pentru OS:
+  `--pas-q8-rw` (peste implicitele de azi, `-wqa` inclus).
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| V1 | listare NAK: `ln_fwd_q8_w` 0 `bar.sync`, 0 memorie comună, 0 memorie locală, ≤ 80 registre; sumele = același șir `FADD` (8 lanțuri de câte 3 de la 0.0, 5 × 8 `shfl.bfly` + `FADD`, lanțul W0…W7), pătratele `FFMA`, un `MUFU.RSQ`, y `FMUL` + `FFMA` ca `ln_fwd_q8`; `q8_div` același șir; `q8_rows_w` 0 bariere / comună / locală, ≤ 128 registre la c ≤ 3 072; programele vechi recompilate = aceleași SHA-256 | da | 60 % |
+| V2 | SIMULARE: `ln_fwd_q8_w` = `ln_fwd_q8` **bit cu bit** (y, μ, rstd, q, s) pe 64 × 768, 32 × 256, 16 × 1 024, rânduri ne-multiplu de 8 (grila cu rest), un rând constant, valori mari izolate; `q8_rows_w` = `q8_rows` pe c = 768 / 3 072 / 128, rând nul (s = 1) | da | 85 % |
+| V3 | SIMULARE / CALCUL: modelul mic 5 pași cu `--pas-q8-rw` = fără el **bit cu bit**; #513 lot 2 și 6: 24 + 24 QMD mutate, 591 lansări, cbuf-urile neatinse | da | 85 % |
+| V4 | pe placă: `ln_fwd_q8` 61 → **45–51 µs** pe lansare; −0,24…−0,38 ms pe pas | da | 50 % |
+| V5 | pe placă: `q8_rows` 154 → **121–132 µs** pe strat (out + proj); −0,26…−0,40 ms pe pas | da | 50 % |
+| V6 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Pe pas:** −0,53…−0,75 ms (T396e), bandă largă **−0,35…−0,9 ms**. **Regula de citire (scrisă acum):** ≥ 0,4 ms cu V6 → implicit
+sub `--pas-q8`; 0,15–0,4 → opțiune; sub 0,15 → nu intră. Dacă doar unul din cele două câștigă, intră doar el (profilul le desparte).
+
+**Riscuri:** (1) NAK poate muta sau uni adunările altfel decât în `ln_fwd_q8` (V1 le prinde pe listare; dacă diferă, nu leg programul);
+(2) registrele: 24 de valori + 8 sume + y pe lane — dacă NAK scoate memorie locală, `ln_fwd_q8_w` ține x în registre doar pentru
+c ≤ 768; (3) poate frâna altceva decât ce am dedus (de pildă scrierile lui y): atunci V4 iese sub bandă și piesa se oprește acolo.
+**Nou pentru placă (când se face codul):** două programe; niciun registru al plăcii, niciun firmware, fără VRAM nou. Codul: sesiunea
+următoare fără comparații de pe placă (NAK reconstruit, ~25 min).
