@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 354 — 4 decembrie 2026, ~01:10–03:35 (ora României), în cloud, FĂRĂ placă — **C-173 (2) treapta A2: `attn_back_tile0_tc_v6` (programul dS fără dP în memorie) gata de legat, în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (00:30), l-am pus `ocupat`. Din hub: niciun rând nou de pe placă (os-571 cu `--pas-q8-wq`
+e gata de test, nerulat; os-573 = `xent_r3` implicit, în CI) → am luat C-173 (2) treapta A2. Unealta NAK 26.3.1 refăcută în cloud
+(~20 min). Note: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §8; pentru OS `integration/cyber-universe/C-173_A2_attn0-v6.md`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| v4, v5 recompilate cu unealta refăcută | aceiași octeți | **PASS** |
+| A2-1 (SIMULARE): placa dP recalculată = cea de azi; dS = v5 bit cu bit | firele GLSL în Rust: produsul trecerii 2 citește exact cele 4 096 cuvinte ale trecerii 1 (31 de plăci, martorul negativ prins); 291 088 cuvinte scrise o dată (v5: 582 176 scrieri); dS necitit; modelul în ordinea lui v6 = modelul de azi bit cu bit; prin procesorul de comenzi = v5 pe tot bufferul; `tc16_v4` aceiași dQ/dK/dV; nealiniat refuzat | **CONFIRMAT** (SIMULARE) |
+| A2-2 listare (≤ 128 registre, ≤ 34 KiB, 0 locală) | **56 registre** (= v4), 33 792 B, 0 locală; 32 `hmma` (2× v5), 24 citiri / **4 scrieri** de 128 biți (v5: 28 / 12) | **CONFIRMAT** |
+| A2-3 placa (programul dS −0,3…−1,3 ms față de v5; aceleași numere) | — | **NOT TESTED** |
+| T374 (6 teste) + 4 teste în modul; `tools/check.sh` (format, clippy `-D warnings`, toate testele, build `no_std`) | 1 841 PASS, 0 FAIL (8 ignorate); format, clippy, build `no_std` curate | **PASS** |
+
+**Presupunere rămasă:** circuitele plăcii dau aceiași biți de două ori pentru aceleași intrări și ordine — proba e rândul de pe placă.
+**Socoteala (CALCUL):** 84,9 MB de dP nemutați pe strat la lot 6 (1,02 GB pe pas); în plus 51,9 MB citiți din nou pe strat (V, dO;
+probabil din L2) și un produs pe placă.
+**Ce e nou pentru placă:** un program, `attn_back_tile0_tc_v6` (19 904 B, SHA-256 `57f30783…44a1a919`), legat prin slotul lui v4,
+rândul `--pas-atentie-v6`. Fără registre ale plăcii, fără firmware. Nimic nu a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când vin (`--pas-q8-wq`, `--pas-atentie-v5`, `--pas-atentie-v6`) au întâietate; treapta B
+doar după A2 pe placă (regula §4); fără rânduri noi: C-173 (1a) lipirea comenzilor mici.
+
 ## Sesiunea 353 — 3 decembrie 2026, ~22:12–00:40 (ora României; verificarea completă ~1 h 40 pe 2 nuclee), în cloud, FĂRĂ placă — **C-173 (2) treapta A1: `attn_back_tile0_tc_v5` (programul dS fără zerourile inutile) gata de legat, în SIMULARE; os-568 al treilea rând citit**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (21:23), l-am pus `ocupat`. Din hub: al treilea rând os-568 (martorul 77,90) și întrebarea
