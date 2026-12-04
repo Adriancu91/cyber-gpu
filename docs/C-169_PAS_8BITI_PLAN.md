@@ -1645,3 +1645,67 @@ Nota pentru OS: `integration/cyber-universe/C-173_1a2_q8-cst.md` (rândul `--pas
 **Hotărârea:** piesa nu primește rând pe placă. Singurul câștig rămas (≤ 0,35 ms) ar veni dintr-un `q8_rows` mai rapid, cu aceiași
 biți — mic față de rândurile care așteaptă (`-wqa` −1,0…−3,5 ms, `-cst` −0,9…−1,3 ms); îl reiau doar dacă celelalte piese se termină.
 Nimic nou pentru placă.
+
+## 63. Studiul lui `mm_s8_v9n_nt_rs` (11,86 ms, cel mai scump program al pasului): unde se duce timpul — plan, proba de despărțire și predicțiile (scrise ÎNAINTE de orice cod, sesiunea 358, 4 dec 2026 ~09:30)
+
+**De ce acum.** Comparațiile de pe placă sunt la zi (os-576 a doua serie, `C-157_OS576.md` §4); os-577 (`-wqa`) n-a rulat încă.
+Regula scrisă la S7 (§48) spune: dacă `_gelu` câștigă < 0,3 ms din citirile pornite înainte, „următorul pas e o **probă de
+despărțire**, nu altă variantă”. Pe placă `_gelu` a câștigat 0,239 ms (os-568, §55) → pasul de azi e proba, nu un program nou de pas.
+
+**Ce știm (MĂSURAT, os-576 rândul 08:45):** `mm_s8_v9n_nt_rs` 11 861 µs în 96 de lansări (8 forme × 12 straturi), aceleași la
+±30 µs pe toate rândurile din dimineața asta. Socoteala (CALCUL, testul **T383**, `crates/nvidia-ga104/tests/calc_c169_mm_s8_studiu.rs`):
+
+| Forma (lot 6, t = 3 072) | C | K | blocuri 128×64 | valuri (144 locuri) | felii | modelul (µs) | C scris |
+|---|---|---|---|---|---|---|---|
+| înainte qkv | 3 072 × 2 304 | 768 | 864 | 6 (6,00) | 12 | 186,2 | 28,3 MB |
+| dX qkv | 3 072 × 768 | 2 304 | 288 | 2 | 36 | 120,6 | 9,4 MB |
+| dX out | 3 072 × 768 | 768 | 288 | 2 | 12 | 62,1 | 9,4 MB |
+| dX fc | 3 072 × 768 | 3 072 | 288 | 2 | 48 | 149,9 | 9,4 MB |
+| dW qkv | 2 304 × 768 | 3 072 | 216 | 2 (1,50) | 48 | 149,9 | 7,1 MB |
+| dW out | 768 × 768 | 3 072 | 72 | 1 (0,50) | 48 | 75,0 | 2,4 MB |
+| dW fc | 3 072 × 768 | 3 072 | 288 | 2 | 48 | 149,9 | 9,4 MB |
+| dW proj | 768 × 3 072 | 3 072 | 288 | 2 | 48 | 149,9 | 9,4 MB |
+
+Modelul cu două numere din §48 (Ts = 1,22 µs pe felie·val, e = 16,4 µs fix pe val, potrivit pe I3, nu pe pas): **12,52 ms** față de
+11,86 MĂSURAT; din ele **3,74 ms partea fixă** (19 valuri × 12) și 8,78 ms bucla. Operațiile: 1,000 T pe pas → **84 TOPS**,
+adică 44 % din vârful plăcii la ceasul măsurat (48 SM × 2 048 op/ceas × 1,95 GHz = 192 TOPS; vârful public 174 TOPS la 1,77 GHz).
+Bucla singură merge la ~65 % din vârf (3 blocuri × 128 × 64 × 64 × 2 op în 1,22 µs pe SM). Scrierile lui C: **1,02 GB pe pas**,
+~1,9 ms la 530 GB/s (viteza măsurată la `q8_wq`, os-571) → **8,9 µs din cei 16,4 fixi ai unui val ar fi doar scrierea** (DEDUS).
+
+**De ce pot conta scrierile (DEDUS, de verificat):** toate cele 3 blocuri de pe un SM pornesc odată și termină bucla odată (aceeași
+lungime K), deci ajung la capăt **în același timp**: memoria scrie 4,7 MB pe val în timp ce circuitele tensoriale stau. Partea
+fixă nu se ascunde după alt lucru, cum s-ar ascunde dacă blocurile ar fi decalate. Restul de ~7,5 µs pe val = pornirea lansării
++ prima felie (citirea fără nimic de suprapus) + citirile capătului (S7 le-a pornit înainte și a câștigat puțin).
+
+**Proba de despărțire (rândul propus `--mm-s8-desparte`, NU în pas, ca `--mm-tc-s8` / os-531):** cele 8 forme de mai sus, lot 6,
+operanzi aleatori deja cu K pe rând, @100k, fiecare de 20 de ori (mediana), trei variante:
+- **D0** = `mm_s8_v9n_nt_rs` de azi pe forma întreagă (verifică modelul pe fiecare formă — profilul pasului nu le desparte);
+- **D1** = același program cu **K = 64** (o singură felie; argumentul `k`, niciun program nou) → partea fixă pe val;
+- **D2** = programul de probă `mm_s8_v9n_nt_rs_ns` (`-DNOSTORE`, doar cu `-DRESCALE`: totul la fel, dar C se scrie doar dacă
+  `y` e egal bit cu bit cu o valoare-santinelă dată în constante, pe care OS-ul o alege imposibilă — compilatorul nu poate scoate
+  calculul) cu K = 64 → partea fixă fără scrieri. Programul `_ns` nu intră niciodată în pas (C rămâne nescris).
+Verdict: D0 = oracolul bit cu bit pe seturile mici (ca la os-531); D1, D2 doar timp.
+
+| # | Ce | Prezis (CALCUL / DEDUS) | Sigur |
+|---|---|---|---|
+| M1 | SIMULARE: `_ns` fără santinelă potrivită nu scrie nimic în C; cu santinela = valoarea unui element scrie exact elementele acelea, cu biții lui `_rs`; fără `-DNOSTORE` `mm_s8_v9n_nt_rs` iese cu aceleași SHA-256 | da | 90 % |
+| M2 | CALCUL pe listare: `_ns` = `_rs` + o comparație și un salt pe element; bucla K identică; 128 registre | da / ≤ 136 | 80 % |
+| M3 | placa, D0: suma celor 8 forme × 12 = **11,6–12,6 ms** (pasul: 11,86); nicio formă la mai mult de ±25 % de model | da | 55 % |
+| M4 | placa, D1 (K = 64): **~17,6 µs pe val** (banda 11–25): 1 val ~18, 2 valuri ~35, 6 valuri ~106 µs; × 12 = **4,0 ms** (banda 2,6–5,5) | da | 45 % |
+| M5 | placa, D1 − D2 (scrierea): **~9 µs pe val** (banda 5–13) = 4,7 MB la 360–950 GB/s | da | 40 % |
+
+**Regula de citire (scrisă acum, înainte de placă):**
+- Dacă D1 × 12 ≥ 3,0 ms **și** scrierea (D1 − D2) ≥ 6 µs pe val → pârghia e **suprapunerea capătului cu bucla**: programul persistent
+  (grila = 144 de blocuri, fiecare ia plăcile pe rând și pornește citirile primei felii a plăcii următoare înainte de capătul
+  plăcii curente; aceeași aritmetică pe fiecare placă → aceiași biți). Plafonul: 132 de treceri de la o placă la alta pe pas ×
+  partea care se ascunde; planul lui cu predicții în sesiunea care citește proba.
+- Dacă D2 ≥ 8 µs pe val (pornirea domină, nu scrierea) → pârghia e numărul de valuri / lansări (aceeași direcție: persistent),
+  iar câștigul se socotește din D2.
+- Dacă D1 × 12 < 2,0 ms → partea fixă e mică, rămâne bucla (65 % din vârf); acolo singura pârghie cunoscută e un al patrulea bloc
+  pe SM, pe care memoria comună nu-l lasă (30 720 B × 4 > 100 KiB; rândul de 80 B e cel mai mic fără conflicte pentru `ldsm` prin
+  `coopMatLoad`, care nu știe amestecarea adreselor) → **studiul se închide fără rând nou** și se scrie așa.
+
+**Respins prin socoteală (ca să nu se reia):** blocul lat 128 × 128 (măsurat mai lent, os-531); K împărțit (§48 (a)); citirile
+pornite înainte în capăt (S7, măsurat: −0,185 ms în total, nu intră); scrierea lui C în f16 (ar schimba numerele pasului — decizie
+de antrenament, nu de viteză, nu o propun). Nou pentru placă la probă: **un program de probă** (`_ns`, aceeași instrucțiune
+`imma`, aceleași citiri, mai puține scrieri); nicio scriere nouă în registre, niciun firmware, nimic în pas.
