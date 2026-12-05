@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 379 — 5 decembrie 2026, ~09:10–09:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-590 comparat (proba D3 și `--pas-q8-pp`): R4, R5 RATATE (prea mici), aceiași biți → opțiune; piesa „partea fixă a lui `mm_s8`” se închide**
+## Sesiunea 379 — 5 decembrie 2026, ~09:10–09:20 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-590 comparat (proba D3 și `--pas-q8-pp`): R4, R5 RATATE (prea mici), aceiași biți → opțiune; piesa „partea fixă a lui `mm_s8`” se închide**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:40), l-am pus `ocupat`. Din hub: două rezultate noi de pe placă necomparate —
 proba D3 (os-590, 04:37) și pasul `--pas-q8-pp` (os-590, 09:15). Punctul 2 al cozii C-157 are întâietate.
