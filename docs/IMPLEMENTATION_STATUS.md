@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 384 — 5 decembrie 2026, ~14:10–14:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: a doua pornire os-596 (`-pmax` 13:45 / `-pmax2` 14:01): −0,697 ms, aceiași biți; tot opțiune; pragul atenției de 300 µs depășit cu 8,5 µs pe cifrele puse împreună**
+## Sesiunea 384 — 5 decembrie 2026, ~14:10–14:15 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: a doua pornire os-596 (`-pmax` 13:45 / `-pmax2` 14:01): −0,697 ms, aceiași biți; tot opțiune; pragul atenției de 300 µs depășit cu 8,5 µs pe cifrele puse împreună**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:15), l-am pus `ocupat`. Din hub: două rânduri noi de pe placă (jurnalele 480–482,
 ciclurile 13:45 și 14:01), aceeași pereche ca os-596. Clona locală era din nou „shallow” și despărțită; am adus-o pe `origin` (nimic
