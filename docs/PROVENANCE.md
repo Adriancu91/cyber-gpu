@@ -873,3 +873,9 @@ timp după fiecare lansare) și pe cuvintele deja folosite de `work_queue::{inva
 **C-178 (5 dec, sesiunea 371):** analiză doar pe hârtie (`docs/C-178_TENSOR_RATE.md`, T399). Surse: foaia publică NVIDIA Ampere GA102
 Whitepaper V1 (vârfurile f16/int8) și propriile măsurători. Proiectul `Zagitta/gpu-unlock` (GPL-2.0) **nu a fost citit, copiat sau
 rulat**; din el folosim doar afirmațiile rezumate în comanda C-178 și în presă. Niciun cod nou pentru placă.
+
+**C-180 pasul 1 (5 dec, sesiunea 378):** `-DACC16` / `-DACC16P` în `tools/nak/mm_tc_v9.comp` (programele `mm_tc_d3h`, `mm_tc_d3p`),
+`gpu_compute::f16sum`, `mm_tc_diag::{D3H, D3P, loop_ran}`, `gpu_sim` `mm_tc_d3h_on_cpu` / `mm_tc_d3p_on_cpu`: scrise de noi.
+Surse: extensia publică Khronos `GL_KHR_cooperative_matrix` (acumulator `float16_t`, conversia între tipuri de `coopmat`), foaia
+publică NVIDIA Ampere GA102 (ritmurile f16 cu sume f16 / f32), compilatorul Mesa NAK 26.3.1 (MIT, folosit doar pe gazdă). Nimic din
+„gpu-unlock” (GPL) — codul lui n-a fost citit; deblocarea = NU (Adrian, C-180).

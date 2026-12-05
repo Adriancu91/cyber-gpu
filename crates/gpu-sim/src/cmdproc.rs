@@ -4842,6 +4842,68 @@ pub fn mm_tc_diag_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-180 step 1 (session 378, `docs/C-180_D3H_PLAN.md`): what `mm_tc_d3h` / `mm_tc_d3p` need — the same as `d3`
+/// (`mm_tc_v9n_nt`'s shared memory and barrier).
+pub const MM_TC_D3H_NEEDS: Needs = MM_TC_DIAG_NEEDS;
+
+/// The C-180 stand-ins: the checks of [`mm_tc_diag_on_cpu`], the same tiled operands (every slice is the first K
+/// slice), then `gpu_compute::f16sum::f16_sum_model` with `kind` (+ the f32 bias at the end). A HYPOTHESIS about the
+/// tensor cores' f16 sums; a board run is judged by the bound `nvidia_ga104::mm_tc_diag::loop_ran`, not by these bits.
+fn mm_tc_d3_f16_on_cpu(l: &mut Launch<'_>, kind: gpu_compute::f16sum::SumF16) -> GpuResult<()> {
+    use gpu_compute::mm_tc;
+    mm_tc_v9_check(l, 128, 64, 2)?;
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let bias_va = l.mem.read_u64(base + 0x18)?;
+    let m = l.mem.read_u32(base + 0x20)? as usize;
+    let n = l.mem.read_u32(base + 0x24)? as usize;
+    let k = l.mem.read_u32(base + 0x28)? as usize;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    if flags & !(mm_tc::BIAS | mm_tc::TB) != 0 || flags & mm_tc::TB == 0 {
+        return Err(bad(
+            "SIM: mm_tc_d3h/d3p: doar op(B) = B transpus, fara alte fanioane",
+        ));
+    }
+    let x = l.mem.read_f32s(a, m * k)?;
+    let y = l.mem.read_f32s(b, n * k)?;
+    let tile = |v: &[f32], rows: usize| {
+        let mut out = alloc::vec![0.0f32; rows * k];
+        for r in 0..rows {
+            for col in 0..k {
+                out[r * k + col] = v[r * k + col % 32];
+            }
+        }
+        out
+    };
+    let (x, y) = (tile(&x, m), tile(&y, n));
+    let bias = if flags & mm_tc::BIAS != 0 {
+        Some(l.mem.read_f32s(bias_va, n)?)
+    } else {
+        None
+    };
+    let out = gpu_compute::f16sum::f16_sum_model(&x, &y, bias.as_deref(), m, n, k, kind)
+        .ok_or_else(|| bad("SIM: mm_tc_d3h/d3p: dimensiuni invalide"))?;
+    l.mem.write_f32s(c, &out);
+    Ok(())
+}
+
+/// `mm_tc_d3h` (C-180): f16 accumulators for the whole K loop. See [`mm_tc_d3_f16_on_cpu`].
+pub fn mm_tc_d3h_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_d3_f16_on_cpu(l, gpu_compute::f16sum::SumF16::Whole)
+}
+
+/// `mm_tc_d3p` (C-180): f16 sums per K slice of 32, promoted into f32. See [`mm_tc_d3_f16_on_cpu`].
+pub fn mm_tc_d3p_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_d3_f16_on_cpu(l, gpu_compute::f16sum::SumF16::PerSlice32)
+}
+
 /// C-165 after os-416 (session 220): what `tools/nak/out2/mm_tc128.sm86.sass` needs — the f16 slices of op(A)
 /// (128×32) and op(B) (32×128) plus one 16×16 f32 scratch per subgroup (8 of them): 8 + 8 + 8 KiB, one barrier.
 pub const MM_TC128_NEEDS: Needs = Needs {

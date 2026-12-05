@@ -88,6 +88,104 @@ pub fn tiled_operands(
     Some((tile(a, m), tile(b, n)))
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// C-180 step 1 (session 378, `docs/C-180_D3H_PLAN.md`): the rate probe with f16 sums. Two more time-only programs
+// on top of [`D3_NOLDG`] (`-DACC16` / `-DACC16P`): the same 16 ldsm per slice, the 32 hmma with f16 sums.
+// ---------------------------------------------------------------------------------------------------------------
+
+pub use gpu_compute::f16sum::{SumF16, f16_sum_model};
+
+/// `tools/nak/out2/mm_tc_d3h.sm86.sass`: [`D3_NOLDG`] with f16 accumulators for the whole K loop (`-DACC16`).
+pub const MM_TC_D3H: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_d3h.sm86.sass");
+/// `tools/nak/out2/mm_tc_d3p.sm86.sass`: [`D3_NOLDG`] with f16 sums per K slice of 32 promoted into f32 (`-DACC16P`).
+pub const MM_TC_D3P: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_d3p.sm86.sass");
+
+/// C-180: f16 sums for the whole K loop. 128 registers (the f16 accumulators take half the registers); the same
+/// blocks per SM as [`D3_NOLDG`] at 64 and 100 KiB (shared memory decides there, checked in the tests).
+pub const D3H: Program = Program {
+    name: "mm_tc_d3h",
+    code: MM_TC_D3H,
+    sha256: "b81c8eaa74caebad87cced97c8434fbb79547dacc16beace7900b96f9e3cfbd4",
+    registers: 128,
+    narrow: true,
+    trans: crate::mm_tc::TB,
+};
+/// C-180: f16 sums per K slice of 32 promoted into f32 (64 `f2f` + 64 `fadd` more per slice on the listing).
+pub const D3P: Program = Program {
+    name: "mm_tc_d3p",
+    code: MM_TC_D3P,
+    sha256: "d572e4843e4a95c3c75557a31805b806e206ccbd89d68ec8f7877e172c9aea21",
+    registers: 160,
+    narrow: true,
+    trans: crate::mm_tc::TB,
+};
+
+/// C-180's baseline in the same run: [`D3_NOLDG`] (os-523: 0,539 ms on qkv-513).
+pub const C180_BASELINE: Program = D3_NOLDG;
+/// C-180's two probe programs and how each sums along K, in the order of the probe.
+pub const C180_PROGRAMS: [(Program, SumF16); 2] = [(D3H, SumF16::Whole), (D3P, SumF16::PerSlice32)];
+
+/// The first output element that breaks the bound of [`loop_ran`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breach {
+    pub index: usize,
+    pub got: f32,
+    pub want: f64,
+    pub bound: f64,
+}
+
+/// Did the K loop of a C-180 program run whole? `c` = what the program wrote (m × n), `a` / `b` = the operands it
+/// read (already tiled, see [`tiled_operands`]). Each element is compared with R = the exact product of the
+/// f16-rounded operands (f64, + bias) and must be within `τ = roundings · 2⁻¹⁰ · Σ|terms| + 2⁻¹⁴` (an upper bound for
+/// any f16 rounding, nearest or not, written in `docs/C-180_D3H_PLAN.md` before any board number). With the
+/// non-negative operands the probe asks for (all in [0, 1]), a loop stopped at half gives ~R / 2, far outside τ.
+/// `Err(None)` for invalid sizes. A NaN breaks the bound.
+#[allow(clippy::too_many_arguments)]
+pub fn loop_ran(
+    c: &[f32],
+    a: &[f32],
+    b: &[f32],
+    bias: Option<&[f32]>,
+    m: usize,
+    n: usize,
+    k: usize,
+    kind: SumF16,
+) -> Result<(), Option<Breach>> {
+    use gpu_compute::mm_tc::round_f16;
+    if k == 0 || !k.is_multiple_of(32) || a.len() < m * k || b.len() < n * k || c.len() < m * n {
+        return Err(None);
+    }
+    if bias.is_some_and(|x| x.len() < n) {
+        return Err(None);
+    }
+    let rel = kind.roundings(k) as f64 / 1024.0;
+    for r in 0..m {
+        for col in 0..n {
+            let (mut s, mut abs) = (bias.map_or(0.0, |x| x[col] as f64), 0.0f64);
+            for q in 0..k {
+                let t = round_f16(a[r * k + q]) as f64 * round_f16(b[col * k + q]) as f64;
+                s += t;
+                abs += t.abs();
+            }
+            let bound = rel * abs + 1.0 / 16384.0;
+            let got = c[r * n + col];
+            let within = matches!(
+                (got as f64 - s).abs().partial_cmp(&bound),
+                Some(core::cmp::Ordering::Less | core::cmp::Ordering::Equal)
+            );
+            if !within {
+                return Err(Some(Breach {
+                    index: r * n + col,
+                    got,
+                    want: s,
+                    bound,
+                }));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +245,98 @@ mod tests {
         // k = 32: the operands themselves
         let (ta, _) = tiled_operands(&a[..64], &b[..96], 2, 3, 32).unwrap();
         assert_eq!(ta, a[..64]);
+    }
+
+    fn unit(seed: u64) -> impl FnMut() -> f32 {
+        let mut s = seed;
+        move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 40) as f32 / (1u64 << 24) as f32
+        }
+    }
+
+    /// C-180 H0 (part): the compiled programs, the same shared memory / block as `d3`, and the same blocks per SM
+    /// as `d3` at 64 and 100 KiB with both readings of the reserve (d3h has fewer registers, shared memory decides).
+    #[test]
+    fn c180_programs_and_occupancy() {
+        let k = |p: &Program| Kernel {
+            name: p.name,
+            threads: p.block()[0],
+            registers: p.registers,
+            shared_bytes: p.shared().bytes,
+        };
+        for (p, _) in C180_PROGRAMS {
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            assert_ne!(p.code, C180_BASELINE.code, "{}", p.name);
+            assert_eq!(p.shared(), C180_BASELINE.shared(), "{}", p.name);
+            assert_eq!(p.block(), C180_BASELINE.block(), "{}", p.name);
+            for step in [64 << 10, crate::qmd::SM_CONFIG_STEP_100K] {
+                for r in [Reserve::None, Reserve::OneKib] {
+                    let got = blocks_per_sm(&SM86, &k(&p), step, r).unwrap().blocks;
+                    let want = blocks_per_sm(&SM86, &k(&C180_BASELINE), step, r)
+                        .unwrap()
+                        .blocks;
+                    assert_eq!(got, want, "{} {step} {r:?}", p.name);
+                }
+            }
+        }
+        assert_ne!(D3H.code, D3P.code);
+    }
+
+    /// C-180: the model of both programs passes the bound, a loop stopped at half breaks it, and the bound is not
+    /// loose enough to swallow the half loop (with operands in [0, 1], as the probe asks).
+    #[test]
+    fn c180_model_within_bound_and_half_loop_caught() {
+        let (m, n, k) = (8, 8, 768);
+        let mut g = unit(0x180);
+        let a0: alloc::vec::Vec<f32> = (0..m * k).map(|_| g()).collect();
+        let b0: alloc::vec::Vec<f32> = (0..n * k).map(|_| g()).collect();
+        let bias: alloc::vec::Vec<f32> = (0..n).map(|_| g()).collect();
+        let (a, b) = tiled_operands(&a0, &b0, m, n, k).unwrap();
+        for kind in [SumF16::Whole, SumF16::PerSlice32] {
+            for bs in [None, Some(&bias[..])] {
+                let c = f16_sum_model(&a, &b, bs, m, n, k, kind).unwrap();
+                assert_eq!(loop_ran(&c, &a, &b, bs, m, n, k, kind), Ok(()), "{kind:?}");
+                // a loop stopped at half (every slice adds the same piece, so half the slices = half the value)
+                let half: alloc::vec::Vec<f32> = c.iter().map(|x| x / 2.0).collect();
+                let e = loop_ran(&half, &a, &b, bs, m, n, k, kind)
+                    .unwrap_err()
+                    .unwrap();
+                assert!(e.bound < (e.want - e.got as f64).abs(), "{kind:?}");
+            }
+        }
+        // promotion is tighter than the whole-K f16 sum
+        assert!(SumF16::PerSlice32.roundings(k) < SumF16::Whole.roundings(k));
+        assert_eq!(SumF16::Whole.roundings(k), 48);
+        // invalid sizes
+        assert_eq!(
+            loop_ran(&[], &a, &b, None, m, n, k, SumF16::Whole),
+            Err(None)
+        );
+        assert!(f16_sum_model(&a, &b, None, m, n, 48, SumF16::Whole).is_none());
+        assert!(f16_sum_model(&a, &b, Some(&bias[..2]), m, n, k, SumF16::Whole).is_none());
+    }
+
+    /// C-180: on these operands the whole-K f16 sum really loses bits against the f32 sum (so the probe's d3h is
+    /// not d3 with another name), while staying inside the bound.
+    #[test]
+    fn c180_whole_f16_differs_from_f32_sum() {
+        let (m, n, k) = (4, 4, 768);
+        let mut g = unit(7);
+        let a: alloc::vec::Vec<f32> = (0..m * k).map(|_| g()).collect();
+        let b: alloc::vec::Vec<f32> = (0..n * k).map(|_| g()).collect();
+        let h = f16_sum_model(&a, &b, None, m, n, k, SumF16::Whole).unwrap();
+        let p = f16_sum_model(&a, &b, None, m, n, k, SumF16::PerSlice32).unwrap();
+        assert_ne!(h, p);
+        // every whole-K value is an f16 value
+        for x in &h {
+            assert_eq!(gpu_compute::mm_tc::round_f16(*x), *x);
+        }
     }
 }

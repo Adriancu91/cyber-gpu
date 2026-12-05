@@ -1,5 +1,33 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 378 — 5 decembrie 2026, ~08:10–08:40 (ora României), în cloud, FĂRĂ placă — **C-180 pasul 1: proba ritmului cu sume f16 (`mm_tc_d3h`, `mm_tc_d3p`, `--proba-d3h`), H0 pe listări + SIMULARE → PREDARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (08:02), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (workstation-ul
+în Windows, executantul tace); comanda nouă **C-180** (Adrian, 07:53: deblocarea = NU definitiv; DA pentru proba `d3h`, apoi trepte
+cu suma f16 doar cu câștig și poarta Kronos) → preluată. Planul + predicțiile H0–H3 scrise și urcate **înainte de cod** (`3b7f004`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `11e3856`, `eb70e18`, `ae0ea92` | încă rulează la 08:25 (testele lungi, ~2 h de obicei); clippy 1.100.1 trecut local pe tot spațiul de lucru | **în curs** |
+| Unealta NAK 26.3.1 refăcută în cloud | `mm_tc_v9n_nt`, `mm_tc_d1_l1`, `mm_tc_d3_noldg` recompilate = **octet cu octet** ca înainte | PASS |
+| H0 / T407a (listări NAK) | `d3h`: 128 registre, 32 `hmma.m16n8k16.f16`, zero `.f32`, 16 `ldsm`, 118 instrucțiuni pe felie (+20 `mov` față de `d3`); `d3p`: 160 registre, + 64 `f2f` + 64 `fadd` (268 pe felie); 0 memorie locală, aceeași memorie comună, aceleași blocuri pe SM ca `d3` la 64 / 100 KiB | **PASS (CALCUL)** |
+| T407b (pushbuffer + QMD, 64 / 100 KiB, 24 de seturi) | modelul f16 (IPOTEZĂ) trece marginea `loop_ran`, jumătate de buclă e prinsă, refuzurile = ale lui `d3` | **PASS (SIMULARE)** |
+| T407c | forma probei (qkv-513, lot 6) încape, grila 36 × 48 = a lui `d3` | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe tot spațiul de lucru (Rust 1.100.1); build `x86_64-unknown-none`; `gpu-compute` (88), `gpu-sim` (19), `nvidia-ga104` (597) + T407 + T317 + T399 PASS; restul îl rulează CI | PASS |
+| H1–H3 (placa) | — | **NOT TESTED** |
+
+**Adăugări (interfața veche neschimbată):** `gpu_compute::f16sum::{SumF16, f16_sum_model}`; `nvidia_ga104::mm_tc_diag::{D3H, D3P,
+MM_TC_D3H, MM_TC_D3P, C180_BASELINE, C180_PROGRAMS, loop_ran, Breach}` (+ reexportul `SumF16`, `f16_sum_model`);
+`gpu_sim::cmdproc::{mm_tc_d3h_on_cpu, mm_tc_d3p_on_cpu, MM_TC_D3H_NEEDS}`; `-DACC16` / `-DACC16P` în `mm_tc_v9.comp`.
+Detalii: `docs/C-180_D3H_PLAN.md` §5.
+
+**Ce e nou pentru placă:** opțiunea `--proba-d3h` (nota `integration/cyber-universe/C-180_d3h_proba.md`): 2 programe-martor noi,
+doar timp, operanzi în [0, 1]. Niciun registru, niciun firmware, nimic în pas. Nimic n-a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă au întâietate când rulează (os-593 `-rw`, `--proba-gol-lansari`, `-pp`, `-wsf` / `-wsu`,
+`-pmax`, `-pmax2`, apoi `--proba-d3h` H1–H3); după `d3h`: regula din plan §3 (oprire / capul înainte cu promovare / plan separat).
+Fără cifre noi: următorul punct al cozii C-157 care nu cere placa.
+
 ## Sesiunea 377 — 5 decembrie 2026, ~07:10–08:00 (ora României), în cloud, FĂRĂ placă — **C-169 §81 Q3: atenția legată în pas (`pmax_area_attn`, `finish_pmax_attn`, `--pas-q8-pmax2`), `-pmax2` = `-pmax` bit cu bit în SIMULARE → PREDARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:45), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă după 06:42 → §81 Q3.

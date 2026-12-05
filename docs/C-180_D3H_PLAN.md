@@ -54,3 +54,25 @@ Cum se citește (regula scrisă acum, ca să nu potrivim explicația după cifre
 ## 4. Ce e nou pentru placă
 Două programe noi (`hmma.16816.f16` = aceeași instrucțiune publică, alt tip de sumă). Nicio scriere în registrele plăcii, niciun
 firmware, nicio valoare nouă în QMD. Nimic legat în pas. Doar adăugări în `nvidia_ga104::mm_tc_diag`.
+
+## 5. Rezultatul — H0 (sesiunea 378, CALCUL pe listări + SIMULARE); H1–H3 așteaptă placa
+Codul s-a scris după §1–§4 (commit `3b7f004`, predicțiile neschimbate). Unealta NAK 26.3.1 refăcută în cloud; `mm_tc_v9n_nt`,
+`mm_tc_d1_l1` și `mm_tc_d3_noldg` recompilate ies **octet cu octet** ca înainte (nicio diferență în `tools/nak/out2/`).
+
+| Program | Registre | Instrucțiuni pe felie (care rulează) | Ce e în buclă | SHA-256 (început) |
+|---|---|---|---|---|
+| `mm_tc_d3_noldg` (martorul) | 160 | 97 | 32 `hmma.m16n8k16.f32`, 16 `ldsm`, bariera, 18 `mov` | `a540972f…` |
+| `mm_tc_d3h` (`-DACC16`) | **128** | 118 | 32 `hmma.m16n8k16.f16`, 16 `ldsm`, bariera, **38 `mov`** (NAK mută o parte din acumulatoarele f16) | `b81c8eaa…` |
+| `mm_tc_d3p` (`-DACC16P`) | 160 | 268 | 32 `hmma…f16`, 16 `ldsm`, bariera, **64 `f2f` + 64 `fadd`** (câte o conversie pe valoare, nu două deodată) | `d572e484…` |
+
+- **H0 ✓** (T407a + `mm_tc_diag::tests::c180_programs_and_occupancy`): zero `hmma…f32` în cele două programe noi, aceleași `ldsm`
+  și bariera, nicio citire / scriere globală în buclă, 0 memorie locală, aceeași memorie comună (30 720 B); **aceleași blocuri pe SM
+  ca `d3`** la 64 și 100 KiB (memoria comună decide; cele 128 de registre ale lui `d3h` nu schimbă ocuparea).
+- Observații pe listare (nu schimbă predicțiile, scrise înainte): `d3h` are +20 `mov` pe felie (ieftine față de cele ~512 cicluri
+  de circuite tensoriale pe grup de fire și felie la ritm plin, CALCUL); la `d3p` cele 64 de `f2f` pe felie pot fi frâna dacă
+  unitatea de conversie e lentă — exact ce măsoară H3. Dacă H3 iese prost, varianta următoare se gândește pe listare (conversii
+  două deodată), nu în pas.
+- **SIMULARE (T407b):** prin pushbuffer-ul și QMD-ul nostru, la 64 și 100 KiB, 24 de seturi (3 forme, cu / fără bias): rezultatul
+  modelului (`gpu_compute::f16sum`, IPOTEZĂ) trece marginea `loop_ran`, jumătate de buclă e prinsă, refuzurile sunt ale lui `d3`.
+  T407c: forma probei (qkv-513 la lot 6) încape, aceeași grilă 36 × 48 ca `d3`.
+- Nimic n-a rulat pe placă. Nota pentru OS: `integration/cyber-universe/C-180_d3h_proba.md`.

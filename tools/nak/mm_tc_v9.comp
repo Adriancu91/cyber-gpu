@@ -79,6 +79,21 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #if defined(OPF16) && defined(DIAG_L1)
 #error "OPF16 (v10) exists without the diagnostic variants only"
 #endif
+// C-180 step 1 (session 378, docs/C-180_D3H_PLAN.md), on top of -DDIAG_NOLDG only, TIME ONLY: -DACC16 = the 16
+// accumulators are f16 for the whole K loop (hmma.16816.f16, the public full-rate form), converted to f32 only in the
+// ending; -DACC16P = every accumulator gets its two hmma of a K slice of 32 into an f16 accumulator started at 0, which
+// is then converted and added to the f32 accumulator ("promotion"). Without them the source compiles as before.
+#if (defined(ACC16) || defined(ACC16P)) && !defined(DIAG_NOLDG)
+#error "ACC16 / ACC16P exist only on top of DIAG_NOLDG"
+#endif
+#if defined(ACC16) && defined(ACC16P)
+#error "ACC16 and ACC16P are exclusive"
+#endif
+#ifdef ACC16
+#define ACCT float16_t
+#else
+#define ACCT float
+#endif
 #if (defined(T2) || defined(T2A) || defined(T2B)) && !defined(OPF16)
 #error "T2 is a way of OPF16 (v10)"
 #endif
@@ -323,10 +338,10 @@ void main() {
     dbk *= dz;
 #endif
 
-    coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
+    coopmat<ACCT, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4][4];
     for (uint i = 0u; i < 4u; i++) {
         for (uint j = 0u; j < 4u; j++) {
-            acc[i][j] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+            acc[i][j] = coopmat<ACCT, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
         }
     }
 
@@ -498,8 +513,16 @@ void main() {
             coopMatLoad(fa1, sh_, sa + fao + 8u * LS * i + 8u, SS, gl_CooperativeMatrixLayoutRowMajor);
 #endif
             for (uint j = 0u; j < 4u; j++) {
+#ifdef ACC16P
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> t =
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+                t = coopMatMulAdd(fa0, fb0[j], t);
+                t = coopMatMulAdd(fa1, fb1[j], t);
+                acc[i][j] += coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(t);
+#else
                 acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
                 acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
+#endif
             }
         }
 #endif
@@ -530,7 +553,12 @@ void main() {
     bool bias = (args.flags & BIAS) != 0u;
     for (uint i = 0u; i < 4u; i++) {
         for (uint j = 0u; j < 4u; j++) {
+#ifdef ACC16
+            coopMatStore(coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(acc[i][j]), sh_, so, 8u,
+                         gl_CooperativeMatrixLayoutRowMajor);
+#else
             coopMatStore(acc[i][j], sh_, so, 8u, gl_CooperativeMatrixLayoutRowMajor);
+#endif
             subgroupBarrier();
             for (uint s = 0u; s < 4u; s++) {
                 uint e = lane + s * 32u;

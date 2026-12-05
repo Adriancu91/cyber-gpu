@@ -33,6 +33,7 @@ pub mod attn_fwd_tc;
 pub mod attn_tc;
 pub mod card;
 pub mod cpu;
+pub mod f16sum;
 pub mod kernels;
 pub mod layer;
 pub mod math;
