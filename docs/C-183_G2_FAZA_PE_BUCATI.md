@@ -154,3 +154,37 @@ variantă), lista pasului pe bucăți în `train_step` (`emb_fwd_k` → straturi
 `gnorm` → `opt_step`) și pasul întreg pe placa simulată față de `loss_and_grad_patches`; apoi varianta f16 a capului
 (lanțul de producție).
 
+
+### 5.5 `emb_back_k` și pasul întreg pe bucăți (sesiunea 395, scrise ÎNAINTE de cod)
+
+**Programul (PROPUS):** `emb_back.comp` cu `-DSCALE` → `emb_back_k` (sursa e una; fără `-DSCALE` aceiași octeți ca azi).
+Singura schimbare: un `float scale` în constante (0x58) și suma segmentului înmulțită o dată cu el, la sfârșit:
+`g = a · scale` (scrie) sau `g = g + a · scale` (adaugă). Lista simbolurilor pe bucăți (`EmbSegments::patch_tokens`,
+în `gpu_compute::layer`): un segment pe simbol distinct din bucățile de intrare (crescător), cu rândul r = b·n + i
+trecut **o dată pentru fiecare apariție** (deci de 2 ori dacă simbolul apare de 2 ori în bucată), rândurile crescător.
+Atunci `Σ dx · 1/K` = exact formula `Σ_r dx[r] · c_rs / K` (pentru K putere a lui 2 înmulțirea cu 1/K e exactă cât
+rezultatul e număr normal). Pozițiile rămân pe `emb_back` (scrie, fără scară, T = n).
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| K1 | `emb_back` recompilat din sursa cu `#ifdef` = **aceiași octeți** (`fca7b007…`); `emb_back_k`: ≤ 20 de registre, 0 memorie locală / partajată, bucla de `fadd.ftz` neschimbată + un `fmul.ftz` (scrie) sau un `ffma.ftz` / `fmul`+`fadd` (adaugă) la sfârșit | dump-ul NAK |
+| K2 | modelul procesorului cu scale = 1 = `emb_back_gpu` **bit cu bit**; `patch_tokens` cu K = 1 = `EmbSegments::tokens` pe simbolurile de intrare (aceleași liste) | test în crate |
+| K3 | SIMULARE: placa simulată = modelul procesorului **bit cu bit** (gradientul de ieșire al lui T420 / date aleatoare, MIC, K = 4, peste dW-ul capului); rândurile lui g din niciun segment neatinse | T423 |
+| K4 | față de oracolul `embed_patch_back_rows` (sumă f64): ≤ 1e-6 absolut pe `d emb_token` (sume de ≤ 64 de termeni ~1e-3) | T423 |
+| K5 | `Args::cbuf` refuză scale nefinit sau 0; `patch_tokens` refuză ferestre de lungime greșită și simboluri ≥ V | test în crate |
+
+**Pasul întreg (PROPUS):** `Plan::new_patches(arch, lot, n, K, ferestre, bază)` = planul de azi cu T = n, plus: zona
+ferestrelor `[lot, (n+1)·K]` (intrare **și** ținte, încărcate o dată) și lista simbolurilor pe bucăți; în
+`forward_backward`, dacă planul e pe bucăți: `emb_fwd_k` în loc de `emb_fwd`, `xent_k` în loc de `xent`
+(scale = 1/(lot·n)), `emb_back_k` (scale = 1/K) în loc de `emb_back` pe simboluri; tot restul lanțului (straturile,
+capul legat, `gnorm`, `opt_step`) **neschimbat**. Doar adăugări: `Prog::EmbFwdK`, `Prog::XentK`, `Prog::EmbBackK`,
+câmpul privat `patch_k`, metodele noi; planurile de azi dau aceleași lansări.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| S1 | lansările pe pas = cele ale lui `Plan::new` cu T = n (același număr; 3 programe înlocuite, niciuna în plus) | T424 |
+| S2 | SIMULARE, MIC (lot 2, n = 8, K = 4, ferestrele lui T420), pasul întreg (`adamw_513`) pe placa simulată față de `loss_and_grad_patches` + AdamW pe procesor: pierderea ≤ 1e-5 relativ, gradientul ≤ 1e-5 abs, greutățile după 1 pas ≤ 1e-6 abs (aceleași praguri ca pasul pe simboluri, T151 / `judge`) | T424 |
+| S3 | 5 pași pe bucăți pe placa simulată, aceleași ferestre, față de oracolul procesorului: cele 5 pierderi ≤ 1e-5 relativ, greutățile ≤ 1e-4 abs (pragul T420) | T424 |
+| S4 | față de PyTorch / Kronos (datele T420): cele 5 pierderi ≤ 1e-5 relativ, greutățile după pasul 5 ≤ 1e-4 abs | T424 |
+| S5 | planurile de azi neatinse: `Plan::new` dă exact aceleași lansări (aceleași cbuf-uri) ca înainte (T151 / T418 / suita întreagă trec) | CI |
+| S6 | CALCUL #513 (lot 6, n = 128, K = 4): arena față de pasul pe simboluri cu T = 512 — activările pe ¼ din rânduri, P pe 1/16; zona ferestrelor 6·129·4 u32 = 12,4 KB | test CALCUL |
