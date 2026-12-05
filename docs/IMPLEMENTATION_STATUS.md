@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 393 — 5 decembrie 2026, ~23:10–00:05 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2d: adunarea loturilor cu capul v10 (lanțul de producție `--pas-q8`) — gata în SIMULARE; răspunsul (a) pentru OS la P6-366**
+## Sesiunea 393 — 5 decembrie 2026, ~23:10–00:10 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2d: adunarea loturilor cu capul v10 (lanțul de producție `--pas-q8`) — gata în SIMULARE; răspunsul (a) pentru OS la P6-366**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: OS-ul aștepta răspunsul nostru la
 `idei/2026-12-05-cyber-universe-p6-366-adunare-cap-v10.md` (în OS `--pas-q8` are mereu capul v10) → am luat pasul 2d înaintea
@@ -15,7 +15,8 @@ pe `origin`, copia veche păstrată local (`backup-local-353`).
 | T419b cap + `-wqa -cst -pmax -wsu`, T419c cap + `-wqa -cst -csw -lns -pp -wsf` | idem | **PASS (SIMULARE)** |
 | T417 (5), T353 (programele capului mutate în `add_cap_programs`) | neschimbate | **PASS** |
 | fmt, clippy `nvidia-ga104` (all-targets, `-D warnings`), build `x86_64-unknown-none` (4 crate-uri) | toate trec (suita întreagă: CI) | **PASS** |
-| Bibliotecă | nicio linie schimbată (doar teste) | — |
+| Bibliotecă | nicio linie schimbată pentru 2d (doar teste) | — |
+| **CI roșu din sesiunea 392** (clippy 1.100 nou pe GitHub: `chunks_exact(4)` în `kgr1.rs`) | înlocuit cu `as_chunks::<4>()`, aceleași valori; clippy pe tot workspace-ul cu 1.100.1 local trece; testele `kgr1` trec | **reparat** (de confirmat în CI) |
 | Pe placă | nimic rulat | NOT TESTED |
 
 Nota pentru OS (răspunsul (a): se poate lega pe lanțul de producție, cu a doua copie a zonelor capului):

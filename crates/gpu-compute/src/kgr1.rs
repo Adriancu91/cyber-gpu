@@ -233,8 +233,10 @@ pub fn read_f32(f: &[u8]) -> GpuResult<Vec<F32Tensor>> {
         let end = from.checked_add(bytes).ok_or(bad("kgr1: fisier taiat"))?;
         let raw = f.get(from..end).ok_or(bad("kgr1: fisier taiat"))?;
         let data = raw
-            .chunks_exact(4)
-            .map(|q| f32::from_le_bytes([q[0], q[1], q[2], q[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|q| f32::from_le_bytes(*q))
             .collect();
         out.push(F32Tensor {
             name: name.into(),
