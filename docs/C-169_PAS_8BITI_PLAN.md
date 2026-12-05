@@ -2534,3 +2534,14 @@ bit cu bit, #513 48 de intrări mutate), apoi nota pentru OS (`--pas-q8-pmax2`);
 
 **Ce rămâne:** Q4–Q6 pe placă (nota `integration/cyber-universe/C-169_S81_q8-pmax2.md`, `--pas-q8-pmax2`), **după** ce `-pmax`
 (pasul 1) a rulat; regula de citire din §81. Pasul 2b (LayerNorm, `ln_back_res`) rămâne amânat (motivul în §81).
+
+## 84. Rezultat §70 pe placă (os-590: proba D3 și `--pas-q8-pp`): R4 și R5 RATATE (prea mici), aceiași biți — opțiune, piesa se închide (sesiunea 379)
+
+| # | Predicția (§70) | Rezultat (MĂSURAT) | Stare |
+|---|---|---|---|
+| R4 | Σ × 12 −0,4…−1,0 ms; dW out ±2; formele cu 2 valuri −4…−9; înainte qkv −15…−40 | Σ **−0,207**; dW out −1,8; dW qkv −8,0 și dW proj −6,2 în bandă, celelalte patru −1,3…+1,7; înainte qkv **+0,8** | **RATAT** (suma); 3 / 8 forme în bandă |
+| R5 | aceleași pierderi; pasul −0,4…−1,0 ms | aceleași pierderi și 853 lansări; pasul **−0,28 ms**, programul **−135 µs** | pierderile CONFIRMAT; pasul **RATAT** |
+
+Câștigul pe schimbare de val: ~1 µs din cei ~11 socotiți în §69 (9 % din plafonul de 1,46 ms) — costul fix e plătit și de blocul
+persistent (capătul + prima felie așteptată de toate cele 3 blocuri ale SM-ului, riscul (c)). Regula: 0,1–0,3 ms → **opțiune**;
+piesa „partea fixă a lui `mm_s8`” se închide. Detalii: `docs/C-157_OS590.md`, T408.

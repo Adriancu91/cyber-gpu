@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 379 — 5 decembrie 2026, ~09:10–09:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-590 comparat (proba D3 și `--pas-q8-pp`): R4, R5 RATATE (prea mici), aceiași biți → opțiune; piesa „partea fixă a lui `mm_s8`” se închide**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (08:40), l-am pus `ocupat`. Din hub: două rezultate noi de pe placă necomparate —
+proba D3 (os-590, 04:37) și pasul `--pas-q8-pp` (os-590, 09:15). Punctul 2 al cozii C-157 are întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `eb70e18` | verde | PASS |
+| CI `ae0ea92`, `3b7f004`, `df25557` | încă rulează la 09:15 (testele lungi, ~2 h de obicei) | **în curs** |
+| R4 proba D3 (placa) | Σ × 12 **−0,207 ms** (prezis −0,4…−1,0); 3 / 8 forme în bandă; înainte qkv +0,8; riscul „2 blocuri pe SM” n-a apărut | **RATAT** (MĂSURAT) |
+| R5 pasul `--pas-q8-pp` (placa) | 71,428 ms față de martorii 71,802 / 71,613 (−0,28 ms); programul −135 µs; aceleași pierderi, 853 lansări | pierderile **CONFIRMAT**, pasul **RATAT** |
+| T408a–c | socoteala pe cifrele măsurate; regula §70 → opțiune; ~1 µs câștigat pe schimbare de val (9 % din plafon) | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe testul nou; T408 PASS (doar un test nou, nicio linie de cod de driver schimbată); restul îl rulează CI | PASS |
+
+**Concluzia:** `--pas-q8-pp` rămâne doar opțiune (nu implicit, nu se mai rulează). Programul persistent era singura pârghie
+cunoscută pe partea fixă a lui `mm_s8`; costul fix e plătit și de blocul persistent, deci piesa se închide. Nota:
+`docs/C-157_OS590.md`; plan §84; nota pentru OS `integration/cyber-universe/C-157_OS590_pp-nu.md`.
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** comparațiile de pe placă când rulează (os-595 `-pmax` pornit 09:12, os-593 `-rw`, `--proba-gol-lansari`,
+`-wsf` / `-wsu`, `-pmax2`, apoi `--proba-d3h` H1–H3); fără ele: următorul punct al cozii C-157 care nu cere placa.
+
 ## Sesiunea 378 — 5 decembrie 2026, ~08:10–08:40 (ora României), în cloud, FĂRĂ placă — **C-180 pasul 1: proba ritmului cu sume f16 (`mm_tc_d3h`, `mm_tc_d3p`, `--proba-d3h`), H0 pe listări + SIMULARE → PREDARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:02), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (workstation-ul

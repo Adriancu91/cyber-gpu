@@ -850,3 +850,10 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
 - Martor 78,186 ms / `-pf` **77,724 ms = 39 524 simb/s** → −0,46 ms pe mediane, dar cele 4 programe schimbate doar **−0,185 ms**
   (`_gelu` −239 µs, `_res` −53, `rs` +13, `_geluf` +94; G5, G6 RATATE); aceleași numere (G7) → **nu intră** (regula: sub 0,3 ms).
   Nota: `docs/C-157_OS568.md`, socoteala T371.
+
+## os-590 proba D3 și `--pas-q8-pp` (5 dec 2026, proba 02:46, pasul 08:35–09:07) — sesiunea 379 (C-169 §70 R4–R5)
+- Proba: Σ × 12 **−0,207 ms** (prezis −0,4…−1,0, RATAT); câștig doar pe jumătatea de val a lui dW qkv (−8,0) și pe abaterea din D0 a lui
+  dW proj (−6,2); înainte qkv +0,8, dX qkv +1,7. Riscul celor 2 blocuri pe SM n-a apărut.
+- Pasul: **71,428 ms = 43 008 simb/s** față de martorii 71,802 / 71,613 → −0,28 ms; programul însuși **−135 µs** (R5 RATAT); aceleași
+  pierderi și 853 lansări (CONFIRMAT) → **opțiune, nu implicit**; ~1 µs câștigat pe schimbare de val din ~11 socotiți → piesa „partea
+  fixă a lui `mm_s8`” se închide. Nota: `docs/C-157_OS590.md`, socoteala T408.
