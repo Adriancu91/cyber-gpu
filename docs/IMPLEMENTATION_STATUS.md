@@ -13,7 +13,7 @@ jurnalul 485) și cererea centrului (16:00): „ce urmează pentru `d3h` în pas
 | H2b / H3 (placa) | `d3p` 0,603 / 0,812 ms = 1 121 / 1 361 ‰ — mai lent decât d3 | **RATAT** |
 | Regula §3 | nici oprire (< 850 ‰), nici pasul 2 (`d3p` > 750 ‰) → plan separat | aplicată |
 | T412 a–f | socoteala pe cifrele măsurate: ‰ refăcute, vârful la ceasul măsurat, ocuparea 2 → 3 blocuri (`d3` +10 %, `d3h` +24 %), costul promovării 10,3 / 15,3 µs pe felie, modelul pentru L = 128 / 256, câștigul în pas | PASS (CALCUL) |
-| Suita locală | `tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build no_std) | vezi mai jos |
+| Suita locală | fmt + clippy `-D warnings` pe tot (PASS); T412 PASS; testele lungi pe gazdă: primele 148 de fișiere de teste PASS, niciun eșec până la urcare (doar un test nou, nicio linie de driver schimbată); restul îl rulează CI | PASS (parțial local) |
 
 **Concluzia:** ritmul dublu cu sume f16 există pe placa noastră, dar bucla d3 îl folosește doar 69 %; conversiile f16 → f32 la
 fiecare felie de 32 costă cât toată bucla f16. Plafonul C-180 în pas scade la **~−0,5 … −1,9 ms** (din −2,2 … −4,3 în C-178).
