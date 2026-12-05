@@ -465,6 +465,84 @@ pub fn cbuf_rs_pp(args: &RsArgs) -> Option<[u8; CBUF_BYTES]> {
     Some(cb)
 }
 
+// ---- C-169 §77 (session 373, `docs/C-169_PAS_8BITI_PLAN.md` §77): the producers write q8_wmax's partial maxima ---------
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_gelu_pm.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE -DGELU -DPMAX`.
+pub const MM_S8_V9N_NT_RS_GELU_PM: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_gelu_pm.sm86.sass");
+/// `tools/nak/out2/mm_s8_v9n_nt_rs_geluf_pm.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE -DGELU_FWD -DPMAX`.
+pub const MM_S8_V9N_NT_RS_GELUF_PM: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_s8_v9n_nt_rs_geluf_pm.sm86.sass");
+
+/// [`V9N_NT_RS_GELU`] (the same C, bit for bit) that also writes, from the values it stores, the partial maxima
+/// `q8_wmax` would take from C: row partials on 64 columns [m, n/64], then column partials [m/64, n] (f32 ≥ +0), at the
+/// `pm` of [`PM_AT`]. `proj` dX → the dY of the `fc` pair. SIMULARE only; nothing here has run on a board.
+pub const V9N_NT_RS_GELU_PM: Program = Program {
+    name: "mm_s8_v9n_nt_rs_gelu_pm",
+    code: MM_S8_V9N_NT_RS_GELU_PM,
+    sha256: "86473cbeed1b0d8b2d3e556e03699e3c2f7e2320cd0e85c925369d5fbf0660f8",
+    registers: 128,
+    narrow: true,
+};
+/// [`V9N_NT_RS_GELUF`] (the same C and act, bit for bit) that also writes `act`'s partial maxima in the form of
+/// [`V9N_NT_RS_GELU_PM`]. `fc` forward → the X of the `proj` pair. SIMULARE only.
+pub const V9N_NT_RS_GELUF_PM: Program = Program {
+    name: "mm_s8_v9n_nt_rs_geluf_pm",
+    code: MM_S8_V9N_NT_RS_GELUF_PM,
+    sha256: "002f6d0667d15223eae73b072c5260ec26fb440d9bc6e14df3f6c439626215d8",
+    registers: 128,
+    narrow: true,
+};
+/// Where `pm` (u64, a multiple of 16) goes in constant buffer 0 (after `sa`, `sb` and the tail slot, which
+/// [`Tail::GeluBack`] leaves unused).
+pub const PM_AT: usize = tc::PUSH_BASE + 0x48;
+
+/// Floats of the partials one `_pm` launch writes for C [m, n]: m · n/64 + m/64 · n.
+pub const fn pm_floats(m: u32, n: u32) -> u64 {
+    m as u64 * (n / 64) as u64 + (m / 64) as u64 * n as u64
+}
+
+impl Tail {
+    /// C-169 §77: the `_pm` twin of this tail's program (`None` for [`Tail::Res`]: its C is not a pair's matrix).
+    pub const fn program_pm(self) -> Option<Program> {
+        match self {
+            Tail::Res => None,
+            Tail::GeluFwd => Some(V9N_NT_RS_GELUF_PM),
+            Tail::GeluBack => Some(V9N_NT_RS_GELU_PM),
+        }
+    }
+}
+
+/// May the `_pm` program of `args.tail` run with the partials at `pm`? [`fits_tail`], a tail with a `_pm` program,
+/// `pm` non-zero at a multiple of 16 and its [`pm_floats`] overlapping nothing the launch reads or writes.
+pub fn fits_tail_pm(args: &TailArgs, pm: u64) -> bool {
+    let a = &args.rs.mm;
+    let (m, n, k) = (u64::from(a.m), u64::from(a.n), u64::from(a.k));
+    let len = 4 * pm_floats(a.m, a.n);
+    let over = |x: u64, xl: u64| pm < x + xl && x < pm + len;
+    fits_tail(args)
+        && args.tail.program_pm().is_some()
+        && pm != 0
+        && pm.is_multiple_of(16)
+        && !(over(a.a, m * k)
+            || over(a.b, n * k)
+            || over(a.c, 4 * m * n)
+            || over(args.rs.sa, 4 * m)
+            || over(args.rs.sb, 4 * n)
+            || over(args.mat, 4 * m * n)
+            || (a.flags & tc::BIAS != 0 && over(a.bias, 4 * n)))
+}
+
+/// Constant buffer 0 for the `_pm` program of `args.tail`: [`cbuf_tail`] plus `pm` at [`PM_AT`]; `None` when it does
+/// not fit ([`fits_tail_pm`]).
+pub fn cbuf_tail_pm(args: &TailArgs, pm: u64) -> Option<[u8; CBUF_BYTES]> {
+    if !fits_tail_pm(args, pm) {
+        return None;
+    }
+    let mut cb = cbuf_tail(args)?;
+    cb[PM_AT..PM_AT + 8].copy_from_slice(&pm.to_le_bytes());
+    Some(cb)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -686,6 +764,32 @@ mod tests {
         }
         assert_ne!(V9N_NT_RS_RES.code, V9N_NT_RS_GELUF.code);
         assert_ne!(V9N_NT_RS_GELUF.code, V9N_NT_RS_GELU.code);
+    }
+
+    /// P1 (C-169 §77, CALCUL): the `_pm` programs are the compiled ones, differ from today's, keep today's QMD fields
+    /// (block, 128 registers, shared memory → 3 blocks per SM at 100 KiB), and `pm` sits after the tail slot.
+    #[test]
+    fn pm_programs_are_the_compiled_ones_with_the_same_fields() {
+        for (old, t) in [
+            (V9N_NT_RS_GELU, Tail::GeluBack),
+            (V9N_NT_RS_GELUF, Tail::GeluFwd),
+        ] {
+            let p = t.program_pm().unwrap();
+            assert_eq!(t.program(), old);
+            let hex: alloc::string::String = sha256(p.code)
+                .iter()
+                .map(|b| alloc::format!("{b:02x}"))
+                .collect();
+            assert_eq!(hex, p.sha256, "{}", p.name);
+            assert_eq!(p.code.len() % 16, 0);
+            assert_ne!(p.code, old.code);
+            assert_eq!((p.registers, p.narrow), (old.registers, old.narrow));
+            assert_eq!(p.block(), old.block());
+            assert_eq!(p.shared(), old.shared());
+        }
+        assert_eq!(Tail::Res.program_pm(), None);
+        assert_eq!(PM_AT, TAIL_AT + 8);
+        assert_eq!(pm_floats(128, 64), 128 + 2 * 64);
     }
 
     /// G1 / G2 (CALCUL, S7): the `_pf` programs are the compiled ones, differ from today's, and keep today's QMD

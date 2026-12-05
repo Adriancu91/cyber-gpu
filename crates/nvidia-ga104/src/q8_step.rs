@@ -296,6 +296,110 @@ impl WTable {
     }
 }
 
+// ---- C-169 §77 (session 373, `docs/C-169_PAS_8BITI_PLAN.md` §77): the partial maxima made by the producers ---------
+/// Bit 31 of an entry's `pofs`: its partial maxima were written by the product that made the matrix
+/// (`mm_s8_v9::V9N_NT_RS_GELU_PM` / `_GELUF_PM`) — row partials on 64 columns ([n, k/64]), column partials in [`WMAX`]'s
+/// form ([n/64, k]) at the low 31 bits (floats from `part`). Such an entry has no [`WMAX`] block; only [`WSCALE_G`]
+/// reads its partials ([`WSCALE`] would misread them: the drivers never give it such a table).
+pub const PM_BIT: u32 = 1 << 31;
+
+/// C-169 §77: [`WSCALE`] compiled with `-DPMAX` (`tools/nak/q8_wscale.comp`): for an entry with [`PM_BIT`] the row scale
+/// is the max of k/64 partials (the producer's) instead of k/128; every other entry exactly as [`WSCALE`]. The same
+/// push constants [`WArgs`], blocks and grid. Listed and SIMULATED only; not yet run on a board.
+pub const WSCALE_G: Program = Program {
+    name: "q8_wscale_g",
+    code: include_bytes!("../../../tools/nak/out2/q8_wscale_g.sm86.sass"),
+    sha256: "b51d10ffb158c91fd3ddd4a02e8d9c58784e3108c324da1af179ca22437e20af",
+    registers: 24,
+    shared: shared(0, 0),
+};
+
+impl WEntry {
+    /// C-169 §77: floats of the partials a producer writes for this matrix: [n, k/64] for the rows, then [n/64, k].
+    pub fn pm_part_floats(&self) -> u64 {
+        u64::from(self.n) * u64::from(self.k / 64) + u64::from(self.n / 64) * u64::from(self.k)
+    }
+}
+
+impl WTable {
+    /// C-169 §77: [`WTable::blocks`] when the entries with `moved[i] = Some(off)` have their partials made by a producer
+    /// at float `off` from `part`: no [`WMAX`] block for them, the others' partials numbered one after the other from 0
+    /// as today. `None` as [`WTable::blocks`], or when `moved` has another length, an `off` reaches bit 31, a moved
+    /// area overlaps the others' partials or another moved area, or no block is left for [`WMAX`].
+    pub fn blocks_pm(&self, moved: &[Option<u32>]) -> Option<[u32; 3]> {
+        if moved.len() != self.entries.len() {
+            return None;
+        }
+        self.blocks()?;
+        let mut s = [0u32; 3];
+        let mut areas: alloc::vec::Vec<(u64, u64)> = alloc::vec::Vec::new();
+        let mut p = 0u64;
+        for (e, m) in self.entries.iter().zip(moved) {
+            let b = e.blocks();
+            match m {
+                Some(off) => {
+                    let (a, len) = (u64::from(*off), e.pm_part_floats());
+                    if a + len > u64::from(PM_BIT) {
+                        return None;
+                    }
+                    areas.push((a, len));
+                    s[1] += b[1];
+                    s[2] += b[2];
+                }
+                None => {
+                    for (a, b) in s.iter_mut().zip(b) {
+                        *a += b;
+                    }
+                    p += e.part_floats();
+                }
+            }
+        }
+        areas.push((0, p));
+        for (i, x) in areas.iter().enumerate() {
+            for y in &areas[i + 1..] {
+                if x.1 != 0 && y.1 != 0 && x.0 < y.0 + y.1 && y.0 < x.0 + x.1 {
+                    return None;
+                }
+            }
+        }
+        (s[0] != 0).then_some(s)
+    }
+    /// C-169 §77: bytes of the partials [`WMAX`] still writes (the entries that are not moved).
+    pub fn part_bytes_pm(&self, moved: &[Option<u32>]) -> u64 {
+        4 * self
+            .entries
+            .iter()
+            .zip(moved)
+            .filter(|(_, m)| m.is_none())
+            .map(|(e, _)| e.part_floats())
+            .sum::<u64>()
+    }
+    /// C-169 §77: the table of [`WTable::blocks_pm`] as [`WMAX`], [`WSCALE_G`] and [`WQ`] read it — a moved entry has
+    /// `pofs = off | PM_BIT` and adds no [`WMAX`] block (`None` as [`WTable::blocks_pm`]).
+    pub fn encode_pm(&self, moved: &[Option<u32>]) -> Option<alloc::vec::Vec<u8>> {
+        self.blocks_pm(moved)?;
+        let mut v = alloc::vec::Vec::with_capacity(W_ENTRY_BYTES * self.entries.len());
+        let (mut first, mut pofs) = ([0u32; 3], 0u64);
+        for (e, m) in self.entries.iter().zip(moved) {
+            for a in [e.w, e.q_rows, e.s_rows, e.q_cols, e.s_cols] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            let po = m.map_or(pofs as u32, |off| off | PM_BIT);
+            for a in [e.n, e.k, first[0], first[1], first[2], po] {
+                v.extend_from_slice(&a.to_le_bytes());
+            }
+            let b = e.blocks();
+            if m.is_none() {
+                first[0] += b[0];
+                pofs += e.part_floats();
+            }
+            first[1] += b[1];
+            first[2] += b[2];
+        }
+        Some(v)
+    }
+}
+
 impl WEntry {
     /// C-169 §65: [`WEntry::fits`] and H a multiple of 8 (≥ 8) — the matrix in [`WMAX_CS`] / [`WSCALE_H`].
     pub fn fits_h(&self, h: u32) -> bool {
@@ -742,7 +846,7 @@ mod tests {
     fn programs_are_the_compiled_ones() {
         for p in PROGRAMS
             .iter()
-            .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM, &ROWS_W])
+            .chain([&COLS_T_V2, &COLS_T_V3, &ROWS_CM, &ROWS_W, &WSCALE_G])
             .chain(W_PROGRAMS.iter())
             .chain(CS_PROGRAMS.iter())
             .chain(SC_PROGRAMS.iter())

@@ -54,6 +54,19 @@
 //   arithmetic, and tiles never touch each other, so C gets the same bits as mm_s8_v9n_nt_rs. Push constants: tiles_x
 //   (= n / 64) at +0x40, tiles (= tiles_x * m / 128) at +0x44. Without -DPERSIST the source compiles to the same bytes
 //   as before (every program of this source, checked on the SHA-256).
+// C-169 §77 (session 373, docs/C-169_PAS_8BITI_PLAN.md §77 — the plan and predictions P1-P6 written before this change),
+//   only with -DV9N -DRESCALE and one of GELU / GELU_FWD (none of RES / PF / NOSTORE / PERSIST): -DPMAX makes the block
+//   also write the partial maxima q8_wmax would take from the matrix it just wrote (C at -DGELU = dY of the fc pair,
+//   act at -DGELU_FWD = X of the proj pair), from the same registers: v = the value stored, |v| as q8_wmax (abs, FMNMX).
+//   For C [m, n]: the row partials rp[r, j] = max |V[r, 64 j .. 64 j + 63]| at pm + 4 (r (n / 64) + j) (one per block
+//   column: 64 columns, not q8_wmax's 128) and the column partials cp[g, c] = max |V[64 g .. 64 g + 63, c]| at
+//   pm + 4 (m (n / 64) + g n + c) (q8_wmax's form). Lane L of warp w holds rows wr + 16 i + L / 2 (i = 0..3) and columns
+//   wc + 8 j + 4 (L % 2) + e (j, e = 0..3): its row maxima go to lane L ^ 1 (one shuffle), its column maxima to the 16
+//   lanes with the same L % 2 (four shuffles), the two column warps of a row half meet in 512 bytes of shared memory
+//   after the 2 KiB scratch (one barrier). Each partial has exactly one writer; no atomics, no counters. Maxima of values
+//   >= +0 do not depend on the order, so they are q8_wmax's bits (the max of two 64-column row partials = its 128-column
+//   one). C and act: the same bits as without -DPMAX (the ending only reads them). pm (16-byte aligned) at +0x48 (the
+//   GELU program keeps an unused tail slot at +0x40). Without -DPMAX the source compiles to the same bytes as before.
 // Our own code (ideas: our mm_tc_v9.comp / mm_s8.comp; PTX ISA for the
 // fragment layout). Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
 #version 460
@@ -74,6 +87,12 @@
 #endif
 #if defined(PERSIST) && (!defined(RESCALE) || !defined(V9N) || defined(RES) || defined(GELU_FWD) || defined(GELU) || defined(PF) || defined(NOSTORE))
 #error "-DPERSIST needs -DV9N -DRESCALE alone"
+#endif
+#if defined(PMAX) && (!defined(RESCALE) || !defined(V9N) || !(defined(GELU) || defined(GELU_FWD)) || defined(RES) || defined(PF) || defined(NOSTORE) || defined(PERSIST))
+#error "-DPMAX needs -DV9N -DRESCALE and GELU or GELU_FWD alone"
+#endif
+#ifdef PMAX
+#extension GL_KHR_shader_subgroup_shuffle : require
 #endif
 // Blocks of the persistent grid: 48 SM x 3 blocks of 30 KiB (the most that start at once on the RTX 3070 Ti), and the
 // most tiles one block works (6 x 144 = 864 = the largest product of the step at lot 6).
@@ -113,6 +132,11 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Bi
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { ivec4 v[]; };
 #endif
 
+#ifdef PMAX
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer PmOut4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
+#endif
+
 // The same 48 bytes as mm_tc / mm_s8.
 layout(push_constant) uniform Args {
     In4 a;
@@ -126,8 +150,11 @@ layout(push_constant) uniform Args {
 #ifdef RESCALE
     ScaleA sa;
     ScaleB4 sb;
-#if defined(RES) || defined(GELU_FWD)
-    Bias4 tail;     // RES: res (read); GELU_FWD: act (written through Act4)
+#if defined(RES) || defined(GELU_FWD) || defined(PMAX)
+    Bias4 tail;     // RES: res (read); GELU_FWD: act (written through Act4); GELU with PMAX: unused
+#endif
+#ifdef PMAX
+    PmOut4 pm;      // C-169 §77: the partial maxima (row partials [m, n/64], then column partials [m/64, n])
 #endif
 #ifdef NOSTORE
     uint sentinel;  // f32 bits: a component of y is stored only when its bits equal these

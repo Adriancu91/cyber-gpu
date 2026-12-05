@@ -5505,6 +5505,27 @@ pub fn q8_w_part_floats(n: u32, k: u32) -> u64 {
 /// program `prog` (0 / 1 / 2), each entry's first block = the sum before it (the programs' binary search needs it),
 /// n % 64, k % 128, W at 16 bytes, the copies, scales and table at 4 / 16, the partial areas one after the other.
 fn q8_w_table(l: &Launch<'_>, prog: usize, what: &'static str) -> GpuResult<(u64, Vec<Q8WEntry>)> {
+    q8_w_table_pm(l, prog, false, what)
+}
+
+/// Bit 31 of `pofs` (C-169 §77): the entry's partials were made by its producer (`*_pm` programs).
+pub const Q8_PM_BIT: u32 = 1 << 31;
+
+/// Floats of the partials a producer writes for an entry [n, k] (C-169 §77): [n, k/64] rows, then [n/64, k] columns.
+pub fn q8_w_pm_part_floats(n: u32, k: u32) -> u64 {
+    u64::from(n) * u64::from(k / 64) + u64::from(n / 64) * u64::from(k)
+}
+
+/// [`q8_w_table`]; `pm_ok` (C-169 §77): entries with [`Q8_PM_BIT`] in `pofs` are accepted — they add no `q8_wmax`
+/// block, their partial area (the low 31 bits, [`q8_w_pm_part_floats`] floats) overlaps neither the others' partials
+/// nor another moved area, and the others' `pofs` are numbered without them. Without `pm_ok` such an entry is REFUSED
+/// (the program would misread it).
+fn q8_w_table_pm(
+    l: &Launch<'_>,
+    prog: usize,
+    pm_ok: bool,
+    what: &'static str,
+) -> GpuResult<(u64, Vec<Q8WEntry>)> {
     let base = l.cbuf0 + MMA16_PUSH_BASE;
     let tab = l.mem.read_u64(base)?;
     let part = l.mem.read_u64(base + 8)?;
@@ -5517,6 +5538,7 @@ fn q8_w_table(l: &Launch<'_>, prog: usize, what: &'static str) -> GpuResult<(u64
     let mut v = Vec::with_capacity(count);
     let mut sum = [0u32; 3];
     let mut pofs = 0u64;
+    let mut moved_areas: Vec<(u64, u64)> = Vec::new();
     for e in 0..count {
         let at = tab + 64 * e as u64;
         let u = |o: u64| l.mem.read_u32(at + o);
@@ -5543,18 +5565,33 @@ fn q8_w_table(l: &Launch<'_>, prog: usize, what: &'static str) -> GpuResult<(u64
         {
             return Err(bad("SIM: q8_w*: o matrice nealiniata in tabel"));
         }
-        if x.first != sum || u64::from(x.pofs) != pofs {
+        let moved = x.pofs & Q8_PM_BIT != 0;
+        if moved && !pm_ok {
+            return Err(bad(
+                "SIM: q8_w*: intrare cu partialele producatorului (bitul 31) pentru un program care nu le citeste",
+            ));
+        }
+        if x.first != sum || (!moved && u64::from(x.pofs) != pofs) {
             return Err(bad(
                 "SIM: q8_w*: primul bloc sau locul partialelor nu e suma celor dinainte",
             ));
         }
-        let b = q8_w_blocks(x.n, x.k);
+        let mut b = q8_w_blocks(x.n, x.k);
+        if moved {
+            b[0] = 0;
+            moved_areas.push((
+                u64::from(x.pofs & !Q8_PM_BIT),
+                q8_w_pm_part_floats(x.n, x.k),
+            ));
+        }
         for i in 0..3 {
             sum[i] = sum[i]
                 .checked_add(b[i])
                 .ok_or(bad("SIM: q8_w*: prea multe blocuri"))?;
         }
-        pofs += q8_w_part_floats(x.n, x.k);
+        if !moved {
+            pofs += q8_w_part_floats(x.n, x.k);
+        }
         if pofs > u64::from(u32::MAX) {
             return Err(bad("SIM: q8_w*: partialele trec de 2^32 valori"));
         }
@@ -5562,6 +5599,19 @@ fn q8_w_table(l: &Launch<'_>, prog: usize, what: &'static str) -> GpuResult<(u64
     }
     if sum[prog] != blocks {
         return Err(bad("SIM: q8_w*: grila nu e suma blocurilor din tabel"));
+    }
+    moved_areas.push((0, pofs));
+    for (i, a) in moved_areas.iter().enumerate() {
+        for b in &moved_areas[i + 1..] {
+            if a.1 != 0 && b.1 != 0 && a.0 < b.0 + b.1 && b.0 < a.0 + a.1 {
+                return Err(bad(
+                    "SIM: q8_w*: partialele producatorului peste alte partiale",
+                ));
+            }
+        }
+    }
+    if moved_areas.iter().any(|a| a.0 + a.1 > u64::from(Q8_PM_BIT)) {
+        return Err(bad("SIM: q8_w*: partialele producatorului trec de 2^31"));
     }
     Ok((part, v))
 }
@@ -5575,8 +5625,9 @@ fn q8_abs_ftz(v: f32) -> f32 {
 /// (flushed below the smallest normal, as `q8_colmax_on_cpu`), at `part + 4 pofs`. Maxima of values ≥ +0, not NaN: the
 /// order of the program (`subgroupMax`, the 8 warps in shared memory) gives the same bits.
 pub fn q8_wmax_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
-    let (part, tab) = q8_w_table(l, 0, "SIM: q8_wmax cere blocuri de 256x1x1")?;
-    for x in tab {
+    let (part, tab) = q8_w_table_pm(l, 0, true, "SIM: q8_wmax cere blocuri de 256x1x1")?;
+    // C-169 §77: an entry with Q8_PM_BIT has no block here (its producer made its partials)
+    for x in tab.into_iter().filter(|x| x.pofs & Q8_PM_BIT == 0) {
         let (n, k) = (x.n as usize, x.k as usize);
         let kt = k / 128;
         let w = q8_f32s(l, x.w, n * k)?;
@@ -5630,12 +5681,49 @@ pub fn q8_wscale_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 §77 (session 373): the CPU stand-in for `q8_wscale_g.sm86.sass` (`q8_wscale.comp -DPMAX`): every entry as
+/// [`q8_wscale_on_cpu`], except an entry with [`Q8_PM_BIT`]: its partials (at the low 31 bits) are the producer's,
+/// [n, k/64] for the rows (the row scale = `scale_gpu_order` of the max of k/64), then [n/64, k] for the columns.
+pub fn q8_wscale_g_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::q8_step::scale_gpu_order;
+    let (part, tab) = q8_w_table_pm(l, 1, true, "SIM: q8_wscale_g cere blocuri de 256x1x1")?;
+    for x in tab {
+        let (n, k) = (x.n as usize, x.k as usize);
+        let moved = x.pofs & Q8_PM_BIT != 0;
+        let kt = if moved { k / 64 } else { k / 128 };
+        let p = q8_f32s(
+            l,
+            part + 4 * u64::from(x.pofs & !Q8_PM_BIT),
+            n * kt + n / 64 * k,
+        )?;
+        let sr: Vec<f32> = (0..n)
+            .map(|r| {
+                scale_gpu_order(
+                    p[r * kt..r * kt + kt].iter().fold(0f32, |m, v| m.max(*v)),
+                    0,
+                )
+            })
+            .collect();
+        let sc: Vec<f32> = (0..k)
+            .map(|c| {
+                scale_gpu_order(
+                    (0..n / 64).fold(0f32, |m, g| m.max(p[n * kt + g * k + c])),
+                    0,
+                )
+            })
+            .collect();
+        q8_write_f32s(l, x.s_rows, &sr);
+        q8_write_f32s(l, x.s_cols, &sc);
+    }
+    Ok(())
+}
+
 /// The CPU stand-in for `q8_wq.sm86.sass` (C-173 (1b)): for every matrix of the table, `q_rows[r, c]` =
 /// round(W[r, c] / s_rows[r]) and `q_cols[c, r]` = round(W[r, c] / s_cols[c]) with the GPU division (`div_gpu`, `ulps`
 /// = 0) — what `q8_rows` and `q8_cols_t` write with the same scales.
 pub fn q8_wq_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     use gpu_compute::q8_step::{div_gpu, round_q};
-    let (_, tab) = q8_w_table(l, 2, "SIM: q8_wq cere blocuri de 256x1x1")?;
+    let (_, tab) = q8_w_table_pm(l, 2, true, "SIM: q8_wq cere blocuri de 256x1x1")?;
     for x in tab {
         let (n, k) = (x.n as usize, x.k as usize);
         let w = q8_f32s(l, x.w, n * k)?;
@@ -6243,6 +6331,110 @@ pub fn mm_s8_v9n_nt_rs_gelu_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         .map(|(&v, &u)| gpu_compute::layer::gelu_tr_gpu_back(u, v))
         .collect();
     q8_write_f32s(l, r.c, &y);
+    Ok(())
+}
+
+/// C-169 §77 (session 373): the partials `mm_s8_v9n_nt_rs_{gelu,geluf}_pm` write for the values `v` [m, n] they store:
+/// `rp[r, j]` = max |v[r, 64 j .. 64 j + 63]| ([m, n/64]), then `cp[g, c]` = max |v[64 g .. 64 g + 63, c]| ([m/64, n]),
+/// flushed below the smallest normal as `q8_wmax` (maxima of values ≥ +0, NaN skipped: the order does not matter).
+pub fn q8_pm_partials(v: &[f32], m: usize, n: usize) -> Vec<f32> {
+    let nt = n / 64;
+    let mut p = alloc::vec![0f32; m * nt + m / 64 * n];
+    for r in 0..m {
+        for j in 0..nt {
+            p[r * nt + j] = v[r * n + 64 * j..r * n + 64 * j + 64]
+                .iter()
+                .fold(0f32, |a, x| a.max(q8_abs_ftz(*x)));
+        }
+    }
+    for g in 0..m / 64 {
+        for c in 0..n {
+            p[m * nt + g * n + c] =
+                (0..64).fold(0f32, |a, r| a.max(q8_abs_ftz(v[(64 * g + r) * n + c])));
+        }
+    }
+    p
+}
+
+/// `pm` of a `_pm` launch (cbuf0 0x748): non-zero, a multiple of 16, its partials overlapping nothing else the launch
+/// touches (`extra`: the tail matrix, u or act).
+fn q8_pm_area(l: &Launch<'_>, r: &RsValues, extra: u64, what: &'static str) -> GpuResult<u64> {
+    let pm = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 0x48)?;
+    let len = 4 * (r.m * (r.n / 64) + r.m / 64 * r.n) as u64;
+    let tail_len = 4 * (r.m * r.n) as u64;
+    if pm == 0
+        || !pm.is_multiple_of(16)
+        || r.overlaps(pm, len)
+        || (pm < extra + tail_len && extra < pm + len)
+    {
+        return Err(bad(what));
+    }
+    Ok(pm)
+}
+
+/// C-169 §77 (session 373): the CPU stand-in for `mm_s8_v9n_nt_rs_gelu_pm` — [`mm_s8_v9n_nt_rs_gelu_on_cpu`] (the same
+/// checks, the same C) plus the partials [`q8_pm_partials`] of C at `pm` (cbuf0 0x748). `pm` at 0, misaligned or
+/// overlapping A, B, C, the scales or u is REFUSED, nothing written.
+pub fn mm_s8_v9n_nt_rs_gelu_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let flags = l.mem.read_u32(l.cbuf0 + MMA16_PUSH_BASE + 0x2c)?;
+    if flags & gpu_compute::mm_tc::BIAS != 0 {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_gelu_pm: BIAS nu se foloseste (u sta in locul lui)",
+        ));
+    }
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let len = 4 * (r.m * r.n) as u64;
+    if r.bias == 0 || !r.bias.is_multiple_of(16) || r.overlaps(r.bias, len) {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_gelu_pm: u lipsa, nealiniat la 16 sau suprapus",
+        ));
+    }
+    let pm = q8_pm_area(
+        l,
+        &r,
+        r.bias,
+        "SIM: mm_s8_v9n_nt_rs_gelu_pm: pm lipsa, nealiniat la 16 sau suprapus",
+    )?;
+    let u = q8_f32s(l, r.bias, r.m * r.n)?;
+    let y: Vec<f32> = r
+        .out
+        .iter()
+        .zip(&u)
+        .map(|(&v, &u)| gpu_compute::layer::gelu_tr_gpu_back(u, v))
+        .collect();
+    let p = q8_pm_partials(&y, r.m, r.n);
+    q8_write_f32s(l, r.c, &y);
+    q8_write_f32s(l, pm, &p);
+    Ok(())
+}
+
+/// C-169 §77 (session 373): the CPU stand-in for `mm_s8_v9n_nt_rs_geluf_pm` — [`mm_s8_v9n_nt_rs_geluf_on_cpu`] (the
+/// same checks, the same C and act) plus the partials [`q8_pm_partials`] of act at `pm` (cbuf0 0x748). `pm` at 0,
+/// misaligned or overlapping A, B, C, the scales, the bias or act is REFUSED, nothing written.
+pub fn mm_s8_v9n_nt_rs_geluf_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let r = mm_s8_v9_rs_values(l, 128, 64)?;
+    let act = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 0x40)?;
+    let len = 4 * (r.m * r.n) as u64;
+    if act == 0 || !act.is_multiple_of(16) || r.overlaps(act, len) {
+        return Err(bad(
+            "SIM: mm_s8_v9n_nt_rs_geluf_pm: act lipsa, nealiniat la 16 sau suprapus",
+        ));
+    }
+    let pm = q8_pm_area(
+        l,
+        &r,
+        act,
+        "SIM: mm_s8_v9n_nt_rs_geluf_pm: pm lipsa, nealiniat la 16 sau suprapus",
+    )?;
+    let g: Vec<f32> = r
+        .out
+        .iter()
+        .map(|&u| gpu_compute::layer::gelu_tr_gpu(u, None))
+        .collect();
+    let p = q8_pm_partials(&g, r.m, r.n);
+    q8_write_f32s(l, r.c, &r.out);
+    q8_write_f32s(l, act, &g);
+    q8_write_f32s(l, pm, &p);
     Ok(())
 }
 

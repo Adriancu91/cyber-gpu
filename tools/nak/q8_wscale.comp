@@ -2,6 +2,11 @@
 // is row i (i < n): s_rows[i] = q8_scale(max of its k/128 partial row maxima), or column c = i - n (i < n + k):
 // s_cols[c] = q8_scale(max of its n/64 partial column maxima). The maxima are of values >= +0, never NaN, so the scales
 // are those q8_rows / q8_cols_t compute (the same q8_scale). Grid: x = the sum of ceil((n + k) / 256).
+// -DPMAX (q8_wscale_g, C-169 §77, session 373): an entry whose pofs has bit 31 set had its partials made by the product
+// that wrote the matrix (mm_s8_v9n_nt_rs_{gelu,geluf}_pm): k/64 row partials per row instead of k/128, at the offset in
+// the low 31 bits; the column partials keep their form. The max of the k/64 partials is the max of q8_wmax's k/128 (each
+// of its partials is the max of two of them), so the scales are the same bits. Entries without bit 31: q8_wscale.
+// Without -DPMAX the source compiles to the same bytes as before.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -23,7 +28,12 @@ void main() {
     uint k = args.tab.v[e * 16u + 11u];
     uint i = (b - args.tab.v[e * 16u + 13u]) * 256u + t;
     uint pofs = args.tab.v[e * 16u + 15u];
+#ifdef PMAX
+    uint kt = (pofs & 0x80000000u) != 0u ? k / 64u : k / 128u;
+    pofs &= 0x7fffffffu;
+#else
     uint kt = k / 128u;
+#endif
     if (i < n) {
         float m = 0.0;
         for (uint j = 0u; j < kt; j++) {

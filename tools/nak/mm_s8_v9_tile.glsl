@@ -1,6 +1,7 @@
 // mm_s8_v9.comp's K loop and ending for one 128 x BN tile (row0, col0), included by mm_s8_v9.comp: once in every
 // program of that source, PP_ROUNDS times one after the other with -DPERSIST (C-169 §70-§71). Not a program by itself.
-// The text is the one main() held before session 365, plus the -DPERSIST block before the ending.
+// The text is the one main() held before session 365, plus the -DPERSIST block before the ending and the -DPMAX lines
+// of C-169 §77 (session 373) in and after the ending.
     for (uint it = 0u; it < nk; it++) {
         // The next slice's loads go out now and land while the tensor cores work on this one. No branch: after the last
         // slice the step is 0, the loads re-read the current slice (valid addresses) and what they write into the other
@@ -130,6 +131,16 @@
     vec4 pft = args.bias.v[pr * nq + pq];
 #endif
 #endif
+#ifdef PMAX
+    // C-169 §77: this lane's maxima of |the value it stores|: pm_r[i] over its 16 columns of row wr + 16 i + lane / 2,
+    // pm_c[j][e] over its 4 rows of column wc + 8 j + 4 (lane % 2) + e.
+    float pm_r[4];
+    vec4 pm_c[4];
+    for (uint i = 0u; i < 4u; i++) {
+        pm_r[i] = 0.0;
+        pm_c[i] = vec4(0.0);
+    }
+#endif
     for (uint i = 0u; i < 4u; i++) {
         for (uint j = 0u; j < 4u; j++) {
 #ifdef PF
@@ -172,6 +183,13 @@
                 o[e] = y[e] * fma(u[e], pdf, cdf);
             }
             args.c.v[gr * nq + gq] = o;
+#ifdef PMAX
+            {
+                vec4 av = abs(o);
+                pm_c[j] = max(pm_c[j], av);
+                pm_r[i] = max(pm_r[i], max(max(av.x, av.y), max(av.z, av.w)));
+            }
+#endif
 #elif defined(RESCALE)
 #ifdef PF
             precise vec4 y = (vec4(v) * pfa) * pfb;
@@ -212,6 +230,13 @@
                 act[e] = y[e] * cdf;
             }
             Act4(uint64_t(args.tail)).v[gr * nq + gq] = act;
+#ifdef PMAX
+            {
+                vec4 av = abs(act);
+                pm_c[j] = max(pm_c[j], av);
+                pm_r[i] = max(pm_r[i], max(max(av.x, av.y), max(av.z, av.w)));
+            }
+#endif
 #endif
 #else
             if (bias) {
@@ -232,3 +257,41 @@
 #endif
         }
     }
+#ifdef PMAX
+    // C-169 §77: the partials. Rows: lanes L and L ^ 1 share a row (32 columns of this warp). Columns: the 16 lanes with
+    // the same L % 2 share a column (the 64 rows of this warp).
+    for (uint i = 0u; i < 4u; i++) {
+        pm_r[i] = max(pm_r[i], subgroupShuffleXor(pm_r[i], 1u));
+    }
+    for (uint x = 2u; x < 32u; x *= 2u) {
+        for (uint j = 0u; j < 4u; j++) {
+            pm_c[j] = max(pm_c[j], subgroupShuffleXor(pm_c[j], x));
+        }
+    }
+    uint pm_mt = args.n / 64u;
+    // NAK 26.3.1 (session 373, on the listing): `wc` used after the ending made the allocator shuffle the accumulators
+    // through r0..r3 around every imma of the K loop (299 moves instead of 12, as in §70); `tid & 32u` is the same
+    // value (w % 2 = bit 5 of tid; wc = 32 (w % 2)) and keeps the K loop as today's. The nested `?:` became branches:
+    // `mix` with a bvec is a plain select.
+    // Column partials of row group (row0 + wr) / 64: lane L < 8 writes columns wc + 4 L .. + 3 (= 8 (L / 2) + 4 (L % 2)).
+    if (lane < 8u) {
+        uint pj = lane / 2u;
+        vec4 cv = mix(mix(pm_c[0], pm_c[1], bvec4(pj == 1u)), mix(pm_c[2], pm_c[3], bvec4(pj == 3u)), bvec4(pj >= 2u));
+        args.pm.v[(args.m * pm_mt + ((row0 + wr) / 64u) * args.n + col0 + (tid & 32u)) / 4u + lane] = cv;
+    }
+    // Row partials: the right column warp (wc = 32, tid & 32 != 0) hands its 64 rows to the left one through sh_[128 ..] (after the
+    // 2 KiB of scratch; the stages are no longer read), one barrier, the left warp writes max of the two.
+    uint pm_o = 128u + (wr / 64u) * 16u + lane / 2u;
+    if ((tid & 32u) != 0u && lane % 2u == 0u) {
+        sh_[pm_o] = floatBitsToUint(vec4(pm_r[0], pm_r[1], pm_r[2], pm_r[3]));
+    }
+    barrier();
+    if ((tid & 32u) == 0u && lane % 2u == 0u) {
+        vec4 o4 = uintBitsToFloat(sh_[pm_o]);
+        PmOut1 pr1 = PmOut1(uint64_t(args.pm));
+        for (uint i = 0u; i < 4u; i++) {
+            uint r = row0 + wr + 16u * i + lane / 2u;
+            pr1.v[r * pm_mt + col0 / 64u] = max(pm_r[i], o4[i]);
+        }
+    }
+#endif
