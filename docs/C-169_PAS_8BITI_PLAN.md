@@ -2593,3 +2593,8 @@ din nou; pe toate cele cinci rânduri −0,677 → tot **opțiune**). Atenția p
 înapoi +313) → pragul de 300 al lui §81 e depășit cu 8,5 µs (sub zgomotul de 26 µs al martorilor). Literal, capătul înapoi se scoate;
 dar fără el `-pmax2` ar pierde ~100 µs din câștig (DEDUS), iar opțiunea nu e în pasul implicit → nu se schimbă nimic, nu se
 construiește varianta „doar înainte”. Detalii: `docs/C-157_OS596.md` §5.
+
+**Adăugat în sesiunea 385 (al treilea rând al pornirii a doua, T411e):** martorul `-pmax` 14:18 = 70,381 ms. A doua pornire singură
+−0,649 ms; toate șase rândurile (4 martori / 2 `-pmax2`) **−0,663 ms** → tot **opțiune** (regula nu se schimbă după cifre). Atenția
++304,25 µs (prag depășit cu 4,25 µs, zgomotul martorilor 30 µs); fără capătul înapoi câștigul ar scădea cu ~107 µs (DEDUS). Întrebarea
+centrului (implicit?) are răspunsul în `docs/C-157_OS596.md` §6: nu, după regula scrisă înainte; decizia contrară ar fi a lui Adrian.

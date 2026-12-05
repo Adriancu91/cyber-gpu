@@ -222,3 +222,75 @@ fn t411d_second_start_and_pooled() {
     assert_eq!(net2, -502.0);
     assert!((0.71..0.73).contains(&(net2 / d2)));
 }
+
+/// Third row of the second start (session 385): witness `-pmax` 14:18 (test 3, the in-chain reset) — cycle
+/// `ciclu-auto-20261205-1418`, journal 483 (MEASURED). It closes the second start as witness / `-pmax2` / witness,
+/// like the first one.
+const STEP3: f64 = 70_381.0;
+const WMAX3: f64 = 2_612.0;
+const ATTN_FWD3: f64 = 3_137.0;
+const ATTN_BACK3: f64 = 5_481.0;
+const WSCALE3: f64 = 492.0 + 485.0;
+const QKV_DX3: f64 = 3_914.0;
+/// Losses / norms x 1e4 of the 14:18 row: the same again (MEASURED).
+const LOSSES3: [u32; 10] = [
+    10_191, 15_879, 17_461, 15_478, 13_219, 17_576, 12_462, 9_952, 16_462, 19_514,
+];
+const NORMS3: [u32; 10] = [
+    22_185, 26_196, 26_998, 26_540, 26_307, 28_514, 23_075, 22_374, 25_040, 29_290,
+];
+
+#[test]
+fn t411e_third_row_six_rows() {
+    // Q6: the same 10 losses and norms on the sixth row too.
+    assert_eq!(LOSSES3, LOSSES[0]);
+    assert_eq!(NORMS3, NORMS[0]);
+
+    // Second start alone (2 witnesses vs 1 `-pmax2`): -648.5 us (the hub's REZULTAT says -0.65 ms) -> in Q5's band.
+    let d2 = STEP2[1] - (STEP2[0] + STEP3) / 2.0;
+    assert_eq!(d2, -648.5);
+    assert!((-850.0..=-600.0).contains(&d2));
+    // The four witnesses span 180 us (70 327 ... 70 507); the two `-pmax2` rows 41 us.
+    let w = [STEP[0], STEP[2], STEP2[0], STEP3];
+    let spread =
+        w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min);
+    assert_eq!(spread, 180.0);
+
+    // All six rows (4 witnesses, 2 `-pmax2`): -662.75 us. Rule §81 (>= 0.8 implicit; 0.3 ... 0.8 option) -> OPTION.
+    let wm = w.iter().sum::<f64>() / 4.0;
+    let pm = (STEP[1] + STEP2[1]) / 2.0;
+    let pooled = pm - wm;
+    assert_eq!(pooled, -662.75);
+    assert!((300.0..800.0).contains(&-pooled));
+    // Even the most favourable pairing (best -pmax2 row against the slowest witness) stays under 0.8 ms.
+    const { assert!(STEP[0] - STEP[1] < 800.0) };
+
+    // q8_wmax: 4 witnesses 2 612.5, 2 `-pmax2` 1 782 -> -830.5 us (the same as the first start alone).
+    let wmax_w = (WMAX[0] + WMAX[2] + WMAX2[0] + WMAX3) / 4.0;
+    let wmax_p = (WMAX[1] + WMAX2[1]) / 2.0;
+    let wmax_drop = wmax_p - wmax_w;
+    assert_eq!(wmax_drop, -830.5);
+    assert_eq!(QKV_DX3, QKV_DX2[0]);
+    assert_eq!(WSCALE3 - WSCALE[0], 3.0);
+
+    // Attention, six rows: forward -3.75, backward +308, together +304.25 us. §81's 300 us threshold is crossed by
+    // 4.25 us, against a 30 us spread of the four witnesses' backward program: a borderline, said plainly.
+    let fwd_w = (ATTN_FWD[0] + ATTN_FWD[2] + ATTN_FWD2[0] + ATTN_FWD3) / 4.0;
+    let fwd_p = (ATTN_FWD[1] + ATTN_FWD2[1]) / 2.0;
+    let back_w = (ATTN_BACK[0] + ATTN_BACK[2] + ATTN_BACK2[0] + ATTN_BACK3) / 4.0;
+    let back_p = (ATTN_BACK[1] + ATTN_BACK2[1]) / 2.0;
+    assert_eq!((fwd_p - fwd_w, back_p - back_w), (-3.75, 308.0));
+    let attn = (fwd_p - fwd_w) + (back_p - back_w);
+    assert_eq!(attn, 304.25);
+    assert!(attn > 300.0);
+    let back_spread = ATTN_BACK3 - ATTN_BACK[2];
+    assert_eq!(back_spread, 30.0);
+    assert!(attn - 300.0 < back_spread);
+
+    // DEDUS (as in T411d): the full -pmax2 still beats a forward-only variant, now by ~107 us.
+    let full = wmax_drop + attn;
+    let fwd_only = wmax_drop / 2.0 + (fwd_p - fwd_w);
+    assert_eq!(full, -526.25);
+    assert!(full < fwd_only);
+    assert!(((fwd_only - full) - 107.25).abs() < 1e-9);
+}

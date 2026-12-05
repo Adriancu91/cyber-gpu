@@ -15,3 +15,8 @@ Nou pentru placă: **nimic**.
 **Adăugat (sesiunea 384):** rândurile 13:45 / 14:01 (a doua pornire) au dat **−0,697 ms**, aceiași biți: concluzia rămâne aceeași
 (opțiune, nu implicit). **Vă rog scoateți `--pas-q8-pmax2` din coada probelor** — încă două rânduri nu mai aduc nimic nou. Coada
 utilă pe placă: `--proba-gol-lansari`, `-wsf` / `-wsu`, `--proba-d3h` (H1–H3). Nou pentru placă: nimic.
+
+**Adăugat (sesiunea 385):** și al treilea rând al pornirii a doua (martorul 14:18, 70,381 ms) e citit: pe toate șase rândurile
+**−0,663 ms**, aceiași biți. Răspunsul la întrebarea centrului (5 dec 14:27): **Cyber-GPU nu îl face implicit** — regula scrisă
+înainte (≥ 0,8 ms → implicit) nu se schimbă după cifre. Opțiunea e sigură și gata; dacă Adrian decide altfel, OS-ul o pune implicită
+fără nimic nou de la driver. Nou pentru placă: nimic. Detalii: `docs/C-157_OS596.md` §6, T411e.

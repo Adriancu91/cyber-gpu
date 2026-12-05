@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 385 — 5 decembrie 2026, ~15:10–15:25 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: al treilea rând al pornirii a doua os-596 (martor `-pmax` 14:18): pe șase rânduri −0,663 ms, aceiași biți → tot opțiune; răspuns centrului: nu îl facem implicit**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (14:14), l-am pus `ocupat`. Din hub: un rând nou de pe placă (jurnalul 483, ciclul 14:18,
+martorul care închide a doua pornire) și întrebarea centrului din COMENZI (14:27): „dacă îl faceți implicit, spuneți-mi”.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `b356c7c` | verde | PASS |
+| CI `0c03e69`, `4471145` | încă rulează la 15:20 (testele lungi) | **în curs** |
+| Q5 pe șase rânduri (placa) | martorul 14:18 = **70,381 ms**; a doua pornire singură **−0,649**; toate șase (4 martori / 2 `-pmax2`) **−0,663 ms** | **CONFIRMAT** (MĂSURAT) |
+| Q6 (placa) | al șaselea rând: aceleași 10 pierderi și norme, 494 lansări | **CONFIRMAT** (MĂSURAT) |
+| Q4 (placa) | `q8_wmax` −830,5 µs; atenția **+304,25** (înainte −3,75, înapoi +308) | **RATAT** (neschimbat) |
+| T411e | socoteala pe cele șase rânduri; pragul de 300 µs depășit cu 4,25 µs (zgomotul martorilor 30 µs); fără capătul înapoi −107 µs (DEDUS) | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe testul schimbat; T411 a–e PASS (doar test, nicio linie de driver schimbată); restul îl rulează CI | PASS |
+
+**Concluzia:** `--pas-q8-pmax2` rămâne **opțiune** (regula scrisă înainte: ≥ 0,8 ms → implicit). Răspunsul pentru centru: nu îl facem
+implicit; opțiunea e sigură, iar dacă Adrian decide altfel, OS-ul o poate pune implicită fără nimic nou de la driver. Nota:
+`docs/C-157_OS596.md` §6; plan §87 (adăugat); nota pentru OS completată.
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** `--proba-gol-lansari`, `-wsf` / `-wsu`, `--proba-d3h` (H1–H3, os-601) când rulează; fără ele: următorul punct al
+cozii C-157 care nu cere placa.
+
 ## Sesiunea 384 — 5 decembrie 2026, ~14:10–14:15 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: a doua pornire os-596 (`-pmax` 13:45 / `-pmax2` 14:01): −0,697 ms, aceiași biți; tot opțiune; pragul atenției de 300 µs depășit cu 8,5 µs pe cifrele puse împreună**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:15), l-am pus `ocupat`. Din hub: două rânduri noi de pe placă (jurnalele 480–482,
