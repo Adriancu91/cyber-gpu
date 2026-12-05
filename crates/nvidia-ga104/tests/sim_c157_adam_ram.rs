@@ -88,7 +88,10 @@ fn board() -> CommandProcessor {
             | Prog::MmTv64x128
             | Prog::MmTv128x128
             | Prog::MmTv64x64K8
-            | Prog::MmTrainTileGelu => {
+            | Prog::MmTrainTileGelu
+            | Prog::EmbFwdK
+            | Prog::XentK
+            | Prog::EmbBackK => {
                 unreachable!("nu e in PROGRAMS_ALL_3")
             }
         };

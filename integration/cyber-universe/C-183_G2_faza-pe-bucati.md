@@ -19,3 +19,30 @@ singur: are sens abia cu pasul pe bucăți întreg (lista din `train_step`), car
 
 **Și:** al doilea program, `nvidia_ga104::xent_k` (`XENT_K`, 20 de registre, 32 o partajată; pierderea cu K ≤ 4 ținte
 citite din aceleași ferestre; grila [n, B]) — doar SIMULARE (T422). La fel: nimic de legat până la pasul întreg.
+
+## Sesiunea 395 (6 dec 2026) — pasul întreg pe bucăți, doar SIMULARE
+
+**Nou (doar adăugări; planurile de azi dau exact aceleași lansări):**
+- `nvidia_ga104::emb_back_k` (`EMB_BACK_K`, 19 registre, SHA `fb6030e6…`): `emb_back` cu o scară (0x58) — gradientul
+  încorporărilor pe bucăți (× 1/K). `emb_back` însuși: aceiași octeți.
+- `gpu_compute::layer::EmbSegments::patch_tokens` (listele simbolurilor pe bucăți) și `emb_back_k_gpu` (modelul).
+- `gpu_sim::cmdproc::emb_back_k_on_cpu` (modelul plăcii simulate).
+- `train_step::Prog::{EmbFwdK, XentK, EmbBackK}` (indicii 30, 31, 32 — toți ceilalți neschimbați),
+  `PROGRAMS_PATCH_EXTRA`, `Plan::new_patches(arch, lot, n, K, ferestre, bază)`, `Plan::uploads_patches`,
+  `Plan::patch_k`, `Plan::patch_programs`.
+
+**Atenție la cod care face `match` complet pe `Prog`:** trei variante noi. În OS (`antrenare_sim.rs`) e o ramură `_`,
+deci nimic de schimbat; dacă aveți alt `match` fără `_`, adăugați cele trei.
+
+**Ce face:** `Plan::new_patches` = planul pe simboluri (`Plan::new`) cu T = n, plus ferestrele (intrare și ținte
+dintr-o singură zonă) și listele pe bucăți; în `step` trei lansări schimbă programul (`emb_fwd_k`, `xent_k`,
+`emb_back_k`), restul (straturile, capul, `gnorm`, `opt_step`) e același. Programele de încărcat în plus:
+`plan.patch_programs()`. T424: 5 pași pe placa simulată = PyTorch cu codul Kronos (pierderi 7e-8, greutăți 8,5e-6).
+
+**Ce aveți de legat acum:** nimic obligatoriu. Dacă vreți, o comandă de simulare `antrenare bucati-sim` (ca
+`antrenare adunare-sim`) cu modelul mic: încărcați `PROGRAMS_PATCH_EXTRA` cu `emb_fwd_k_on_cpu`, `xent_k_on_cpu`
+(`XENT_NEEDS`), `emb_back_k_on_cpu`. Pentru placă, pasul pe bucăți are încă nevoie de arena rezidentă și de lanțul
+`--pas-q8` (sesiunile Cyber-GPU următoare).
+
+**Ce e nou pentru placă:** trei programe (`emb_fwd_k`, `xent_k`, `emb_back_k`), niciun registru, aceeași cale de lansare.
+Nimic de rulat pe placă încă.

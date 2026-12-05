@@ -194,6 +194,9 @@ impl Board {
                     mm_train_tile_gelu_on_cpu,
                     MM_TRAIN_TILE_GELU_NEEDS,
                 ),
+                Prog::EmbFwdK | Prog::XentK | Prog::EmbBackK => {
+                    unreachable!("nu e in PROGRAMS_ALL_TILE_GELU")
+                }
             };
             cp.mem.write(prog_va(p), code);
         }

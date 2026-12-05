@@ -930,3 +930,10 @@ specificația Kronos de mai sus. Niciun registru, nimic de la NVIDIA.
 (`crates/nvidia-ga104/tests/sim_c183_g2_xent_k.rs`). Cod scris de noi; formula = `pierdere_bucati` a lui Kronos. Niciun
 registru, nimic de la NVIDIA.
 
+
+**C-183 G2 pasul (b), `emb_back_k` și pasul întreg pe bucăți (6 dec, sesiunea 395):** `tools/nak/emb_back.comp` (al
+nostru) cu `#ifdef SCALE` + `tools/nak/out/emb_back_k.sm86.{sass,txt}` (NAK 25.0.7, pe gazdă; `emb_back` recompilat =
+aceiași octeți), `crates/nvidia-ga104/src/emb_back_k.rs`, `gpu_compute::layer::{EmbSegments::patch_tokens,
+emb_back_k_gpu}`, `gpu_sim::cmdproc::emb_back_k_on_cpu`, `train_step::{Plan::new_patches, uploads_patches,
+PROGRAMS_PATCH_EXTRA}`, testele T423 / T424 (`crates/nvidia-ga104/tests/sim_c183_g2_{emb_back_k,patch_step}.rs`). Cod
+scris de noi; formula = derivata lui `inainte_bucati` / `pierdere_bucati` din Kronos. Niciun registru, nimic de la NVIDIA.

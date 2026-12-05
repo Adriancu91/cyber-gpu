@@ -33,9 +33,9 @@ fn kind(l: &Launch) -> Kind {
         Prog::GeluTr if l.tag.starts_with("inainte") => Kind::ActFwd,
         Prog::GeluTr => Kind::ActBack,
         Prog::Vadd => Kind::Vadd,
-        Prog::EmbFwd => Kind::EmbFwd,
-        Prog::EmbBack => Kind::EmbBack,
-        Prog::Xent => Kind::Xent,
+        Prog::EmbFwd | Prog::EmbFwdK => Kind::EmbFwd,
+        Prog::EmbBack | Prog::EmbBackK => Kind::EmbBack,
+        Prog::Xent | Prog::XentK => Kind::Xent,
         Prog::Gnorm => Kind::Gnorm,
         Prog::OptStep => Kind::Opt,
     }

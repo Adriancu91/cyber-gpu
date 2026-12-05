@@ -1,5 +1,31 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 395 — 6 decembrie 2026, ~01:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (b): `emb_back_k` + pasul întreg pe bucăți (`Plan::new_patches`) — gata în SIMULARE, = PyTorch cu codul Kronos**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (00:46), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
+nou pentru noi de la OS sau Kronos → C-183 G2 pasul (b) mai departe. Clona locală era despărțită de `origin` (ca în 393);
+ramura pusă pe `origin`, copia veche păstrată local (`backup-local-veche`). Mesa 25.0.7 reconstruit în cloud; Rust adus la
+1.100.1 (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile K1–K5 (`emb_back_k`) și S1–S6 (pasul întreg) | scrise și urcate ÎNAINTE de cod (`f5d337b`, `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.5) | făcut |
+| `emb_back_k` = `emb_back.comp` cu `-DSCALE` (NAK: 19 registre, 81 instr., `fmul.ftz` cu scara apoi `fadd.ftz`); `emb_back` recompilat | **aceiași octeți** pentru `emb_back`; K1 | **CONFIRMAT** |
+| T423: listele pe bucăți (`EmbSegments::patch_tokens`), modelul `emb_back_k_gpu`, placa simulată | placa = modelul **bit cu bit**; față de oracol 0 (MIC) / 1,9e-9 (C = 96); scale = 1 = `emb_back` bit cu bit; refuzurile | **PASS (SIMULARE)** |
+| T424a (S1): `Plan::new_patches` | aceleași 31 de lansări ca planul pe simboluri cu T = n, exact 3 pe alte programe (`emb_fwd_k`, `xent_k`, `emb_back_k`); refuză `resident` / `with_recompute` / `rebatch` / `uploads` | **PASS** |
+| T424b (S2): 1 pas AdamW față de procesor | pierderea 7,1e-8 rel., gradientul 8,3e-7; greutățile **1,7e-6 — peste 1e-6 cât prezisesem** (pragul meu era cel pentru SGD; al proiectului pentru AdamW e 1e-4); SGD: 1,2e-7 | PASS (pragul proiectului); **predicția greutăților AdamW RATATĂ** |
+| T424c (S3, S4): 5 pași față de procesor și față de PyTorch / Kronos | pierderi 7,3e-8 / 7,4e-8 rel., greutăți după 5 pași 5,8e-6 / 8,5e-6 abs, gradientul pasului 1 față de PyTorch 5,2e-7; pierderile scad la fiecare pas | **PASS (SIMULARE)** |
+| T424d (S6, CALCUL #513, lot 6, n = 128) | arena 2 118,7 MiB față de 4 688,7 MiB pe simboluri (T = 512); activările 5,1× mai mici | **CONFIRMAT (CALCUL)** |
+| Teste vechi cu `match` complet pe `Prog` (24 de fișiere de test) | ramurile noi adăugate („nu e în listă”); OS-ul are `_`, nimic de schimbat acolo | făcut |
+| fmt, clippy (workspace, all-targets, `-D warnings`, 1.100.1), build `x86_64-unknown-none`, suita întreagă `--release` | @SUITE@ | @SUITEV@ |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (nimic obligatoriu de legat): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 395”).
+
+**Următorul pas:** C-183 G2 mai departe — arena rezidentă pe bucăți (ferestre noi între pași, ca `rebatch` /
+`batch_uploads`) și adunarea loturilor (`grad_accum`) pe bucăți, apoi lanțul de producție (`--pas-q8`: capul f16 +
+`xent_o16` → un `xent_k` f16); predicții întâi. Comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 394 — 6 decembrie 2026, ~00:10–01:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (a): faza pe bucăți (K = 4), oracolul procesorului verificat față de PyTorch cu codul Kronos — gata (PROCESOR); pasul (b): programele `emb_fwd_k` și `xent_k` gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (23:39), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic nou

@@ -188,3 +188,36 @@ câmpul privat `patch_k`, metodele noi; planurile de azi dau aceleași lansări.
 | S4 | față de PyTorch / Kronos (datele T420): cele 5 pierderi ≤ 1e-5 relativ, greutățile după pasul 5 ≤ 1e-4 abs | T424 |
 | S5 | planurile de azi neatinse: `Plan::new` dă exact aceleași lansări (aceleași cbuf-uri) ca înainte (T151 / T418 / suita întreagă trec) | CI |
 | S6 | CALCUL #513 (lot 6, n = 128, K = 4): arena față de pasul pe simboluri cu T = 512 — activările pe ¼ din rânduri, P pe 1/16; zona ferestrelor 6·129·4 u32 = 12,4 KB | test CALCUL |
+
+### 5.6 Rezultate `emb_back_k` și pasul întreg (sesiunea 395) — COMPILAT, rulat doar în SIMULARE
+
+Mesa 25.0.7 reconstruit în cloud. `emb_back` recompilat din sursa cu `#ifdef SCALE`: **aceiași octeți** (`fca7b007…`).
+`emb_back_k.sm86.sass`: 81 de instrucțiuni, 19 registre, SHA-256 `fb6030e6b4ddda908c123fbb2fd8aa4ed71878eda711c1b3f9f6da58194494f7`.
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| K1 | 19 registre, 0 memorie locală / partajată, bucla de `fadd.ftz` neschimbată, la sfârșit **`fmul.ftz a, c[0x58]`** apoi `fadd.ftz g, a` (NAK **nu** le-a unit în `ffma`); `emb_back` aceiași octeți | CONFIRMATĂ |
+| K2 | scale = 1 → `emb_back_gpu` **bit cu bit** (scrie și adaugă); `patch_tokens` cu K = 1 = `EmbSegments::tokens` pe intrări; bucăți de 4 copii → aceleași destinații, de 4 ori rândurile | CONFIRMATĂ |
+| K3 | placa simulată = modelul **bit cu bit** (d emb_token și d emb_pozitie; MIC pe ferestrele T420: 54 de segmente, 64 de rânduri; și C = 96, B = 3, n = 5, un simbol de 2 ori într-o bucată, o bucată din același simbol × 4); rândurile din niciun segment = dW-ul capului, neatinse | **PASS (SIMULARE)** |
+| K4 | față de `embed_patch_back_rows`: MIC 0 (toate 16 384 identice — puține apariții pe simbol), C = 96: tok 0, poziții 1,9e-9 | **PASS (SIMULARE)** |
+| K5 | `Args::cbuf` refuză scale 0 / NaN / ∞, adrese 0, C / S = 0, S > 65 535; `patch_tokens` refuză ferestre de lungime greșită, K = 0, lot 0, un simbol ≥ V (și printre ținte); modelul refuză liste care ies din tabel | CONFIRMATĂ |
+
+**Pasul întreg (T424, MIC, lot 2, n = 8, K = 4, ferestrele lui T420):**
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| S1 | aceleași 31 de lansări ca planul pe simboluri cu T = n, aceleași etichete; exact 3 schimbate (`emb_fwd`→`emb_fwd_k`, `xent`→`xent_k`, `emb_back` simboluri→`emb_back_k`); arena = cea a planului pe simboluri + ferestrele și listele după ea (< 64 KiB) | CONFIRMATĂ |
+| S2 | 1 pas AdamW: pierderea 26,742096 față de 26,742098 (7,1e-8 rel.), gradientul 8,3e-7 abs; **greutățile 1,7e-6 abs — peste 1e-6 cât scrisesem**: 1e-6 e pragul pasului pe simboluri pentru **SGD**, al lui pentru AdamW e 1e-4 (primul pas AdamW mută fiecare greutate cu ~lr·semn(g), deci unde |g| e aproape de eps o diferență de 1e-7 în gradient se vede ca 3 % din lr); cu **SGD** același pas: 1,2e-7 (sub 1e-6) | pierderea, gradientul CONFIRMATE; greutăți AdamW **RATATĂ** (prag greșit ales de mine; sub pragul proiectului 1e-4); SGD CONFIRMATĂ |
+| S3 | 5 pași față de procesor: pierderi 7,3e-8 rel., greutăți 5,8e-6 abs | **PASS (SIMULARE)** |
+| S4 | 5 pași față de PyTorch / codul Kronos: pierderi 7,4e-8 rel. (26,742096 → 25,90861, scad la fiecare pas), greutăți după pasul 5: 8,5e-6 abs, gradientul pasului 1: 5,2e-7 abs | **PASS (SIMULARE)** |
+| S5 | planurile de azi: aceleași lansări (T418, T151 și restul suitei trec; doar adăugări, ramurile noi doar când `patch_k > 0`) | **PASS** (suita: vezi IMPLEMENTATION_STATUS) |
+| S6 | CALCUL #513 (lot 6, n = 128, K = 4): arena 2 118,7 MiB față de 4 688,7 MiB pe simboluri cu T = 512; parametrii (w, g, m, v) 1 495,9 MiB în ambele; activările 622,9 față de 3 192,8 MiB (**5,1× mai puțin**); ferestrele 12 384 B | CONFIRMATĂ (CALCUL) |
+
+**Ce înseamnă:** pasul fazei pe bucăți (cum îl face Kronos) merge cap-coadă pe placa simulată, cu aceleași programe ca
+pasul de azi plus trei, și dă aceleași pierderi ca PyTorch rulând codul lui Kronos (diferențe de ordinul 1e-7). Nimic
+din asta n-a rulat pe RTX 3070 Ti.
+
+**Ce rămâne din G2:** arena rezidentă pe bucăți (ferestrele noi între pași fără să refaci planul, ca `rebatch` /
+`batch_uploads`), adunarea loturilor (`grad_accum`) pe bucăți și lanțul de producție (`--pas-q8`: capul f16 cu
+`xent_o16`, 8 biți) — azi planul pe bucăți e cel F32 simplu (`Plan::new`), refuză explicit `resident`,
+`with_recompute`, `rebatch`.

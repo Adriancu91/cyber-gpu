@@ -257,7 +257,10 @@ fn board() -> CommandProcessor {
             | Prog::MmTv64x128
             | Prog::MmTv128x128
             | Prog::MmTv64x64K8
-            | Prog::MmTrainTileGelu => unreachable!("nu e in PROGRAMS_ALL_FUSED2"),
+            | Prog::MmTrainTileGelu
+            | Prog::EmbFwdK
+            | Prog::XentK
+            | Prog::EmbBackK => unreachable!("nu e in PROGRAMS_ALL_FUSED2"),
         };
         cp.mem.write(prog_va(p), code);
     }

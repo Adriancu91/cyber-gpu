@@ -34,9 +34,10 @@ use crate::{
     attn_back as ab, attn_back_tile_2 as abt2, attn_back_tile_3 as abt3,
     attn_back_tile0_2 as abt02, attn_back_tile0_3 as abt03, attn_fwd as af, attn_fwd_tile2 as aft2,
     attn_fwd_tile3 as aft3, attn_p as ap, attn_p_tile as apt, colsum as cs, colsum_part as csp,
-    emb_back as eb, emb_fwd as ef, gelu_tr as gt, gnorm as gn, kronos_layer, ln_back as lb,
-    ln_back_res as lbr, ln_fwd as lf, mm_train as mm, mm_train_gelu as mg, mm_train_tile as mtt,
-    mm_train_tile_gelu as mttg, mm_train_variants as mtv, opt_step as os, xent as xe,
+    emb_back as eb, emb_back_k as ebk, emb_fwd as ef, emb_fwd_k as efk, gelu_tr as gt, gnorm as gn,
+    kronos_layer, ln_back as lb, ln_back_res as lbr, ln_fwd as lf, mm_train as mm,
+    mm_train_gelu as mg, mm_train_tile as mtt, mm_train_tile_gelu as mttg,
+    mm_train_variants as mtv, opt_step as os, xent as xe, xent_k as xek,
 };
 
 fn bad(why: &'static str) -> GpuError {
@@ -118,7 +119,20 @@ pub enum Prog {
     /// (`mm_train_tile_gelu`, the same cbuf and the same bits as `mm_train_gelu`), only in plans with
     /// [`Plan::with_mm_tile_gelu`] and [`Plan::with_fused_gelu`]. In [`PROGRAMS_ALL_TILE_GELU`] only.
     MmTrainTileGelu,
+    /// C-183 G2 step (b) (`docs/C-183_G2_FAZA_PE_BUCATI.md`): the patch phase's input (`emb_fwd_k`, the mean of K
+    /// embeddings + the position), only in plans of [`Plan::new_patches`]. In [`PROGRAMS_PATCH_EXTRA`] only.
+    EmbFwdK,
+    /// The patch phase's loss with K targets per row (`xent_k`), [`Plan::new_patches`] only.
+    XentK,
+    /// The patch phase's token-embedding gradient (`emb_back_k` = `emb_back` with the scale 1/K), [`Plan::new_patches`]
+    /// only.
+    EmbBackK,
 }
+
+/// C-183 G2 step (b): the three programs a patch plan ([`Plan::new_patches`]) uses **in addition** to its token plan's
+/// list ([`Plan::programs`] + the extras of its options); their [`Prog::index`] comes after the 30 of
+/// [`PROGRAMS_ALL_TILE_GELU`] (every older index unchanged).
+pub const PROGRAMS_PATCH_EXTRA: [Prog; 3] = [Prog::EmbFwdK, Prog::XentK, Prog::EmbBackK];
 
 /// Every program a step uses (the OS loads all 13 once; `Gnorm` only runs at `adamw_513`).
 pub const PROGRAMS: [Prog; 13] = [
@@ -458,6 +472,9 @@ impl Prog {
             Prog::MmTrainTile => mtt::MM_TRAIN_TILE,
             Prog::ColsumPart => csp::COLSUM_PART,
             Prog::MmTrainTileGelu => mttg::MM_TRAIN_TILE_GELU,
+            Prog::EmbFwdK => efk::EMB_FWD_K,
+            Prog::XentK => xek::XENT_K,
+            Prog::EmbBackK => ebk::EMB_BACK_K,
             p => p.race_variant().code,
         }
     }
@@ -491,6 +508,9 @@ impl Prog {
             Prog::MmTrainTile => mtt::MM_TRAIN_TILE_SHA256,
             Prog::ColsumPart => csp::COLSUM_PART_SHA256,
             Prog::MmTrainTileGelu => mttg::MM_TRAIN_TILE_GELU_SHA256,
+            Prog::EmbFwdK => efk::EMB_FWD_K_SHA256,
+            Prog::XentK => xek::XENT_K_SHA256,
+            Prog::EmbBackK => ebk::EMB_BACK_K_SHA256,
             p => p.race_variant().sha256,
         }
     }
@@ -523,6 +543,9 @@ impl Prog {
             Prog::MmTrainTile => mtt::REGISTERS,
             Prog::ColsumPart => csp::REGISTERS,
             Prog::MmTrainTileGelu => mttg::REGISTERS,
+            Prog::EmbFwdK => efk::REGISTERS,
+            Prog::XentK => xek::REGISTERS,
+            Prog::EmbBackK => ebk::REGISTERS,
             p => p.race_variant().registers,
         }
     }
@@ -555,6 +578,9 @@ impl Prog {
             Prog::MmTrainTile => mtt::BLOCK,
             Prog::ColsumPart => csp::BLOCK,
             Prog::MmTrainTileGelu => mttg::BLOCK,
+            Prog::EmbFwdK => efk::BLOCK,
+            Prog::XentK => xek::BLOCK,
+            Prog::EmbBackK => ebk::BLOCK,
             p => p.race_variant().block(),
         }
     }
@@ -577,6 +603,7 @@ impl Prog {
             Prog::MmTrainGelu => Some(mg::SHARED),
             Prog::MmTrainTile => Some(mtt::SHARED),
             Prog::MmTrainTileGelu => Some(mttg::SHARED),
+            Prog::XentK => Some(xek::SHARED),
             Prog::MmTv128x64 | Prog::MmTv64x128 | Prog::MmTv128x128 | Prog::MmTv64x64K8 => {
                 Some(self.race_variant().shared())
             }
@@ -625,6 +652,9 @@ impl Prog {
             Prog::MmTrainTile => "mm_train_tile",
             Prog::ColsumPart => "colsum_part",
             Prog::MmTrainTileGelu => "mm_train_tile_gelu",
+            Prog::EmbFwdK => "emb_fwd_k",
+            Prog::XentK => "xent_k",
+            Prog::EmbBackK => "emb_back_k",
             p => p.race_variant().name,
         }
     }
@@ -662,17 +692,22 @@ impl Prog {
 
     /// Index in [`PROGRAMS_ALL_TILE_GELU`] (= the index in [`PROGRAMS_ALL_CHOICE`] = the index in [`PROGRAMS_ALL_SPLIT`] = the index in [`PROGRAMS_ALL_TILE`], the index in [`PROGRAMS_ALL_FUSED2`], the index in [`PROGRAMS_ALL_FUSED`], [`PROGRAMS_ALL_3`], [`PROGRAMS_ALL`], [`PROGRAMS`] /
     /// [`PROGRAMS_P_ONLY`] for their programs).
+    /// The three patch programs ([`PROGRAMS_PATCH_EXTRA`]) come after them: 30, 31, 32.
     pub fn index(self) -> usize {
-        PROGRAMS_ALL_TILE_GELU
-            .iter()
-            .position(|&p| p == self)
-            .unwrap_or(0)
+        if let Some(i) = PROGRAMS_ALL_TILE_GELU.iter().position(|&p| p == self) {
+            return i;
+        }
+        PROGRAMS_ALL_TILE_GELU.len()
+            + PROGRAMS_PATCH_EXTRA
+                .iter()
+                .position(|&p| p == self)
+                .unwrap_or(0)
     }
 }
 
 /// Checks every program's bytes against its SHA-256 (what the OS does before loading; refuse on a mismatch).
 pub fn check_programs() -> GpuResult<()> {
-    for p in PROGRAMS_ALL_TILE_GELU {
+    for p in PROGRAMS_ALL_TILE_GELU.iter().chain(&PROGRAMS_PATCH_EXTRA) {
         if hex(&crate::sha256::digest(p.code())) != p.sha256() {
             return Err(bad("pas-aur: SHA-256 al unui program nu se potriveste"));
         }
@@ -989,6 +1024,8 @@ pub struct Plan {
     /// Order 20:11 step 5 ([`Plan::with_batch_slots`]): the two batch slots (slot 0 = the resident plan's own
     /// addresses); `None` = one slot.
     slots: Option<[BatchVas; 2]>,
+    /// C-183 G2 step (b) ([`Plan::new_patches`]): K, the tokens per patch; 0 = a token plan (every plan before).
+    patch_k: usize,
     /// End of the arena (exclusive).
     pub end: u64,
 }
@@ -1027,6 +1064,119 @@ impl Plan {
     /// `emb_back` segment lists), from `base` (256-byte aligned) on.
     pub fn new(arch: Arch, batch: usize, len: usize, inputs: &[u32], base: u64) -> GpuResult<Self> {
         Self::build(arch, batch, len, inputs, base, false, false)
+    }
+
+    /// C-183 G2 step (b) (`docs/C-183_G2_FAZA_PE_BUCATI.md` §5.5): the arena of one step of the **patch phase**
+    /// (Kronos `model_trepte`, K tokens per patch) — [`Plan::new`]'s arena with T = n (the layers, the head, the norm
+    /// and the optimizer unchanged), plus the windows `[batch, (n+1)·K]` (inputs **and** targets, uploaded once:
+    /// `emb_fwd_k` reads the input patches i < n, `xent_k` the next patch of the same text) and the token lists of
+    /// [`EmbSegments::patch_tokens`] (a row once per occurrence). In [`Plan::step`] three launches change program:
+    /// `emb_fwd_k` for `emb_fwd`, `xent_k` (scale 1/(batch·n)) for `xent`, `emb_back_k` (scale 1/K) for the token
+    /// `emb_back`; the count is the token plan's. The options that rebuild the arena around a token batch
+    /// ([`Plan::resident`], [`Plan::with_recompute`], [`Plan::with_batch_slots`]) refuse a patch plan for now.
+    /// `K` = 1…4 (`xent_k`'s limit); `n` ≤ the context.
+    pub fn new_patches(
+        arch: Arch,
+        batch: usize,
+        n: usize,
+        k: usize,
+        windows: &[u32],
+        base: u64,
+    ) -> GpuResult<Self> {
+        if k == 0
+            || k > xek::MAX_K as usize
+            || n == 0
+            || batch == 0
+            || windows.len() != batch * (n + 1) * k
+        {
+            return Err(bad("pas-bucati: forma ferestrelor"));
+        }
+        let st = EmbSegments::patch_tokens(windows, batch, k, arch.vocab)
+            .ok_or(bad("pas-bucati: simbol in afara vocabularului"))?;
+        if !st.check(batch * n, arch.vocab) {
+            return Err(bad("pas-bucati: segmentele"));
+        }
+        // The token arena is laid out for any valid batch of batch·n tokens (its own tok / tgt / token lists stay
+        // unused): the first token of every input patch.
+        let firsts: Vec<u32> = (0..batch * n)
+            .map(|r| windows[((r / n) * (n + 1) + r % n) * k])
+            .collect();
+        let mut p = Self::build(arch, batch, n, &firsts, base, false, false)?;
+        let mut b = Bump(p.end);
+        p.tok = b.alloc(windows.len());
+        p.tgt = p.tok;
+        p.seg_tok = SegVas {
+            off: b.alloc(st.off.len()),
+            dst: b.alloc(st.dst.len()),
+            rows: b.alloc(st.rows.len()),
+            count: st.len(),
+        };
+        p.segs[0] = st;
+        p.patch_k = k;
+        p.end = b.0;
+        Ok(p)
+    }
+
+    /// K of a patch plan ([`Plan::new_patches`]); 0 for a token plan.
+    pub fn patch_k(&self) -> usize {
+        self.patch_k
+    }
+
+    /// The programs a patch plan uses on top of [`Plan::programs`] (and the extras of its options):
+    /// [`PROGRAMS_PATCH_EXTRA`]; empty for a token plan.
+    pub fn patch_programs(&self) -> &'static [Prog] {
+        if self.patch_k > 0 {
+            &PROGRAMS_PATCH_EXTRA
+        } else {
+            &[]
+        }
+    }
+
+    /// What the CPU writes before step 1 of a patch plan (the counterpart of [`Plan::uploads`]): the weights, the
+    /// gradient, m and v zeroed, the windows (inputs and targets at once), the two segment lists, the `res` block.
+    /// `windows` must be the plan's own (the same token lists).
+    pub fn uploads_patches(
+        &self,
+        params: &[Vec<f32>],
+        windows: &[u32],
+    ) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+        if self.patch_k == 0 {
+            return Err(bad("pas-bucati: planul nu e pe bucati (Plan::new_patches)"));
+        }
+        self.arch.check_params(params)?;
+        if windows.len() != self.batch * (self.len + 1) * self.patch_k
+            || EmbSegments::patch_tokens(windows, self.batch, self.patch_k, self.arch.vocab)
+                .as_ref()
+                != Some(&self.segs[0])
+        {
+            return Err(bad("pas-bucati: alte ferestre decat cele ale planului"));
+        }
+        let f =
+            |v: &mut dyn Iterator<Item = f32>| v.flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let u = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let zeros = alloc::vec![0u8; 4 * self.n_params];
+        let mut out = alloc::vec![
+            (self.w, f(&mut params.iter().flatten().copied())),
+            (self.g, zeros.clone()),
+            (self.m, zeros.clone()),
+            (self.v, zeros),
+            (self.tok, u(windows)),
+        ];
+        for (s, vas) in self.segs.iter().zip([self.seg_tok, self.seg_pos]) {
+            out.push((vas.off, u(&s.off)));
+            out.push((vas.dst, u(&s.dst)));
+            out.push((vas.rows, u(&s.rows)));
+        }
+        out.push((self.res, f(&mut [0.0f32, 1.0].into_iter())));
+        Ok(out)
+    }
+
+    /// The refusal of the options a patch plan does not have yet.
+    fn token_plan_only(&self, what: &'static str) -> GpuResult<()> {
+        if self.patch_k > 0 {
+            return Err(bad(what));
+        }
+        Ok(())
     }
 
     /// The same arena as [`Plan::new`] but with **one** attention-probability buffer P shared by all layers (C-160
@@ -1245,6 +1395,7 @@ impl Plan {
     /// bits), then goes back through it as before. Costs [`Plan::recompute_launches`] launches per step; a P
     /// re-launch is no longer needed. No new GPU program. A plan that already recomputes comes back unchanged.
     pub fn with_recompute(self) -> GpuResult<Self> {
+        self.token_plan_only("pas-bucati: recalcularea nu e inca pe bucati")?;
         if self.recompute {
             return Ok(self);
         }
@@ -1485,6 +1636,7 @@ impl Plan {
             part,
             res,
             segs: [st, sp],
+            patch_k: 0,
             p_prog: Prog::AttnFwd,
             tiles: false,
             tiles3: false,
@@ -1830,6 +1982,7 @@ impl Plan {
     /// [`Plan::batch_uploads`] (for the plan [`Plan::rebatch`] gives) and reads only [`Plan::step_reads`]. A plan that
     /// is already resident comes back unchanged.
     pub fn resident(self) -> GpuResult<Self> {
+        self.token_plan_only("pas-bucati: arena rezidenta nu e inca pe bucati")?;
         if self.tok_cap > 0 {
             return Ok(self);
         }
@@ -1878,6 +2031,7 @@ impl Plan {
     /// C-160 P8: the plan of a resident arena for the next batch `inputs` (same shape): **every address the same**,
     /// only the token segment lists (and their count) new. Refuses a plan that is not resident.
     pub fn rebatch(&self, inputs: &[u32]) -> GpuResult<Self> {
+        self.token_plan_only("pas-bucati: lotul nou nu e inca pe bucati")?;
         if self.tok_cap == 0 {
             return Err(bad(
                 "pas-aur: lotul nou cere un plan rezident (Plan::resident)",
@@ -1902,6 +2056,7 @@ impl Plan {
     /// three token segment lists (the position lists do not depend on the batch; [`Plan::uploads`] wrote them once).
     /// `inputs` must be this plan's batch ([`Plan::rebatch`]).
     pub fn batch_uploads(&self, inputs: &[u32], targets: &[u32]) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+        self.token_plan_only("pas-bucati: urcarile lotului nu sunt inca pe bucati")?;
         if self.tok_cap == 0 {
             return Err(bad(
                 "pas-aur: urcarile lotului cer un plan rezident (Plan::resident)",
@@ -2071,6 +2226,7 @@ impl Plan {
         inputs: &[u32],
         targets: &[u32],
     ) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+        self.token_plan_only("pas-bucati: planul pe bucati urca prin Plan::uploads_patches")?;
         self.arch.check_params(params)?;
         let n = self.batch * self.len;
         if inputs.len() != n
@@ -2558,22 +2714,43 @@ impl Plan {
         let lnf_i = 2 + train::PER_LAYER * ar.layers;
 
         // ---- forward
-        let a = ef::Args {
-            tok: self.tok,
-            emb: self.t(w, 0),
-            pos: self.t(w, 1),
-            x: self.xs[0],
-            batch: bsz as u32,
-            c: cc as u32,
-            t: tl as u32,
-        };
-        out.push(launch(
-            Prog::EmbFwd,
-            a.cbuf().as_ref().map(|b| &b[..]),
-            a.grid(),
-            "inainte:incorporari",
-            None,
-        )?);
+        if self.patch_k > 0 {
+            // C-183 G2: the patch phase's input, the mean of the K embeddings of every input patch + the position.
+            let a = efk::Args {
+                tok: self.tok,
+                emb: self.t(w, 0),
+                pos: self.t(w, 1),
+                x: self.xs[0],
+                batch: bsz as u32,
+                c: cc as u32,
+                n: tl as u32,
+                k: self.patch_k as u32,
+            };
+            out.push(launch(
+                Prog::EmbFwdK,
+                a.cbuf().as_ref().map(|b| &b[..]),
+                a.grid(),
+                "inainte:incorporari",
+                None,
+            )?);
+        } else {
+            let a = ef::Args {
+                tok: self.tok,
+                emb: self.t(w, 0),
+                pos: self.t(w, 1),
+                x: self.xs[0],
+                batch: bsz as u32,
+                c: cc as u32,
+                t: tl as u32,
+            };
+            out.push(launch(
+                Prog::EmbFwd,
+                a.cbuf().as_ref().map(|b| &b[..]),
+                a.grid(),
+                "inainte:incorporari",
+                None,
+            )?);
+        }
         for l in 0..ar.layers {
             self.layer_forward(out, l, false)?;
         }
@@ -2600,22 +2777,44 @@ impl Plan {
         )?;
 
         // ---- loss + d(logits) = (softmax − onehot) / N
-        let a = xe::Args {
-            logits: self.logits,
-            targets: self.tgt,
-            dlogits: self.dlogits,
-            loss: self.loss_rows,
-            rows: n as u32,
-            v: v as u32,
-            scale: loss_scale / n as f32,
-        };
-        out.push(launch(
-            Prog::Xent,
-            a.cbuf().as_ref().map(|b| &b[..]),
-            a.grid(),
-            "eroarea",
-            None,
-        )?);
+        if self.patch_k > 0 {
+            // C-183 G2: K targets per row (the next patch of the same window): d = (softmax − count/K) / N.
+            let a = xek::Args {
+                logits: self.logits,
+                windows: self.tok,
+                dlogits: self.dlogits,
+                loss: self.loss_rows,
+                batch: bsz as u32,
+                n: tl as u32,
+                v: v as u32,
+                k: self.patch_k as u32,
+                scale: loss_scale / n as f32,
+            };
+            out.push(launch(
+                Prog::XentK,
+                a.cbuf().as_ref().map(|b| &b[..]),
+                a.grid(),
+                "eroarea",
+                None,
+            )?);
+        } else {
+            let a = xe::Args {
+                logits: self.logits,
+                targets: self.tgt,
+                dlogits: self.dlogits,
+                loss: self.loss_rows,
+                rows: n as u32,
+                v: v as u32,
+                scale: loss_scale / n as f32,
+            };
+            out.push(launch(
+                Prog::Xent,
+                a.cbuf().as_ref().map(|b| &b[..]),
+                a.grid(),
+                "eroarea",
+                None,
+            )?);
+        }
 
         // ---- backward
         // The head's dW = dlogitsᵀ·hf goes straight into emb_token's gradient (emb_back adds the scatter on top).
@@ -2891,6 +3090,28 @@ impl Plan {
                 "inapoi:simboluri",
             ),
         ] {
+            if self.patch_k > 0 && mode == eb::Mode::Add {
+                // C-183 G2: the token lists hold a row once per occurrence; the sum times 1/K.
+                let a = ebk::Args {
+                    dx,
+                    off: seg.off,
+                    dst: seg.dst,
+                    rows: seg.rows,
+                    g: base,
+                    segments: seg.count as u32,
+                    c: cc as u32,
+                    mode,
+                    scale: 1.0 / self.patch_k as f32,
+                };
+                out.push(launch(
+                    Prog::EmbBackK,
+                    a.cbuf().as_ref().map(|b| &b[..]),
+                    a.grid(),
+                    tag,
+                    None,
+                )?);
+                continue;
+            }
             let a = eb::Args {
                 dx,
                 off: seg.off,
