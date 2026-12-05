@@ -2573,3 +2573,17 @@ singure. DEDUS: cu blocuri de 32 de fire și 144 / 136 registre rămân 14 / 15 
 programele vechi), iar un rând = ~2 500 de instrucțiuni în lanțuri dependente pe un singur warp → ~12 cicluri pe instrucțiune:
 limita e latența, nu memoria (ipoteza §75 a căzut; riscul scris în §76 a fost cel real). Piesa se închide; opțiunea rămâne în cod
 doar ca adăugare. Detalii: `docs/C-157_OS595.md` §6, T410.
+
+## 87. Rezultat §81 pe placă (os-596: `--pas-q8-pmax2`): Q5 și Q6 CONFIRMATE, Q4 RATAT pe ambele jumătăți — opțiune (sesiunea 383)
+
+| # | Predicția (§81) | Rezultat (MĂSURAT) | Stare |
+|---|---|---|---|
+| Q4 | `q8_wmax` pe perechi → ~800–1 000 µs; atenția +70…+210 µs | `q8_wmax` pe perechi **1 159** (−830,5 de la 1 989,5); atenția **+299** (înainte 0, înapoi +299) | **RATAT** (amândouă) |
+| Q5 | pasul −0,6…−0,85 ms față de martorul `-pmax` | **−0,677 ms** (69,740 față de 70,507 / 70,327) | **CONFIRMAT** |
+| Q6 | aceleași 10 pierderi și norme | aceleași, 494 lansări | **CONFIRMAT** |
+
+Scăderea lui `q8_wmax` = exact câștigul brut socotit (−810…−910); banda absolută a căzut doar din pornirea reală (1 989,5, spusă în
+§85). Capătul atenției înainte nu costă nimic; cel înapoi ~25 µs pe lansare (cele trei capete, +313 instrucțiuni), +299 în total —
+sub pragul de 300 al lui §81 cu 1 µs, deci capătul rămâne (spus ca limită). Jumătatea înapoi se plătește singură (~−116 µs, DEDUS).
+Regula §81: 0,3–0,8 ms → **opțiune** (cum se spusese dinainte). Pasul 2b (LayerNorm, `ln_back_res`) rămâne neînceput, din motivele
+scrise în §81. Detalii: `docs/C-157_OS596.md`, T411; nota pentru OS `integration/cyber-universe/C-157_OS596_pmax2-optiune.md`.

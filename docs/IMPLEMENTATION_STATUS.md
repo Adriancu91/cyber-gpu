@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 383 — 5 decembrie 2026, ~13:10–13:40 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-596 `--pas-q8-pmax2` comparat: Q5, Q6 CONFIRMATE (−0,68 ms, aceiași biți), Q4 RATAT pe ambele jumătăți → opțiune**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (12:17), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă în aceeași pornire
+(martor `-pmax` 12:35, `-pmax2` 12:51, martor `-pmax` 13:08). Punctul 2 al cozii C-157 are întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `4cf8145` | verde | PASS |
+| CI `6fcc053`, `b356c7c` | încă rulează la 13:15 (testele lungi) | **în curs** |
+| Q5 pasul `-pmax2` (placa) | **69,740 ms** față de martorii 70,507 / 70,327 = **−0,677 ms** (prezis −0,6…−0,85) | **CONFIRMAT** (MĂSURAT) |
+| Q6 (placa) | aceleași 10 pierderi și norme, 494 lansări | **CONFIRMAT** (MĂSURAT) |
+| Q4 (placa) | `q8_wmax` pe perechi 1 989,5 → **1 159 µs** (prezis 800–1 000); atenția **+299 µs** (înainte 0, înapoi +299; prezis +70…+210) | **RATAT** (MĂSURAT) |
+| T411a–c | socoteala pe cifrele măsurate; scăderea `q8_wmax` = banda brută −810…−910; net −522,5 µs = 77 % din pas; regula §81 → opțiune | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe testul nou; T411 PASS (doar un test nou, nicio linie de driver schimbată); restul îl rulează CI | PASS |
+
+**Concluzia:** `--pas-q8-pmax2` rămâne **opțiune** (0,3–0,8 ms, cum se spusese dinainte în §81), nu implicit, nu se mai rulează ca
+probă. Capătul atenției înainte e gratuit, cel înapoi costă ~25 µs pe lansare (+299, sub pragul de 300 cu 1 µs — spus ca limită).
+Nota: `docs/C-157_OS596.md`; plan §87; nota pentru OS `integration/cyber-universe/C-157_OS596_pmax2-optiune.md`.
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** `--proba-gol-lansari`, `-wsf` / `-wsu`, `--proba-d3h` (H1–H3) când rulează; fără ele: următorul punct al cozii
+C-157 care nu cere placa.
+
 ## Sesiunea 382 — 5 decembrie 2026, ~12:10–12:20 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-593 `--pas-q8-rw` comparat (os-595 rândul 6): V4, V5 RATATE în sens opus, V6 CONFIRMAT → nu intră**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:40), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă în aceeași pornire
