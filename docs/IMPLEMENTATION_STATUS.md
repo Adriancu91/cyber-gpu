@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 391 — 5 decembrie 2026, ~21:12–22:30 (ora României), în cloud, FĂRĂ placă — **C-183 punctul 3: planul scurt „antrenările Kronos în OS” (ce lipsește)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (20:36), l-am pus `ocupat`. Din hub: comanda nouă **C-183** (Adrian, 21:01) cere
+de la Cyber-GPU + Kronos un plan scurt — ce lipsește între `antrenare-513` / `--pas-q8` și o antrenare reală cu salvare,
+examen și jurnal. Nimic nou de pe placă de comparat (ciclul automat 490–491: pasul #513 69,77 ms, ca înainte).
+Clona locală era scurtată (istorie „fără legătură”); ramura pusă pe `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul `docs/C-183_ANTRENARI_IN_OS.md` | ce există azi (cu dovezi), ce face o rulare S160 (CITIT din repo-ul Kronos), 12 lipsuri L1–L12 cu cine le face, calculele (memoria ~5 064 MiB cu adunarea N = 4 × lot 6; ~×1,12 față de PyTorch; ~102 M simboluri în 40 min), ordinea A0 → G1 → G2 → O1 → P1 → K1 → E → N, riscurile | făcut |
+| Nota pentru OS `integration/cyber-universe/C-183_antrenari-in-os.md` | doar de citit (O1, paznicul, discul C-184, P1, N); nimic de legat | făcut |
+| Propunerea în hub `idei/2026-12-05-cyber-gpu-antrenari-in-os.md` | pentru Kronos (A0, K1) și Adrian | făcut |
+| Cod | nicio linie schimbată | — |
+| Pe placă | nimic rulat | NOT TESTED |
+
+**Următorul pas:** G1 (bucla lungă în crate: rata după ceas, N = 4, oprirea la NaN, scrierea KGR1 F32) în SIMULARE, plan +
+predicții întâi — dacă Adrian / Kronos nu schimbă ordinea; comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 390 — 5 decembrie 2026, ~20:10–20:36 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2c: adunarea loturilor pe lanțul implicit `--pas-q8` (`-wqa -cst -pmax`) și pe opțiunile lui — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:48), l-am pus `ocupat`. Din hub: nimic nou de pe placă (`--proba-gol-lansari`,
