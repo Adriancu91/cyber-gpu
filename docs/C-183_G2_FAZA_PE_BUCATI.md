@@ -87,4 +87,19 @@ E oracolul față de care se va măsura placa la pasul (b).
 
 ## 5. Pasul (b) — predicțiile plăcii
 
-(se scriu înainte de codul pasului (b))
+### 5.1 `emb_fwd_k` (sesiunea 394, scrise ÎNAINTE de program)
+
+Programul (PROPUS, `tools/nak/emb_fwd_k.comp`): un fir pe (rând, coloană), blocuri de 64 pe coloană, grila
+[⌈C/64⌉, n, B]; citește simbolurile **direct din ferestre** (bucata i a textului b începe la `(b·(n+1) + i)·K`, deci
+placa primește doar ferestrele, aceleași și pentru ținte); `a = 0; a += emb[tok_j, k]` pentru j < K (lanț `fadd.ftz`),
+apoi `x = a · inv_k + pos[i, k]` cu `inv_k` dat de driver (fără împărțire și fără `RCP` pe placă). Argumentele: tok, emb,
+pos, x, C, n, K, inv_k (48 de octeți de constante).
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| E1 | NAK îl compilează: ≤ 24 de registre, 0 memorie locală / partajată, o buclă; aritmetica `fadd.ftz` + (`ffma.ftz` sau `fmul.ftz` + `fadd.ftz`) | dump-ul NAK |
+| E2 | pentru K putere a lui 2, `ffma(a, 1/K, p)` = `fadd(fmul(a, 1/K), p)` (înmulțirea exactă) → modelul procesorului nu depinde de ce alege NAK; cu K = 1 = `emb_fwd_gpu` **bit cu bit** | test în crate |
+| E3 | SIMULARE: lansat prin pushbuffer + QMD în modelul procesorului de comenzi (MIC, B = 2, n = 8, K = 4, C = 64) → x = modelul procesorului **bit cu bit**; rândurile din afara grilei neatinse | T421 |
+| E4 | față de oracolul `embed_patch_rows` (suma în f64): ≤ 1e-6 absolut pe greutățile de start ale pasului de aur (lanțul f32 de 4 termeni ~N(0,1): ≤ 3 rotunjiri de ~2⁻²³·4, apoi ÷ 4) | T421 |
+| E5 | `Args::cbuf` refuză adrese 0, C / n / K = 0, n sau B peste limita grilei, `inv_k` ≠ 1/K | test în crate |
+| E6 | nimic nou pentru placă în afară de program: niciun registru, aceeași cale de lansare | citire de cod |
