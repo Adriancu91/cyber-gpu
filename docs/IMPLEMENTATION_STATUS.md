@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 376 — 5 decembrie 2026, ~05:10–05:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81–§82: atenția care face și maximele (`attn_fwd_tc_pm`, `attn_back_tile_tc16_v4_pm`) compilată, aceiași biți în SIMULARE (Q1–Q2)**
+## Sesiunea 376 — 5 decembrie 2026, ~05:10–06:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81–§82: atenția care face și maximele (`attn_fwd_tc_pm`, `attn_back_tile_tc16_v4_pm`) compilată, aceiași biți în SIMULARE (Q1–Q2)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:19), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (os-593 e gata de test,
 nerulat) → codul §81 Q1–Q2. Unealta NAK (Mesa 26.3.1) reconstruită în container (~10 min).
@@ -21,6 +21,8 @@ nerulat) → codul §81 Q1–Q2. Unealta NAK (Mesa 26.3.1) reconstruită în con
 PM_AT, PM_ROWS_AT, pm_floats, fits_pm, cbuf_pm}`, aceleași nume în `attn_back_tile_tc16_v4`; `gpu_sim::cmdproc::{attn_fwd_tc_pm_on_cpu,
 attn_back_tile_tc16_v4_pm_on_cpu, ATTN_FWD_TC_PM_NEEDS, ATTN_BACK_TILE_TC16_V4_PM_NEEDS}`; `-DPMAX` în cele două surse GLSL;
 `build2.sh attn_fwd_tc_pm | attn_back_tile_tc16_v4_pm`. Detalii: `docs/C-169_PAS_8BITI_PLAN.md` §82.
+
+**CI:** rulările pentru `fffc6d8` / `11e3856` erau încă în coada GitHub la 06:45 — sesiunea următoare le verifică întâi (`gh api …/actions/runs`).
 
 **Ce e nou pentru placă:** nimic încă (programele nu sunt legate în pas, deci OS-ul nu are ce rula). Niciun registru, niciun firmware.
 
