@@ -2559,3 +2559,17 @@ pragul de +400 care l-ar fi mutat într-un program separat. Net −1,25 ms din p
 Regula §77: ≥ 0,8 ms cu P6 → **implicit sub `--pas-q8-wqa`** (cerut OS-ului în `integration/cyber-universe/C-157_OS595_pmax-implicit.md`;
 cu `-wsf` rămâne oprit). Pentru os-596 (`-pmax2`, Q4–Q6 neschimbate): pornirea reală a lui `q8_wmax` pe perechi e 1 989 µs, iar
 dacă atențiile plătesc la capăt ca producătorii de azi, adaosul ar fi ~+360 µs (risc pentru Q5). Detalii: `docs/C-157_OS595.md`, T409.
+
+## 86. Rezultat §75 pe placă (os-593 / os-595 rândul 6: `--pas-q8-rw`): V4 și V5 RATATE în sens opus, V6 CONFIRMAT — nu intră (sesiunea 382)
+
+| # | Predicția (§75) | Rezultat (MĂSURAT) | Stare |
+|---|---|---|---|
+| V4 | `ln_fwd_q8` 61 → 45–51 µs pe lansare | **82,8 µs** (1 988 / 24; martorii 1 470 / 1 471) | **RATAT** (+35 %) |
+| V5 | `q8_rows` 154 → 121–132 µs pe strat | **204,1 µs** (2 449 / 12; martorii 1 850 / 1 844) | **RATAT** (+33 %) |
+| V6 | aceleași 10 pierderi și norme | aceleași, 494 lansări | **CONFIRMAT** |
+
+Pasul **+0,94 ms** (71,332 față de martorii `-pmax` 70,449 / 70,341). Regula §75: sub 0,15 ms → **nu intră**; amândouă pierd
+singure. DEDUS: cu blocuri de 32 de fire și 144 / 136 registre rămân 14 / 15 warp-uri pe SM (3,5 pe planificator, față de 48 la
+programele vechi), iar un rând = ~2 500 de instrucțiuni în lanțuri dependente pe un singur warp → ~12 cicluri pe instrucțiune:
+limita e latența, nu memoria (ipoteza §75 a căzut; riscul scris în §76 a fost cel real). Piesa se închide; opțiunea rămâne în cod
+doar ca adăugare. Detalii: `docs/C-157_OS595.md` §6, T410.
