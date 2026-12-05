@@ -2545,3 +2545,17 @@ bit cu bit, #513 48 de intrări mutate), apoi nota pentru OS (`--pas-q8-pmax2`);
 Câștigul pe schimbare de val: ~1 µs din cei ~11 socotiți în §69 (9 % din plafonul de 1,46 ms) — costul fix e plătit și de blocul
 persistent (capătul + prima felie așteptată de toate cele 3 blocuri ale SM-ului, riscul (c)). Regula: 0,1–0,3 ms → **opțiune**;
 piesa „partea fixă a lui `mm_s8`” se închide. Detalii: `docs/C-157_OS590.md`, T408.
+
+## 85. Rezultat §77 pe placă (os-595: `--pas-q8-pmax`): P5 și P6 CONFIRMATE, P4 RATAT pe ambele jumătăți — implicit sub `-wqa` (sesiunea 380)
+
+| # | Predicția (§77) | Rezultat (MĂSURAT) | Stare |
+|---|---|---|---|
+| P4 | `q8_wmax` pe perechi 3 621 → 1 700–1 900 µs; producătorii +50…+250 µs | `q8_wmax` pe perechi **1 989** (−1 632, 45 %); producătorii **+358,5** (`_gelu_pm` +147, `_geluf_pm` +211,5) | **RATAT** (amândouă, în sensuri opuse) |
+| P5 | pasul −1,3…−1,7 ms | **−1,36 ms** (70,265 față de martorii 71,699 / 71,556; zgomotul 0,14) | **CONFIRMAT** |
+| P6 | aceleași 10 pierderi și norme | aceleași pierderi, 494 lansări | **CONFIRMAT** |
+
+Jumătatea mutată a costat 45 % (partea fixă pe lansare rămâne: 75,4 → 41,4 µs); capătul producătorilor ~15 µs pe matrice, sub
+pragul de +400 care l-ar fi mutat într-un program separat. Net −1,25 ms din programe = 97 % din diferența profilului.
+Regula §77: ≥ 0,8 ms cu P6 → **implicit sub `--pas-q8-wqa`** (cerut OS-ului în `integration/cyber-universe/C-157_OS595_pmax-implicit.md`;
+cu `-wsf` rămâne oprit). Pentru os-596 (`-pmax2`, Q4–Q6 neschimbate): pornirea reală a lui `q8_wmax` pe perechi e 1 989 µs, iar
+dacă atențiile plătesc la capăt ca producătorii de azi, adaosul ar fi ~+360 µs (risc pentru Q5). Detalii: `docs/C-157_OS595.md`, T409.
