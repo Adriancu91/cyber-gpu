@@ -157,3 +157,37 @@ vede în greutăți — OS-ul trebuie să verifice coeficientul (`res + 20` · S
 rescriere cu rescriere (`-wq` și `-wqa` sunt deja făcute în T416): `-cst` / `-csw` (sumele pe coloane), `-lns`, `-pmax`,
 `-pp`, `-wsf` / `-wsu`, `-rw`, capul v10. Abia după ea, nota OS cu rândul de probă
 (martor fără adunare în aceeași pornire).
+
+## 7. Pasul 2c — aceeași probă pe restul lanțului pe 8 biți: planul + predicțiile, scrise ÎNAINTE de cod (sesiunea 390)
+
+**Sesiunea 390, 5 decembrie 2026, 20:20, în cloud, FĂRĂ placă.** Pe placă n-a venit nimic nou (`--proba-gol-lansari`,
+`-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian), deci continui cu 2c.
+
+**Ce e implicit azi în OS** (os-601): `--pas-q8` = `-wq` + `-wqa` + `-cst` + `-pmax`. Opțiuni: `-csw`, `-lns`, `-pp`,
+`-wsf` / `-wsu`. `-rw` = NU (PREDAREA `b356c7c`), `-pmax2` scos din coadă. Capul v10 e alt lanț (`plan_v10_head`) —
+rămâne pentru pasul 2d.
+
+**Cum:** aceeași probă ca T416 (N = 1 față de N = 2 cu același lot, 3 pași, modelul mic, lanțul împachetat a doua oară
+pe planul cu `g = acc`, cu zonele și tabelele lui, la 64 MiB distanță), dar lanțul e cel al lui T385 / T389
+(`sim_run_q8_y`: `finish_wq_dyx` → `finish_cst` → [`finish_csw` → `finish_lns`] → [`finish_pp`] → [`finish_pmax`] →
+[`finish_wsu` / `finish_wsf` / `finish_rows_w`]), pornit din `step_mixed_accum`. Patru cazuri:
+
+| Caz | Lanțul | De ce |
+|---|---|---|
+| T417a | `-wqa -cst -pmax` | **lanțul implicit al OS-ului de azi** |
+| T417b | `-wqa -cst -csw -lns -pp -pmax -wsf` | toate opțiunile care pot veni implicite, una peste alta |
+| T417c | `-wqa -cst -pmax -wsu` | alternativa lui `-wsf` |
+| T417d | `-wqa -cst -rw` | `-rw` (respins pe placă, dar în bibliotecă; ca să știm că nu strică dacă revine) |
+
+### 7.1 Predicțiile (scrise înainte de cod)
+
+| # | Ce prezic | Cum se verifică | Încredere |
+|---|---|---|---|
+| M11 | în toate cele 4 cazuri, după tăietură (QMD-ul primei lansări `opt:`) stau **doar** `gnorm`, `gnorm`, descalarea (`mm_train`), `opt_step`: `colsum_tab` (`-cst`) se pune înaintea primului `gnorm`, deci înaintea tăieturii; copiile greutăților (`-wsf` / `-wsu` / `-rw`) stau la începutul pasului | test pe zonă | 85 % |
+| M12 | micro-lotul 0 (lanțul pe `g = acc`) nu schimbă niciun octet din `g`, în toate cazurile — inclusiv sumele pe coloane (`-cst`, `-csw`, `-lns`), care scriu în partea de bias a gradientelor | SIMULARE | 75 % (riscul: o zonă care ia adresa gradientelor din tabelul altui lanț) |
+| M13 | N = 2 cu același lot = pasul pe 8 biți obișnuit al aceluiași lanț, **bit cu bit** (pierderi, toate greutățile, 3 pași), norma exact 2 ×, în toate cele 4 cazuri | SIMULARE | 80 % |
+| M14 | zonele lanțului pe `g` și ale celui pe `g = acc` nu se suprapun (la 64 MiB distanță), iar contorul lui `-wsf` rămâne 0 după fiecare micro-lot (altfel al doilea micro-lot ar porni din contor greșit) | test + SIMULARE | 85 % |
+
+Dacă M12 ratează pe un caz: rescrierea aceea citește o adresă de gradient din altă parte decât lista — se repară (sau se
+notează pentru OS „nu se combină cu adunarea”) înainte de orice notă. Dacă M13 ratează doar pe `-pmax` sau `-wsf`: caut
+o stare care rămâne între micro-loturi (maxime parțiale, contor).
