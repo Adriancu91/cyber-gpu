@@ -217,3 +217,35 @@ nu atinge `g`, iar N = 2 cu același lot dă exact pasul obișnuit. **Încă net
 
 **Pasul următor:** 2d (capul v10) — sau, dacă OS-ul leagă acum, rândul de probă din nota
 `integration/cyber-universe/C-170_G3_adunarea-pe-lantul-q8.md`.
+
+## 8. Pasul 2d — adunarea cu capul v10 (lanțul de producție al OS-ului): planul + predicțiile, scrise ÎNAINTE de cod (sesiunea 393)
+
+**Sesiunea 393, 5 decembrie 2026, 23:30, în cloud, FĂRĂ placă.** OS-ul a întrebat (`idei/2026-12-05-cyber-universe-p6-366-adunare-cap-v10.md`):
+în OS `--pas-q8` gol = `-v3 -v10 -cap -wq -wqa -cst -pmax`, deci capul v10 e mereu acolo, iar martorul fără cap cade pe
+lanțul vechi `-v2`. Răspunsul nostru = varianta (a): facem pasul 2d acum, ca OS-ul să lege adunarea direct pe lanțul de producție.
+
+**Lanțul (ordinea din OS, `gpu_i14.rs`, citită, și din T353 / T388):** `step_mixed_accum` → P3p în trepte →
+`q8_train::plan` → `plan_v10_head` + `v10_step::finish` (logit pe `mm_tc_v10_nt`, `lnf` pe `ln_fwd_h16`, o `f16_copy` a
+tabelului simbolurilor după copiile lotului) → `v10_head::plan(…, dx = true)` + `finish` (cap-dW pe `mm_tc_v10_tn`, cap-dX pe
+`mm_tc_v10n_nn`) → `v10_xent16::finish` → `v10_xent_o16::finish` → `finish_wq_dyx` (cu `n_in` = copiile capului) →
+`finish_cst` → [opțiuni] → `finish_pmax` / ultima rescriere. Testul T419 = T417 cu `head: true` în `ChainX`
+(aceleași zone: lanțul pe `g` și cel pe `g = acc`, la 64 MiB, fiecare cu copiile lui f16 ale capului).
+
+| Caz | Lanțul | De ce |
+|---|---|---|
+| T419a | cap + `-wqa -cst -pmax` | **`--pas-q8` gol de azi (producția)** |
+| T419b | cap + `-wqa -cst -pmax -wsu` | opțiunea cu `-pmax` |
+| T419c | cap + `-wqa -cst -csw -lns -pp -wsf` | celelalte opțiuni, una peste alta |
+
+### 8.1 Predicțiile (scrise înainte de cod)
+
+| # | Ce prezic | Cum se verifică | Încredere |
+|---|---|---|---|
+| M15 | după tăietură (QMD-ul primei lansări `opt:`) stau tot **doar** `gnorm`, `gnorm`, descalarea (`mm_train`), `opt_step`: rescrierile capului ating doar înainte / cap-dW / cap-dX / eroarea, iar `f16_copy` stă la începutul pasului | test pe zonă | 85 % |
+| M16 | micro-lotul 0 (lanțul pe `g = acc`) nu schimbă niciun octet din `g` — și cap-dW pe `mm_tc_v10_tn` (gradientul tabelului de simboluri, legat) scrie în `acc` | SIMULARE | 75 % (riscul: planul capului ia adresa dW din altă parte decât lista) |
+| M17 | N = 2 cu același lot = pasul obișnuit al aceluiași lanț cu cap, **bit cu bit** (pierderi, toate greutățile, 3 pași), norma exact 2 ×, în toate cele 3 cazuri | SIMULARE | 80 % |
+| M18 | zonele celor două lanțuri (inclusiv copiile f16 ale capului) nu se suprapun; contorul `-wsf` rămâne 0 | test + SIMULARE | 85 % |
+| M19 | N = 1 cu cap = N = 1 fără cap (T417a), bit cu bit pe pierderi și greutăți (capul pe v10 dă aceiași biți, ca la T342 V5 / T353 Q3) — în cazul a | SIMULARE | 65 % (n-a fost niciodată simulat capul împreună cu `-wqa -cst -pmax`) |
+
+Dacă M16 ratează: capul nu se combină cu adunarea până la reparare — nota pentru OS spune asta, nimic de legat. Dacă doar
+M19 ratează: notez abaterea (nu e o condiție pentru adunare; martorul OS-ului e oricum `--pas-q8` cu cap).
