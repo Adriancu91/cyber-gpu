@@ -2587,3 +2587,9 @@ Scăderea lui `q8_wmax` = exact câștigul brut socotit (−810…−910); banda
 sub pragul de 300 al lui §81 cu 1 µs, deci capătul rămâne (spus ca limită). Jumătatea înapoi se plătește singură (~−116 µs, DEDUS).
 Regula §81: 0,3–0,8 ms → **opțiune** (cum se spusese dinainte). Pasul 2b (LayerNorm, `ln_back_res`) rămâne neînceput, din motivele
 scrise în §81. Detalii: `docs/C-157_OS596.md`, T411; nota pentru OS `integration/cyber-universe/C-157_OS596_pmax2-optiune.md`.
+
+**Adăugat în sesiunea 384 (a doua pornire, T411d):** martor `-pmax` 70,478 / `-pmax2` 69,781 ms = **−0,697** (Q5, Q6 confirmate
+din nou; pe toate cele cinci rânduri −0,677 → tot **opțiune**). Atenția pe cifrele puse împreună: **+308,5 µs** (înainte −4,
+înapoi +313) → pragul de 300 al lui §81 e depășit cu 8,5 µs (sub zgomotul de 26 µs al martorilor). Literal, capătul înapoi se scoate;
+dar fără el `-pmax2` ar pierde ~100 µs din câștig (DEDUS), iar opțiunea nu e în pasul implicit → nu se schimbă nimic, nu se
+construiește varianta „doar înainte”. Detalii: `docs/C-157_OS596.md` §5.

@@ -145,3 +145,80 @@ fn t411c_where_the_step_went() {
     assert_eq!(half, -415.25);
     assert!(half + 299.0 < 0.0);
 }
+
+/// Second start (session 384): witness `-pmax` 13:45 (test 1, after `gpu recupereaza`) and `-pmax2` 14:01 (test 2,
+/// the in-chain reset) — cycles `ciclu-auto-20261205-1345 / -1401`, journals 481 / 482 (MEASURED).
+const STEP2: [f64; 2] = [70_478.0, 69_781.0];
+const WMAX2: [f64; 2] = [2_615.0, 1_783.0];
+const ATTN_FWD2: [f64; 2] = [3_136.0, 3_129.0];
+const ATTN_BACK2: [f64; 2] = [5_459.0, 5_787.0];
+const WSCALE2: [f64; 2] = [490.0 + 483.0, 31.0 + 951.0];
+const QKV_DX2: [f64; 2] = [3_914.0, 3_306.0];
+/// Losses / norms x 1e4 of both new rows: the same as the three rows above (MEASURED).
+const LOSSES2: [u32; 10] = [
+    10_191, 15_879, 17_461, 15_478, 13_219, 17_576, 12_462, 9_952, 16_462, 19_514,
+];
+const NORMS2: [u32; 10] = [
+    22_185, 26_196, 26_998, 26_540, 26_307, 28_514, 23_075, 22_374, 25_040, 29_290,
+];
+
+#[test]
+fn t411d_second_start_and_pooled() {
+    // Q6 again: the same bits on both new rows as on the first start; 494 launches (read in the report).
+    assert_eq!(LOSSES2, LOSSES[1]);
+    assert_eq!(NORMS2, NORMS[1]);
+
+    // Q5 again: -697 us against the one witness of this start (predicted -0.6 ... -0.85) -> CONFIRMED.
+    let d2 = STEP2[1] - STEP2[0];
+    assert_eq!(d2, -697.0);
+    assert!((-850.0..=-600.0).contains(&d2));
+    // The witnesses of both starts agree within 180 us (the new one, 70 478, sits between the old two).
+    const { assert!(STEP2[0] < STEP[0] && STEP2[0] > STEP[2]) };
+    // Pooled: 3 witnesses vs 2 `-pmax2` rows -> -676.8 us. Still 0.3 ... 0.8 ms -> OPTION (rule §81), unchanged.
+    let w = (STEP[0] + STEP[2] + STEP2[0]) / 3.0;
+    let p = (STEP[1] + STEP2[1]) / 2.0;
+    let pooled = p - w;
+    assert!((-677.0..-676.5).contains(&pooled));
+    assert!((300.0..800.0).contains(&-pooled));
+    // The two -pmax2 rows repeat within 41 us.
+    assert_eq!(STEP2[1] - STEP[1], 41.0);
+
+    // Q4 (q8_wmax): the drop on this start -832 us, again inside the raw band -810 ... -910; pairs 1 993 -> 1 161.
+    let before = WMAX2[0] - WMAX_WEIGHTS;
+    let after = WMAX2[1] - WMAX_WEIGHTS;
+    assert_eq!((before, after), (1_993.0, 1_161.0));
+    assert!((-910.0..=-810.0).contains(&(after - before)));
+    assert!(after > 1_000.0); // the absolute band stays MISSED, as on the first start
+    assert_eq!(QKV_DX2[1] - QKV_DX2[0], -608.0);
+    assert_eq!(WSCALE2[1] - WSCALE2[0], 9.0);
+
+    // Q4 (attention): forward -7 (nothing, again), backward +328 on this start.
+    let fwd2 = ATTN_FWD2[1] - ATTN_FWD2[0];
+    let back2 = ATTN_BACK2[1] - ATTN_BACK2[0];
+    assert_eq!((fwd2, back2), (-7.0, 328.0));
+    // Pooled over the 3 witnesses and 2 `-pmax2` rows: forward -4.2, backward +312.7, together +308.5 us.
+    let fwd_w = (ATTN_FWD[0] + ATTN_FWD[2] + ATTN_FWD2[0]) / 3.0;
+    let fwd_p = (ATTN_FWD[1] + ATTN_FWD2[1]) / 2.0;
+    let back_w = (ATTN_BACK[0] + ATTN_BACK[2] + ATTN_BACK2[0]) / 3.0;
+    let back_p = (ATTN_BACK[1] + ATTN_BACK2[1]) / 2.0;
+    let attn = (fwd_p - fwd_w) + (back_p - back_w);
+    assert!((308.0..309.0).contains(&attn));
+    // §81's written threshold (> 300 us -> the epilogue comes out) is now CROSSED on the pooled numbers, by ~8.5 us —
+    // under the witnesses' own backward spread (26 us), so it is a borderline either way; said plainly, not hidden.
+    assert!(attn > 300.0);
+    assert!(attn - 300.0 < (ATTN_BACK[0] - ATTN_BACK[2]).abs());
+    // DEDUS: taking the backward epilogue out keeps the forward half (~-416 us of the q8_wmax drop) and drops
+    // ~+313 us of attention -> ~-416 + 9 instead of ~-831 + 313 + 9: the full -pmax2 still wins by ~100 us. Since
+    // -pmax2 is only an option (not the default), nothing changes in the default step; the backward epilogue is
+    // the one lever left on this piece (a cheaper one, <= ~0.3 ms), not proposed now.
+    let wmax_drop = ((WMAX[1] + WMAX2[1]) / 2.0) - ((WMAX[0] + WMAX[2] + WMAX2[0]) / 3.0);
+    assert!((-832.0..-830.0).contains(&wmax_drop));
+    let full = wmax_drop + attn;
+    let fwd_only = wmax_drop / 2.0 + (fwd_p - fwd_w);
+    assert!(full < fwd_only);
+    assert!(((fwd_only - full) - 100.0).abs() < 10.0);
+    // Net of the three moved programs on this start: -502 us = 72 % of -697 (first start: 77 %).
+    let net2 = (WMAX2[1] - WMAX2[0]) + fwd2 + back2 + (WSCALE2[1] - WSCALE2[0]);
+    assert_eq!(net2, -502.0);
+    assert!((0.71..0.73).contains(&(net2 / d2)));
+}

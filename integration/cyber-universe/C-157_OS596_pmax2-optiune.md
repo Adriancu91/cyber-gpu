@@ -11,3 +11,7 @@ atenția înapoi +299 µs, cea înainte 0.
 2. Restul cozii pe placă neschimbat: `--proba-gol-lansari`, `-wsf` / `-wsu`, apoi `--proba-d3h` (H1–H3). `-rw` rămâne închis (os-593).
 
 Nou pentru placă: **nimic**.
+
+**Adăugat (sesiunea 384):** rândurile 13:45 / 14:01 (a doua pornire) au dat **−0,697 ms**, aceiași biți: concluzia rămâne aceeași
+(opțiune, nu implicit). **Vă rog scoateți `--pas-q8-pmax2` din coada probelor** — încă două rânduri nu mai aduc nimic nou. Coada
+utilă pe placă: `--proba-gol-lansari`, `-wsf` / `-wsu`, `--proba-d3h` (H1–H3). Nou pentru placă: nimic.

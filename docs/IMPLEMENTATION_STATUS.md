@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 384 — 5 decembrie 2026, ~14:10–14:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: a doua pornire os-596 (`-pmax` 13:45 / `-pmax2` 14:01): −0,697 ms, aceiași biți; tot opțiune; pragul atenției de 300 µs depășit cu 8,5 µs pe cifrele puse împreună**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (13:15), l-am pus `ocupat`. Din hub: două rânduri noi de pe placă (jurnalele 480–482,
+ciclurile 13:45 și 14:01), aceeași pereche ca os-596. Clona locală era din nou „shallow” și despărțită; am adus-o pe `origin` (nimic
+nesalvat în ea).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `6fcc053`, `4cf8145` | verde | PASS |
+| CI `b356c7c`, `0c03e69` | încă rulează la 14:15 (testele lungi) | **în curs** |
+| Q5 a doua pornire (placa) | `-pmax2` **69,781 ms** față de martorul 70,478 = **−0,697 ms**; pe toate cele 5 rânduri **−0,677** | **CONFIRMAT** (MĂSURAT) |
+| Q6 (placa) | aceleași 10 pierderi și norme ca prima pornire, 494 lansări | **CONFIRMAT** (MĂSURAT) |
+| Q4 (placa) | `q8_wmax` pe perechi 1 993 → 1 161 (−832, în banda brută); atenția +321 (înainte −7, înapoi +328); împreună cu prima pornire **+308,5** | **RATAT** (neschimbat) |
+| T411d | socoteala pe cele cinci rânduri; pragul §81 depășit cu 8,5 µs (sub zgomotul de 26 µs); fără capătul înapoi pasul ar pierde ~100 µs (DEDUS) | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe testul schimbat; T411 a–d PASS (doar test, nicio linie de driver schimbată); restul îl rulează CI | PASS |
+
+**Concluzia:** `--pas-q8-pmax2` rămâne **opțiune**. Pragul de 300 µs scris în §81 e acum depășit la limită; literal, capătul înapoi
+s-ar scoate, dar fără el câștigul scade cu ~100 µs și opțiunea nu e în pasul implicit → nu se schimbă nimic și nu construiesc varianta
+„doar înainte”. Nota: `docs/C-157_OS596.md` §5; plan §87 (adăugat); nota pentru OS completată (cerere: scoateți `-pmax2` din coadă).
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** `--proba-gol-lansari`, `-wsf` / `-wsu`, `--proba-d3h` (H1–H3) când rulează; fără ele: următorul punct al cozii
+C-157 care nu cere placa.
+
 ## Sesiunea 383 — 5 decembrie 2026, ~13:10–13:15 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-596 `--pas-q8-pmax2` comparat: Q5, Q6 CONFIRMATE (−0,68 ms, aceiași biți), Q4 RATAT pe ambele jumătăți → opțiune**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (12:17), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă în aceeași pornire
