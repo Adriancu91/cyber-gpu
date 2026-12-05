@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 383 — 5 decembrie 2026, ~13:10–13:40 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-596 `--pas-q8-pmax2` comparat: Q5, Q6 CONFIRMATE (−0,68 ms, aceiași biți), Q4 RATAT pe ambele jumătăți → opțiune**
+## Sesiunea 383 — 5 decembrie 2026, ~13:10–13:15 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-596 `--pas-q8-pmax2` comparat: Q5, Q6 CONFIRMATE (−0,68 ms, aceiași biți), Q4 RATAT pe ambele jumătăți → opțiune**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (12:17), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă în aceeași pornire
 (martor `-pmax` 12:35, `-pmax2` 12:51, martor `-pmax` 13:08). Punctul 2 al cozii C-157 are întâietate.
