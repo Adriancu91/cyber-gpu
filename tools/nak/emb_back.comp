@@ -7,6 +7,8 @@
 // One thread per (segment, k): block 64 along k, grid [ceil(C/64), S, 1]. Each sum is one thread's chain of fadd, in the
 // segment's order, from 0: no atomics, no shared memory, the same bits on every run. Distinct dst rows (the driver's list)
 // mean no two threads write the same element. Rows of g in no segment are not touched.
+// -DSCALE (C-183 G2 step b, emb_back_k): one more push constant `scale` (0x58); the segment's sum is multiplied by it
+// once, at the end (g = a·scale, or g = g + a·scale) - the patch phase's 1/K. Without -DSCALE the program is unchanged.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -14,7 +16,11 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Ids { uint v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Acc { float v[]; };
+#ifdef SCALE
+layout(push_constant) uniform Args { In dx; Ids off; Ids dst; Ids rows; Acc g; uint c; uint add; float scale; } args;
+#else
 layout(push_constant) uniform Args { In dx; Ids off; Ids dst; Ids rows; Acc g; uint c; uint add; } args;
+#endif
 void main() {
     uint k = gl_GlobalInvocationID.x;
     uint s = gl_WorkGroupID.y;
@@ -27,6 +33,9 @@ void main() {
     for (uint j = lo; j < hi; j++) {
         a += args.dx.v[args.rows.v[j] * args.c + k];
     }
+#ifdef SCALE
+    a = a * args.scale;
+#endif
     uint o = args.dst.v[s] * args.c + k;
     if (args.add != 0u) {
         args.g.v[o] = args.g.v[o] + a;

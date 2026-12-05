@@ -1308,6 +1308,56 @@ impl EmbSegments {
         Some(seg)
     }
 
+    /// C-183 G2 step (b): the token lists of the **patch phase** — one segment per distinct token of the input patches
+    /// (tokens ascending), holding the row r = b·n + i **once per occurrence** of the token in patch i of text b (twice
+    /// if it appears twice in that patch), rows ascending. `windows` = B texts of `(n+1)·K` tokens (the input patches
+    /// are i < n; the last patch is only a target). With `emb_back_k`'s scale 1/K the segment's sum is
+    /// `Σ_r dx[r] · c_rs / K`, the derivative of the patch mean. K = 1 gives [`EmbSegments::tokens`] of the inputs.
+    /// `None` for an empty or misshapen batch or an id ≥ `vocab` (anywhere in the windows: the targets too).
+    pub fn patch_tokens(windows: &[u32], batch: usize, k: usize, vocab: usize) -> Option<Self> {
+        if batch == 0 || k == 0 || windows.is_empty() || !windows.len().is_multiple_of(batch * k) {
+            return None;
+        }
+        let patches = windows.len() / (batch * k);
+        if patches < 2 || windows.iter().any(|&id| id as usize >= vocab) {
+            return None;
+        }
+        let n = patches - 1;
+        // The occurrences in row order: (row, token) for every input token, r ascending, j ascending inside a patch.
+        let mut occ: Vec<(u32, u32)> = Vec::with_capacity(batch * n * k);
+        for b in 0..batch {
+            for i in 0..n {
+                let base = (b * (n + 1) + i) * k;
+                for &id in &windows[base..base + k] {
+                    occ.push(((b * n + i) as u32, id));
+                }
+            }
+        }
+        let mut count = alloc::vec![0u32; vocab];
+        for &(_, id) in &occ {
+            count[id as usize] += 1;
+        }
+        let mut seg = Self {
+            off: alloc::vec![0],
+            dst: Vec::new(),
+            rows: alloc::vec![0; occ.len()],
+        };
+        let mut fill = alloc::vec![0u32; vocab];
+        for (id, &c) in count.iter().enumerate() {
+            if c > 0 {
+                fill[id] = *seg.off.last()?;
+                seg.dst.push(id as u32);
+                seg.off.push(fill[id] + c);
+            }
+        }
+        for &(r, id) in &occ {
+            let at = &mut fill[id as usize];
+            seg.rows[*at as usize] = r;
+            *at += 1;
+        }
+        Some(seg)
+    }
+
     /// One segment per **position** i < T, with the rows b·T + i for b ascending: `emb_pozitie`'s gradient (summed
     /// over the batch). `None` for an empty shape.
     pub fn positions(batch: usize, t: usize) -> Option<Self> {
@@ -1408,6 +1458,43 @@ pub fn emb_back_gpu(
             } else {
                 sum[k]
             };
+        }
+    }
+    Some(())
+}
+
+/// `FMUL.FTZ`: inputs flushed, one rounding, result flushed.
+fn mul_f32_ftz(a: f32, b: f32) -> f32 {
+    ftz(ftz(a) * ftz(b))
+}
+
+/// C-183 G2 step (b): the board's `emb_back_k` (`emb_back.comp` with `-DSCALE`) on the CPU — [`emb_back_gpu`] with
+/// every segment's sum `a` turned into `fmul.ftz(a, scale)` before the store (`add = false`) or before
+/// `fadd.ftz(g, ·)` (`add = true`), the order of NAK's code (`emb_back_k.sm86.txt`). With the lists of
+/// [`EmbSegments::patch_tokens`] and `scale` = 1/K this is the patch phase's token gradient. `scale` = 1 gives
+/// [`emb_back_gpu`] bit for bit. `None` (g unchanged) for the same shapes [`emb_back_gpu`] refuses.
+pub fn emb_back_k_gpu(
+    dx: &[f32],
+    c: usize,
+    seg: &EmbSegments,
+    g: &mut [f32],
+    add: bool,
+    scale: f32,
+) -> Option<()> {
+    if c == 0
+        || !dx.len().is_multiple_of(c)
+        || !g.len().is_multiple_of(c)
+        || !seg.check(dx.len() / c, g.len() / c)
+    {
+        return None;
+    }
+    for s in 0..seg.len() {
+        let rows = &seg.rows[seg.off[s] as usize..seg.off[s + 1] as usize];
+        let sum = emb_back_seg_gpu(dx, c, rows);
+        let o = seg.dst[s] as usize * c;
+        for k in 0..c {
+            let a = mul_f32_ftz(sum[k], scale);
+            g[o + k] = if add { add_f32_ftz(g[o + k], a) } else { a };
         }
     }
     Some(())

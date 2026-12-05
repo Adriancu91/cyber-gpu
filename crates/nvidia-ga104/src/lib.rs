@@ -96,6 +96,7 @@ pub mod colsum_probe;
 pub mod colsum_tab;
 pub mod driver_split;
 pub mod emb_back;
+pub mod emb_back_k;
 pub mod emb_fwd;
 pub mod emb_fwd_k;
 pub mod f16_copy;

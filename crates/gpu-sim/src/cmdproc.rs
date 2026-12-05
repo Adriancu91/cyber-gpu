@@ -3439,7 +3439,19 @@ pub fn emb_fwd_k_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
 /// order s = 0, 1, …: with repeated destinations (which the driver refuses) the board's result would depend on
 /// timing, the model's does not. A grid z ≠ 1 is refused as not modelled.
 pub fn emb_back_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
-    use gpu_compute::math::add_f32_ftz;
+    emb_back_scaled(l, false)
+}
+
+/// The CPU stand-in for C-183 G2's token gradient of the patch phase (`emb_back_k.sm86.sass` = `emb_back.comp` with
+/// `-DSCALE`): [`emb_back_on_cpu`] with the scale read at 0x58 and every segment's sum turned into
+/// `fmul.ftz(a, scale)` before the store / the `fadd.ftz(g, ·)` (NAK dump `emb_back_k.sm86.txt`: one `fmul.ftz` by
+/// c[0x58] after the loop, then the same `fadd.ftz r_g, r_a`).
+pub fn emb_back_k_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    emb_back_scaled(l, true)
+}
+
+fn emb_back_scaled(l: &mut Launch<'_>, scaled: bool) -> GpuResult<()> {
+    use gpu_compute::math::{add_f32_ftz, ftz};
     if l.block != [64, 1, 1] || l.grid[2] != 1 {
         return Err(bad("SIM: emb_back cere blocuri de 64x1x1, grila 2D"));
     }
@@ -3458,6 +3470,11 @@ pub fn emb_back_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     );
     let c = l.mem.read_u32(l.cbuf0 + 0x50)? as usize;
     let add = l.mem.read_u32(l.cbuf0 + 0x54)? != 0;
+    let scale = if scaled {
+        Some(f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x58)?))
+    } else {
+        None
+    };
     let cols = c.min(64 * l.grid[0] as usize);
     if cols == 0 {
         return Ok(());
@@ -3471,6 +3488,11 @@ pub fn emb_back_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             let v = l.mem.read_f32s(dx + 4 * r * c as u64, cols)?;
             for (ak, vk) in a.iter_mut().zip(v) {
                 *ak = add_f32_ftz(*ak, vk);
+            }
+        }
+        if let Some(sc) = scale {
+            for ak in a.iter_mut() {
+                *ak = ftz(ftz(*ak) * ftz(sc));
             }
         }
         let o = g + 4 * l.mem.read_u32(dst + 4 * s)? as u64 * c as u64;

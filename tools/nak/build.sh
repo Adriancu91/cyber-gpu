@@ -32,6 +32,7 @@
 #   sh tools/nak/build.sh emb_fwd        # C-160 point 4, program 8 (forward): x = emb[tok] + pos (session 150)
 #   sh tools/nak/build.sh emb_fwd_k      # C-183 G2 step b: the patch phase's input, mean of K embeddings + pos (session 394)
 #   sh tools/nak/build.sh emb_back       # C-160 point 4, program 8 (backward): embedding gradients by segments, no atomics (session 150)
+#   sh tools/nak/build.sh emb_back_k     # C-183 G2 step b: emb_back.comp with -DSCALE, the segment sum times 1/K (session 395)
 #   sh tools/nak/build.sh gnorm          # C-160 point 4, program 9: total gradient norm + clipping factor, no atomics (session 152)
 #   sh tools/nak/build.sh opt_step       # C-160 point 4, program 10: SGD / AdamW step over all parameters (session 152)
 #   sh tools/nak/build.sh opt_step_h16   # C-168 v10 F3c: opt_step.comp with -DH16, w also written as f16 on a table's pieces (session 322)
@@ -273,6 +274,10 @@ xent_r2)
 xent_r3)
     GLSL_DEFS="-DH16 -DO16 -DR64 -DRX -DRFULL"; KSRC=xent; export GLSL_DEFS KSRC
     exec sh "$0" kernel xent_r3 48
+    ;;
+emb_back_k)
+    GLSL_DEFS=-DSCALE; KSRC=emb_back; export GLSL_DEFS KSRC
+    exec sh "$0" kernel emb_back_k 52
     ;;
 opt_step_h16)
     GLSL_DEFS=-DH16; KSRC=opt_step; export GLSL_DEFS KSRC
