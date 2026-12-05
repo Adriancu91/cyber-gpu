@@ -2296,3 +2296,52 @@ Dacă P4 arată producătorii mult mai scumpi (> +400 µs), capătul se mută î
 lansări, deci nu e nevoie de barieră în plus față de cea dintre lansări; (3) `-wsf` (vezi sus). **Nou pentru placă (când vine codul):**
 3 programe + 15,34 MB în VRAM; niciun registru al plăcii, niciun firmware. Codul: sesiunile următoare, pe rând (P1–P2 programele,
 P3 legarea în pas, apoi nota pentru OS).
+
+## 78. Codul §77 pasul 1: producătorii cu maximele (`_pm`) și `q8_wscale_g` (P1 pe listare, P2 în SIMULARE) — sesiunea 373, 5 dec 2026 ~02:15–02:50
+
+Unealta NAK (Mesa 26.3.1) reconstruită în container. **Programele vechi recompilate: aceleași SHA-256** (`mm_s8_v9n_nt_rs_gelu`
+`74fbdba1…`, `_geluf` `a74c137a…`, `_rs`, `_res`, `_pp`, `_gelu_pf`, `_ns`, `q8_wscale` `fc120442…`): opțiunile noi (`-DPMAX`) nu
+ating nimic când lipsesc.
+
+| Program | SHA-256 | Registre | Comună | Ce se vede pe listare |
+|---|---|---|---|---|
+| `mm_s8_v9n_nt_rs_gelu_pm` | `86473cbe…60f8` | 128 (= azi) | 30 720 B (= azi) | bucla K: **aceleași instrucțiuni, în aceeași ordine** ca `_gelu` (65 de rânduri, 12 mutări); 180 `fmnmx.ftz` (același mod FTZ ca `q8_wmax`), 68 `shfl.bfly`, o barieră în plus, 0 memorie locală; ~2 664 instrucțiuni (azi ~2 320, +15 %, toate în capăt) |
+| `mm_s8_v9n_nt_rs_geluf_pm` | `002f6d06…15d8` | 128 (= azi) | 30 720 B (= azi) | la fel față de `_geluf` (~2 739 față de ~2 386) |
+| `q8_wscale_g` | `b51d10ff…20af` | 24 (= `q8_wscale`) | 0 | + un test pe bitul 31 al lui `pofs` și `k/64` în loc de `k/128` (307 rânduri față de 294) |
+
+**P1 — judecat: CONFIRMAT, dar abia la a doua formă (văzut pe listare, nu presupus).** Prima formă (maximele în registre, scrierile
+sub `if`, `wc` folosit după capăt) avea tot 128 de registre, dar **bucla K stricată**: NAK trecea acumulatorii prin r0…r3 în jurul
+fiecărui `imma` (**299 de mutări în buclă în loc de 12**, ca boala din §70) — înmulțirea ar fi mers de câteva ori mai încet. Am
+căutat cauza cu ~25 de compilări de probă (pe o copie separată): nici registrele maximelor, nici amestecările, nici bariera, ci
+**`wc` (coloana warp-ului) folosit după capăt** în adresa maximelor pe coloane. Leac: aceeași valoare scrisă `tid & 32u`
+(w % 2 = bitul 5 al lui `tid`), plus `mix` cu `bvec4` în loc de `?:` îmbricat (care ieșea ramificații). Cu ele bucla K e cea de azi.
+
+**P2 — SIMULARE, PASS (T401a–e, `crates/nvidia-ga104/tests/sim_c169_s77_pmax.rs`):**
+- (a) capătul GLSL **modelat fir cu fir** (aceiași i, j, e, lane; `max` în ordinea programului; amestecările xor 1 și 2…16;
+  predarea prin memoria comună): fiecare parțială scrisă **exact o dată**, = `q8_pm_partials` bit cu bit, și maximul fiecărei perechi
+  de parțiale pe 64 de coloane = parțiala pe 128 a lui `q8_wmax`, coloanele = ale lui `q8_wmax`; pe 128×64, 256×192, 384×256,
+  128×3 072, cu ±0, subnormale, rânduri NaN, coloană nulă, valori uriașe;
+- (b) prin pushbuffer + QMD: `_gelu_pm` / `_geluf_pm` = `_gelu` / `_geluf` **bit cu bit** pe C (și act), plus parțialele de mai sus,
+  nimic scris după ele; 3 forme pe fiecare (cu rând NaN prin scară, coloană ±0, scări mici);
+- (c) `q8_wmax` (intrarea mutată sărită: 0 blocuri) + `q8_wscale_g` + `q8_wq` pe parțialele producătorului = `q8_wmax` +
+  `q8_wscale` + `q8_wq` de azi: **aceleași scări și copii int8**, pentru ambele perechi (dY mutat = fc; X mutat = proj), 4 forme;
+  `q8_wscale_g` pe un tabel fără intrări mutate = `q8_wscale`;
+- (d) refuzuri fără nimic scris: `pm` la 0, nealiniat, peste C / u / act / scări; tabelul cu intrări mutate dat lui `q8_wscale`
+  de azi (l-ar citi greșit) — refuzat;
+- (e) partea driverului refuză la fel: `cbuf_tail_pm` / `fits_tail_pm`, `WTable::blocks_pm` / `encode_pm` (lungime greșită,
+  suprapuneri, peste bitul 31, niciun bloc rămas pentru `q8_wmax`); 1 179 648 B de parțiale pe lansare la lot 6 (= T400d).
+
+**Ce s-a adăugat (doar adăugări, interfața veche neschimbată):** `mm_s8_v9::{V9N_NT_RS_GELU_PM, V9N_NT_RS_GELUF_PM, PM_AT,
+pm_floats, fits_tail_pm, cbuf_tail_pm, Tail::program_pm}`, `q8_step::{PM_BIT, WSCALE_G, WEntry::pm_part_floats, WTable::blocks_pm,
+WTable::part_bytes_pm, WTable::encode_pm}`; în `gpu-sim`: `q8_wscale_g_on_cpu`, `mm_s8_v9n_nt_rs_{gelu,geluf}_pm_on_cpu`,
+`q8_pm_partials`, iar `q8_wmax_on_cpu` / `q8_wq_on_cpu` acceptă intrări mutate (`q8_wscale_on_cpu` le refuză).
+
+**Ce rămâne:** P3 (legarea în pas: zona de 15,34 MB, `finish_pmax` peste `-wqa`, modelul mic 5 pași bit cu bit, #513 24 de intrări
+mutate), apoi nota pentru OS (`--pas-q8-pmax`); P4–P6 pe placă. Atenție pentru P4: capătul are +15 % instrucțiuni; dacă pe placă
+producătorii cresc cu > 400 µs, se trece la planul „capătul separat” scris în §77.
+
+## 79. Rezultat §67 pe placă (os-588 set c, `--pas-q8-lns`): N5 CONFIRMAT, N6 RATAT — nu intră (sesiunea 373)
+
+Pasul **+2,71 ms** (74 376 față de 71 665 µs), aceleași pierderi; `ln_back_res_cs` 239 µs pe lansare (prezis 75–100): un bloc pe
+bucată = 55 de blocuri pentru 48 de SM, rândurile în serie (~4,3 µs pe rând). Regula §67 → nu intră. Detaliile și lecția („nu lipi
+dacă grila scade sub ~2 blocuri pe SM”): `docs/C-157_OS588.md` §3, T402.

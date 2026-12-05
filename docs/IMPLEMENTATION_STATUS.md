@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 373 — 5 decembrie 2026, ~02:10–03:00 (ora României), în cloud, FĂRĂ placă — **C-169 §77–§78: producătorii care fac și maximele (`_gelu_pm`, `_geluf_pm`) + `q8_wscale_g` compilate, aceiași biți în SIMULARE; os-588 `-lns` comparat (NU)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (01:40), l-am pus `ocupat`. La început nicio comparație nouă → codul §77 (P1–P2). Pe drum
+(02:25) centrul a pus rezultatul os-588 set c (`--pas-q8-lns`) → comparat (are întâietate). Copia locală veche a ramurii (de la
+sesiunea 353, divergentă) păstrată ca `vechi-local-353`; lucrul pe `origin/g0-g2-fundatie`. Unealta NAK 26.3.1 reconstruită.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Programele vechi recompilate | `_gelu`, `_geluf`, `_rs`, `_res`, `_pp`, `_gelu_pf`, `_ns`, `q8_wscale`: aceleași SHA-256 | **PASS** (listare) |
+| P1 prima formă | 128 registre, dar bucla K stricată: 299 de mutări în loc de 12 (NAK trecea acumulatorii prin r0…r3) | **RATAT** → reparat |
+| P1 forma finală | cauza găsită cu ~25 de compilări de probă: `wc` folosit după capăt; leac `tid & 32u` + `mix` în loc de `?:`. Bucla K = cea de azi instrucțiune cu instrucțiune; 128 registre, 30 720 B, 0 locală, `fmnmx.ftz` ca `q8_wmax`; capătul +15 % instrucțiuni | **CONFIRMAT** (listare) |
+| P2 (T401a–e) | capătul GLSL modelat fir cu fir = parțialele lui `q8_wmax`; `_pm` = programele de azi bit cu bit pe C / act; `q8_wmax` (intrarea mutată sărită) + `q8_wscale_g` + `q8_wq` = azi bit cu bit; refuzurile fără scrieri | **PASS (SIMULARE)** |
+| os-588 `-lns` (T402a–b) | +2,71 ms, aceleași pierderi; `ln_back_res_cs` 239 µs pe lansare (prezis 75–100): N5 CONFIRMAT, **N6 RATAT** → nu intră; cauza DEDUSĂ: 55 de blocuri pe 48 SM, rânduri în serie | **PASS (CALCUL)**; nota `C-157_OS588c_lns-nu.md` |
+| Suita locală | fmt + clippy (`-D warnings`) + build `no_std` curate; T401a–e, T402a–b, bibliotecile `nvidia-ga104` (590) / `gpu-sim` (19), `sim_c169_q8_pas`, `s72`, `s65`, `s4`, testele de pas T368b–c, T385e, T394a, T395a, T400a PASS; din suita întreagă 164 binare (1427 teste) PASS, 0 FAIL până la oprire — restul probelor lente le termină CI | PASS |
+| P3 (legarea în pas), P4–P6 (placa) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** încă nimic de rulat (programele `_pm` și `q8_wscale_g` nu sunt legate în pas; nota pentru OS vine după
+P3). Niciun registru al plăcii, niciun firmware.
+
+**Pasul următor:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, os-590 D3 / `-pp`, os-592 `-wsf` / `-wsu`, `-rw`);
+altfel codul §77 P3: zona parțialelor (15,34 MB), `finish_pmax` peste `-wqa`, modelul mic 5 pași bit cu bit, #513 24 de intrări mutate,
+apoi nota pentru OS `--pas-q8-pmax`.
+
 ## Sesiunea 372 — 5 decembrie 2026, ~01:10–01:40 (ora României), în cloud, FĂRĂ placă — **C-169 §77: planul „maximele făcute de producători” (`--pas-q8-pmax`, pasul 1: Fc și Proj), scris înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 371), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (ciclurile
