@@ -358,6 +358,66 @@ pub fn xent_gpu256(z: &[f32], tgt: u32, scale: f32) -> (Vec<f32>, f32) {
     (d, loss)
 }
 
+/// C-183 G2 step (b): one row of the board's `xent_k.comp` (the patch phase's loss, K ≤ 4 targets `tgts`) on the
+/// CPU — [`xent_gpu256`]'s max, sum and `1/s`, then for every k: `p = fmul.ftz(e, inv)`; where `c` = how many targets
+/// are k is > 0, `p = ffma.ftz(−c, inv_k, p)` (NAK: `i2f`, negate, `ffma`); `d = fmul.ftz(p, scale)`. The loss:
+/// `L = ffma.ftz(lg2 s, ln 2, m)`, `l = fadd.ftz(L, −z[t_0])`, then `l = fadd.ftz(l, fadd.ftz(L, −z[t_j]))` for j ≥ 1,
+/// `loss = fmul.ftz(l, inv_k)`; NaN when a target ≥ v. In the order of `tools/nak/out/xent_k.sm86.txt`; `exp`, `ln`,
+/// `1/s` correctly rounded as in [`xent_gpu256`] (the board's `MUFU` approximate). K = 1 is [`xent_gpu256`] bit for bit.
+/// Returns `(d, loss)`; `None` for no target or more than 4.
+pub fn xent_k_gpu256(z: &[f32], tgts: &[u32], inv_k: f32, scale: f32) -> Option<(Vec<f32>, f32)> {
+    if tgts.is_empty() || tgts.len() > 4 {
+        return None;
+    }
+    let v = z.len();
+    let e = |x: f32, m: f32| ftz(math::exp(add_f32_ftz(x, -m)));
+    let mut p = [-f32::MAX; 256];
+    for (t, pt) in p.iter_mut().enumerate() {
+        *pt = z
+            .iter()
+            .skip(t)
+            .step_by(256)
+            .fold(-f32::MAX, |m, &x| m.max(x));
+    }
+    let m = block_max256(&p);
+    let mut q = [0.0f32; 256];
+    for (t, qt) in q.iter_mut().enumerate() {
+        *qt = z
+            .iter()
+            .skip(t)
+            .step_by(256)
+            .fold(0.0, |s, &x| add_f32_ftz(s, e(x, m)));
+    }
+    let s = block_sum256(&q);
+    let inv = ftz(1.0 / s);
+    let d = z
+        .iter()
+        .enumerate()
+        .map(|(k, &x)| {
+            let p = mul_ftz(e(x, m), inv);
+            let c = tgts.iter().filter(|&&t| t as usize == k).count();
+            let p = if c > 0 {
+                fma_f32_ftz(-(c as f32), inv_k, p)
+            } else {
+                p
+            };
+            mul_ftz(p, scale)
+        })
+        .collect();
+    let loss = if tgts.iter().all(|&t| (t as usize) < v) {
+        let lg2 = (crate::reference::ln(s as f64) / core::f64::consts::LN_2) as f32;
+        let big = fma_f32_ftz(lg2, f32::from_bits(0x3f31_7218), m);
+        let mut l = add_f32_ftz(big, -z[tgts[0] as usize]);
+        for &t in &tgts[1..] {
+            l = add_f32_ftz(l, add_f32_ftz(big, -z[t as usize]));
+        }
+        mul_ftz(l, inv_k)
+    } else {
+        f32::NAN
+    };
+    Some((d, loss))
+}
+
 /// The row of the board's LayerNorm-backward program, `ln_back.comp` (C-160 point 4, program 4, `dx` half), for one
 /// row of `c = x.len()` numbers with the row's `mu` and `rs` (= 1/√(var + eps)) kept by the forward pass and
 /// `inv_c` = 1/c as f32. In the order of the code NAK 25.0.7 made (`tools/nak/out/ln_back.sm86.txt`):

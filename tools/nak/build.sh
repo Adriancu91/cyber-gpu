@@ -19,6 +19,7 @@
 #   sh tools/nak/build.sh mm_train_gelu  # order 20:11 step 3, part 2: mm_train with gelu_tr mode 1 in the store (session 193)
 #   sh tools/nak/build.sh mm_train_tile  # C-157 point 2: mm_train on 64x64 tiles, 4x4 per thread, same bits (session 208)
 #   sh tools/nak/build.sh xent           # C-160 point 4, program 7: softmax + cross-entropy and its gradient (session 143)
+#   sh tools/nak/build.sh xent_k         # C-183 G2 step b: xent with K <= 4 targets per row read from the windows (session 394)
 #   sh tools/nak/build.sh ln_back        # C-160 point 4, program 4: LayerNorm backward, dx (session 144)
 #   sh tools/nak/build.sh ln_back_res    # order 20:11 step 3: ln_back + the residual addition in one program (session 192)
 #   sh tools/nak/build.sh ln_back_res_cs # C-169 §67: ln_back_res walking a chunk of rows + the LayerNorm column sums on the way (session 361)
@@ -162,6 +163,9 @@ mm_tv)
     ;;
 xent)
     exec sh "$0" kernel xent 40
+    ;;
+xent_k)
+    exec sh "$0" kernel xent_k 52
     ;;
 ln_back)
     exec sh "$0" kernel ln_back 56

@@ -1689,6 +1689,15 @@ pub fn loss_and_grad_patches(
     Ok((loss, grads))
 }
 
+/// The logits `[batch·n, vocab]` of the patch phase's forward pass (F32), for checking the board's `xent_k` on the
+/// real model (C-183 G2 step b).
+pub fn logits_patches(a: &Arch, params: &[Vec<f32>], p: &PatchBatch) -> GpuResult<Vec<f32>> {
+    a.check_params(params)?;
+    p.check(a)?;
+    let x = embed_patch_rows(&params[0], &params[1], p, a.n_emb)?;
+    Ok(forward_from(a, params, x, p.batch, p.n, Mode::F32)?.logits)
+}
+
 /// What [`golden_run_phases`] keeps.
 #[derive(Clone, Debug)]
 pub struct PhaseRun {

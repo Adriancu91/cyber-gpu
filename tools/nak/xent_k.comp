@@ -1,0 +1,114 @@
+// C-183 G2 step (b): the loss of the patch phase (Kronos model_trepte.pierdere_bucati), xent.comp's loop with K <= 4
+// targets per row, read from the windows: row b*n + i (block (i, b), grid [n, B]) takes the patch i + 1 of text b,
+// tokens windows[(b*(n+1) + i + 1)*K + j], j < K.
+//   m      = max_k z[k];  s = sum_k exp(z[k] - m)                    (as xent.comp: same reductions, same order)
+//   d[k]   = (exp(z[k] - m) / s - c_k * inv_k) * scale               (c_k = how many of the K targets are k)
+//   loss_r = (sum_j (log(s) + m - z[t_j])) * inv_k                    (the mean over the K targets; NaN if a t_j >= v)
+// inv_k comes from the driver (1/K, exact for K a power of two). K > 4 is refused by the launcher (Kronos: K = 4).
+// The CPU model is gpu_compute::layer::xent_k_gpu256; the oracle gpu_compute::train::softmax_xent_k.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer InU { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+layout(push_constant) uniform Args {
+    In logits; InU windows; Out dlogits; Out loss; uint v; float scale; uint n; uint k; float inv_k;
+} args;
+shared float parts[8];
+
+float block_max(float x, uint t) {
+    x = max(x, subgroupShuffleXor(x, 16u));
+    x = max(x, subgroupShuffleXor(x, 8u));
+    x = max(x, subgroupShuffleXor(x, 4u));
+    x = max(x, subgroupShuffleXor(x, 2u));
+    x = max(x, subgroupShuffleXor(x, 1u));
+    if ((t & 31u) == 0u) {
+        parts[t >> 5u] = x;
+    }
+    barrier();
+    float r = parts[0];
+    for (uint w = 1u; w < 8u; w++) {
+        r = max(r, parts[w]);
+    }
+    barrier();
+    return r;
+}
+
+float block_sum(float x, uint t) {
+    x = x + subgroupShuffleXor(x, 16u);
+    x = x + subgroupShuffleXor(x, 8u);
+    x = x + subgroupShuffleXor(x, 4u);
+    x = x + subgroupShuffleXor(x, 2u);
+    x = x + subgroupShuffleXor(x, 1u);
+    if ((t & 31u) == 0u) {
+        parts[t >> 5u] = x;
+    }
+    barrier();
+    float r = parts[0];
+    for (uint w = 1u; w < 8u; w++) {
+        r = r + parts[w];
+    }
+    barrier();
+    return r;
+}
+
+void main() {
+    uint t = gl_LocalInvocationID.x;
+    uint i = gl_WorkGroupID.x;
+    uint b = gl_WorkGroupID.y;
+    uint v = args.v;
+    uint kt = args.k;
+    if (v == 0u || kt == 0u || kt > 4u) {
+        return; // the same for every thread, before any barrier; the launcher never sends these
+    }
+    uint row = b * args.n + i;
+    uint base = row * v;
+    uint tb = (b * (args.n + 1u) + i + 1u) * kt;
+    // The K targets in registers; a missing one (j >= K) is 0xffffffff, which no k < v equals.
+    uint t0 = args.windows.v[tb];
+    uint t1 = kt > 1u ? args.windows.v[tb + 1u] : 0xffffffffu;
+    uint t2 = kt > 2u ? args.windows.v[tb + 2u] : 0xffffffffu;
+    uint t3 = kt > 3u ? args.windows.v[tb + 3u] : 0xffffffffu;
+    float m = -3.402823466e38;
+    for (uint k = t; k < v; k += 256u) {
+        m = max(m, args.logits.v[base + k]);
+    }
+    m = block_max(m, t);
+    float s = 0.0;
+    for (uint k = t; k < v; k += 256u) {
+        s += exp(args.logits.v[base + k] - m);
+    }
+    s = block_sum(s, t);
+    float inv = 1.0 / s;
+    for (uint k = t; k < v; k += 256u) {
+        float p = exp(args.logits.v[base + k] - m) * inv;
+        uint c = (k == t0 ? 1u : 0u) + (k == t1 ? 1u : 0u) + (k == t2 ? 1u : 0u) + (k == t3 ? 1u : 0u);
+        if (c != 0u) {
+            p = p - float(c) * args.inv_k;
+        }
+        args.dlogits.v[base + k] = p * args.scale;
+    }
+    if (t == 0u) {
+        bool ok = t0 < v && (kt < 2u || t1 < v) && (kt < 3u || t2 < v) && (kt < 4u || t3 < v);
+        float lr = uintBitsToFloat(0x7fc00000u);
+        if (ok) {
+            float big = log(s) + m;
+            float l = big - args.logits.v[base + t0];
+            if (kt > 1u) {
+                l = l + (big - args.logits.v[base + t1]);
+            }
+            if (kt > 2u) {
+                l = l + (big - args.logits.v[base + t2]);
+            }
+            if (kt > 3u) {
+                l = l + (big - args.logits.v[base + t3]);
+            }
+            lr = l * args.inv_k;
+        }
+        args.loss.v[row] = lr;
+    }
+}

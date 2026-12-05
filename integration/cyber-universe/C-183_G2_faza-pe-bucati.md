@@ -16,3 +16,6 @@ fereastră (768 de rânduri pe micro-lot de 6 în loc de 3 072), aceleași simbo
 **Adăugat tot în sesiunea 394:** primul program al plăcii pentru faza pe bucăți, `nvidia_ga104::emb_fwd_k`
 (`EMB_FWD_K`, 19 registre, `Args` cu ferestrele, C, n, K; grila [⌈C/64⌉, n, B]) — doar SIMULARE (T421). Nu-l legați
 singur: are sens abia cu pasul pe bucăți întreg (lista din `train_step`), care vine cu nota lui.
+
+**Și:** al doilea program, `nvidia_ga104::xent_k` (`XENT_K`, 20 de registre, 32 o partajată; pierderea cu K ≤ 4 ținte
+citite din aceleași ferestre; grila [n, B]) — doar SIMULARE (T422). La fel: nimic de legat până la pasul întreg.

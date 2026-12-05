@@ -1698,6 +1698,48 @@ pub fn xent_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-183 G2 step (b): the CPU stand-in for the patch phase's loss (`xent_k.sm86.sass`): one block of 256 per row, grid
+/// [n, B] (row b·n + i, i = the block's x, b = its y); cbuf0 logits/windows/dlogits/loss at 0x28/0x30/0x38/0x40, v at
+/// 0x48, scale at 0x4c, n at 0x50, K at 0x54, inv_k at 0x58 (NAK dump). The K targets of block (i, b) are read at
+/// `windows + 4·((b·(n+1) + i + 1)·K + j)`; each row is `gpu_compute::layer::xent_k_gpu256`. v = 0, K = 0 or K > 4:
+/// the program returns at once (nothing written). Needs = [`XENT_NEEDS`].
+pub fn xent_k_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[2] != 1 {
+        return Err(bad("SIM: xent_k cere blocuri de 256x1x1, grila [n, B]"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (z, win, d, loss) = (r(l, 0x28)?, r(l, 0x30)?, r(l, 0x38)?, r(l, 0x40)?);
+    let v = l.mem.read_u32(l.cbuf0 + 0x48)? as usize;
+    let scale = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x4c)?);
+    let n = l.mem.read_u32(l.cbuf0 + 0x50)? as usize;
+    let k = l.mem.read_u32(l.cbuf0 + 0x54)? as usize;
+    let inv_k = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x58)?);
+    if v == 0 || k == 0 || k > 4 {
+        return Ok(());
+    }
+    for b in 0..l.grid[1] as usize {
+        for i in 0..l.grid[0] as usize {
+            let row = b * n + i;
+            let tb = (b * (n + 1) + i + 1) * k;
+            let mut tg = [0u32; 4];
+            for (j, t) in tg.iter_mut().enumerate().take(k) {
+                *t = l.mem.read_u32(win + 4 * (tb + j) as u64)?;
+            }
+            let zr = l.mem.read_f32s(z + 4 * (row * v) as u64, v)?;
+            let (dr, lr) = gpu_compute::layer::xent_k_gpu256(&zr, &tg[..k], inv_k, scale)
+                .ok_or_else(|| bad("SIM: xent_k tinte"))?;
+            l.mem.write_f32s(d + 4 * (row * v) as u64, &dr);
+            l.mem.write_u32(loss + 4 * row as u64, lr.to_bits());
+        }
+    }
+    Ok(())
+}
+
 /// C-168 v10 F4d: the CPU stand-in for `xent_h16.sm86.sass` (`tools/nak/xent.comp` with `-DH16`, first NAK tool):
 /// [`xent_on_cpu`] (the same cbuf up to 0x50) + every `dlogits` number also written as binary16 (to nearest, ties to
 /// even, `gpu_compute::mma::f32_to_f16`) at `dl16 + 2·(row·v + k)`, dl16 at cbuf0 0x50 (NAK dump). Needs = [`XENT_NEEDS`].

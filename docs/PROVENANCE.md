@@ -924,3 +924,9 @@ registru, nimic de la NVIDIA.
 (`crates/nvidia-ga104/tests/sim_c183_g2_emb_fwd_k.rs`). Cod scris de noi, după `emb_fwd.comp` (al nostru) și
 specificația Kronos de mai sus. Niciun registru, nimic de la NVIDIA.
 
+**C-183 G2 pasul (b), `xent_k` (6 dec, sesiunea 394):** `tools/nak/xent_k.comp` (după `xent.comp`, al nostru) +
+`tools/nak/out/xent_k.sm86.{sass,txt}` (NAK 25.0.7), `crates/nvidia-ga104/src/xent_k.rs`, `gpu_compute::layer::xent_k_gpu256`,
+`gpu_compute::train::logits_patches`, `gpu_sim::cmdproc::xent_k_on_cpu`, testul T422
+(`crates/nvidia-ga104/tests/sim_c183_g2_xent_k.rs`). Cod scris de noi; formula = `pierdere_bucati` a lui Kronos. Niciun
+registru, nimic de la NVIDIA.
+

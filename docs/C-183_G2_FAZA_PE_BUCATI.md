@@ -118,8 +118,6 @@ Mesa 25.0.7 reconstruit în cloud; `emb_fwd` recompilat a ieșit **identic** (ac
 | E5 | `Args::cbuf` refuză adrese 0, C / n / K / B = 0, n sau B > 65 535; `inv_k` îl calculează `Args` (1/K), deci nu poate fi dat greșit — partea „`inv_k` ≠ 1/K” din predicție nu se aplică | CONFIRMATĂ (reformulată) |
 | E6 | un singur program nou, niciun registru, aceeași cale de lansare | CONFIRMATĂ |
 
-Rămân pentru pasul (b): `xent_k` (K ținte), încorporările înapoi (`emb_back` cu rândurile pe apariție și scara 1/K) și
-lista pasului pe bucăți (`train_step`), apoi pasul întreg pe placa simulată față de `loss_and_grad_patches`.
 
 ### 5.3 `xent_k` (sesiunea 394, scrise ÎNAINTE de program)
 
@@ -137,3 +135,22 @@ producție (`xent_o16` / capul f16) se face după ce pasul întreg merge pe F32.
 | X3 | SIMULARE: placa simulată = modelul **bit cu bit** (logit-urile fazei pe bucăți ale lui T420, B = 2, n = 8, V = 256, K = 4; plus un rând cu aceeași țintă de 2 ori și unul cu toate 4 la fel) | T422 |
 | X4 | față de oracolul `softmax_xent_k`: d ≤ 1e-6 absolut (scale = 1/16), pierderea ≤ 1e-5 absolut (pierderi ~27) | T422 |
 | X5 | `Args::cbuf` refuză K = 0 sau K > 4, n / B / V = 0, adrese 0, scale nefinit | test în crate |
+
+### 5.4 Rezultate `xent_k` (sesiunea 394) — COMPILAT, rulat doar în SIMULARE
+
+`xent` recompilat a ieșit **identic** (aceeași sumă). `xent_k.sm86.sass`: 382 de instrucțiuni, 20 de registre,
+SHA-256 `20167552d52778e8dcc7e2bdec530eb3b8a531399d7b60e5022d7fe532810bc4`.
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| X1 | 20 de registre, 32 o partajată, o barieră, `MUFU.EX2` / `LG2` / `RCP` ca `xent`, 0 memorie locală; NAK: numărul țintelor → `i2f`, negat, **`ffma.ftz −c, inv_k, p`**, apoi `fmul.ftz` cu scara; pierderea `ffma(lg2, ln 2, m)`, lanțul de `fadd.ftz`, `fmul.ftz` cu `inv_k` — exact ordinea scrisă | CONFIRMATĂ |
+| X2 | modelul cu K = 1 = `xent_gpu256` **bit cu bit** (V = 1, 255, 256, 300, 1 000) | CONFIRMATĂ |
+| X3 | placa simulată = modelul **bit cu bit** (logit-urile fazei pe bucăți din T420; un rând cu aceeași țintă de 2 ori, unul cu toate 4 la fel); o țintă ≥ V → NaN doar pe rândul ei | **PASS (SIMULARE)** |
+| X4 | față de `softmax_xent_k`: d 7,5e-9, pierderi 1,6e-6 (pierderea medie ~28) — mult sub prag | **PASS (SIMULARE)** |
+| X5 | `Args::cbuf` refuză K = 0 / > 4, n / B / V = 0, adrese 0, scara nefinită | CONFIRMATĂ |
+
+**Ce rămâne din pasul (b):** încorporările înapoi (`emb_back` refolosit: rândurile pe apariție + scara 1/K, sau o
+variantă), lista pasului pe bucăți în `train_step` (`emb_fwd_k` → straturile cu T = n → capul → `xent_k` → înapoi →
+`gnorm` → `opt_step`) și pasul întreg pe placa simulată față de `loss_and_grad_patches`; apoi varianta f16 a capului
+(lanțul de producție).
+
