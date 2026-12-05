@@ -907,3 +907,13 @@ sesiune. Niciun program nou, niciun registru, nimic de la NVIDIA.
 `ChainX.head`, `add_cap_programs`). Doar teste, scrise de noi; ordinea rescrierilor capului citită din codul OS-ului
 (`cyber-universe`, `kernel/src/drivers/gpu_i14.rs`, proiectul nostru, doar citit). Nicio linie de bibliotecă schimbată,
 niciun program nou, niciun registru, nimic de la NVIDIA.
+
+**C-183 G2 pasul (a) (6 dec, sesiunea 394):** `crates/gpu-compute/src/train.rs` (`PatchBatch`, `embed_patch_rows`,
+`embed_patch_back_rows`, `softmax_xent_k`, `loss_and_grad_patches`, `golden_run_phases`; `forward` / `backward` împărțite
+intern în `forward_from` / `backward_from`) + testul T420 (`crates/gpu-compute/tests/c183_g2_patches.rs`) + unealta
+`tools/pas-bucati/pas_bucati.py` și datele ei (`crates/gpu-compute/tests/date/pas_bucati_mic/`). Cod scris de noi.
+Specificația: faza pe bucăți a lui Kronos (`cyberspace/module/model_trepte.py`: `_GPTTrepte.inainte_bucati`,
+`pierdere_bucati`, `pierdere_pe_bucati`, `pas_optimizator` — proiectul nostru), ideea din articolul public „Patch-Level
+Training” (arXiv 2407.12665, citat de Kronos). Datele de control: generate în sesiune cu PyTorch 2.15.0 (BSD) pe procesor,
+rulând codul Kronos neschimbat. SHA-256 din test: implementarea noastră după FIPS 180-4. Niciun program nou, niciun
+registru, nimic de la NVIDIA.

@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 394 — 6 decembrie 2026, ~00:10–01:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (a): faza pe bucăți (K = 4), oracolul procesorului verificat față de PyTorch cu codul Kronos — gata (PROCESOR)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (23:39), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic nou
+pentru noi de la OS sau Kronos (Kronos e de acord cu ordinea C-183) → C-183 G2. CI-ul lui `fca0592` (repararea clippy) încă
+rula testele lungi la 01:00 (după 45 de minute; formatul și clippy trecuseră). Rust local adus la 1.100.1 (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile B1–B8 | scrise și urcate ÎNAINTE de cod (`6ad02c9`, `docs/C-183_G2_FAZA_PE_BUCATI.md`) | făcut |
+| Oracolul fazei pe bucăți în `gpu_compute::train` (`PatchBatch`, `loss_and_grad_patches`, `golden_run_phases`, `softmax_xent_k`, încorporările medii înainte / înapoi) | doar adăugări; `forward` / `backward` împărțite intern, pasul pe simboluri neschimbat (T151 aceleași cifre, T418 trece) | făcut |
+| B1 K = 1 = pasul pe simboluri; B2 bucăți dintr-un simbol × 4 = pasul pe simboluri | **bit cu bit** | **PASS (PROCESOR)** |
+| B4–B6 față de PyTorch (codul Kronos neschimbat, 5 pași pe bucăți + 5 pe simboluri, AdamW 513) | pierderi 8,6e-8 relativ, gradient 8,3e-7 abs, greutăți 1,1e-5 (prag 1e-4); martorul cu AdamW repornit 4,2e-4 (se vede) | **PASS (PROCESOR)** |
+| B3, B7, B8 | xent cu 4 ținte ≤ 1 ulp; forme greșite → eroare; #513: 768 de rânduri pe micro-lot | **PASS** |
+| fmt, clippy (workspace, all-targets, `-D warnings`, 1.100.1), build `x86_64-unknown-none`, `gpu-compute` întreg, T418 | toate trec (suita întreagă: CI) | **PASS** |
+| Programele plăcii pentru bucăți (pasul b) | — | NOT TESTED (următorul pas) |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (doar de citit, nimic de legat): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md`.
+Commit-uri: `6ad02c9` (plan), `c8c2545` (cod + teste + datele PyTorch).
+
+**Următorul pas:** C-183 G2 pasul (b) — predicțiile plăcii în §5, apoi programele NAK `emb_fwd_k` și `xent_k` (Mesa de
+reconstruit în cloud, ~15 min) în SIMULARE față de oracolul de azi; comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 393 — 5 decembrie 2026, ~23:10–00:10 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2d: adunarea loturilor cu capul v10 (lanțul de producție `--pas-q8`) — gata în SIMULARE; răspunsul (a) pentru OS la P6-366**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: OS-ul aștepta răspunsul nostru la

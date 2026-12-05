@@ -60,9 +60,30 @@ Predicțiile pasului (b) (registre, lansări, octeți) se scriu în §5 ÎNAINTE
 
 Ce **nu** face pasul (a): nimic pe placă, niciun program nou, niciun registru.
 
-## 4. Rezultate pasul (a)
+## 4. Rezultate pasul (a) (sesiunea 394, commit `c8c2545`) — PROCESOR, nimic pe placă
 
-(se completează după rulare)
+Datele PyTorch: `tools/pas-bucati/pas_bucati.py` (torch 2.15.0+cpu, 1 fir, algoritmi deterministici) cu
+`module/model_trepte.py` din repo-ul Kronos **neschimbat**, greutățile de start ale pasului de aur mic; 2 ferestre × 36
+(sămânța 1183), K = 4, n = 8; 5 pași pe bucăți + 5 pe simboluri; 1,6 MB în `crates/gpu-compute/tests/date/pas_bucati_mic/`,
+fiecare fișier verificat cu SHA-256 din `reteta.json` în test (85 din 85).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| B1 | K = 1 = pasul pe simboluri **bit cu bit** (pierderea 44,193806 și toți tensorii) | CONFIRMATĂ |
+| B2 | bucăți din același simbol × 4 = pasul pe simboluri (T = 8) **bit cu bit** (pierderea 40,727215, toți tensorii) | CONFIRMATĂ |
+| B3 | `softmax_xent_k` față de media a 4 × `softmax_xent`: pierderi 0 (identice), `dlogits` ≤ 1 ulp | CONFIRMATĂ |
+| B4 | față de PyTorch / Kronos: pierderea pasului 1 26,742098 (PyTorch 26,742096), gradientul pasului 1: abs 8,3e-7, normă relativă 1,4e-6 (praguri 1e-5 / 1e-3) | CONFIRMATĂ |
+| B5 | cele 10 pierderi ≤ 8,6e-8 relativ; greutățile după pasul 5: 8,8e-6, după pasul 10: 1,1e-5 (prag 1e-4) — sub prag, dar **nu** „~1e-7” cum scrisesem: T151 (simboluri, AdamW) dă tot 1,05e-5 la pasul 10; AdamW mărește diferențele mici unde gradientul e aproape 0 (`in_proj_bias`) | CONFIRMATĂ (pragul); subestimarea „~1e-7” greșită |
+| B6 | martorul AdamW repornit la pasul 6: 4,2e-4 față de PyTorch (> prag 1e-4 și > 10 × rularea bună) — testul vede trecerea cu același AdamW | CONFIRMATĂ |
+| B7 | ferestre / simboluri / forme greșite → eroare, nicio panică | CONFIRMATĂ |
+| B8 | #513: n = 128, 768 de rânduri pe micro-lot (lot 6) în loc de 3 072, aceleași 3 072 de simboluri văzute | CONFIRMATĂ (CALCUL) |
+
+Refactorizarea internă (`forward_from` / `backward_from`) nu schimbă nimic la pasul pe simboluri: T151 (PyTorch, 10 pași
+SGD și AdamW) dă aceleași cifre ca înainte; T418 (bucla G1 pe placa simulată) trece.
+
+**Ce înseamnă:** avem acum, pe procesor, pasul fazei pe bucăți așa cum îl face Kronos (aceeași pierdere, aceleași
+derivate, aceeași trecere la simboluri fără repornirea optimizatorului), verificat față de PyTorch cu codul lui Kronos.
+E oracolul față de care se va măsura placa la pasul (b).
 
 ## 5. Pasul (b) — predicțiile plăcii
 
