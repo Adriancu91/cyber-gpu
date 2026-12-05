@@ -249,3 +249,20 @@ tabelului simbolurilor după copiile lotului) → `v10_head::plan(…, dx = true
 
 Dacă M16 ratează: capul nu se combină cu adunarea până la reparare — nota pentru OS spune asta, nimic de legat. Dacă doar
 M19 ratează: notez abaterea (nu e o condiție pentru adunare; martorul OS-ului e oricum `--pas-q8` cu cap).
+
+### 8.2 Rezultatele (sesiunea 393, după cod) — T419, `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`
+
+Modelul mic, S = 1024, 3 pași, N = 1 față de N = 2 cu același lot; capul pus ca în OS (`ChainX.head`, programele capului
+pe placa simulată prin `add_cap_programs`, mutate din `board_q8_cap` — T353 trece neschimbat, T417 la fel).
+
+| Caz | M15 după tăietură | M16 `g` neatins | M17 bit cu bit (pierderi, 2 502 144 greutăți, norma 2 ×) | M18 zone / contor | capul a rulat (tn / nn / o16 / h16) | Stare |
+|---|---|---|---|---|---|---|
+| T419a cap + `-wqa -cst -pmax` (**producția**) | `gnorm, gnorm, mm_train, opt_step` | da | da (9,732143 / 9,12507 / 8,67881; norma 10 000,218 = 2 × 5 000,109) | da / — | 9 / 9 / 9 / 0 (3 pași × 3 micro-loturi) | **CONFIRMAT** (SIMULARE) |
+| T419b cap + `-wqa -cst -pmax -wsu` | idem | da | da | da / — | 9 / 9 / 9 / 0 | **CONFIRMAT** (SIMULARE) |
+| T419c cap + `-wqa -cst -csw -lns -pp -wsf` | idem | da | da | da / contor 0 | 9 / 9 / 9 / 0 | **CONFIRMAT** (SIMULARE) |
+| M19 (T419a) cu cap = fără cap, N = 1 | pierderi, norme și toate greutățile aceiași biți | — | — | — | — | **CONFIRMAT** (SIMULARE) |
+
+**Concluzie:** adunarea pe N micro-loturi merge și pe **lanțul de producție al OS-ului** (`--pas-q8` gol = cap v10 + `-wqa
+-cst -pmax`), în SIMULARE: capul (inclusiv cap-dW, gradientul tabelului de simboluri legat) scrie în `acc` pe lanțul
+`g = acc`, nimic din cap nu stă după tăietură, iar N = 2 cu același lot dă exact pasul obișnuit. Răspunsul pentru OS la
+P6-366 = **(a)**, se poate lega acum pe lanțul care rulează. Pe placă: nimic.

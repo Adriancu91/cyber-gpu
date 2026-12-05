@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 393 — 5 decembrie 2026, ~23:10–00:05 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2d: adunarea loturilor cu capul v10 (lanțul de producție `--pas-q8`) — gata în SIMULARE; răspunsul (a) pentru OS la P6-366**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: OS-ul aștepta răspunsul nostru la
+`idei/2026-12-05-cyber-universe-p6-366-adunare-cap-v10.md` (în OS `--pas-q8` are mereu capul v10) → am luat pasul 2d înaintea
+lui C-183 G2, ca să deblochez P6-366. Nimic nou de pe placă de comparat. Clona locală era despărțită de `origin`; ramura pusă
+pe `origin`, copia veche păstrată local (`backup-local-353`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile M15–M19 | scrise și urcate ÎNAINTE de cod (`691e229`, `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §8) | făcut |
+| T419a cap + `-wqa -cst -pmax` (**`--pas-q8` gol**) | după tăietură doar optimizatorul; `g` neatins; N = 2 același lot = pasul obișnuit **bit cu bit** (pierderi, 2 502 144 greutăți, 3 pași), norma exact 2 ×; capul pe fiecare micro-lot | **PASS (SIMULARE)** |
+| T419a M19: cu cap = fără cap (N = 1) | aceiași biți (pierderi, norme, greutăți) | **PASS (SIMULARE)** |
+| T419b cap + `-wqa -cst -pmax -wsu`, T419c cap + `-wqa -cst -csw -lns -pp -wsf` | idem | **PASS (SIMULARE)** |
+| T417 (5), T353 (programele capului mutate în `add_cap_programs`) | neschimbate | **PASS** |
+| fmt, clippy `nvidia-ga104` (all-targets, `-D warnings`), build `x86_64-unknown-none` (4 crate-uri) | toate trec (suita întreagă: CI) | **PASS** |
+| Bibliotecă | nicio linie schimbată (doar teste) | — |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (răspunsul (a): se poate lega pe lanțul de producție, cu a doua copie a zonelor capului):
+`integration/cyber-universe/C-170_G3_adunarea-cu-capul-v10.md`. Commit-uri: `691e229` (plan), `66744ff` (teste).
+
+**Următorul pas:** C-183 G2 (faza pe bucăți, K = 4), plan + predicții întâi — dacă Adrian / Kronos nu schimbă ordinea;
+comparațiile de pe placă (inclusiv rândul de adunare, dacă OS-ul îl leagă) au întâietate când apar.
+
 ## Sesiunea 392 — 5 decembrie 2026, ~22:10–22:40 (ora României), în cloud, FĂRĂ placă — **C-183 G1: bucla lungă în crate + modelul pe disc (KGR1 F32) — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Nimic nou de pe placă de comparat → pasul G1 din planul

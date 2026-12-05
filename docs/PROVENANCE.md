@@ -902,3 +902,8 @@ Cod scris de noi. Specificația: bucla lui Kronos (`cyberspace/module/model_trep
 `secunde_bucati` — proiectul nostru) și formatul KGR1 (hub `integrare/kronos/format_greutati.md`, scris de Kronos;
 `cyberspace/unelte/exporta_greutati.py` citit ca specificație). Valorile de control ale ratei: calculate cu Python 3 în
 sesiune. Niciun program nou, niciun registru, nimic de la NVIDIA.
+
+**C-170 G3 (b) pasul 2d (5 dec, sesiunea 393):** testul T419 (în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`:
+`ChainX.head`, `add_cap_programs`). Doar teste, scrise de noi; ordinea rescrierilor capului citită din codul OS-ului
+(`cyber-universe`, `kernel/src/drivers/gpu_i14.rs`, proiectul nostru, doar citit). Nicio linie de bibliotecă schimbată,
+niciun program nou, niciun registru, nimic de la NVIDIA.
