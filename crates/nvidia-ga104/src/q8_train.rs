@@ -3226,7 +3226,23 @@ impl Plan {
 
     /// The layout of [`Plan::pmax_area`] from `base` (`None`: no producer, or a table / partial `encode_pm` refuses).
     fn pmax_layout(&self, dyx: &DyxArea, base: u64) -> Option<PmaxArea> {
-        let found = self.pmax_found(dyx);
+        let found: Vec<(usize, [Option<PmProducer>; 2])> = self
+            .pmax_found(dyx)
+            .into_iter()
+            .map(|(i, e)| (i, e.map(|q| q.map(PmProducer::Job))))
+            .collect();
+        self.pmax_layout_of(dyx, base, &found, &[]).map(|(a, _)| a)
+    }
+
+    /// The layout shared by [`Plan::pmax_area`] and [`Plan::pmax_area_attn`]: `found` = (pair, producer per entry) in
+    /// pair order; `list` = the step's list (only read for the attention producers).
+    fn pmax_layout_of(
+        &self,
+        dyx: &DyxArea,
+        base: u64,
+        found: &[(usize, [Option<PmProducer>; 2])],
+        list: &[MixedLaunch],
+    ) -> Option<(PmaxArea, Vec<PmaxAttn>)> {
         if found.is_empty() || base < dyx.part {
             return None;
         }
@@ -3237,9 +3253,15 @@ impl Plan {
             let p = &dyx.pairs[*pi];
             for (ei, q) in e.iter().enumerate() {
                 let Some(q) = q else { continue };
-                let a = self.producer_args(*q)?.rs.mm;
-                rb = rb.max(4 * s9::pm_floats(a.m, a.n));
-                lives.push((self.jobs[*q].index, self.jobs[p.dx].index, fi, ei));
+                let (start, floats) = match *q {
+                    PmProducer::Job(j) => {
+                        let a = self.producer_args(j)?.rs.mm;
+                        (self.jobs[j].index, s9::pm_floats(a.m, a.n))
+                    }
+                    PmProducer::Attn(li, k) => (li, attn_pm_floats(list.get(li)?, k)?),
+                };
+                rb = rb.max(4 * floats);
+                lives.push((start, self.jobs[p.dx].index, fi, ei));
             }
         }
         let region_bytes = up(rb, 256);
@@ -3263,6 +3285,7 @@ impl Plan {
         let parts = up(base + 128 * found.len() as u64, 256);
         let bytes = parts + u64::from(regions) * region_bytes - base;
         let mut pairs = Vec::with_capacity(found.len());
+        let mut attn = Vec::new();
         let mut table_bytes = Vec::with_capacity(128 * found.len());
         for (fi, (pi, e)) in found.iter().enumerate() {
             let p = &dyx.pairs[*pi];
@@ -3276,7 +3299,16 @@ impl Plan {
                     if off >= u64::from(p8::PM_BIT) {
                         return None;
                     }
-                    moved[ei] = Some((q, pm));
+                    match q {
+                        PmProducer::Job(j) => moved[ei] = Some((j, pm)),
+                        PmProducer::Attn(li, kind) => attn.push(PmaxAttn {
+                            pair: *pi,
+                            entry: ei,
+                            launch: li,
+                            kind,
+                            pm,
+                        }),
+                    }
                     offs[ei] = Some(off as u32);
                 }
             }
@@ -3289,14 +3321,17 @@ impl Plan {
                 blocks,
             });
         }
-        Some(PmaxArea {
-            base,
-            bytes,
-            regions,
-            region_bytes,
-            pairs,
-            table_bytes,
-        })
+        Some((
+            PmaxArea {
+                base,
+                bytes,
+                regions,
+                region_bytes,
+                pairs,
+                table_bytes,
+            },
+            attn,
+        ))
     }
 
     /// C-169 §77 P3: the area of [`finish_pmax`] from `base` (256-byte aligned, after `dyx.part`: the producers'
@@ -3371,6 +3406,44 @@ pub fn finish_pmax(
     area: &PmaxArea,
     new: PmaxPrograms,
 ) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    if !plan.dyx_is_mine(dyx) || plan.pmax_layout(dyx, area.base).as_ref() != Some(area) {
+        return Err(bad("q8-pmax: zona nu e a acestui plan"));
+    }
+    finish_pmax_core(
+        zone,
+        zone_va,
+        list,
+        qmds,
+        n_in,
+        out,
+        plan,
+        progs,
+        wprogs,
+        dyx,
+        area,
+        new,
+        Vec::new(),
+    )
+}
+
+/// [`finish_pmax`] without the check that `area` is the plan's step-1 layout (its callers check that), with `pre`
+/// = more (offset, bytes) writes, already checked, applied together with its own (all or nothing).
+#[allow(clippy::too_many_arguments)]
+fn finish_pmax_core(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    plan: &Plan,
+    progs: Q8Programs,
+    wprogs: WqPrograms,
+    dyx: &DyxArea,
+    area: &PmaxArea,
+    new: PmaxPrograms,
+    pre: Vec<(usize, Vec<u8>)>,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
     use crate::q8_step::WSCALE_G;
     let (q_in, mut kinds) = out;
     let aligned = |v: u64| v != 0 && v.is_multiple_of(256);
@@ -3389,9 +3462,6 @@ pub fn finish_pmax(
     }
     if q_in.len() != kinds.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
         return Err(bad("q8-pmax: listele de alta lungime"));
-    }
-    if !plan.dyx_is_mine(dyx) || plan.pmax_layout(dyx, area.base).as_ref() != Some(area) {
-        return Err(bad("q8-pmax: zona nu e a acestui plan"));
     }
     let n = nvidia_rm570::QMD_SIZE;
     let c = p8::CBUF_BYTES;
@@ -3418,7 +3488,7 @@ pub fn finish_pmax(
             "q8-pmax: perechile nu au q8_wmax / q8_wscale / q8_wq de azi (-csw, -wsu, -wsf?)",
         ));
     }
-    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut writes: Vec<(usize, Vec<u8>)> = pre;
     let mut new_kinds: Vec<(usize, Q8Kind)> = Vec::new();
     for pp in &area.pairs {
         let p = &dyx.pairs[pp.pair];
@@ -3525,4 +3595,464 @@ pub fn finish_pmax(
         kinds[i] = k;
     }
     Ok((q_in, kinds))
+}
+
+// ---- C-169 §81 Q3 (session 377, `docs/C-169_PAS_8BITI_PLAN.md` §81–§83): the attention's partial maxima in the step ---
+
+/// Which attention program makes an entry's partial maxima (C-169 §81 step 2a).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttnPm {
+    /// `attn_fwd_tc` → `attn_fwd_tc_pm`: att [B·T, C] (the X of the `out` pair).
+    Fwd,
+    /// `attn_back_tile_tc16_v4` → `attn_back_tile_tc16_v4_pm`: dqkv [B·T, 3C] (the dY of the `qkv` pair).
+    Back,
+}
+
+/// Who makes an entry's partials in a layout: a product of [`Plan::jobs`] or an attention launch of the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PmProducer {
+    Job(usize),
+    Attn(usize, AttnPm),
+}
+
+/// C-169 §81 Q3: one attention launch of the list that writes a pair entry's partial maxima.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PmaxAttn {
+    /// Index in [`DyxArea::pairs`].
+    pub pair: usize,
+    /// 0 = dY, 1 = X.
+    pub entry: usize,
+    /// Index of the attention launch in the step's list.
+    pub launch: usize,
+    pub kind: AttnPm,
+    /// Where it writes the partials.
+    pub pm: u64,
+}
+
+/// C-169 §81 Q3: the VRAM of [`finish_pmax_attn`] — [`PmaxArea`] laid out over the step-1 producers **and** the
+/// attention ones (`area.pairs[..].moved` names only the products; the attention entries are in `attn`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PmaxAttnArea {
+    pub area: PmaxArea,
+    pub attn: Vec<PmaxAttn>,
+}
+
+/// Where the attention programs of [`finish_pmax_attn`] are: today's (as the packer loaded them) and the `_pm` ones
+/// (256-byte aligned, non-zero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttnPmPrograms {
+    pub fwd: u64,
+    pub fwd_pm: u64,
+    pub back_v4: u64,
+    pub back_pm: u64,
+}
+
+fn u64_le(cb: &[u8], o: usize) -> u64 {
+    cb.get(o..o + 8)
+        .and_then(|b| b.try_into().ok())
+        .map_or(0, u64::from_le_bytes)
+}
+
+fn u32_le(cb: &[u8], o: usize) -> u32 {
+    cb.get(o..o + 4)
+        .and_then(|b| b.try_into().ok())
+        .map_or(0, u32::from_le_bytes)
+}
+
+/// The `attn_fwd` arguments of a [`MixedLaunch::AttnFwdTc`] (its F32 cbuf, the batch in its grid z).
+fn attn_fwd_args(x: &crate::train_step::Launch) -> crate::attn_fwd::Args {
+    let cb = &x.cbuf;
+    crate::attn_fwd::Args {
+        qkv: u64_le(cb, 0x28),
+        p: u64_le(cb, 0x30),
+        att: u64_le(cb, 0x38),
+        batch: x.grid[2],
+        t: u32_le(cb, 0x40),
+        c: u32_le(cb, 0x44),
+        heads: u32_le(cb, 0x48),
+        scale: f32::from_bits(u32_le(cb, 0x50)),
+    }
+}
+
+/// The `attn_back` arguments of a [`MixedLaunch::AttnTc`] (its F32 cbuf, the batch in its grid z).
+fn attn_back_args(x: &crate::train_step::Launch) -> crate::attn_back::Args {
+    let cb = &x.cbuf;
+    crate::attn_back::Args {
+        qkv: u64_le(cb, 0x28),
+        p: u64_le(cb, 0x30),
+        dout: u64_le(cb, 0x38),
+        ds: u64_le(cb, 0x40),
+        dqkv: u64_le(cb, 0x48),
+        batch: x.grid[2],
+        t: u32_le(cb, 0x50),
+        c: u32_le(cb, 0x54),
+        heads: u32_le(cb, 0x58),
+        scale: f32::from_bits(u32_le(cb, 0x64)),
+        mode: if u32_le(cb, 0x60) == 1 {
+            crate::attn_back::Mode::Columns
+        } else {
+            crate::attn_back::Mode::Rows
+        },
+    }
+}
+
+/// Floats of the partials the attention launch `l` writes as `kind` (`None`: not that launch).
+fn attn_pm_floats(l: &MixedLaunch, kind: AttnPm) -> Option<u64> {
+    match (l, kind) {
+        (MixedLaunch::AttnFwdTc(x), AttnPm::Fwd) => {
+            Some(crate::attn_fwd_tc::pm_floats(&attn_fwd_args(x)))
+        }
+        (MixedLaunch::AttnTc(x), AttnPm::Back) => {
+            Some(crate::attn_back_tile_tc16_v4::pm_floats(&attn_back_args(x)))
+        }
+        _ => None,
+    }
+}
+
+/// Does the launch `l` (not a product of the plan) name an address inside [m, m + len)? Its cbuf words for the
+/// launches that carry one, its arguments for the `mm_tc` variants. `true` also when it cannot tell.
+fn names_inside(l: &MixedLaunch, m: u64, len: u64) -> bool {
+    let inside = |a: u64| a >= m && a < m.saturating_add(len);
+    match l {
+        MixedLaunch::Std(x)
+        | MixedLaunch::AttnTc(x)
+        | MixedLaunch::Attn0Tc(x)
+        | MixedLaunch::AttnFwdTc(x) => x
+            .cbuf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .any(|w| inside(u64::from_le_bytes(*w))),
+        MixedLaunch::Tc { args, .. } => [args.a, args.b, args.c, args.bias].into_iter().any(inside),
+        MixedLaunch::TcGelu { args, .. } => {
+            [args.a, args.b, args.c, args.u].into_iter().any(inside)
+        }
+        MixedLaunch::TcGeluFwd { args, .. } => {
+            [args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.act]
+                .into_iter()
+                .any(inside)
+        }
+        MixedLaunch::TcRes { args, .. } => {
+            [args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.res]
+                .into_iter()
+                .any(inside)
+        }
+    }
+}
+
+impl Plan {
+    /// C-169 §81 (T404a's rule, now in the driver): the attention launch of `list` that writes the matrix `m` [rows,
+    /// cols] read by the pair (dX job `j`, dW job `k`) — the last launch before the pair's dX that names `m` and is
+    /// not a product only reading it must be an `attn_fwd_tc` with att = `m` (X of `out`) or an `attn_tc` (mode 1)
+    /// with dqkv = `m` (dY of `qkv`), of the pair's layer, on a shape the `_pm` program takes (d = 64, T a multiple of
+    /// 64, rows = B·T, cols = C / 3C); from it to the pair's dW, only products that read `m` may name it.
+    fn attn_writer(
+        &self,
+        list: &[MixedLaunch],
+        j: usize,
+        k: usize,
+        m: u64,
+        rows: u32,
+        cols: u32,
+    ) -> Option<(usize, AttnPm)> {
+        let (fj, fk) = (self.jobs.get(j)?, self.jobs.get(k)?);
+        let (ij, ik) = (fj.index, fk.index);
+        if ij > ik || ik >= list.len() || m == 0 {
+            return None;
+        }
+        let len = 4 * u64::from(rows) * u64::from(cols);
+        let job_at = |i: usize| self.jobs.iter().find(|f| f.index == i);
+        let writes = |f: &Found| {
+            overlaps(f.out, 4, m, len) || f.tail.is_some_and(|t| overlaps(t.1, 4, m, len))
+        };
+        // nobody but readers from the writer (exclusive) to the pair's dW (inclusive)
+        let clean = |i: usize| match job_at(i) {
+            Some(f) => !writes(f),
+            None => !names_inside(&list[i], m, len),
+        };
+        let w = (0..ij).rev().find(|&i| !clean(i))?;
+        if !(w + 1..=ik).all(clean) || job_at(w).is_some() {
+            return None;
+        }
+        let kind = match &list[w] {
+            MixedLaunch::AttnFwdTc(x) => {
+                let a = attn_fwd_args(x);
+                let ok = x.layer == Some(fj.layer)
+                    && a.att == m
+                    && crate::attn_fwd_tc::fits(&a)
+                    && crate::attn_fwd_tc::cbuf(&a).is_some_and(|cb| {
+                        crate::train_step::attn_fwd_tc_grid(x).is_some_and(|(c2, _)| c2 == cb)
+                    })
+                    && u64::from(a.batch) * u64::from(a.t) == u64::from(rows)
+                    && a.c == cols;
+                ok.then_some(AttnPm::Fwd)?
+            }
+            MixedLaunch::AttnTc(x) => {
+                let a = attn_back_args(x);
+                let ok = x.layer == Some(fj.layer)
+                    && a.dqkv == m
+                    && a.mode == crate::attn_back::Mode::Columns
+                    && a.heads != 0
+                    && a.c == 64 * a.heads
+                    && a.t.is_multiple_of(64)
+                    && crate::attn_back_tile_tc16_v4::fits(&a)
+                    && crate::attn_back_tile_tc16_v4::cbuf(&a).is_some_and(|cb| {
+                        crate::attn_back_tile_tc::cbuf_from_f32(&x.cbuf) == Some(cb)
+                    })
+                    && x.grid == crate::attn_back_tile_tc16_v4::grid(&a)
+                    && u64::from(a.batch) * u64::from(a.t) == u64::from(rows)
+                    && u64::from(a.c) * 3 == u64::from(cols);
+                ok.then_some(AttnPm::Back)?
+            }
+            _ => return None,
+        };
+        Some((w, kind))
+    }
+
+    /// The step-1 pairs ([`Plan::pmax_found`]) plus, for every other pair, the first entry (dY, then X) an attention
+    /// launch writes ([`Plan::attn_writer`]); one moved entry per pair, each launch at most once, in pair order.
+    fn pmax_found_attn(
+        &self,
+        list: &[MixedLaunch],
+        dyx: &DyxArea,
+    ) -> Vec<(usize, [Option<PmProducer>; 2])> {
+        let step1 = self.pmax_found(dyx);
+        let mut v: Vec<(usize, [Option<PmProducer>; 2])> = step1
+            .iter()
+            .map(|(i, e)| (*i, e.map(|q| q.map(PmProducer::Job))))
+            .collect();
+        let mut used: Vec<usize> = Vec::new();
+        for (i, p) in dyx.pairs.iter().enumerate() {
+            if step1.iter().any(|(x, _)| *x == i) {
+                continue;
+            }
+            let (Some(a), Some(b)) = (self.jobs.get(p.dx), self.jobs.get(p.dw)) else {
+                continue;
+            };
+            let mut e = [None; 2];
+            for (ei, (m, rows, cols)) in [(a.dy, a.t, a.n), (b.x, b.t, b.k)].into_iter().enumerate()
+            {
+                if let Some((li, kind)) = self.attn_writer(list, p.dx, p.dw, m, rows, cols)
+                    && !used.contains(&li)
+                {
+                    used.push(li);
+                    e[ei] = Some(PmProducer::Attn(li, kind));
+                    break; // q8_wmax keeps the other entry
+                }
+            }
+            if e.iter().any(Option::is_some) {
+                v.push((i, e));
+            }
+        }
+        v.sort_by_key(|x| x.0);
+        v
+    }
+
+    /// C-169 §81 Q3: the area of [`finish_pmax_attn`] from `base` — [`Plan::pmax_area`]'s rules for the step-1
+    /// producers plus the attention launches of `list` that write a pair's X (`attn_fwd_tc`, att of `out`) or dY
+    /// (`attn_back_tile_tc16_v4`, dqkv of `qkv`). Regions are shared by lives as in [`Plan::pmax_area`] (att lives from
+    /// the forward to the backward: one region per layer). Refused as [`Plan::pmax_area`], or when no attention launch
+    /// is found (use [`Plan::pmax_area`] then), or when one could not write its partials there (`fits_pm`).
+    pub fn pmax_area_attn(
+        &self,
+        list: &[MixedLaunch],
+        dyx: &DyxArea,
+        base: u64,
+        weights: (u64, u64),
+        grads: (u64, u64),
+        avoid: &[(u64, u64)],
+    ) -> GpuResult<PmaxAttnArea> {
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8-pmax2: baza zonei lipsa sau nealiniata"));
+        }
+        if !self.dyx_is_mine(dyx) {
+            return Err(bad("q8-pmax2: zona perechilor nu e a acestui plan"));
+        }
+        let found = self.pmax_found_attn(list, dyx);
+        let (area, attn) = self
+            .pmax_layout_of(dyx, base, &found, list)
+            .ok_or(bad("q8-pmax2: niciun producator / tabel refuzat"))?;
+        if attn.is_empty() {
+            return Err(bad("q8-pmax2: nicio atentie de mutat (-pmax ajunge)"));
+        }
+        if self.touches(area.base, area.bytes, weights, grads)
+            || overlaps(area.base, area.bytes, dyx.base, dyx.bytes)
+            || avoid
+                .iter()
+                .any(|&(x, l)| overlaps(area.base, area.bytes, x, l))
+        {
+            return Err(bad("q8-pmax2: zona peste alta zona / un buffer al pasului"));
+        }
+        for p in &area.pairs {
+            for (q, pm) in p.moved.iter().flatten() {
+                let t = self
+                    .producer_args(*q)
+                    .ok_or(bad("q8-pmax2: producator refuzat"))?;
+                if !s9::fits_tail_pm(&t, *pm) {
+                    return Err(bad("q8-pmax2: producatorul nu poate scrie acolo"));
+                }
+            }
+        }
+        for a in &attn {
+            let ok = match (&list[a.launch], a.kind) {
+                (MixedLaunch::AttnFwdTc(x), AttnPm::Fwd) => {
+                    crate::attn_fwd_tc::fits_pm(&attn_fwd_args(x), a.pm)
+                }
+                (MixedLaunch::AttnTc(x), AttnPm::Back) => {
+                    crate::attn_back_tile_tc16_v4::fits_pm(&attn_back_args(x), a.pm)
+                }
+                _ => false,
+            };
+            if !ok {
+                return Err(bad("q8-pmax2: atentia nu poate scrie acolo"));
+            }
+        }
+        Ok(PmaxAttnArea { area, attn })
+    }
+}
+
+/// C-169 §81 Q3 (session 377): [`finish_pmax`] for the area of [`Plan::pmax_area_attn`] — the same rewrites of the
+/// step-1 producers and of every moved pair's three roundings, plus every attention launch of `area.attn` rewritten
+/// in place onto its `_pm` program (`attn_fwd_tc` → `attn_fwd_tc_pm`, `attn_back_tile_tc16_v4` →
+/// `attn_back_tile_tc16_v4_pm`: today's cbuf plus `pm` and `pm_rows`, the same grid, block, registers and step; the
+/// `_pm` shared memory). Same place in the chain as [`finish_pmax`] (not with [`finish_csw`] / [`finish_wsf`]). The
+/// attention QMD must be exactly today's at `attn.fwd` / `attn.back_v4` (an attention the packer put on another program
+/// — `attn_back_tile_tc16`, `_v4pf` — is refused here, not silently kept). The attention launches keep
+/// [`Q8Kind::Same`]. Everything is checked before the zone is touched; on refusal the zone is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_pmax_attn(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    plan: &Plan,
+    progs: Q8Programs,
+    wprogs: WqPrograms,
+    dyx: &DyxArea,
+    area: &PmaxAttnArea,
+    new: PmaxPrograms,
+    attn: AttnPmPrograms,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    let aligned = |v: u64| v != 0 && v.is_multiple_of(256);
+    if ![attn.fwd, attn.fwd_pm, attn.back_v4, attn.back_pm]
+        .into_iter()
+        .all(aligned)
+    {
+        return Err(bad("q8-pmax2: un program al atentiei lipsa sau nealiniat"));
+    }
+    if !plan.dyx_is_mine(dyx) {
+        return Err(bad("q8-pmax2: zona nu e a acestui plan"));
+    }
+    let found = plan.pmax_found_attn(list, dyx);
+    if plan
+        .pmax_layout_of(dyx, area.area.base, &found, list)
+        .map(|(a, t)| PmaxAttnArea { area: a, attn: t })
+        .as_ref()
+        != Some(area)
+    {
+        return Err(bad("q8-pmax2: zona nu e a acestui plan"));
+    }
+    if qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-pmax2: listele de alta lungime"));
+    }
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-pmax2: unitati necunoscute"))?;
+    let n = nvidia_rm570::QMD_SIZE;
+    let mut pre: Vec<(usize, Vec<u8>)> = Vec::new();
+    for a in &area.attn {
+        let qva = qmds[n_in + a.launch];
+        if !out.0.contains(&qva) {
+            return Err(bad("q8-pmax2: atentia lipseste din lista trimisa"));
+        }
+        use crate::qmd::SharedMemory;
+        // (today's cbuf, the _pm cbuf, grid, block, registers, today's shared, _pm shared, old va, new va)
+        #[allow(clippy::type_complexity)]
+        let (cb_old, cb_new, grid, block, regs, sh_old, sh_new, va_old, va_new): (
+            Vec<u8>,
+            Vec<u8>,
+            [u32; 3],
+            [u32; 3],
+            u32,
+            SharedMemory,
+            SharedMemory,
+            u64,
+            u64,
+        ) = match (&list[a.launch], a.kind) {
+            (MixedLaunch::AttnFwdTc(x), AttnPm::Fwd) => {
+                use crate::attn_fwd_tc as af;
+                let (cb, grid) = crate::train_step::attn_fwd_tc_grid(x)
+                    .ok_or(bad("q8-pmax2: attn_fwd_tc refuzat"))?;
+                let cn = af::cbuf_pm(&attn_fwd_args(x), a.pm)
+                    .ok_or(bad("q8-pmax2: attn_fwd_tc_pm refuza zona"))?;
+                (
+                    cb.to_vec(),
+                    cn.to_vec(),
+                    grid,
+                    af::BLOCK,
+                    af::REGISTERS,
+                    af::SHARED,
+                    af::PM_SHARED,
+                    attn.fwd,
+                    attn.fwd_pm,
+                )
+            }
+            (MixedLaunch::AttnTc(x), AttnPm::Back) => {
+                use crate::attn_back_tile_tc16_v4 as ab;
+                let ar = attn_back_args(x);
+                let cb = ab::cbuf(&ar).ok_or(bad("q8-pmax2: attn_back_tile_tc16_v4 refuzat"))?;
+                let cn = ab::cbuf_pm(&ar, a.pm)
+                    .ok_or(bad("q8-pmax2: attn_back_tile_tc16_v4_pm refuza zona"))?;
+                (
+                    cb.to_vec(),
+                    cn.to_vec(),
+                    x.grid,
+                    ab::BLOCK,
+                    ab::REGISTERS,
+                    ab::SHARED,
+                    ab::PM_SHARED,
+                    attn.back_v4,
+                    attn.back_pm,
+                )
+            }
+            _ => return Err(bad("q8-pmax2: lansarea nu e atentia asteptata")),
+        };
+        let c = cb_old.len();
+        let off = qva
+            .checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-pmax2: un QMD in afara zonei"))?;
+        let cbva = qva - c as u64;
+        let build =
+            |va: u64, sh: &SharedMemory, step: u32| -> GpuResult<[u8; nvidia_rm570::QMD_SIZE]> {
+                let q = ComputeQmd {
+                    program_va: va,
+                    registers: regs,
+                    cbuf0_va: cbva,
+                    cbuf0_size: c as u32,
+                    grid,
+                    block,
+                    release: None,
+                }
+                .to_bytes_with_sm_config(sh, 64 << 10)?;
+                with_step(q, [step; 3])
+            };
+        // today's QMD, at whichever step the packer left it (17 = 64 KiB, or 100 KiB)
+        let step = [17, units100]
+            .into_iter()
+            .find(|&s| build(va_old, &sh_old, s).is_ok_and(|q| zone[off..off + n] == q[..]))
+            .ok_or(bad(
+                "q8-pmax2: QMD-ul atentiei nu e cel de azi (alt program?)",
+            ))?;
+        if zone[off - c..off] != cb_old[..] {
+            return Err(bad("q8-pmax2: cbuf-ul atentiei nu e cel de azi"));
+        }
+        pre.push((off - c, cb_new));
+        pre.push((off, build(va_new, &sh_new, step)?.to_vec()));
+    }
+    finish_pmax_core(
+        zone, zone_va, list, qmds, n_in, out, plan, progs, wprogs, dyx, &area.area, new, pre,
+    )
 }

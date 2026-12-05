@@ -2501,3 +2501,36 @@ produsele), dar se vede doar la Q4.
 
 **Ce rămâne:** Q3 — legarea în pas (`Plan::pmax_area_attn`, `finish_pmax_attn`, zona 29,49 MB, modelul de probă cu d = 64 cinci pași
 bit cu bit, #513 48 de intrări mutate), apoi nota pentru OS (`--pas-q8-pmax2`); Q4–Q6 pe placă, după ce `-pmax` (pasul 1) a rulat.
+
+## 83. Codul §81 Q3: legarea atenției în pas (`pmax_area_attn`, `finish_pmax_attn`, `--pas-q8-pmax2`) — sesiunea 377, 5 dec 2026 ~07:15–08:20
+
+**Ce s-a adăugat în `q8_train` (doar adăugări; `pmax_layout` și `finish_pmax` doar despărțite în o parte comună + același cod):**
+- `Plan::pmax_area_attn(list, dyx, base, weights, grads, avoid) -> PmaxAttnArea` — producătorii pasului 1 neschimbați, plus regula lui
+  T404a mutată în driver (`attn_writer`): pentru fiecare pereche fără producător, ultima lansare dinaintea dX-ului perechii care
+  numește matricea și nu e un produs care doar o citește trebuie să fie `attn_fwd_tc` (att = X al lui out) sau `attn_tc` modul 1
+  (dqkv = dY al lui qkv), din același strat, pe o formă pe care `_pm` o ia (d = 64, T multiplu de 64, rânduri = B·T, coloane = C / 3C);
+  de la ea până la dW-ul perechii, doar produse care citesc. „Numește” = o adresă din cbuf (sau din argumentele variantelor `mm_tc`)
+  în interiorul matricii; când nu se poate spune, refuz. O singură intrare mutată pe pereche, fiecare lansare o dată. Zonele: aceeași
+  împărțire după viață ca §80; tabelele `encode_pm` neschimbate (forma parțialelor e a lui §77).
+- `finish_pmax_attn(…, PmaxPrograms, AttnPmPrograms { fwd, fwd_pm, back_v4, back_pm })` — întâi verifică fiecare lansare de atenție
+  (cbuf-ul de azi și QMD-ul de azi la `fwd` / `back_v4`, la treapta pe care a lăsat-o pachetul, 64 KiB sau 100 KiB), pregătește
+  cbuf-ul `_pm` (azi + `pm` + `pm_rows`) și QMD-ul nou (program, memoria comună `_pm`, aceeași treaptă), apoi face exact ce face
+  `finish_pmax` pe aria lărgită; toate scrierile odată, la refuz zona neatinsă. Felurile atenției rămân `Same` (OS-ul numără
+  `Product { .. }`; un fel nou i-ar fi stricat numărătorile).
+
+**Q3 — judecat: CONFIRMAT (SIMULARE + CALCUL).**
+- **T406a (SIMULARE, modelul mic: 128 / 2 = d 64, T = 64 — `attn_fwd_tc` îl ia, nu e nevoie de alt model):** `-wqa -cst`,
+  `-wqa -cst -pp -rw`, `-wqa -cst -wsu`: `-pmax2` = `-pmax` **bit cu bit** (pierderi, gradientul pasului 1, greutățile după 5 pași,
+  copiile int8); 8 perechi, fiecare cu exact o intrare mutată (4 producători + 2 `attn_fwd_tc_pm` + 2 `attn_back_tile_tc16_v4_pm`);
+  5 zone de 8 192 B; programele de atenție noi o dată pe pas; același număr de QMD (96); `q8_wscale_g` pe toate cele 8 perechi.
+- **T406b (CALCUL, #513 lot 2 și 6, peste `-wqa -cst` și `-wqa -cst -pp -rw`):** **48 de perechi** = cei 24 de producători ai
+  pasului 1 (aceiași) + **12 `attn_fwd_tc` + 12 `attn_back_tile_tc16_v4`**; **25 de zone** (12 X ale lui proj + 12 att, care trăiesc
+  de la înainte la înapoi, + una pentru cele scurte) × 1 179 648 B = **29 491 200 B la lot 6** (= T404d); `q8_wmax` pe perechi
+  **55 296 → 13 824 blocuri** (lot 6; 18 432 → 4 608 la lot 2) = **25,0 %**, cum prezicea §81; lista neschimbată (486 QMD), se schimbă
+  doar cele 24 de lansări de atenție (cbuf + QMD, felul rămâne `Same`), cei 24 de producători și rotunjirile celor 48 de perechi;
+  refuzurile (atenția pe `_v4pf` / `tc16`, un program lipsă, alt `pm`, aria pasului 1 dată lui `finish_pmax`, a doua trecere, `-csw`,
+  zonă peste perechi / nealiniată) lasă zona neatinsă.
+- T403a–b (pasul 1) trec neschimbate după despărțirea lui `pmax_layout` / `finish_pmax`.
+
+**Ce rămâne:** Q4–Q6 pe placă (nota `integration/cyber-universe/C-169_S81_q8-pmax2.md`, `--pas-q8-pmax2`), **după** ce `-pmax`
+(pasul 1) a rulat; regula de citire din §81. Pasul 2b (LayerNorm, `ln_back_res`) rămâne amânat (motivul în §81).

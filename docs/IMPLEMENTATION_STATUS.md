@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 377 — 5 decembrie 2026, ~07:10–08:00 (ora României), în cloud, FĂRĂ placă — **C-169 §81 Q3: atenția legată în pas (`pmax_area_attn`, `finish_pmax_attn`, `--pas-q8-pmax2`), `-pmax2` = `-pmax` bit cu bit în SIMULARE → PREDARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (06:45), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă după 06:42 → §81 Q3.
+Copia locală veche a ramurii (sesiunea 353) mutată pe `origin/g0-g2-fundatie`. Rust local adus la 1.100.1 (ca CI-ul).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `fffc6d8` | roșu (clippy 1.100, reparat de `11e3856` în sesiunea 376) | cunoscut |
+| CI `11e3856`, `eb70e18` | clippy + fmt trecute în CI; testele lungi încă rulau la 07:33 (~2 h de obicei) | **în curs** |
+| T406a (modelul mic, d = 64, 5 pași, `-wqa -cst` / `-pp -rw` / `-wsu`) | `-pmax2` = `-pmax` **bit cu bit** (pierderi, gradient, greutăți, copii int8); 8 perechi, câte o intrare mutată (4 produse + 2 `attn_fwd_tc_pm` + 2 `attn_back_tile_tc16_v4_pm`), 5 zone; programele noi o dată pe pas; 96 QMD ca înainte | **PASS (SIMULARE)** |
+| T406b (#513 lot 2 și 6, `-wqa -cst` și `-pp -rw`) | 48 de perechi (24 produse + 12 + 12 atenții), **25 de zone = 29,49 MB** la lot 6 (= T404d), `q8_wmax` pe perechi **55 296 → 13 824 blocuri (25,0 %)**, aceeași listă (486 QMD), restul zonei neatins; refuzurile (`_v4pf` / `tc16`, program lipsă, alt `pm`, a doua trecere, `-csw`, zonă greșită) nu scriu nimic | **PASS (CALCUL)** |
+| T403a–b (pasul 1) după despărțirea `pmax_layout` / `finish_pmax` | neschimbate | PASS |
+| Suita locală | fmt; clippy `-D warnings` (Rust 1.100.1) pe `nvidia-ga104` cu toate țintele; build `x86_64-unknown-none`; `nvidia-ga104` (594) + T405 + T403a–b + T406a–b PASS; restul îl rulează CI | PASS |
+| Q4–Q6 (placa) | — | **NOT TESTED** |
+
+**Adăugări (interfața veche neschimbată):** `q8_train::{AttnPm, PmaxAttn, PmaxAttnArea, AttnPmPrograms, Plan::pmax_area_attn,
+finish_pmax_attn}`; `train_step::attn_fwd_tc_grid` devine `pub(crate)` (nu e în interfața publică). Detalii: `docs/C-169_PAS_8BITI_PLAN.md` §83.
+
+**Ce e nou pentru placă:** opțiunea `--pas-q8-pmax2` (nota `integration/cyber-universe/C-169_S81_q8-pmax2.md`): 2 programe de atenție
+noi + ~14 MB VRAM față de `-pmax`; se compară **după** `-pmax`. Niciun registru, niciun firmware. Nimic n-a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă au întâietate când rulează (os-593 `-rw`, `--proba-gol-lansari`, D3 / `-pp`, `-wsf` /
+`-wsu`, `-pmax`, apoi `-pmax2`); fără ele: din coada C-157 — planul pasului 2b e amânat cu motiv (§81), deci următorul punct al
+cozii C-155/C-157 care nu cere placa.
+
 ## Sesiunea 376 — 5 decembrie 2026, ~05:10–06:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81–§82: atenția care face și maximele (`attn_fwd_tc_pm`, `attn_back_tile_tc16_v4_pm`) compilată, aceiași biți în SIMULARE (Q1–Q2)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:19), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (os-593 e gata de test,

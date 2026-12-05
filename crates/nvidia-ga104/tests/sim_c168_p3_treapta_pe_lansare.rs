@@ -8212,7 +8212,7 @@ fn sim_run_q8_x(
     Vec<u8>,
     Option<(qt::CstArea, qt::CswArea)>,
 ) {
-    sim_run_q8_y(csw, lns, pp, ws, false)
+    sim_run_q8_y(csw, lns, pp, ws, 0)
 }
 
 /// C-169 §77 P3: where `mm_s8_v9n_nt_rs_gelu_pm`, `_geluf_pm` and `q8_wscale_g` are loaded, how many times each ran,
@@ -8241,15 +8241,36 @@ fn c_wscale_g(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResul
     gpu_sim::cmdproc::q8_wscale_g_on_cpu(l)
 }
 
-/// [`sim_run_q8_x`] with, when `pmax`, the producers' partial maxima (`finish_pmax`, C-169 §77 P3) applied after
-/// `finish_pp` and before the last rewrite (its tables written once, before step 1).
+/// C-169 §81 Q3: where `attn_fwd_tc_pm` and `attn_back_tile_tc16_v4_pm` are loaded, and how many times each ran.
+const PATTN: qt::AttnPmPrograms = qt::AttnPmPrograms {
+    fwd: AFT,
+    fwd_pm: PROGS + 0x1_0000 * 160,
+    back_v4: ATC16V4,
+    back_pm: PROGS + 0x1_0000 * 161,
+};
+const _: () = assert!(PROGS + 0x1_0000 * 162 <= HEAP);
+static RUN_APM: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
+static LAST_PMAX2: std::sync::Mutex<Option<qt::PmaxAttnArea>> = std::sync::Mutex::new(None);
+
+fn c_attn_fwd_pm(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_APM[0].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::attn_fwd_tc_pm_on_cpu(l)
+}
+fn c_attn_back_pm(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_APM[1].fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::attn_back_tile_tc16_v4_pm_on_cpu(l)
+}
+
+/// [`sim_run_q8_x`] with, when `pmax` = 1, the producers' partial maxima (`finish_pmax`, C-169 §77 P3) applied after
+/// `finish_pp` and before the last rewrite (its tables written once, before step 1); when `pmax` = 2, the same with
+/// the attention producers too (`pmax_area_attn` + `finish_pmax_attn`, C-169 §81 Q3).
 #[allow(clippy::type_complexity)]
 fn sim_run_q8_y(
     csw: bool,
     lns: bool,
     pp: bool,
     ws: WsLast,
-    pmax: bool,
+    pmax: u8,
 ) -> (
     Run8,
     usize,
@@ -8329,6 +8350,20 @@ fn sim_run_q8_y(
         cp.mem.write(PMAXP.geluf_pm, V9N_NT_RS_GELUF_PM.code);
         cp.mem
             .write(PMAXP.wscale_g, nvidia_ga104::q8_step::WSCALE_G.code);
+        use nvidia_ga104::attn_back_tile_tc16_v4::ATTN_BACK_TILE_TC16_V4_PM;
+        use nvidia_ga104::attn_fwd_tc::ATTN_FWD_TC_PM;
+        cp.register_program_with_needs(
+            ATTN_FWD_TC_PM,
+            c_attn_fwd_pm,
+            gpu_sim::cmdproc::ATTN_FWD_TC_PM_NEEDS,
+        );
+        cp.register_program_with_needs(
+            ATTN_BACK_TILE_TC16_V4_PM,
+            c_attn_back_pm,
+            gpu_sim::cmdproc::ATTN_BACK_TILE_TC16_V4_PM_NEEDS,
+        );
+        cp.mem.write(PATTN.fwd_pm, ATTN_FWD_TC_PM);
+        cp.mem.write(PATTN.back_pm, ATTN_BACK_TILE_TC16_V4_PM);
     }
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
@@ -8407,7 +8442,34 @@ fn sim_run_q8_y(
         } else {
             (qo, k)
         };
-        let (qo, k) = if pmax {
+        let (qo, k) = if pmax == 2 {
+            let end = av_all.iter().map(|r| r.0 + r.1).max().unwrap();
+            let m = p
+                .pmax_area_attn(&list, &d, up_mib(end), w, g, &av_all)
+                .unwrap();
+            if step == 1 {
+                cp.mem.write(m.area.base, &m.area.table_bytes);
+            }
+            av_all.push((m.area.base, m.area.bytes));
+            let r = qt::finish_pmax_attn(
+                &mut z,
+                ZONE,
+                &list,
+                &qmds,
+                0,
+                (qo, k),
+                &p,
+                Q8P,
+                PWQ,
+                &d,
+                &m,
+                PMAXP,
+                PATTN,
+            )
+            .unwrap();
+            *LAST_PMAX2.lock().unwrap() = Some(m);
+            r
+        } else if pmax == 1 {
             let end = av_all.iter().map(|r| r.0 + r.1).max().unwrap();
             let m = p.pmax_area(&d, up_mib(end), w, g, &av_all).unwrap();
             if step == 1 {
@@ -10002,9 +10064,9 @@ fn t403a_mini_pmax() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let s = STEPS as usize;
     for (pp, ws) in [(false, WsLast::No), (true, WsLast::Rw), (false, WsLast::U)] {
-        let (a, na, ka, ca, _) = sim_run_q8_y(false, false, pp, ws, false);
+        let (a, na, ka, ca, _) = sim_run_q8_y(false, false, pp, ws, 0);
         let r0: [usize; 3] = core::array::from_fn(|i| RUN_PM[i].load(Ordering::SeqCst));
-        let (b, nb, kb, cb, _) = sim_run_q8_y(false, false, pp, ws, true);
+        let (b, nb, kb, cb, _) = sim_run_q8_y(false, false, pp, ws, 1);
         let r1: [usize; 3] = core::array::from_fn(|i| RUN_PM[i].load(Ordering::SeqCst));
         let m = LAST_PMAX.lock().unwrap().clone().unwrap();
         let moved: Vec<_> = m
@@ -10473,5 +10535,325 @@ fn t404a_513_pmax_step2_producers() {
         println!(
             "kt c404a: lot {bsz}: pasul 2a: 12 attn_fwd_tc (X al lui out) + 12 attn_back_tile_tc16_v4 (dY al lui qkv), {cols_2a} coloane"
         );
+    }
+}
+
+/// T406a (C-169 §81 Q3, SIMULARE): the mini model (d = 128 / 2 = 64, T = 64: `attn_fwd_tc` and
+/// `attn_back_tile_tc16_v4` take it), 5 steps, over `-wqa -cst`, `-wqa -cst -pp -rw` and `-wqa -cst -wsu` — `-pmax2`
+/// (`pmax_area_attn` + `finish_pmax_attn`) = `-pmax` **bit for bit** (losses, step-1 gradient, weights after 5 steps,
+/// int8 copies); the same QMD count and kinds apart from the new `q8_wscale_g`; every layer's `attn_fwd_tc` and
+/// `attn_back_tile_tc16_v4` ran on `_pm` once per step; every pair has exactly one moved entry.
+#[test]
+fn t406a_mini_pmax2() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let s = STEPS as usize;
+    for (pp, ws) in [(false, WsLast::No), (true, WsLast::Rw), (false, WsLast::U)] {
+        let (a, na, ka, ca, _) = sim_run_q8_y(false, false, pp, ws, 1);
+        let r0: [usize; 2] = core::array::from_fn(|i| RUN_APM[i].load(Ordering::SeqCst));
+        let (b, nb, kb, cb, _) = sim_run_q8_y(false, false, pp, ws, 2);
+        let r1: [usize; 2] = core::array::from_fn(|i| RUN_APM[i].load(Ordering::SeqCst));
+        let m = LAST_PMAX2.lock().unwrap().clone().unwrap();
+        let nf = m.attn.iter().filter(|x| x.kind == qt::AttnPm::Fwd).count();
+        let nbk = m.attn.len() - nf;
+        let layers = MINI.layers;
+        assert_eq!((nf, nbk), (layers, layers), "Q3: atentia fiecarui strat");
+        // every pair: exactly one moved entry (product or attention)
+        for p in &m.area.pairs {
+            let jobs = p.moved.iter().flatten().count();
+            let att = m.attn.iter().filter(|x| x.pair == p.pair).count();
+            assert_eq!(jobs + att, 1, "Q3: o intrare mutata pe pereche");
+        }
+        assert_eq!(na, nb, "Q3: acelasi numar de QMD");
+        let n_g = |k: &[Q8Kind]| {
+            k.iter()
+                .filter(|k| {
+                    **k == (Q8Kind::Round {
+                        prog: "q8_wscale_g",
+                    })
+                })
+                .count()
+        };
+        assert_eq!(n_g(&kb), m.area.pairs.len());
+        assert_eq!(n_g(&kb), n_g(&ka) + 2 * layers);
+        assert_eq!(
+            [r1[0] - r0[0], r1[1] - r0[1]],
+            [nf * s, nbk * s],
+            "Q3: atentia _pm a rulat o data pe pas"
+        );
+        let lb = |r: &Run8| r.losses.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(lb(&a), lb(&b), "Q3: pierderile");
+        for (x, y) in a.grad1.iter().zip(&b.grad1) {
+            assert_eq!(bits(x), bits(y), "Q3: gradientul pasului 1");
+        }
+        for (x, y) in a.after.iter().zip(&b.after) {
+            assert_eq!(bits(x), bits(y), "Q3: greutatile dupa 5 pasi");
+        }
+        assert_eq!(ca, cb, "Q3: copiile int8 dupa pasul 5");
+        println!(
+            "kt c406a SIMULARE: modelul mic -wqa -cst{}{}: {} perechi mutate ({nf} attn_fwd_tc_pm + {nbk} attn_back_tile_tc16_v4_pm), {} zone de {} B, {nb} QMD, 5 pasi = -pmax bit cu bit",
+            if pp { " -pp" } else { "" },
+            match ws {
+                WsLast::Rw => " -rw",
+                WsLast::U => " -wsu",
+                _ => "",
+            },
+            m.area.pairs.len(),
+            m.area.regions,
+            m.area.region_bytes
+        );
+    }
+}
+
+/// T406b (C-169 §81 Q3, CALCUL on #513, lot 2 and 6): `pmax_area_attn` keeps the 24 step-1 producers and adds the 24
+/// attention launches of T404a (12 `attn_fwd_tc` → X of out, 12 `attn_back_tile_tc16_v4` → dY of qkv): **48 pairs,
+/// one moved entry each**, 25 regions (12 X of proj + 12 att live forward → backward, one shared by the short ones)
+/// × 1 179 648 B at lot 6 = 29.49 MB (T404d); `finish_pmax_attn` keeps the list and its order and rewrites only the
+/// 24 producers, the 24 attention launches (program, cbuf `pm`) and the 48 pairs' roundings. Refusals (another
+/// attention program, a missing one, another area, a second pass, `-csw`) leave the zone.
+#[test]
+fn t406b_513_pmax2() {
+    let nq = nvidia_rm570::QMD_SIZE;
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, w, g, base).unwrap();
+        let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+        let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+        let avoid = [
+            (VA + (1 << 30), plan.bytes()),
+            (p.base, p.bytes),
+            (a.table, a.bytes),
+            (d.base, d.bytes),
+        ];
+        let c = qt::cst_area(&l, up_mib(d.base + d.bytes), &avoid).unwrap();
+        let mut av = avoid.to_vec();
+        av.push((c.base, c.bytes));
+        let mb = up_mib(c.base + c.bytes);
+        let m1 = p.pmax_area(&d, mb, w, g, &av).unwrap();
+        let m = p.pmax_area_attn(&l, &d, mb, w, g, &av).unwrap();
+        assert_eq!(m.area.pairs.len(), 48, "lot {bsz}");
+        assert_eq!(m.attn.len(), 24);
+        let t = (bsz * 512) as u64;
+        assert_eq!(m.area.region_bytes, m1.region_bytes);
+        assert_eq!(m.area.region_bytes, 4 * (t * 48 + (t / 64) * 3072));
+        assert_eq!(
+            m.area.regions, 25,
+            "lot {bsz}: 12 X proj + 12 att + 1 scurta"
+        );
+        if bsz == 6 {
+            assert_eq!(25 * m.area.region_bytes, 29_491_200, "T404d: 29,49 MB");
+        }
+        // the step-1 producers are the same
+        let jobs1: Vec<_> = m1
+            .pairs
+            .iter()
+            .map(|x| (x.pair, x.moved.map(|o| o.map(|q| q.0))))
+            .collect();
+        let jobs2: Vec<_> = m
+            .area
+            .pairs
+            .iter()
+            .filter(|x| x.moved.iter().any(Option::is_some))
+            .map(|x| (x.pair, x.moved.map(|o| o.map(|q| q.0))))
+            .collect();
+        assert_eq!(jobs1, jobs2);
+        let (mut fwd, mut back) = (0, 0);
+        for pp in &m.area.pairs {
+            let dp = &d.pairs[pp.pair];
+            let f = p.jobs[dp.dx];
+            let at: Vec<_> = m.attn.iter().filter(|x| x.pair == pp.pair).collect();
+            assert_eq!(pp.moved.iter().flatten().count() + at.len(), 1);
+            if let [x] = at[..] {
+                match (f.linear, x.entry, x.kind, &l[x.launch]) {
+                    (qt::Linear::Out, 1, qt::AttnPm::Fwd, MixedLaunch::AttnFwdTc(y)) => {
+                        assert_eq!(y.layer, Some(f.layer));
+                        fwd += 1;
+                    }
+                    (qt::Linear::Qkv, 0, qt::AttnPm::Back, MixedLaunch::AttnTc(y)) => {
+                        assert_eq!(y.layer, Some(f.layer));
+                        back += 1;
+                    }
+                    z => panic!("atentie neasteptata {:?}", (z.0, z.1, z.2)),
+                }
+            }
+            assert!(pp.blocks[0] < dp.blocks[0], "q8_wmax: mai putine blocuri");
+            assert_eq!(&pp.blocks[1..], &dp.blocks[1..]);
+        }
+        assert_eq!((fwd, back), (12, 12));
+        let wmax_old: u64 = d.pairs.iter().map(|x| u64::from(x.blocks[0])).sum();
+        let wmax_new: u64 = m.area.pairs.iter().map(|x| u64::from(x.blocks[0])).sum();
+        let (zone, qmds, picks) =
+            pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        for full in [false, true] {
+            let mut z = zone.clone();
+            let v = qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+                .unwrap();
+            let mut v = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, v, &c, PCST).unwrap();
+            if full {
+                v = qt::finish_pp(&mut z, ZONE, v, Q8P.rs, PPP).unwrap();
+                v = qt::finish_rows_w(&mut z, ZONE, v, [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW])
+                    .unwrap();
+            }
+            let before = z.clone();
+            let run = |zz: &mut Vec<u8>, ap: qt::AttnPmPrograms, mm: &qt::PmaxAttnArea| {
+                qt::finish_pmax_attn(
+                    zz,
+                    ZONE,
+                    &l,
+                    &qmds,
+                    0,
+                    v.clone(),
+                    &p,
+                    Q8P,
+                    PWQ,
+                    &d,
+                    mm,
+                    PMAXP,
+                    ap,
+                )
+            };
+            // refusals: the v4pf / tc16 address for today's attention, a missing _pm program, another area
+            for ap in [
+                qt::AttnPmPrograms {
+                    back_v4: ATC16V4PF,
+                    ..PATTN
+                },
+                qt::AttnPmPrograms {
+                    back_v4: ATC16,
+                    ..PATTN
+                },
+                qt::AttnPmPrograms {
+                    fwd: PATTN.fwd_pm,
+                    ..PATTN
+                },
+                qt::AttnPmPrograms {
+                    back_pm: 0,
+                    ..PATTN
+                },
+            ] {
+                let mut zz = before.clone();
+                assert!(run(&mut zz, ap, &m).is_err());
+                assert_eq!(zz, before);
+            }
+            {
+                let mut m2 = m.clone();
+                m2.attn[0].pm += 0x100;
+                let mut zz = before.clone();
+                assert!(run(&mut zz, PATTN, &m2).is_err());
+                assert_eq!(zz, before);
+                // the step-1 area is not this one, nor the reverse
+                let mut zz = before.clone();
+                assert!(
+                    qt::finish_pmax(
+                        &mut zz,
+                        ZONE,
+                        &l,
+                        &qmds,
+                        0,
+                        v.clone(),
+                        &p,
+                        Q8P,
+                        PWQ,
+                        &d,
+                        &m.area,
+                        PMAXP
+                    )
+                    .is_err()
+                );
+                assert_eq!(zz, before);
+            }
+            let r = run(&mut z, PATTN, &m).unwrap();
+            {
+                // a second pass refuses
+                let mut zz = z.clone();
+                let r2 = qt::finish_pmax_attn(
+                    &mut zz,
+                    ZONE,
+                    &l,
+                    &qmds,
+                    0,
+                    r.clone(),
+                    &p,
+                    Q8P,
+                    PWQ,
+                    &d,
+                    &m,
+                    PMAXP,
+                    PATTN,
+                );
+                assert!(r2.is_err());
+                assert_eq!(zz, z);
+            }
+            assert_eq!(r.0, v.0, "Q3: aceeasi lista, aceeasi ordine");
+            let changed: Vec<usize> = (0..v.1.len()).filter(|&i| r.1[i] != v.1[i]).collect();
+            assert_eq!(changed.len(), 24 + 48, "24 producatori + 48 q8_wscale_g");
+            // the attention launches: their cbuf (0x800) + QMD changed, nothing else outside the rewritten ones
+            let c8 = nvidia_ga104::q8_step::CBUF_BYTES;
+            let att: Vec<u64> = m.attn.iter().map(|x| qmds[x.launch]).collect();
+            let mut touched = vec![false; z.len()];
+            let (mut wm, mut na) = (0, 0);
+            for (i, qva) in v.0.iter().enumerate() {
+                let off = (qva - ZONE) as usize;
+                let is_pair_round = matches!(v.1[i], Q8Kind::Round { prog } if prog == "q8_wmax" || prog == "q8_wscale" || prog == "q8_wq");
+                let is_att = att.contains(qva);
+                if (changed.contains(&i) || is_pair_round || is_att)
+                    && z[off - c8..off + nq] != before[off - c8..off + nq]
+                {
+                    touched[off - c8..off + nq]
+                        .iter_mut()
+                        .for_each(|t| *t = true);
+                    if v.1[i] == (Q8Kind::Round { prog: "q8_wmax" }) {
+                        wm += 1;
+                    }
+                    if is_att {
+                        assert_eq!(r.1[i], Q8Kind::Same);
+                        na += 1;
+                    }
+                }
+            }
+            assert_eq!((wm, na), (48, 24));
+            for (i, (x, y)) in z.iter().zip(&before).enumerate() {
+                if !touched[i] {
+                    assert_eq!(x, y, "octetul {i:#x} schimbat in afara lansarilor rescrise");
+                }
+            }
+            println!(
+                "kt c406b: lot {bsz}{}: 24 producatori + 12 attn_fwd_tc_pm + 12 attn_back_tile_tc16_v4_pm, 25 zone x {} B = {} B, q8_wmax pe perechi {wmax_old} -> {wmax_new} blocuri ({:.1} %), {} QMD (aceeasi lista)",
+                if full { " -pp -rw" } else { "" },
+                m.area.region_bytes,
+                25 * m.area.region_bytes,
+                100.0 * wmax_new as f64 / wmax_old as f64,
+                r.0.len()
+            );
+        }
+        // with -csw the pairs no longer have today's q8_wmax / q8_wscale
+        {
+            let s = p
+                .csw_area(&l, &d, &c, up_mib(c.base + c.bytes), &av)
+                .unwrap();
+            let mut av2 = av.clone();
+            av2.push((s.base, s.bytes));
+            let m3 = p
+                .pmax_area_attn(&l, &d, up_mib(s.base + s.bytes), w, g, &av2)
+                .unwrap();
+            let mut z = zone.clone();
+            let v = qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3)
+                .unwrap();
+            let v = qt::finish_cst(&mut z, ZONE, &l, &qmds, 0, v, &c, PCST).unwrap();
+            let v = qt::finish_csw(&mut z, ZONE, &l, &qmds, 0, v, &p, &d, &c, &s, PCSW).unwrap();
+            let before = z.clone();
+            assert!(
+                qt::finish_pmax_attn(
+                    &mut z, ZONE, &l, &qmds, 0, v, &p, Q8P, PWQ, &d, &m3, PMAXP, PATTN
+                )
+                .is_err()
+            );
+            assert_eq!(z, before);
+        }
+        // an area over the pairs' area / unaligned is refused
+        assert!(p.pmax_area_attn(&l, &d, d.base, w, g, &av).is_err());
+        assert!(p.pmax_area_attn(&l, &d, mb + 8, w, g, &av).is_err());
     }
 }

@@ -3577,7 +3577,9 @@ pub fn attn_fwd_tc_list(list: Vec<MixedLaunch>) -> GpuResult<Vec<MixedLaunch>> {
 
 /// The pair grid of one [`MixedLaunch::AttnFwdTc`] (`attn_fwd_tc::grid` from the moved cbuf and the batch in the
 /// launch's grid z). `None` if the cbuf is refused.
-fn attn_fwd_tc_grid(x: &Launch) -> Option<([u8; crate::attn_fwd_tc::CBUF_BYTES], [u32; 3])> {
+pub(crate) fn attn_fwd_tc_grid(
+    x: &Launch,
+) -> Option<([u8; crate::attn_fwd_tc::CBUF_BYTES], [u32; 3])> {
     use crate::attn_fwd_tc as af;
     let cb = af::cbuf_from_f32(&x.cbuf)?;
     let u32_at = |o: usize| {
