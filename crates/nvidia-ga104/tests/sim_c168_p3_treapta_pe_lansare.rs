@@ -5691,11 +5691,17 @@ fn t353_q1_q2_513() {
 
 /// [`board_q8`] + the head programs (`mm_tc_v10_tn`, `mm_tc_v10n_nn`) + `xent_h16` + `xent_o16`.
 fn board_q8_cap() -> CommandProcessor {
+    let mut cp = board_q8();
+    add_cap_programs(&mut cp);
+    cp
+}
+
+/// The four programs of the f16 head (`--pas-q8-cap`: `mm_tc_v10_tn`, `mm_tc_v10n_nn`, `xent_h16`, `xent_o16`) on `cp`.
+fn add_cap_programs(cp: &mut CommandProcessor) {
     use gpu_sim::cmdproc::{MM_TC_V10_DXDW_NEEDS, MM_TC_V10N_DXDW_NEEDS};
     use nvidia_ga104::mm_tc_v10 as v10;
     use nvidia_ga104::xent_h16 as xh;
     use nvidia_ga104::xent_o16 as xo;
-    let mut cp = board_q8();
     cp.register_program_with_needs(v10::V10_TN.code, c_tn, MM_TC_V10_DXDW_NEEDS);
     cp.register_program_with_needs(v10::V10N_NN.code, c_nn, MM_TC_V10N_DXDW_NEEDS);
     cp.register_program_with_needs(xh::XENT_H16, c_xh, XENT_NEEDS);
@@ -5708,7 +5714,6 @@ fn board_q8_cap() -> CommandProcessor {
     ] {
         cp.mem.write(va, code);
     }
-    cp
 }
 
 /// The simulated board on 5 steps: the 8-bit step with the head on v10 (`cap = false`, T342's binding) or with the
@@ -11114,6 +11119,8 @@ fn t416_q8_wqa_chain_accumulation() {
 
 /// Which rewrites go on top of `-wqa -cst`.
 struct ChainX {
+    /// C-170 G3 (b) 2d: the head on v10 + the f16 head (`-v10 -cap`, the OS's `--pas-q8`) before the 8-bit rewrites.
+    head: bool,
     csw: bool,
     lns: bool,
     pp: bool,
@@ -11156,11 +11163,27 @@ fn q8x_accum_zone(
     let (w, g) = ((plan.w, bytes), (plan.g, bytes));
     let p = qt::plan(&list, w, g, base).unwrap();
     let mut z = zone.clone();
-    let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    // the head (OS order, T353 / T388): v10 first, then the f16 head, `xent_h16`, `xent_o16`; the 8-bit rewrites then
+    // take v10's QMD list with the head's copies counted among the batch copies
+    let f16 = up_mib(p.base + p.bytes);
+    let (qb, n_in, after) = if x.head {
+        let v = qt::plan_v10_head(&list, &p, w, f16).unwrap();
+        let (q1, _) = vs::finish(&mut z, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        let first = v.copies.len();
+        let h = vh::plan(&list, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
+        let (q2, kh) = vh::finish(&mut z, ZONE, &list, &q1, first, &picks, &h, HP).unwrap();
+        let (q3, _) = vx::finish(&mut z, ZONE, &list, &q2, &kh, first, &h, PXH).unwrap();
+        vo16::finish(&mut z, ZONE, &list, &q3, first, &h, PXO).unwrap();
+        (q3, first, up_mib(up_mib(f16 + v.f16_bytes) + h.f16_bytes))
+    } else {
+        (qmds.clone(), 0, f16)
+    };
+    let a = p.wq_area(after, w, g).unwrap();
     let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
     let mut av = vec![
         (HEAP, arena_end - HEAP),
         (p.base, p.bytes),
+        (f16, after - f16),
         (a.table, a.bytes),
         (d.base, d.bytes),
     ];
@@ -11172,20 +11195,20 @@ fn q8x_accum_zone(
         (c.base, c.table_bytes.clone()),
     ];
     let out = qt::finish_wq_dyx(
-        &mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3,
+        &mut z, ZONE, &list, &qb, n_in, &picks, &p, Q8P, &a, PWQ, &d, 3,
     )
     .unwrap();
-    let out = qt::finish_cst(&mut z, ZONE, &list, &qmds, 0, out, &c, PCST).unwrap();
+    let out = qt::finish_cst(&mut z, ZONE, &list, &qb, n_in, out, &c, PCST).unwrap();
     let out = if x.csw {
         let s = p
             .csw_area(&list, &d, &c, up_mib(c.base + c.bytes), &av)
             .unwrap();
         tables.push((s.base, s.table_bytes.clone()));
         av.push((s.base, s.bytes));
-        let r = qt::finish_csw(&mut z, ZONE, &list, &qmds, 0, out, &p, &d, &c, &s, PCSW).unwrap();
+        let r = qt::finish_csw(&mut z, ZONE, &list, &qb, n_in, out, &p, &d, &c, &s, PCSW).unwrap();
         if x.lns {
             let la = qt::lns_area(&list, &c).unwrap();
-            qt::finish_lns(&mut z, ZONE, &list, &qmds, 0, r, &c, &la, PLNS).unwrap()
+            qt::finish_lns(&mut z, ZONE, &list, &qb, n_in, r, &c, &la, PLNS).unwrap()
         } else {
             r
         }
@@ -11203,7 +11226,7 @@ fn q8x_accum_zone(
         tables.push((m.base, m.table_bytes.clone()));
         av.push((m.base, m.bytes));
         qt::finish_pmax(
-            &mut z, ZONE, &list, &qmds, 0, out, &p, Q8P, PWQ, &d, &m, PMAXP,
+            &mut z, ZONE, &list, &qb, n_in, out, &p, Q8P, PWQ, &d, &m, PMAXP,
         )
         .unwrap()
     } else {
@@ -11260,6 +11283,9 @@ fn sim_run_q8x_accum(n: usize, steps: u32, x: &ChainX) -> Run8X {
     let plan = plan_mini(&inputs, true);
     let acc = Accum::new(&plan, n).unwrap();
     let mut cp = board_q8_full();
+    if x.head {
+        add_cap_programs(&mut cp);
+    }
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -11382,7 +11408,7 @@ fn sim_run_q8x_accum(n: usize, steps: u32, x: &ChainX) -> Run8X {
 /// T417 (M11–M14), SIMULARE: the chain `x` with 2-fold accumulation on the same batch twice = the plain step of the
 /// same chain, bit for bit (3 optimizer steps, the norm exactly doubled); after the cut only the optimizer; micro-batch
 /// 0 leaves g alone; the two chains' areas apart; `-wsf`'s counter back to 0.
-fn t417_case(what: &str, x: ChainX) {
+fn t417_case(what: &str, x: ChainX) -> Run8X {
     let plain = sim_run_q8x_accum(1, 3, &x);
     let two = sim_run_q8x_accum(2, 3, &x);
     let names: Vec<&str> = plain
@@ -11438,6 +11464,7 @@ fn t417_case(what: &str, x: ChainX) {
     let twice: Vec<f32> = plain.norms.iter().map(|x| 2.0 * x).collect();
     assert_eq!(lb(&two.norms), lb(&twice), "M13 {what}: norma exact 2 x");
     assert_eq!(differ, 0, "M13 {what}: greutatile bit cu bit");
+    plain
 }
 
 #[test]
@@ -11446,6 +11473,7 @@ fn t417a_accum_os_default_wqa_cst_pmax() {
     t417_case(
         "-wqa -cst -pmax",
         ChainX {
+            head: false,
             csw: false,
             lns: false,
             pp: false,
@@ -11461,6 +11489,7 @@ fn t417b_accum_all_options_wsf() {
     t417_case(
         "-wqa -cst -csw -lns -pp -wsf",
         ChainX {
+            head: false,
             csw: true,
             lns: true,
             pp: true,
@@ -11478,6 +11507,7 @@ fn t417e_accum_pp_pmax() {
     t417_case(
         "-wqa -cst -pp -pmax",
         ChainX {
+            head: false,
             csw: false,
             lns: false,
             pp: true,
@@ -11493,6 +11523,7 @@ fn t417c_accum_pmax_wsu() {
     t417_case(
         "-wqa -cst -pmax -wsu",
         ChainX {
+            head: false,
             csw: false,
             lns: false,
             pp: false,
@@ -11508,11 +11539,100 @@ fn t417d_accum_rows_w() {
     t417_case(
         "-wqa -cst -rw",
         ChainX {
+            head: false,
             csw: false,
             lns: false,
             pp: false,
             pmax: false,
             ws: WsLast::Rw,
+        },
+    );
+}
+
+// ------------------------------------------------------------------ C-170 G3 (b) step 2d (session 393): T419
+// T417's probe with the head (`-v10 -cap`: `plan_v10_head` + `v10_step::finish`, `v10_head`, `xent_h16`, `xent_o16`)
+// before the 8-bit rewrites — the OS's production `--pas-q8`. Predictions M15–M19:
+// `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §8. SIMULARE only.
+
+/// T419 (M15–M18): [`t417_case`] with the head; the head's programs ran on every micro-batch (3 steps × (1 + 2)
+/// micro-batches), `xent_h16` never (`xent_o16` replaces it, as in T353).
+fn t419_case(what: &str, mut x: ChainX) -> Run8X {
+    x.head = true;
+    let ctr = [&RUN_TN, &RUN_NN, &RUN_XO, &RUN_XH];
+    let before = ctr.map(|c| c.load(Ordering::SeqCst));
+    let plain = t417_case(what, x);
+    let after = ctr.map(|c| c.load(Ordering::SeqCst));
+    let ran: Vec<usize> = after.iter().zip(before).map(|(a, b)| a - b).collect();
+    eprintln!("T419 {what}: tn / nn / xent_o16 / xent_h16 au rulat {ran:?}");
+    assert_eq!(
+        ran,
+        vec![9, 9, 9, 0],
+        "T419 {what}: capul pe fiecare micro-lot"
+    );
+    plain
+}
+
+#[test]
+fn t419a_accum_head_os_default() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = || ChainX {
+        head: false,
+        csw: false,
+        lns: false,
+        pp: false,
+        pmax: true,
+        ws: WsLast::No,
+    };
+    let with = t419_case("cap + -wqa -cst -pmax", x());
+    // M19: the head on v10 gives the same bits as the 8-bit step without it (N = 1)
+    let without = sim_run_q8x_accum(1, 3, &x());
+    let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let differ = with
+        .weights
+        .iter()
+        .zip(&without.weights)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!(
+        "T419a M19: pierderi cu cap {:?} / fara {:?}; norme {:?} / {:?}; greutati diferite {differ} din {}",
+        with.losses,
+        without.losses,
+        with.norms,
+        without.norms,
+        with.weights.len()
+    );
+    assert_eq!(lb(&with.losses), lb(&without.losses), "M19: pierderile");
+    assert_eq!(differ, 0, "M19: greutatile");
+}
+
+#[test]
+fn t419b_accum_head_pmax_wsu() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t419_case(
+        "cap + -wqa -cst -pmax -wsu",
+        ChainX {
+            head: true,
+            csw: false,
+            lns: false,
+            pp: false,
+            pmax: true,
+            ws: WsLast::U,
+        },
+    );
+}
+
+#[test]
+fn t419c_accum_head_all_options_wsf() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t419_case(
+        "cap + -wqa -cst -csw -lns -pp -wsf",
+        ChainX {
+            head: true,
+            csw: true,
+            lns: true,
+            pp: true,
+            pmax: false,
+            ws: WsLast::F,
         },
     );
 }
