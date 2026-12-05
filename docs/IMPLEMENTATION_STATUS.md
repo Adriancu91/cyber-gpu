@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 380 — 5 decembrie 2026, ~10:10–10:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-595 comparat (`--pas-q8-pmax`): P5, P6 CONFIRMATE (−1,36 ms, aceiași biți), P4 RATAT pe ambele jumătăți → implicit sub `-wqa`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (09:20), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă din os-595 (martor 09:30,
+`-pmax` 09:46, martor 10:02); al patrulea (`-pmax` din nou) nu sosise la 10:25. Punctul 2 al cozii C-157 are întâietate.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `ae0ea92` | verde | PASS |
+| CI `3b7f004`, `df25557`, `00a856a` | încă rulează la 10:10 (testele lungi) | **în curs** |
+| P5 pasul `--pas-q8-pmax` (placa) | 70,265 ms față de martorii 71,699 / 71,556 = **−1,36 ms** (prezis −1,3…−1,7; zgomotul 0,14) | **CONFIRMAT** (MĂSURAT) |
+| P6 (placa) | aceleași 10 pierderi, 494 lansări | **CONFIRMAT** (MĂSURAT) |
+| P4 (placa) | `q8_wmax` pe perechi 3 621 → **1 989 µs** (prezis 1 700–1 900); producătorii **+358,5 µs** (prezis +50…+250) | **RATAT** (MĂSURAT) |
+| T409a–c | socoteala pe cifrele măsurate; net −1,25 ms din programe = 97 % din diferența profilului; regula §77 → implicit | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe testul nou; T409 PASS (doar un test nou, nicio linie de driver schimbată); restul îl rulează CI | PASS |
+
+**Concluzia:** `--pas-q8-pmax` trece regula scrisă înainte (≥ 0,8 ms cu aceleași pierderi) → **implicit sub `--pas-q8-wqa`** (cerut
+OS-ului; cu `-wsf` rămâne oprit). Jumătatea mutată a costat 45 % (partea fixă a fiecărei lansări rămâne); capătul producătorilor
+~15 µs pe matrice. Nota: `docs/C-157_OS595.md`; plan §85; nota pentru OS `integration/cyber-universe/C-157_OS595_pmax-implicit.md`.
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** al patrulea rând os-595 (doar dacă schimbă concluzia); os-596 `-pmax2` (Q4–Q6, martorul `-pmax`), os-593 `-rw`,
+`--proba-gol-lansari`, `-wsf` / `-wsu`, apoi `--proba-d3h` H1–H3; fără ele: următorul punct al cozii C-157 care nu cere placa.
+
 ## Sesiunea 379 — 5 decembrie 2026, ~09:10–09:20 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-590 comparat (proba D3 și `--pas-q8-pp`): R4, R5 RATATE (prea mici), aceiași biți → opțiune; piesa „partea fixă a lui `mm_s8`” se închide**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:40), l-am pus `ocupat`. Din hub: două rezultate noi de pe placă necomparate —
