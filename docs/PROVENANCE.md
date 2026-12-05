@@ -885,3 +885,8 @@ publică NVIDIA Ampere GA102 (ritmurile f16 cu sume f16 / f32), compilatorul Mes
 `mm_tc_d3q128_on_cpu` / `mm_tc_d3q256_on_cpu`, T413: scrise de noi, aceleași surse publice ca la pasul 1 (Khronos
 `GL_KHR_cooperative_matrix`, foaia Ampere GA102, Mesa NAK 26.3.1 doar pe gazdă). Regula de ocupare (65 536 registre pe SM) = tabelul
 public CUDA pentru SM 8.6, deja în `occupancy.rs`.
+
+**C-170 G3 (b) (5 dec, sesiunea 388):** `crates/nvidia-ga104/src/grad_accum.rs` + `Plan::grads_only` / `opt_only` / `vadd_launch`
+în `train_step.rs` (doar adăugări). Specificația: `cyberspace/module/model_trepte.py`, `pas_optimizator` (Kronos, al nostru) și
+documentația publică PyTorch (`backward` adună gradientele, `clip_grad_norm_`, BSD) — doar ca descriere a matematicii; codul e
+scris de noi. Niciun program nou pentru placă, niciun registru, niciun firmware.

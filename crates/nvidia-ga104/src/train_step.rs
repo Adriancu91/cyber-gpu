@@ -2140,6 +2140,49 @@ impl Plan {
         Ok((self.split_colsum(out)?, a))
     }
 
+    /// C-170 G3 (b) (`docs/C-170_G3_ADUNAREA_LOTURILOR.md`): the forward and backward launches of [`Plan::step`]
+    /// alone — no norm, no optimizer — with d(logits) multiplied by `loss_scale` (1.0 = exactly the first part of
+    /// `step`). The gradients land at [`Plan::g`]; [`crate::grad_accum`] points `g` elsewhere for the first micro-batch.
+    pub fn grads_only(&self, loss_scale: f32) -> GpuResult<Vec<Launch>> {
+        if !loss_scale.is_finite() || loss_scale <= 0.0 {
+            return Err(bad("pas-aur: factorul pierderii"));
+        }
+        let mut out = Vec::with_capacity(32 * self.arch.layers + 16);
+        self.forward_backward(&mut out, loss_scale)?;
+        self.tile_mm(&mut out);
+        self.split_colsum(out)
+    }
+
+    /// C-170 G3 (b): the optimizer launches of [`Plan::step`] alone (at `adamw_513` the two norm launches and the
+    /// step; at `sgd` the step), on the gradients at [`Plan::g`]. `grads_only(1.0)` followed by this = `step`.
+    pub fn opt_only(&self, recipe: Recipe, opt: &AdamW, step: u32) -> GpuResult<Vec<Launch>> {
+        if step == 0 {
+            return Err(bad("pas-aur: pasii incep de la 1"));
+        }
+        if self.mv_ram && recipe == Recipe::AdamW513 {
+            return Err(bad("pas-aur: m, v sunt in RAM (step_until_opt + adam_ram)"));
+        }
+        let mut out = Vec::with_capacity(4);
+        self.optimize(&mut out, recipe, opt, step, None)?;
+        self.tile_mm(&mut out);
+        self.split_colsum(out)
+    }
+
+    /// C-170 G3 (b): one `vadd` launch, `o[i] = a[i] + b[i]` for `n` f32 (`o` may be `a` or `b`: one thread per
+    /// element reads both inputs before it writes).
+    pub fn vadd_launch(
+        (a, b, o): (u64, u64, u64),
+        n: usize,
+        tag: &'static str,
+    ) -> GpuResult<Launch> {
+        if n == 0 || n > u32::MAX as usize || a == 0 || b == 0 || o == 0 {
+            return Err(bad("pas-aur: vadd: marimea sau adresele"));
+        }
+        let mut out = Vec::with_capacity(1);
+        Self::vadd(&mut out, (a, b, o), n, tag, None)?;
+        out.pop().ok_or(bad("pas-aur: vadd"))
+    }
+
     /// Launches per step: 31 per layer + 13 at `adamw_513` (11 at `sgd`).
     pub fn launches_per_step(&self, recipe: Recipe) -> usize {
         // `with_fused_back`: the two backward `vadd` of each layer are gone; `with_fused_gelu`: the backward

@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 388 — 5 decembrie 2026, ~18:10–18:50 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b): adunarea loturilor în motor (pasul de aur F32) — gata în SIMULARE, aceeași matematică cu PyTorch, fără program nou**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:30), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat după os-601
+(`--proba-gol-lansari`, `-wsf` / `-wsu` n-au rulat; C-180 logit-urile așteaptă „da”-ul lui Adrian) → am luat C-170 punctul 7 (b),
+care nu cere placa și e cerut de rețeta laboratorului (S148 „scurt-40”, adunare 8). Clona locală era iar despărțită; adusă pe `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile A1–A7 | scrise și urcate ÎNAINTE de cod (`f0a4862`, `docs/C-170_G3_ADUNAREA_LOTURILOR.md`) | făcut |
+| `Plan::grads_only` / `opt_only` / `vadd_launch` + modulul `grad_accum` (`Accum`) | doar adăugări; `Plan::step` neatins | făcut |
+| A1, A2, A5, A6 (T414a, T414b) | `grads_only(1)` + `opt_only` = `step` lansare cu lansare; N = 1 = `step`; numărul lansărilor; refuzurile | **CONFIRMATE** (test pe listă) |
+| A3 (T414c) | N = 2 cu același lot = pasul obișnuit **bit cu bit** (3 pași, ambele planuri) | **CONFIRMAT** (SIMULARE) |
+| A4 (T414d) | N = 4, 12 loturi, 3 pași: pierderile = oracolul, greutățile la 8,2e-6 (prag 1e-3) | **CONFIRMAT** (SIMULARE + oracol) |
+| A7 (T414e) | #513: `acc` 392,1 MB; un `vadd` 1,18 GB → 1,96–2,61 ms | CALCUL (nemăsurat) |
+| Suita locală | fmt; clippy `-D warnings` pe `nvidia-ga104` (toate țintele); T414, T204 (`sim_c160_p10_slots`), T167 (`sim_c160_p6_train_step`) în release; `no_std` pe `x86_64-unknown-none` | PASS |
+
+**Ce e nou pentru placă:** nimic nou ca program; doar zona `acc` în VRAM. Nicio probă cerută. Niciun registru, niciun firmware.
+Nota pentru OS: `integration/cyber-universe/C-170_G3_adunarea-loturilor.md`.
+
+**Pasul următor:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, `-wsf` / `-wsu`) au întâietate; altfel adunarea pe
+pașii de producție (`--pas-q8…` / `step_mixed`) — plan + predicții întâi.
+
 ## Sesiunea 387 — 5 decembrie 2026, ~17:10–17:40 (ora României), în cloud, FĂRĂ placă — **C-180 pasul 1b: `mm_tc_d3q128` / `mm_tc_d3q256` compilate și testate; 192 de registre → 2 blocuri pe SM la 100 KiB → după regula scrisă înainte capul înapoi cu sume f16 nu intră, proba nu se mai cere plăcii; din C-180 rămâne doar opțiunea logit-urilor, dacă o vrea Adrian**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:12), l-am pus `ocupat`. Din hub: doar ciclul automat de la 17:00 (jurnalele 488–489:

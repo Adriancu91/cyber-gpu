@@ -1,0 +1,145 @@
+//! C-170 G3 (b) — **gradient accumulation** in the training engine (`docs/C-170_G3_ADUNAREA_LOTURILOR.md`): one
+//! optimizer step over `n` micro-batches, the way Kronos's lab does it (`(loss / n).backward()` per micro-batch, the
+//! gradients summed in order, then `clip_grad_norm_(1.0)` and one AdamW step).
+//!
+//! No new GPU program: every micro-batch is the forward and backward pass of [`Plan::grads_only`] with the loss
+//! scaled by `1/n` (exact for `n` a power of two, so every gradient comes out exactly `g_i / n`), the sum is `vadd`,
+//! and the optimizer launches are [`Plan::opt_only`]. The extra board memory is one flat f32 area `acc`
+//! (`4 · n_params` bytes) after the plan's arena:
+//! - micro-batch 0 writes its gradients straight into `acc` (the same plan with `g = acc`);
+//! - micro-batches 1 … n−2 write into `g`, then `acc = acc + g`;
+//! - micro-batch n−1 writes into `g`, then `g = acc + g`, then the norm, the clipping and the step on `g`.
+//!
+//! The CPU writes each micro-batch's batch before its launches (the plan's batch slots, as today) and reads each
+//! micro-batch's losses after it; the reported loss is their mean. Only the F32 reference plan (the golden step) for
+//! now. Tested **only in SIMULARE** (T414, `tests/sim_c170_g3_accum.rs`); nothing here has run on a board.
+
+use alloc::vec::Vec;
+
+use gpu_compute::train::{AdamW, Recipe};
+use gpu_core::error::{GpuError, GpuResult};
+
+use crate::train_step::{Launch, Plan};
+
+fn bad(why: &'static str) -> GpuError {
+    GpuError::InvalidArgument(why)
+}
+
+/// The largest accumulation the engine accepts (the lab uses 8).
+pub const MAX_MICRO: usize = 64;
+/// Alignment of the `acc` area.
+pub const ALIGN: u64 = 0x100;
+
+/// Gradient accumulation over `n` micro-batches for the plans that share one arena.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Accum {
+    /// Micro-batches per optimizer step (a power of two, 1 … [`MAX_MICRO`]).
+    pub n: usize,
+    /// Board address of the accumulation area (`4 · n_params` bytes; unused at `n = 1`).
+    pub acc: u64,
+    /// End of the arena with `acc` (exclusive).
+    pub end: u64,
+}
+
+impl Accum {
+    /// `n` micro-batches on `plan`'s arena: `acc` right after [`Plan::bytes`], aligned. Refuses `n` that is not a
+    /// power of two (then `g / n` would round and the sum would not be PyTorch's) and a plan whose m, v live in RAM.
+    pub fn new(plan: &Plan, n: usize) -> GpuResult<Self> {
+        if n == 0 || n > MAX_MICRO || !n.is_power_of_two() {
+            return Err(bad("adunare: n trebuie sa fie 1, 2, 4, … 64"));
+        }
+        if plan.m == 0 || plan.v == 0 {
+            return Err(bad("adunare: doar planul cu m, v pe placa"));
+        }
+        let acc = (plan.base + plan.bytes()).div_ceil(ALIGN) * ALIGN;
+        let end = acc + if n > 1 { 4 * plan.n_params as u64 } else { 0 };
+        Ok(Self { n, acc, end })
+    }
+
+    /// Bytes of board memory the accumulation adds to the arena (0 at `n = 1`).
+    pub fn extra_bytes(&self) -> u64 {
+        self.end - self.acc
+    }
+
+    /// The factor of the loss of every micro-batch: `1/n` (exact).
+    pub fn loss_scale(&self) -> f32 {
+        1.0 / self.n as f32
+    }
+
+    /// What the CPU writes once, before the first step (besides [`Plan::uploads`]): `acc` = 0 (the rows of
+    /// `emb_pozitie` past the text length are never written, in `acc` as in `g`).
+    pub fn uploads(&self, plan: &Plan) -> Vec<(u64, Vec<u8>)> {
+        if self.n == 1 {
+            return Vec::new();
+        }
+        alloc::vec![(self.acc, alloc::vec![0u8; 4 * plan.n_params])]
+    }
+
+    /// The launches of micro-batch `i` (0 … n−1) of optimizer step `step` (1, 2, …). `plan` = the plan of that
+    /// micro-batch (its batch slot and batch, the shared arena). At `n = 1` this is exactly [`Plan::step`].
+    pub fn micro(
+        &self,
+        plan: &Plan,
+        i: usize,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+    ) -> GpuResult<Vec<Launch>> {
+        if i >= self.n {
+            return Err(bad("adunare: micro-lotul e in afara pasului"));
+        }
+        if step == 0 {
+            return Err(bad("adunare: pasii incep de la 1"));
+        }
+        if self.n == 1 {
+            return plan.step(recipe, opt, step);
+        }
+        let n_params = plan.n_params;
+        let s = self.loss_scale();
+        if i == 0 {
+            let mut first = plan.clone();
+            first.g = self.acc;
+            return first.grads_only(s);
+        }
+        let mut out = plan.grads_only(s)?;
+        if i + 1 < self.n {
+            out.push(Plan::vadd_launch(
+                (self.acc, plan.g, self.acc),
+                n_params,
+                "adunare:acc",
+            )?);
+        } else {
+            out.push(Plan::vadd_launch(
+                (self.acc, plan.g, plan.g),
+                n_params,
+                "adunare:final",
+            )?);
+            out.extend(plan.opt_only(recipe, opt, step)?);
+        }
+        Ok(out)
+    }
+
+    /// All the launches of optimizer step `step`, one list per micro-batch (`plans[i]` = the plan of micro-batch i).
+    pub fn step(
+        &self,
+        plans: &[Plan],
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+    ) -> GpuResult<Vec<Vec<Launch>>> {
+        if plans.len() != self.n {
+            return Err(bad("adunare: cate un plan pe micro-lot"));
+        }
+        plans
+            .iter()
+            .enumerate()
+            .map(|(i, p)| self.micro(p, i, recipe, opt, step))
+            .collect()
+    }
+
+    /// C-170 G3 (a), CALCUL: the bytes one accumulation `vadd` moves over `n_params` f32 (reads `a` and `b`, writes
+    /// `o`). Not measured.
+    pub fn vadd_traffic(n_params: usize) -> u64 {
+        12 * n_params as u64
+    }
+}

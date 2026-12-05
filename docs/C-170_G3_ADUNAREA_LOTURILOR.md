@@ -53,3 +53,23 @@ Dacă A3 ratează: caut pasul neliniar (nu slăbesc testul); dacă A7 se dovede�
 
 Nimic încă: aceleași programe ca pasul de aur (inclusiv `vadd`), doar o zonă în plus în VRAM. Nu se cere nicio probă pe placă
 până nu e legată și calea de producție (pas următor).
+
+## 5. Rezultatele (sesiunea 388, după cod) — T414, `crates/nvidia-ga104/tests/sim_c170_g3_accum.rs`
+
+| # | Ce a ieșit | Stare |
+|---|---|---|
+| A1 (T414a) | `grads_only(1.0)` + `opt_only` = `Plan::step` lansare cu lansare, pe planul simplu și pe cel cu lipiri + recalcul, la `adamw_513` (pașii 1, 7) și `sgd` | **CONFIRMAT** (test pe listă) |
+| A2 (T414b) | adunare 1 = `Plan::step`, aceeași listă; zero octeți în plus | **CONFIRMAT** |
+| A3 (T414c) | adunare 2 cu același lot de două ori = pasul obișnuit, **bit cu bit**: pierderi, norme și toate greutățile după 3 pași, pe ambele planuri | **CONFIRMAT** (SIMULARE) |
+| A4 (T414d) | adunare 4 pe 12 loturi diferite, 3 pași: pierderile = oracolul (abatere 0), greutățile la **8,2e-6** (prag 1e-3), pe ambele planuri; și diferă clar de pasul fără adunare | **CONFIRMAT** (SIMULARE + oracol) |
+| A5 (T414b) | lansări = N · L_înapoi + (N − 1) + 3, pentru N = 2, 4, 8 | **CONFIRMAT** |
+| A6 (T414b) | N = 0, 3, 6, 12, 128 refuzate; micro-lot în afara pasului, pasul 0 și numărul greșit de planuri refuzate; `acc` aliniat, după arenă | **CONFIRMAT** |
+| A7 (T414e) | #513: 98 032 128 de parametri → `acc` **392,1 MB**; un `vadd` mută 1,18 GB → **1,96–2,61 ms** la 600–450 GB/s | CALCUL (nemăsurat) |
+
+**Concluzie:** motorul (pasul de aur F32) poate face acum pasul optimizatorului pe 2, 4, 8 … micro-loturi cu exact matematica
+lui PyTorch (`loss / N`, sumă în ordine, tăiere, AdamW o dată). La rețeta laboratorului (adunare 8) costul socotit e 7 `vadd`
+≈ 14–18 ms pe pasul optimizatorului (~3 % din 8 micro-pași) și 392 MB de VRAM.
+
+**Pasul următor (nu în sesiunea asta):** aceeași adunare pe pașii de producție (`--pas-q8…`, `step_mixed`): acolo gradientele
+trec prin zona pe 8 biți și prin pasul AdamW cu umbra f16 — de verificat că factorul 1/N ajunge exact la `xent` și că scara
+de pe coloane nu se schimbă; apoi nota pentru OS cu rândul de probă (martor fără adunare în aceeași pornire).
