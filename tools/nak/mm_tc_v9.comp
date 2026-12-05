@@ -89,6 +89,17 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #if defined(ACC16) && defined(ACC16P)
 #error "ACC16 and ACC16P are exclusive"
 #endif
+// C-180 step 1b (session 387, docs/C-180_OS601.md §3), TIME ONLY: -DACC16Q=L (L = 64, 128 or 256 elements of K) = the
+// f16 sums kept in 16 more f16 accumulators across L/32 slices, converted and added to the f32 accumulators once every
+// L of K ("promotion every L") and once more after the loop if slices are left over. Without it nothing changes.
+#ifdef ACC16Q
+#if !defined(DIAG_NOLDG) || !defined(V9N) || defined(ACC16) || defined(ACC16P)
+#error "ACC16Q exists only on top of DIAG_NOLDG (v9n), without ACC16 / ACC16P"
+#endif
+#if ACC16Q != 64 && ACC16Q != 128 && ACC16Q != 256
+#error "ACC16Q is 64, 128 or 256"
+#endif
+#endif
 #ifdef ACC16
 #define ACCT float16_t
 #else
@@ -344,6 +355,15 @@ void main() {
             acc[i][j] = coopmat<ACCT, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
         }
     }
+#ifdef ACC16Q
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> hq[4][4];
+    for (uint i = 0u; i < 4u; i++) {
+        for (uint j = 0u; j < 4u; j++) {
+            hq[i][j] = coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+        }
+    }
+    uint qn = 0u;   // slices summed into hq since the last promotion (uniform)
+#endif
 
     uint ga[NUA];
     uint oa[NUA];
@@ -519,11 +539,26 @@ void main() {
                 t = coopMatMulAdd(fa0, fb0[j], t);
                 t = coopMatMulAdd(fa1, fb1[j], t);
                 acc[i][j] += coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(t);
+#elif defined(ACC16Q)
+                hq[i][j] = coopMatMulAdd(fa0, fb0[j], hq[i][j]);
+                hq[i][j] = coopMatMulAdd(fa1, fb1[j], hq[i][j]);
 #else
                 acc[i][j] = coopMatMulAdd(fa0, fb0[j], acc[i][j]);
                 acc[i][j] = coopMatMulAdd(fa1, fb1[j], acc[i][j]);
 #endif
             }
+        }
+#endif
+#ifdef ACC16Q
+        qn++;
+        if (qn == uint(ACC16Q) / 32u) {
+            for (uint i = 0u; i < 4u; i++) {
+                for (uint j = 0u; j < 4u; j++) {
+                    acc[i][j] += coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(hq[i][j]);
+                    hq[i][j] = coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+                }
+            }
+            qn = 0u;
         }
 #endif
         // Writing the other stage is safe: everybody passed the barrier that ended the slice which last read it.
@@ -544,6 +579,16 @@ void main() {
         barrier();
         sa = nx;
     }
+
+#ifdef ACC16Q
+    if (qn != 0u) {
+        for (uint i = 0u; i < 4u; i++) {
+            for (uint j = 0u; j < 4u; j++) {
+                acc[i][j] += coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(hq[i][j]);
+            }
+        }
+    }
+#endif
 
     // Ending (v8r's, without the bound check: fits9 makes every element of the block part of C): after the last
     // barrier nobody reads the stages. Warp w stores its accumulators one by one into its own 128 of its 256 words and

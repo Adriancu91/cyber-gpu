@@ -12,6 +12,10 @@ pub enum SumF16 {
     /// `mm_tc_d3p`: every K slice of 32 (two hmma) is summed in an f16 accumulator started at 0, then converted and
     /// added to the f32 accumulator ("promotion").
     PerSlice32,
+    /// `mm_tc_d3q128` / `mm_tc_d3q256` (C-180 step 1b, session 387): the f16 sums carried across L / 32 slices in an f16
+    /// accumulator started at 0, converted and added to the f32 accumulator once every L of K (and once more at the end
+    /// if slices are left over). L is a multiple of 32; `Promoted(32)` sums like [`SumF16::PerSlice32`].
+    Promoted(usize),
 }
 
 impl SumF16 {
@@ -21,6 +25,8 @@ impl SumF16 {
         match self {
             SumF16::Whole => k / 16,
             SumF16::PerSlice32 => 3,
+            // L / 16 hmma roundings in a run of L, plus the f32 add (counted as one more, as for PerSlice32)
+            SumF16::Promoted(l) => l / 16 + 1,
         }
     }
 }
@@ -29,7 +35,8 @@ impl SumF16 {
 /// the probe's product): the inputs rounded to f16, every hmma's 16 products summed exactly (f64) onto the f16
 /// accumulator and rounded to f16 once. **A HYPOTHESIS**: the tensor cores' internal order / precision for f16 sums is
 /// not documented, so a board run is judged by [`loop_ran`] (a bound), never bit for bit against this model.
-/// `None` if k is not a non-zero multiple of 32 or the slices are too short.
+/// `None` if k is not a non-zero multiple of 32, the slices are too short, or a `Promoted(L)` has L not a non-zero
+/// multiple of 32.
 pub fn f16_sum_model(
     a: &[f32],
     b: &[f32],
@@ -41,6 +48,11 @@ pub fn f16_sum_model(
 ) -> Option<alloc::vec::Vec<f32>> {
     use crate::mm_tc::round_f16;
     if k == 0 || !k.is_multiple_of(32) || a.len() < m * k || b.len() < n * k {
+        return None;
+    }
+    if let SumF16::Promoted(l) = kind
+        && (l == 0 || !l.is_multiple_of(32))
+    {
         return None;
     }
     if bias.is_some_and(|x| x.len() < n) {
@@ -68,6 +80,18 @@ pub fn f16_sum_model(
                         let t = round_f16(piece(r, c, q0) as f32);
                         let t = round_f16((t as f64 + piece(r, c, q0 + 16)) as f32);
                         f += t;
+                    }
+                    f
+                }
+                SumF16::Promoted(l) => {
+                    // the f16 run restarts at 0 every L of K; a shorter last run is promoted too
+                    let (mut f, mut h) = (0.0f32, 0.0f32);
+                    for q0 in (0..k).step_by(16) {
+                        h = round_f16((h as f64 + piece(r, c, q0)) as f32);
+                        if (q0 + 16) % l == 0 || q0 + 16 == k {
+                            f += h;
+                            h = 0.0;
+                        }
                     }
                     f
                 }

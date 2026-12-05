@@ -42,6 +42,7 @@
 #   sh tools/nak/build2.sh mm_tc_v10{,n}_{nn,tn}[_t2|_t2a] # C-168 p.3 v10 F4a: dX / dW with the transposed operands on f16 (T1 default, _t2 = T2, _t2a = T2 on A) (session 320)
 #   sh tools/nak/build2.sh mm_tc_d1_l1 / mm_tc_d2_nosts / mm_tc_d3_noldg # C-168 p.3 diagnostic: v9n_nt with loads from L1 only / no stores / no loads, TIME ONLY (session 301)
 #   sh tools/nak/build2.sh mm_tc_d3h / mm_tc_d3p # C-180 step 1: d3 with f16 sums for the whole K / per K slice of 32 promoted to f32, TIME ONLY (session 378)
+#   sh tools/nak/build2.sh mm_tc_d3q128 / mm_tc_d3q256 # C-180 step 1b: d3 with f16 sums promoted into f32 once every 128 / 256 of K, TIME ONLY (session 387)
 #   sh tools/nak/build2.sh mm_tc128_v4  # C-157 p.2: mm_tc128 with mm_tc_v4's cure (loads ahead, 128 bits), same bits (session 231)
 #   sh tools/nak/build2.sh mm_s8        # B1 step 3: int8 matmul on the tensor cores, 128x128 tiles, i32 out (session 225)
 #   sh tools/nak/build2.sh mm_s8_v9_nt / mm_s8_v9n_nt  # C-169 I3: mm_s8 on the v9 skeleton, both operands K-major, K slices of 64 (session 309)
@@ -249,6 +250,13 @@ mm_tc_d3h|mm_tc_d3p)
     # C-180 step 1 (session 378, docs/C-180_D3H_PLAN.md): mm_tc_d3_noldg with f16 sums (d3h: f16 accumulators for the
     # whole K loop; d3p: f16 sums per K slice of 32 added into f32); TIME ONLY, the result is not mm_tc's
     case "$1" in mm_tc_d3h) X=-DACC16;; *) X=-DACC16P;; esac
+    GLSL_DEFS="-DV9N -DOPB_T -DDIAG_NOLDG $X"; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel "$1" 48
+    ;;
+mm_tc_d3q128|mm_tc_d3q256)
+    # C-180 step 1b (session 387, docs/C-180_OS601.md §3): mm_tc_d3_noldg with f16 sums promoted into f32 once every
+    # 128 / 256 of K (-DACC16Q=L); TIME ONLY, the result is not mm_tc's
+    case "$1" in mm_tc_d3q128) X=-DACC16Q=128;; *) X=-DACC16Q=256;; esac
     GLSL_DEFS="-DV9N -DOPB_T -DDIAG_NOLDG $X"; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel "$1" 48
     ;;

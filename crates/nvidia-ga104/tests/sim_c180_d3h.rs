@@ -245,6 +245,7 @@ fn f16_run(p: &nvidia_ga104::mm_tc_v9::Program, kind: SumF16) -> Run<'_> {
         run: match kind {
             SumF16::Whole => mm_tc_d3h_on_cpu,
             SumF16::PerSlice32 => mm_tc_d3p_on_cpu,
+            SumF16::Promoted(_) => unreachable!("T407 runs d3h / d3p only (d3q: T413)"),
         },
         needs: MM_TC_D3H_NEEDS,
         registers: p.registers,

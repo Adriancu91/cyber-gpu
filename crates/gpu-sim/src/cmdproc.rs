@@ -4904,6 +4904,18 @@ pub fn mm_tc_d3p_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_d3_f16_on_cpu(l, gpu_compute::f16sum::SumF16::PerSlice32)
 }
 
+/// `mm_tc_d3q128` (C-180 step 1b, session 387): f16 sums promoted into f32 once every 128 of K. See
+/// [`mm_tc_d3_f16_on_cpu`]; needs [`MM_TC_D3H_NEEDS`] (the same as `d3`).
+pub fn mm_tc_d3q128_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_d3_f16_on_cpu(l, gpu_compute::f16sum::SumF16::Promoted(128))
+}
+
+/// `mm_tc_d3q256` (C-180 step 1b, session 387): f16 sums promoted into f32 once every 256 of K. See
+/// [`mm_tc_d3_f16_on_cpu`].
+pub fn mm_tc_d3q256_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    mm_tc_d3_f16_on_cpu(l, gpu_compute::f16sum::SumF16::Promoted(256))
+}
+
 /// C-165 after os-416 (session 220): what `tools/nak/out2/mm_tc128.sm86.sass` needs — the f16 slices of op(A)
 /// (128×32) and op(B) (32×128) plus one 16×16 f32 scratch per subgroup (8 of them): 8 + 8 + 8 KiB, one barrier.
 pub const MM_TC128_NEEDS: Needs = Needs {

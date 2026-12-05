@@ -323,6 +323,96 @@ mod tests {
         assert!(f16_sum_model(&a, &b, Some(&bias[..2]), m, n, k, SumF16::Whole).is_none());
     }
 
+    /// C-180 step 1b (session 387): `Promoted(L)` — `Promoted(32)` is `PerSlice32` bit for bit, the model passes the
+    /// bound (L / 16 + 1 roundings: 9 at L = 128, 17 at L = 256), half a loop is caught, a run left over at the end is
+    /// promoted (k = 96 with L = 64), and an L that is not a multiple of 32 is refused.
+    #[test]
+    fn c180b_promoted_model_and_bound() {
+        let (m, n, k) = (6, 5, 768);
+        let mut g = unit(0x180b);
+        let a0: alloc::vec::Vec<f32> = (0..m * k).map(|_| g()).collect();
+        let b0: alloc::vec::Vec<f32> = (0..n * k).map(|_| g()).collect();
+        let bias: alloc::vec::Vec<f32> = (0..n).map(|_| g()).collect();
+        let (a, b) = tiled_operands(&a0, &b0, m, n, k).unwrap();
+        let p32 = f16_sum_model(&a, &b, Some(&bias), m, n, k, SumF16::PerSlice32).unwrap();
+        let q32 = f16_sum_model(&a, &b, Some(&bias), m, n, k, SumF16::Promoted(32)).unwrap();
+        assert_eq!(
+            p32.iter()
+                .map(|x| x.to_bits())
+                .collect::<alloc::vec::Vec<_>>(),
+            q32.iter()
+                .map(|x| x.to_bits())
+                .collect::<alloc::vec::Vec<_>>()
+        );
+        assert_eq!(
+            SumF16::Promoted(32).roundings(k),
+            SumF16::PerSlice32.roundings(k)
+        );
+        assert_eq!(SumF16::Promoted(128).roundings(k), 9);
+        assert_eq!(SumF16::Promoted(256).roundings(k), 17);
+        assert!(SumF16::Promoted(256).roundings(k) < SumF16::Whole.roundings(k));
+        for l in [64, 128, 256] {
+            let kind = SumF16::Promoted(l);
+            for bs in [None, Some(&bias[..])] {
+                let c = f16_sum_model(&a, &b, bs, m, n, k, kind).unwrap();
+                assert_eq!(loop_ran(&c, &a, &b, bs, m, n, k, kind), Ok(()), "{kind:?}");
+                let half: alloc::vec::Vec<f32> = c.iter().map(|x| x / 2.0).collect();
+                assert!(
+                    loop_ran(&half, &a, &b, bs, m, n, k, kind).is_err(),
+                    "{kind:?}"
+                );
+            }
+            // the longer the f16 run, the further from the f32 sum (on average over the outputs)
+            let c = f16_sum_model(&a, &b, None, m, n, k, kind).unwrap();
+            assert_ne!(
+                c,
+                f16_sum_model(&a, &b, None, m, n, k, SumF16::PerSlice32).unwrap()
+            );
+        }
+        // a run left over at the end: k = 96, L = 64 -> runs of 64 and 32, the same as summing the two by hand
+        let (k2, l) = (96usize, 64usize);
+        let (a2, b2) = tiled_operands(&a0[..m * k2], &b0[..n * k2], m, n, k2).unwrap();
+        let c = f16_sum_model(&a2, &b2, None, m, n, k2, SumF16::Promoted(l)).unwrap();
+        let cols = |v: &[f32], rows: usize, q0: usize, q1: usize| -> alloc::vec::Vec<f32> {
+            (0..rows)
+                .flat_map(|r| v[r * k2 + q0..r * k2 + q1].iter().copied())
+                .collect()
+        };
+        // each run is a whole-K f16 sum started at 0 (Whole on its own columns), then added in f32
+        let r1 = f16_sum_model(
+            &cols(&a2, m, 0, 64),
+            &cols(&b2, n, 0, 64),
+            None,
+            m,
+            n,
+            64,
+            SumF16::Whole,
+        )
+        .unwrap();
+        let r2 = f16_sum_model(
+            &cols(&a2, m, 64, 96),
+            &cols(&b2, n, 64, 96),
+            None,
+            m,
+            n,
+            32,
+            SumF16::Whole,
+        )
+        .unwrap();
+        let by_hand: alloc::vec::Vec<f32> = r1.iter().zip(&r2).map(|(x, y)| x + y).collect();
+        assert_eq!(c, by_hand);
+        assert_eq!(
+            loop_ran(&c, &a2, &b2, None, m, n, k2, SumF16::Promoted(l)),
+            Ok(())
+        );
+        for bad in [0usize, 16, 48, 100] {
+            assert!(
+                f16_sum_model(&a, &b, None, m, n, k, SumF16::Promoted(bad)).is_none(),
+                "{bad}"
+            );
+        }
+    }
+
     /// C-180: on these operands the whole-K f16 sum really loses bits against the f32 sum (so the probe's d3h is
     /// not d3 with another name), while staying inside the bound.
     #[test]
