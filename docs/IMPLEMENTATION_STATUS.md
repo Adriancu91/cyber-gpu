@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 381 — 5 decembrie 2026, ~11:10–11:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: rândurile 4–5 os-595 (`-pmax`) citite, concluzia neschimbată; rândul `-rw` oprit la I7**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (10:30), l-am pus `ocupat`. Din hub: trei cicluri noi de pe placă (10:45, 10:47, 11:03).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| CI `3b7f004`, `df25557` | verde | PASS |
+| CI `00a856a`, `4cf8145` | încă rulează la 11:15 (testele lungi) | **în curs** |
+| `-pmax` rândurile 4 (10:45) și 5 (11:03) | 70,362 / 70,226 ms; media celor 3 rânduri 70,284 → **−1,34 ms** față de martori; programele la 1–7 µs de rândul 3; aceleași pierderi, 494 lansări | P5, P6 **CONFIRMAT**, P4 **RATAT** (MĂSURAT) — neschimbat |
+| `-pmax -rw` (10:47, os-593 V4–V6) | lanțul oprit la `i7-citit` după resetul din interior (oprirea cunoscută, 6 din 487 jurnale); #513 nu a rulat | **NOT TESTED** (așteaptă alt rând) |
+| T409d | socoteala pe rândurile noi | PASS (CALCUL) |
+| Suita locală | fmt, clippy `-D warnings` pe testul schimbat, T409 a–d PASS (nicio linie de driver schimbată); restul îl rulează CI | PASS |
+
+**Ce e nou pentru placă:** nimic. Niciun registru, niciun firmware.
+
+**Pasul următor:** os-596 `-pmax2` (Q4–Q6, martorul `-pmax`) când rulează, os-593 `-rw` (V4–V6) din nou, `--proba-gol-lansari`,
+`-wsf` / `-wsu`, `--proba-d3h` (H1–H3); fără ele: următorul punct al cozii C-157 care nu cere placa.
+
 ## Sesiunea 380 — 5 decembrie 2026, ~10:10–10:30 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-595 comparat (`--pas-q8-pmax`): P5, P6 CONFIRMATE (−1,36 ms, aceiași biți), P4 RATAT pe ambele jumătăți → implicit sub `-wqa`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (09:20), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă din os-595 (martor 09:30,

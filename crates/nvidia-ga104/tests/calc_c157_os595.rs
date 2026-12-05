@@ -98,3 +98,32 @@ fn t409c_what_it_says_for_pmax2() {
     let end_per_matrix = 358.5 / 24.0;
     assert!((14.0..15.0).contains(&end_per_matrix));
 }
+
+/// Rows 4 and 5 (`-pmax` again, 10:45 cold start and 11:03 after the in-place reset; cycles
+/// `ciclu-auto-20261205-1045 / -1103`, journals 469 / 471), MEASURED: step median us, `q8_wmax`, producers, scales.
+const STEP_MORE: [f64; 2] = [70_362.0, 70_226.0];
+const WMAX_MORE: [f64; 2] = [2_612.0, 2_611.0];
+const GELU_MORE: [f64; 2] = [3_760.0, 3_757.0];
+const GELUF_MORE: [f64; 2] = [4_008.0, 4_013.0];
+const WSCALE_MORE: [f64; 2] = [490.0 + 484.0, 489.0 + 483.0];
+
+#[test]
+fn t409d_rows_4_5_do_not_change_the_verdict() {
+    // Three `-pmax` rows: 70 265 / 70 362 / 70 226 -> mean 70 284.3, spread 136 us (same size as the witnesses' 143).
+    let rows = [STEP[1], STEP_MORE[0], STEP_MORE[1]];
+    let mean = rows.iter().sum::<f64>() / 3.0;
+    assert!((70_284.0..70_285.0).contains(&mean));
+    let spread = rows.iter().cloned().fold(f64::MIN, f64::max)
+        - rows.iter().cloned().fold(f64::MAX, f64::min);
+    assert_eq!(spread, 136.0);
+    // Against the two witnesses: -1.343 ms (row 3 alone said -1.3625); still inside P5 (-1.3 ... -1.7) and >= 0.8.
+    let d = mean - witness_mean(STEP);
+    assert!((-1_344.0..-1_343.0).contains(&d));
+    assert!((-1_700.0..=-1_300.0).contains(&d));
+    // The programs repeat within 1 us (q8_wmax) and 7 us (producers): P4 stays MISSED the same way.
+    for i in 0..2 {
+        assert!((WMAX_MORE[i] - WMAX[1]).abs() <= 1.0);
+        assert!(((GELU_MORE[i] + GELUF_MORE[i]) - (GELU[1] + GELUF[1])).abs() <= 7.0);
+        assert!((WSCALE_MORE[i] - WSCALE[1]).abs() <= 2.0);
+    }
+}
