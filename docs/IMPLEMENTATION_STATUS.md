@@ -1,5 +1,34 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 387 — 5 decembrie 2026, ~17:10–17:40 (ora României), în cloud, FĂRĂ placă — **C-180 pasul 1b: `mm_tc_d3q128` / `mm_tc_d3q256` compilate și testate; 192 de registre → 2 blocuri pe SM la 100 KiB → după regula scrisă înainte capul înapoi cu sume f16 nu intră, proba nu se mai cere plăcii; din C-180 rămâne doar opțiunea logit-urilor, dacă o vrea Adrian**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:12), l-am pus `ocupat`. Din hub: doar ciclul automat de la 17:00 (jurnalele 488–489:
+toate trec, pasul #513 ~70,5 ms, nimic nou pentru noi). Clona locală a ramurii era din nou despărțită (copie veche); am adus-o pe
+`origin` (copia veche păstrată local ca `backup-local-veche`, nimic nesalvat în ea). Unealta NAK (Mesa 26.3.1) a fost reconstruită în
+acest container (~15 min).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile Q0a–Q0e pe listare | scrise și urcate ÎNAINTE de compilare (`ce1a920`, `docs/C-180_OS601.md` §4) | făcut |
+| `-DACC16Q=L` în `mm_tc_v9.comp` + rețetele în `build2.sh` | doar adăugare; `d3h`, `d3p`, `d3_noldg` recompilate cu aceiași octeți | PASS |
+| Q0a, Q0b, Q0c (listări, T413a) | fără scurgeri, aceeași memorie comună; pe felie 32 `hmma.f16`, 16 `ldsm`, o barieră (121 op.); promovarea într-un bloc separat (64 `f2f` + 64 `fadd`) | **CONFIRMATE** (CALCUL) |
+| Q0e (T413b) | **192 de registre** → 2 blocuri pe SM și la 100 KiB (d3: 3) | **S-A ÎNTÂMPLAT** (riscul scris) |
+| T413c | prin pushbuffer + QMD la 64 / 100 KiB: `loop_ran` trece (și cu rest de felii, k = 96), jumătatea e prinsă, refuzurile lui d3 | PASS (SIMULARE) |
+| T413d | pe cifrele os-601: `d3q` ≥ `d3h` cu 2 blocuri = 0,444 ms = **≥ 824 ‰** din d3 la 100 KiB > pragul 750 ‰; estimat `d3q256` ~910 ‰, `d3q128` ~995 ‰ | PASS (CALCUL / DEDUS) |
+| `SumF16::Promoted(L)` + marginea (L/16 + 1 rotunjiri; `Promoted(32)` = `PerSlice32` bit cu bit), test `c180b` | — | PASS (CALCUL) |
+| Suita locală | fmt; clippy `-D warnings` pe cele 3 crate-uri (toate țintele); testele de bibliotecă gpu-compute 88 / gpu-sim 19 / nvidia-ga104 598; T407, T412, T413; `no_std` pe `x86_64-unknown-none`; testele lungi le rulează CI | PASS |
+
+**Concluzia (regula din §3, ramura „`d3q256` > 750 ‰”):** capul înapoi cu sume f16 promovate nu intră; proba `--proba-d3q` **nu o
+cer plăcii** (nu poate schimba decizia). Singurul candidat rămas din C-180: capul înainte (logit-urile) cu sume f16 directe, ~0,5–0,7 ms
+pe pas, sub pragul „implicit” → **doar dacă Adrian vrea opțiunea**; altfel C-180 se oprește aici. Nota pentru OS:
+`integration/cyber-universe/C-180_d3q_nu.md` (nimic de făcut). Două abateri mici de la §3, spuse în §4: numele comutatorului
+(`ACC16Q`, ca `d3p` să rămână neatins) și marginea (regula lui T407, de cel mult 2,1 ori mai largă).
+
+**Ce e nou pentru placă:** nimic (nicio probă cerută). Niciun registru, niciun firmware.
+
+**Pasul următor:** coada C-157: `--proba-gol-lansari`, `-wsf` / `-wsu` când rulează pe placă; C-180 logit-urile doar cu „da”-ul lui
+Adrian; altfel următorul punct al cozii C-157 care nu cere placa.
+
 ## Sesiunea 386 — 5 decembrie 2026, ~16:10–17:05 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-180 pasul 1: os-601 `--proba-d3h` comparat — ritmul dublu există, dar `d3h` dă doar ×1,51 (663 ‰), promovarea pe 32 e mai lentă decât d3 → plan separat `--proba-d3q`**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (15:25), l-am pus `ocupat`. Din hub: raportul os-601 (`rezultate/2026-12-05-workstation-os601-d3h/`,

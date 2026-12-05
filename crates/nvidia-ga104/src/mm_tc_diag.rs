@@ -125,6 +125,38 @@ pub const C180_BASELINE: Program = D3_NOLDG;
 /// C-180's two probe programs and how each sums along K, in the order of the probe.
 pub const C180_PROGRAMS: [(Program, SumF16); 2] = [(D3H, SumF16::Whole), (D3P, SumF16::PerSlice32)];
 
+/// `tools/nak/out2/mm_tc_d3q128.sm86.sass`: [`D3_NOLDG`] with f16 sums promoted into f32 once every 128 of K
+/// (`-DACC16Q=128`, C-180 step 1b, session 387).
+pub const MM_TC_D3Q128: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_d3q128.sm86.sass");
+/// `tools/nak/out2/mm_tc_d3q256.sm86.sass`: the same with the promotion once every 256 of K (`-DACC16Q=256`).
+pub const MM_TC_D3Q256: &[u8] = include_bytes!("../../../tools/nak/out2/mm_tc_d3q256.sm86.sass");
+
+/// C-180 step 1b: f16 sums promoted once every 128 of K. **192 registers** (the f32 sums plus 16 more f16 ones):
+/// at 100 KiB only 2 blocks per SM fit, against 3 for [`D3_NOLDG`] (`docs/C-180_OS601.md` §4). Compiled and simulated
+/// only; not asked of the board (the rule written before already decides without it, T413d).
+pub const D3Q128: Program = Program {
+    name: "mm_tc_d3q128",
+    code: MM_TC_D3Q128,
+    sha256: "41abf3b36df0bc4592a5ab4e92e70ba307594c94eac04182439c6c30617b3138",
+    registers: 192,
+    narrow: true,
+    trans: crate::mm_tc::TB,
+};
+/// C-180 step 1b: f16 sums promoted once every 256 of K. 192 registers, as [`D3Q128`].
+pub const D3Q256: Program = Program {
+    name: "mm_tc_d3q256",
+    code: MM_TC_D3Q256,
+    sha256: "00011d45397dd28636eee35feabb6f8f7ed4d42905a1d11db3ef132fcf03588b",
+    registers: 192,
+    narrow: true,
+    trans: crate::mm_tc::TB,
+};
+/// C-180 step 1b's two programs and how each sums along K (baseline still [`C180_BASELINE`]).
+pub const C180B_PROGRAMS: [(Program, SumF16); 2] = [
+    (D3Q128, SumF16::Promoted(128)),
+    (D3Q256, SumF16::Promoted(256)),
+];
+
 /// The first output element that breaks the bound of [`loop_ran`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Breach {

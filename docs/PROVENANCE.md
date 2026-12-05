@@ -879,3 +879,9 @@ rulat**; din el folosim doar afirmațiile rezumate în comanda C-178 și în pre
 Surse: extensia publică Khronos `GL_KHR_cooperative_matrix` (acumulator `float16_t`, conversia între tipuri de `coopmat`), foaia
 publică NVIDIA Ampere GA102 (ritmurile f16 cu sume f16 / f32), compilatorul Mesa NAK 26.3.1 (MIT, folosit doar pe gazdă). Nimic din
 „gpu-unlock” (GPL) — codul lui n-a fost citit; deblocarea = NU (Adrian, C-180).
+
+**C-180 pasul 1b (5 dec, sesiunea 387):** `-DACC16Q=L` în `tools/nak/mm_tc_v9.comp` (programele `mm_tc_d3q128`, `mm_tc_d3q256`),
+`SumF16::Promoted(L)` în `gpu_compute::f16sum`, `mm_tc_diag::{D3Q128, D3Q256, C180B_PROGRAMS}`, `gpu_sim`
+`mm_tc_d3q128_on_cpu` / `mm_tc_d3q256_on_cpu`, T413: scrise de noi, aceleași surse publice ca la pasul 1 (Khronos
+`GL_KHR_cooperative_matrix`, foaia Ampere GA102, Mesa NAK 26.3.1 doar pe gazdă). Regula de ocupare (65 536 registre pe SM) = tabelul
+public CUDA pentru SM 8.6, deja în `occupancy.rs`.
