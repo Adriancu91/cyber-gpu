@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 382 — 5 decembrie 2026, ~12:15–12:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-593 `--pas-q8-rw` comparat (os-595 rândul 6): V4, V5 RATATE în sens opus, V6 CONFIRMAT → nu intră**
+## Sesiunea 382 — 5 decembrie 2026, ~12:10–12:20 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: os-593 `--pas-q8-rw` comparat (os-595 rândul 6): V4, V5 RATATE în sens opus, V6 CONFIRMAT → nu intră**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:40), l-am pus `ocupat`. Din hub: trei rânduri noi de pe placă în aceeași pornire
 (`-pmax` 11:30, `-pmax -rw` 11:46, `-pmax` 12:02). Punctul 2 al cozii C-157 are întâietate. (Clona locală era veche și „shallow”;
@@ -9,7 +9,7 @@ am adus-o la zi cu `--unshallow` + fast-forward, nimic pierdut.)
 | Ce | Rezultat | Stare |
 |---|---|---|
 | CI `00a856a`, `df25557`, `3b7f004`, `ae0ea92` | verde | PASS |
-| CI `4cf8145`, `6fcc053` | încă rulează la 12:30 (testele lungi) | **în curs** |
+| CI `4cf8145`, `6fcc053` | încă rulează la 12:15 (testele lungi) | **în curs** |
 | V4 `ln_fwd_q8_w` (placa) | **82,8 µs** pe lansare față de 61,3 (prezis 45–51) | **RATAT** (MĂSURAT) |
 | V5 `q8_rows_w` (placa) | **204,1 µs** pe strat față de 153,9 (prezis 121–132) | **RATAT** (MĂSURAT) |
 | V6 (placa) | aceleași 10 pierderi, 494 lansări | **CONFIRMAT** (MĂSURAT) |
