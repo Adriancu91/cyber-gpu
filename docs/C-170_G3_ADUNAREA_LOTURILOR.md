@@ -144,16 +144,16 @@ Forma `antrenare mini`, S = 1024, planul simplu și cel cu ambele lipiri (`mm_tc
 | M5 (T415d) | micro-lotul 0 (planul cu `g = acc`) nu schimbă niciun octet din `g` (tipar pus înainte, identic după); `acc` scris, finit | **CONFIRMAT** (SIMULARE) |
 | M6 (T415a) | refuzate: N = 0, 3, 6, 128; S nu e putere a lui 2; S·N > 2²⁴; micro-lot 4 din 4; pasul 0 | **CONFIRMAT** |
 | M7 (T415e) | cu `1/S` în loc de `1/(S·N)`: **greutățile NU se depărtează de 10 ori** (7,4e-4 față de 4,5e-4) — prezicerea mea era greșită: AdamW nu vede aproape deloc un factor constant pe gradient (doar ε-ul lui îl simte). Greșeala se vede sigur pe **coeficientul** citit de `opt_step` (`res + 20`): exact 4 × mai mare la pasul 1 (0,000642 față de 0,000160). Testul verifică acum coeficientul, iar greutățile doar „mai departe de oracol” | **RATAT ca formulare** (greșeala e prinsă, dar pe alt semn) |
-| M8 (T416, pasul 2b început) | lanțul pe 8 biți al modelului mic (`step_mixed_accum` → împachetarea P3p în trepte → `q8_train::finish_wq`, ca T368b): tăietura găsită pe QMD-ul primei lansări `opt:`; după ea **doar** `gnorm`, `gnorm`, descalarea (`mm_train` 1×1×1), `opt_step` — copiile pe 8 biți ale greutăților (`-wq`) stau la începutul pasului, deci se refac la fiecare micro-lot (aceiași octeți) | **CONFIRMAT** pe lanțul `-wq` (CALCUL pe zonă + SIMULARE) |
-| M9 (T416) | lanțul împachetat a doua oară pe planul cu `g = acc`: partea dinainte nu atinge `g`; N = 2 cu același lot = pasul pe 8 biți obișnuit **bit cu bit** (pierderi, 2 502 144 greutăți, 3 pași), norma exact 2 × | **CONFIRMAT** (SIMULARE) |
+| M8 (T416, pasul 2b început) | lanțul pe 8 biți al modelului mic (`step_mixed_accum` → împachetarea P3p în trepte → `q8_train::finish_wq`, ca T368b): tăietura găsită pe QMD-ul primei lansări `opt:`; după ea **doar** `gnorm`, `gnorm`, descalarea (`mm_train` 1×1×1), `opt_step` — copiile pe 8 biți ale greutăților (`-wq`) stau la începutul pasului, deci se refac la fiecare micro-lot (aceiași octeți) | **CONFIRMAT** pe lanțurile `-wq` și `-wqa` (`finish_wq_dyx`) (CALCUL pe zonă + SIMULARE) |
+| M9 (T416, `-wq` și `-wqa`) | lanțul împachetat a doua oară pe planul cu `g = acc` (cu zonele lui pe 8 biți și tabelele lui, care numesc `acc`): partea dinainte nu atinge `g`; N = 2 cu același lot = pasul pe 8 biți obișnuit **bit cu bit** (pierderi, 2 502 144 greutăți, 3 pași), norma exact 2 × | **CONFIRMAT** (SIMULARE) |
 | M10 | costul: aceleași `vadd` ca la A7 (~2,0–2,6 ms la #513, CALCUL); mărimea zonei de control dublate nemăsurată | CALCUL parțial |
-| — | rescrierile din lanțul implicit al OS-ului care nu sunt în T416: `-wqa`, `-cst`, `-csw`, `-lns`, `-pp`, `-wsf` / `-wsu`, `-pmax`, `-rw`, capul v10 | **NETESTAT** (pasul 2c) |
+| — | rescrierile din lanțul implicit al OS-ului care nu sunt în T416: `-cst`, `-csw`, `-lns`, `-pp`, `-wsf` / `-wsu`, `-pmax`, `-rw`, capul v10 | **NETESTAT** (pasul 2c) |
 
 **Concluzie:** pe pasul mixt (`mm_tc`) adunarea pe N micro-loturi e gata în SIMULARE: drumul înapoi neatins (aceeași
 listă), optimizatorul pe S·N, iar N = 2 cu același lot dă exact pasul obișnuit. Lecția M7: o greșeală de scară la AdamW nu se
 vede în greutăți — OS-ul trebuie să verifice coeficientul (`res + 20` · S · N ∈ (0, 1]).
 
 **Pasul următor (2c):** aceeași probă (M8 + M9, N = 2 același lot = pasul obișnuit bit cu bit) pe lanțul implicit al OS-ului,
-rescriere cu rescriere: întâi `-wqa` (rotunjirea greutăților mutată după optimizator — singura care stă după tăietură),
-apoi `-cst` / `-csw` (sumele pe coloane), `-pmax`, `-pp`, `-wsf` / `-wsu`, capul v10. Abia după ea, nota OS cu rândul de probă
+rescriere cu rescriere (`-wq` și `-wqa` sunt deja făcute în T416): `-cst` / `-csw` (sumele pe coloane), `-lns`, `-pmax`,
+`-pp`, `-wsf` / `-wsu`, `-rw`, capul v10. Abia după ea, nota OS cu rândul de probă
 (martor fără adunare în aceeași pornire).

@@ -18,11 +18,12 @@ micro-lot = lista pasului tăiată la prima lansare `opt:` (`opt_start`):
 greutățile se schimbă doar puțin (AdamW aproape nu vede un factor constant), deci greșeala nu sare în ochi. Semnul sigur:
 după ultimul micro-lot, `res + 20` (coeficientul) × S × N trebuie să fie în (0, 1].
 
-**Pe lanțul pe 8 biți (T416, SIMULARE, modelul mic, lanțul `-wq` al lui T368b):** se împachetează lanțul o dată pe planul
-normal și o dată pe planul cu `g = acc` (aceleași rescrieri; la `q8_train::plan` / `wq_area` gradientele = `acc`); tăietura =
+**Pe lanțul pe 8 biți (T416, SIMULARE, modelul mic, lanțurile `-wq` și `-wqa`):** se împachetează lanțul o dată pe planul
+normal și o dată pe planul cu `g = acc` (aceleași rescrieri; la `q8_train::plan` / `wq_area` / `dyx_area` gradientele = `acc`, cu zonele pe 8 biți și tabelele lui
+separate — tabelele numesc adresa gradientelor); tăietura =
 poziția, în lista finală de QMD-uri, a QMD-ului care era al lansării `opt_start(&list)` înainte de împachetare. Micro-lotul 0 =
 QMD-urile dinainte ale lanțului `acc`; celelalte = QMD-urile dinainte ale lanțului normal + o trimitere mică cu `vadd`; ultimul
-+ QMD-urile de după tăietură. N = 2 cu același lot = pasul pe 8 biți obișnuit, bit cu bit. **Încă netestat:** `-wqa`, `-cst`,
-`-csw`, `-pmax`, `-pp`, `-wsf` / `-wsu`, capul v10 — de aceea nu legați încă (pasul 2c la Cyber-GPU).
++ QMD-urile de după tăietură. N = 2 cu același lot = pasul pe 8 biți obișnuit, bit cu bit. **Încă netestat:** `-cst`,
+`-csw`, `-lns`, `-pmax`, `-pp`, `-wsf` / `-wsu`, `-rw`, capul v10 — de aceea nu legați încă (pasul 2c la Cyber-GPU).
 
 **Ce e nou pentru placă:** nimic (aceleași programe; zona `acc`, 392 MB la #513). Nicio probă cerută.
