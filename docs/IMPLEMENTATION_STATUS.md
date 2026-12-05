@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 374 — 5 decembrie 2026, ~03:13–04:10 (ora României), în cloud, FĂRĂ placă — **C-169 §77 P3: `finish_pmax` legat în pas (`--pas-q8-pmax`), modelul mic 5 pași bit cu bit în SIMULARE → PREDARE**
+## Sesiunea 374 — 5 decembrie 2026, ~03:13–03:51 (ora României), în cloud, FĂRĂ placă — **C-169 §77 P3: `finish_pmax` legat în pas (`--pas-q8-pmax`), modelul mic 5 pași bit cu bit în SIMULARE → PREDARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (02:47), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (ciclul 02:46 =
 rularea obișnuită a lanțului) → codul §77 P3. Copiile locale ale ramurilor (vechi) mutate pe `origin`.

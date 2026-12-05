@@ -2346,7 +2346,7 @@ Pasul **+2,71 ms** (74 376 față de 71 665 µs), aceleași pierderi; `ln_back_r
 bucată = 55 de blocuri pentru 48 de SM, rândurile în serie (~4,3 µs pe rând). Regula §67 → nu intră. Detaliile și lecția („nu lipi
 dacă grila scade sub ~2 blocuri pe SM”): `docs/C-157_OS588.md` §3, T402.
 
-## 80. Codul §77 pasul P3: legarea în pas (`finish_pmax`, `--pas-q8-pmax`) — sesiunea 374, 5 dec 2026 ~03:15–04:15
+## 80. Codul §77 pasul P3: legarea în pas (`finish_pmax`, `--pas-q8-pmax`) — sesiunea 374, 5 dec 2026 ~03:15–03:50
 
 **Ce s-a adăugat în `q8_train` (doar adăugări; `product_launch` doar despărțit în `product_rs` + același cod):**
 - `Plan::pmax_area(dyx, base, weights, grads, avoid) -> PmaxArea` — regula lui T400a mutată în driver (`producer_of`): pentru
