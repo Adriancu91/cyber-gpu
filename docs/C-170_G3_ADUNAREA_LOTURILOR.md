@@ -78,7 +78,7 @@ de pe coloane nu se schimbă; apoi nota pentru OS cu rândul de probă (martor f
 
 ## 6. Pasul 2 — adunarea pe pasul mixt (drumul spre `--pas-q8…`): planul + predicțiile, scrise ÎNAINTE de cod (sesiunea 389)
 
-**Sesiunea 389, 5 decembrie 2026, 19:25, în cloud, FĂRĂ placă.** Pe placă n-a venit nimic nou de comparat
+**Sesiunea 389, 5 decembrie 2026, 19:15, în cloud, FĂRĂ placă.** Pe placă n-a venit nimic nou de comparat
 (`--proba-gol-lansari`, `-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian), deci continui coada cu pasul 2.
 
 ### 6.1 Problema
@@ -130,3 +130,26 @@ zona `g = acc`) = pasul 2b, într-o sesiune următoare, cu predicțiile lui (M8�
 
 Dacă M3 ratează doar din `+1e-6`: notez abaterea exactă (în ulp) și nu slăbesc testul fără să scriu de ce. Dacă M5
 ratează: tăietura e greșită sau planul cu `g = acc` scapă o adresă — se repară înainte de orice notă pentru OS.
+
+### 6.4 Rezultatele (sesiunea 389, după cod) — T415, `crates/nvidia-ga104/tests/sim_c170_g3_accum_mixed.rs`
+
+Forma `antrenare mini`, S = 1024, planul simplu și cel cu ambele lipiri (`mm_tc_gelu` în listă), rezident + `rebatch`.
+
+| # | Ce a ieșit | Stare |
+|---|---|---|
+| M1 (T415a) | `step_mixed_accum(…, 1)` = `step_mixed`; `micro_mixed` la N = 1 = `step_mixed` (pașii 1 și 5) | **CONFIRMAT** |
+| M2 (T415a) | N = 2, 4, 8: partea dinaintea tăieturii identică cu `step_mixed`; după ea aceleași 4 lansări (`norma-parti`, `norma-taiere`, `descalare`, `pas`), diferă doar cele două ale normei (pragul S·N); micro-lotul 0 = partea dinainte a planului cu `g = acc` | **CONFIRMAT** |
+| M3 (T415b) | N = 2 cu același lot de două ori: pierderile și toate cele 1 150 720 de greutăți **bit cu bit** egale cu pasul mixt obișnuit după 3 pași; norma = **exact 2 ×** (4 698,35 / 2 349,18 …) — `+1e-6` s-a pierdut în rotunjire, cum am prezis | **CONFIRMAT** (SIMULARE) |
+| M4 (T415c) | N = 4 pe 12 loturi, 3 pași: pierderile la 3,0e-6 de oracol (prag 1e-3), greutățile la **4,47e-4** (prag 1e-3); pasul mixt fără adunare față de oracolul lui: 4,55e-4 → adunarea nu adaugă abatere | **CONFIRMAT** (SIMULARE + oracol) |
+| M5 (T415d) | micro-lotul 0 (planul cu `g = acc`) nu schimbă niciun octet din `g` (tipar pus înainte, identic după); `acc` scris, finit | **CONFIRMAT** (SIMULARE) |
+| M6 (T415a) | refuzate: N = 0, 3, 6, 128; S nu e putere a lui 2; S·N > 2²⁴; micro-lot 4 din 4; pasul 0 | **CONFIRMAT** |
+| M7 (T415e) | cu `1/S` în loc de `1/(S·N)`: **greutățile NU se depărtează de 10 ori** (7,4e-4 față de 4,5e-4) — prezicerea mea era greșită: AdamW nu vede aproape deloc un factor constant pe gradient (doar ε-ul lui îl simte). Greșeala se vede sigur pe **coeficientul** citit de `opt_step` (`res + 20`): exact 4 × mai mare la pasul 1 (0,000642 față de 0,000160). Testul verifică acum coeficientul, iar greutățile doar „mai departe de oracol” | **RATAT ca formulare** (greșeala e prinsă, dar pe alt semn) |
+| M8–M10 | lanțul de producție `--pas-q8` | pasul 2b, NEFĂCUT |
+
+**Concluzie:** pe pasul mixt (`mm_tc`) adunarea pe N micro-loturi e gata în SIMULARE: drumul înapoi neatins (aceeași
+listă), optimizatorul pe S·N, iar N = 2 cu același lot dă exact pasul obișnuit. Lecția M7: o greșeală de scară la AdamW nu se
+vede în greutăți — OS-ul trebuie să verifice coeficientul (`res + 20` · S · N ∈ (0, 1]).
+
+**Pasul următor (2b):** același lucru pe lanțul întreg `--pas-q8` (M8–M10): tăietura pe QMD-uri după toate rescrierile,
+lanțul împachetat a doua oară pe planul cu `g = acc`, proba „nu atinge `g`” pe lanțul q8 al modelului mic, apoi nota pentru OS
+cu rândul de probă (martor fără adunare în aceeași pornire).

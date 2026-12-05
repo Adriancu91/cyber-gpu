@@ -3711,7 +3711,40 @@ impl Plan {
         step: u32,
         loss_scale: f32,
     ) -> GpuResult<Vec<MixedLaunch>> {
+        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale)
+    }
+
+    /// C-170 G3 (b) step 2 (`docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6): the mixed step of one micro-batch of an
+    /// accumulation over `n` micro-batches — exactly [`Plan::step_mixed`]'s list with the backward pass on
+    /// `loss_scale` (S, unchanged) and the optimizer on S·`n`: the norm compared with S·n·[`MAX_NORM`] and the
+    /// coefficient divided by the `1/(S·n)` the CPU writes at `res + 16` ([`crate::grad_accum::Accum::mixed_uploads`]).
+    /// The sum of `n` such gradients is S·n times PyTorch's `Σ gᵢ/n`, exactly (powers of two). `n` = 1, 2, 4 … 64 and
+    /// S·n ≤ 2²⁴; at `n = 1` this is `step_mixed`. Everything before the first `opt:` launch is `step_mixed`'s.
+    pub fn step_mixed_accum(
+        &self,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+        n: usize,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        if n == 0 || n > 64 || !n.is_power_of_two() {
+            return Err(bad("pas-mixt: adunare: n trebuie sa fie 1, 2, 4, … 64"));
+        }
         check_scale(loss_scale)?;
+        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale * n as f32)
+    }
+
+    fn step_mixed_scales(
+        &self,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+        opt_scale: f32,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        check_scale(loss_scale)?;
+        check_scale(opt_scale)?;
         if step == 0 {
             return Err(bad("pas-aur: pasii incep de la 1"));
         }
@@ -3720,7 +3753,7 @@ impl Plan {
         }
         let mut list = Vec::with_capacity(32 * self.arch.layers + 16);
         self.forward_backward(&mut list, loss_scale)?;
-        self.optimize(&mut list, recipe, opt, step, Some(loss_scale))?;
+        self.optimize(&mut list, recipe, opt, step, Some(opt_scale))?;
         let list = self.split_colsum(list)?;
         list.into_iter()
             .map(|l| {

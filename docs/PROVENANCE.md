@@ -890,3 +890,8 @@ public CUDA pentru SM 8.6, deja în `occupancy.rs`.
 în `train_step.rs` (doar adăugări). Specificația: `cyberspace/module/model_trepte.py`, `pas_optimizator` (Kronos, al nostru) și
 documentația publică PyTorch (`backward` adună gradientele, `clip_grad_norm_`, BSD) — doar ca descriere a matematicii; codul e
 scris de noi. Niciun program nou pentru placă, niciun registru, niciun firmware.
+
+**C-170 G3 (b) pasul 2 (5 dec, sesiunea 389):** `Plan::step_mixed_accum` (în `train_step.rs`; `step_mixed` desfăcut în
+`step_mixed_scales`, aceeași listă) + `grad_accum::{Accum::micro_mixed, mixed_uploads, opt_scale, opt_start}` + testul T415.
+Cod scris de noi. Specificația: aceeași ca la sesiunea 388 (`pas_optimizator` din Kronos, documentația publică PyTorch) plus
+ideea obișnuită a scalării pierderii la precizie mixtă (scara mutată la optimizator). Niciun program nou, niciun registru.

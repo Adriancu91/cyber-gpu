@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 389 — 5 decembrie 2026, ~19:10–20:15 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2: adunarea loturilor pe pasul mixt — gata în SIMULARE (drumul înapoi neschimbat, optimizatorul pe S·N)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (18:37), l-am pus `ocupat`. Din hub: nimic nou de pe placă (`--proba-gol-lansari`,
+`-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian) → C-170 G3 (b) pasul 2. Clonele vechi din cloud aveau istorie
+scurtată; am lucrat pe clone noi.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile M1–M10 | scrise și urcate ÎNAINTE de cod (`e264c3e`, `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6) | făcut |
+| `Plan::step_mixed_accum` + `grad_accum::{micro_mixed, mixed_uploads, opt_scale, opt_start}` | doar adăugări; `step_mixed` = aceeași listă (T199 / T207, 10 teste, trec) | făcut |
+| M1, M2, M6 (T415a) | listele: N = 1 = `step_mixed`; partea dinainte identică; după tăietură 4 lansări, doar pragul normei diferă; refuzuri | **PASS** |
+| M3 (T415b) | N = 2 cu același lot = pasul mixt obișnuit **bit cu bit** (pierderi + 1 150 720 greutăți, 3 pași), norma exact 2 × | **PASS (SIMULARE)** |
+| M4 (T415c) | N = 4, 12 loturi, 3 pași, față de oracol: pierderi 3,0e-6, greutăți 4,47e-4 (pasul mixt fără adunare: 4,55e-4) | **PASS (SIMULARE)** |
+| M5 (T415d) | micro-lotul 0 (planul cu `g = acc`) nu atinge niciun octet din `g` | **PASS (SIMULARE)** |
+| M7 (T415e) | `1/S` în loc de `1/(S·N)`: greutățile doar 7,4e-4 față de 4,5e-4 (nu 10 ×, cum prezisesem — AdamW aproape nu vede un factor constant); greșeala prinsă pe coeficientul de la `res + 20` (exact 4 ×) | **RATAT ca predicție**, testul verifică coeficientul |
+| M8–M10 (lanțul `--pas-q8`) | — | NOT TESTED (pasul 2b) |
+| fmt, clippy `nvidia-ga104` (all-targets, `-D warnings`), build `x86_64-unknown-none`, `--lib` (598), T414, T415, T199 | toate trec | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (doar de citit, legarea după 2b): `integration/cyber-universe/C-170_G3_adunarea-pe-pasul-mixt.md`.
+
+**Următorul pas:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, `-wsf` / `-wsu`); fără ele C-170 G3 (b)
+pasul 2b — lanțul `--pas-q8` (M8–M10): tăietura pe QMD-uri, lanțul împachetat pe planul cu `g = acc`, proba „nu atinge `g`”
+pe lanțul q8 al modelului mic, nota OS cu rândul de probă.
+
 ## Sesiunea 388 — 5 decembrie 2026, ~18:10–18:50 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b): adunarea loturilor în motor (pasul de aur F32) — gata în SIMULARE, aceeași matematică cu PyTorch, fără program nou**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:30), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat după os-601

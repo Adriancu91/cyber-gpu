@@ -11,15 +11,20 @@
 //! - micro-batch n−1 writes into `g`, then `g = acc + g`, then the norm, the clipping and the step on `g`.
 //!
 //! The CPU writes each micro-batch's batch before its launches (the plan's batch slots, as today) and reads each
-//! micro-batch's losses after it; the reported loss is their mean. Only the F32 reference plan (the golden step) for
-//! now. Tested **only in SIMULARE** (T414, `tests/sim_c170_g3_accum.rs`); nothing here has run on a board.
+//! micro-batch's losses after it; the reported loss is their mean. Tested **only in SIMULARE** (T414,
+//! `tests/sim_c170_g3_accum.rs`); nothing here has run on a board.
+//!
+//! Step 2 (`docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6, session 389): the **mixed** step ([`Accum::micro_mixed`]). The
+//! backward pass keeps the loss scale S, the optimizer runs on S·n ([`Plan::step_mixed_accum`], `1/(S·n)` from
+//! [`Accum::mixed_uploads`]); every micro-batch is that step's list cut at [`opt_start`], with the same three roles
+//! as above. Tested **only in SIMULARE** (T415, `tests/sim_c170_g3_accum_mixed.rs`).
 
 use alloc::vec::Vec;
 
 use gpu_compute::train::{AdamW, Recipe};
 use gpu_core::error::{GpuError, GpuResult};
 
-use crate::train_step::{Launch, Plan};
+use crate::train_step::{Launch, MixedLaunch, Plan, RES_INV_SCALE};
 
 fn bad(why: &'static str) -> GpuError {
     GpuError::InvalidArgument(why)
@@ -137,9 +142,92 @@ impl Accum {
             .collect()
     }
 
+    /// C-170 G3 (b) step 2 (`docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6): the optimizer's loss scale of the mixed
+    /// accumulation, S·n (the backward pass keeps S). Refuses S·n above 2²⁴ or S not a power of two in [1, 2²⁴].
+    pub fn opt_scale(&self, loss_scale: f32) -> GpuResult<f32> {
+        let b = loss_scale.to_bits();
+        let sn = loss_scale * self.n as f32;
+        if !(1.0..=16_777_216.0).contains(&loss_scale) || b & 0x007f_ffff != 0 || sn > 16_777_216.0
+        {
+            return Err(bad("adunare mixta: S putere a lui 2 si S*n <= 2^24"));
+        }
+        Ok(sn)
+    }
+
+    /// C-170 G3 (b) step 2: what the CPU writes once for the mixed accumulation, instead of
+    /// [`Plan::mixed_uploads`]: `1/(S·n)` at `res + 16` of `plan` (the plan whose optimizer runs: the last
+    /// micro-batch's batch slot). At `n = 1` this is `plan.mixed_uploads(S)`.
+    pub fn mixed_uploads(&self, plan: &Plan, loss_scale: f32) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+        let sn = self.opt_scale(loss_scale)?;
+        Ok(alloc::vec![(
+            plan.res + RES_INV_SCALE,
+            (1.0 / sn).to_le_bytes().to_vec()
+        )])
+    }
+
+    /// C-170 G3 (b) step 2: the launches of micro-batch `i` of optimizer step `step` of the **mixed** step (S =
+    /// `loss_scale`). Built from [`Plan::step_mixed_accum`] cut at [`opt_start`]: micro-batch 0 = the part before the
+    /// cut of the plan with `g = acc`; 1 … n−2 = the part before the cut + `acc = acc + g`; n−1 = the part before the
+    /// cut + `g = acc + g` + the part after it (the optimizer, once, on S·n). At `n = 1` this is
+    /// [`Plan::step_mixed`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn micro_mixed(
+        &self,
+        plan: &Plan,
+        i: usize,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        if i >= self.n {
+            return Err(bad("adunare: micro-lotul e in afara pasului"));
+        }
+        if step == 0 {
+            return Err(bad("adunare: pasii incep de la 1"));
+        }
+        self.opt_scale(loss_scale)?;
+        if self.n == 1 {
+            return plan.step_mixed(recipe, opt, step, loss_scale);
+        }
+        let mut target = plan.clone();
+        if i == 0 {
+            target.g = self.acc;
+        }
+        let mut list = target.step_mixed_accum(recipe, opt, step, loss_scale, self.n)?;
+        let cut = opt_start(&list).ok_or(bad("adunare mixta: lista fara optimizator"))?;
+        let after = list.split_off(cut);
+        if i == 0 {
+            return Ok(list);
+        }
+        let n_params = plan.n_params;
+        if i + 1 < self.n {
+            list.push(MixedLaunch::Std(Plan::vadd_launch(
+                (self.acc, plan.g, self.acc),
+                n_params,
+                "adunare:acc",
+            )?));
+        } else {
+            list.push(MixedLaunch::Std(Plan::vadd_launch(
+                (self.acc, plan.g, plan.g),
+                n_params,
+                "adunare:final",
+            )?));
+            list.extend(after);
+        }
+        Ok(list)
+    }
+
     /// C-170 G3 (a), CALCUL: the bytes one accumulation `vadd` moves over `n_params` f32 (reads `a` and `b`, writes
     /// `o`). Not measured.
     pub fn vadd_traffic(n_params: usize) -> u64 {
         12 * n_params as u64
     }
+}
+
+/// C-170 G3 (b) step 2: where the optimizer starts in a mixed step's list — the first launch tagged `opt:` (at
+/// `adamw_513` the norm's `opt:norma-parti`, at `sgd` the 1×1×1 `opt:descalare`). Everything before it is the
+/// forward and backward pass. `None` for a list without an optimizer.
+pub fn opt_start(list: &[MixedLaunch]) -> Option<usize> {
+    list.iter().position(|l| l.tag().starts_with("opt:"))
 }
