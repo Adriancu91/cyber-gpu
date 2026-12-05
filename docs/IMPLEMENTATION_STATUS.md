@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 386 — 5 decembrie 2026, ~16:10–17:05 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-180 pasul 1: os-601 `--proba-d3h` comparat — ritmul dublu există, dar `d3h` dă doar ×1,51 (663 ‰), promovarea pe 32 e mai lentă decât d3 → plan separat `--proba-d3q`**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (15:25), l-am pus `ocupat`. Din hub: raportul os-601 (`rezultate/2026-12-05-workstation-os601-d3h/`,
+jurnalul 485) și cererea centrului (16:00): „ce urmează pentru `d3h` în pas, decideți voi”. Clona locală a ramurii era despărțită de
+`origin` (copie veche); am adus-o pe `origin/g0-g2-fundatie` (nimic pierdut: conținutul e pe `origin`).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| H1 (placa) | toate 6 cu bucla întreagă, martorul cu aceiași biți ca `mm_tc` | **CONFIRMAT** (MĂSURAT) |
+| H2 (placa) | `d3h` 0,357 ms la 100 KiB (663 ‰, ×1,51, 60,9 TFLOP/s = 69 % din vârful f16 la 1 785 MHz); 0,444 la 64 KiB (744 ‰) | **RATAT** (prezis ≤ 0,34) |
+| H2b / H3 (placa) | `d3p` 0,603 / 0,812 ms = 1 121 / 1 361 ‰ — mai lent decât d3 | **RATAT** |
+| Regula §3 | nici oprire (< 850 ‰), nici pasul 2 (`d3p` > 750 ‰) → plan separat | aplicată |
+| T412 a–f | socoteala pe cifrele măsurate: ‰ refăcute, vârful la ceasul măsurat, ocuparea 2 → 3 blocuri (`d3` +10 %, `d3h` +24 %), costul promovării 10,3 / 15,3 µs pe felie, modelul pentru L = 128 / 256, câștigul în pas | PASS (CALCUL) |
+| Suita locală | `tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build no_std) | vezi mai jos |
+
+**Concluzia:** ritmul dublu cu sume f16 există pe placa noastră, dar bucla d3 îl folosește doar 69 %; conversiile f16 → f32 la
+fiecare felie de 32 costă cât toată bucla f16. Plafonul C-180 în pas scade la **~−0,5 … −1,9 ms** (din −2,2 … −4,3 în C-178).
+Doar capul înainte (logit-urile, K = 768, sumă f16 directă) rămâne candidat sigur, ~0,47 … 0,74 ms = banda „opțiune”.
+Planul separat cu predicții (scris înainte de cod): proba `--proba-d3q` (promovare o dată la 128 / 256), `docs/C-180_OS601.md` §3.
+
+**Ce e nou pentru placă:** nimic (doar document + socoteală). Niciun registru, niciun firmware.
+
+**Pasul următor:** C-180 pasul 1b — programele `mm_tc_d3q128` / `mm_tc_d3q256` (NAK, `-DACC16P=L`), marginea `loop_ran` pentru L
+termeni în SIMULARE, nota pentru OS; tot în coadă: `--proba-gol-lansari`, `-wsf` / `-wsu` când rulează.
+
 ## Sesiunea 385 — 5 decembrie 2026, ~15:10–15:25 (ora României), în cloud, FĂRĂ placă — **C-157 p.2: al treilea rând al pornirii a doua os-596 (martor `-pmax` 14:18): pe șase rânduri −0,663 ms, aceiași biți → tot opțiune; răspuns centrului: nu îl facem implicit**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (14:14), l-am pus `ocupat`. Din hub: un rând nou de pe placă (jurnalul 483, ciclul 14:18,

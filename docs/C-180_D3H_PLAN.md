@@ -76,3 +76,8 @@ Codul s-a scris după §1–§4 (commit `3b7f004`, predicțiile neschimbate). Un
   modelului (`gpu_compute::f16sum`, IPOTEZĂ) trece marginea `loop_ran`, jumătate de buclă e prinsă, refuzurile sunt ale lui `d3`.
   T407c: forma probei (qkv-513 la lot 6) încape, aceeași grilă 36 × 48 ca `d3`.
 - Nimic n-a rulat pe placă. Nota pentru OS: `integration/cyber-universe/C-180_d3h_proba.md`.
+
+## 6. Rezultatul pe placă — os-601 (sesiunea 386, comparația în `docs/C-180_OS601.md`, T412)
+H1 **CONFIRMAT**; H2 **RATAT** (`d3h` 0,357 ms la 100 KiB = 663 ‰, ×1,51; 0,444 ms la 64 KiB = 744 ‰); H2b **RATAT**; H3 **RATAT**
+(`d3p` 1 121 / 1 361 ‰, mai lent decât d3: conversiile f16 → f32 costă cât bucla f16). Regula §3: nici oprire, nici pasul 2 →
+**plan separat**: proba `--proba-d3q` (promovare o dată la 128 / 256), predicțiile și regula în `docs/C-180_OS601.md` §3.
