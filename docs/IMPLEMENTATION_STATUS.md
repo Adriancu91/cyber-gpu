@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 390 — 5 decembrie 2026, ~20:10–20:55 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2c: adunarea loturilor pe lanțul implicit `--pas-q8` (`-wqa -cst -pmax`) și pe opțiunile lui — gata în SIMULARE**
+## Sesiunea 390 — 5 decembrie 2026, ~20:10–20:36 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2c: adunarea loturilor pe lanțul implicit `--pas-q8` (`-wqa -cst -pmax`) și pe opțiunile lui — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:48), l-am pus `ocupat`. Din hub: nimic nou de pe placă (`--proba-gol-lansari`,
 `-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian) → C-170 G3 (b) pasul 2c. Clona locală era despărțită; adusă pe `origin`.
