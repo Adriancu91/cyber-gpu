@@ -1045,14 +1045,27 @@ fn forward(a: &Arch, params: &[Vec<f32>], batch: &Batch, mix: Mode) -> GpuResult
             .all(|&s| (s as usize) < a.vocab),
         "train: simbol in afara vocabularului",
     )?;
+    let x = embed_rows(&params[0], &params[1], batch.inputs, t, a.n_emb)?;
+    forward_from(a, params, x, bsz, t, mix)
+}
+
+/// The forward pass from the residual stream entering layer 0 (`x` [bsz·t, C]): the same lines for the token step
+/// and the patch step (C-183 G2), which differ only in how `x` is made and in the loss.
+fn forward_from(
+    a: &Arch,
+    params: &[Vec<f32>],
+    mut x: Vec<f32>,
+    bsz: usize,
+    t: usize,
+    mix: Mode,
+) -> GpuResult<Forward> {
     let (c, v) = (a.n_emb, a.vocab);
     let n = bsz * t;
+    need(x.len() == n * c, "train: x")?;
     let f = 4 * c;
     let emb = &params[0];
-    let pos = &params[1];
 
     // Forward.
-    let mut x = embed_rows(emb, pos, batch.inputs, t, c)?;
     let mut caches: Vec<LayerCache> = Vec::with_capacity(a.layers);
     for l in 0..a.layers {
         let w = |off: usize| &params[a.at(l, off)][..];
@@ -1296,31 +1309,47 @@ fn backward(
     batch: &Batch,
     mix: Mode,
 ) -> GpuResult<(f32, Vec<Vec<f32>>, Vec<f32>, Vec<f32>)> {
-    let Forward {
-        caches,
-        hf,
-        lnf,
-        logits,
-    } = forward(a, params, batch, mix)?;
+    let fwd = forward(a, params, batch, mix)?;
     let (bsz, t) = (batch.batch, batch.len);
-    let (c, v) = (a.n_emb, a.vocab);
     let n = bsz * t;
-    let f = 4 * c;
-    let emb = &params[0];
-    let (lnf_w, lnf_b) = a.final_ln();
 
     // Loss and d(logits) = (softmax − onehot) / N.
-    let (row_losses, dlogits) = softmax_xent(&logits, batch.targets, v)?;
+    let (row_losses, dlogits) = softmax_xent(&fwd.logits, batch.targets, a.vocab)?;
     let mut total = 0.0f64;
     for l in &row_losses {
         total += *l;
     }
     let loss = (total / n as f64) as f32;
+    let (grads, dx, d_emb_head) = backward_from(a, params, fwd, bsz, t, mix, &dlogits)?;
+    Ok((loss, grads, dx, d_emb_head))
+}
+
+/// The backward pass from d(logits) down to dx (the gradient of the residual stream entering layer 0): the gradients
+/// of every tensor but the two tables (left 0), dx, and the tied head's dW. Shared by the token and patch steps.
+#[allow(clippy::type_complexity)]
+fn backward_from(
+    a: &Arch,
+    params: &[Vec<f32>],
+    fwd: Forward,
+    bsz: usize,
+    t: usize,
+    mix: Mode,
+    dlogits: &[f32],
+) -> GpuResult<(Vec<Vec<f32>>, Vec<f32>, Vec<f32>)> {
+    let Forward {
+        caches, hf, lnf, ..
+    } = fwd;
+    let (c, v) = (a.n_emb, a.vocab);
+    let n = bsz * t;
+    need(dlogits.len() == n * v, "train: dlogits")?;
+    let f = 4 * c;
+    let emb = &params[0];
+    let (lnf_w, lnf_b) = a.final_ln();
 
     // Backward.
     let mut grads: Vec<Vec<f32>> = params.iter().map(|p| vec![0.0f32; p.len()]).collect();
     let mut d_emb_head = vec![0.0f32; v * c];
-    let dhf = lin_back(mix.mix, &dlogits, &hf, n, c, emb, v, &mut d_emb_head, None);
+    let dhf = lin_back(mix.mix, dlogits, &hf, n, c, emb, v, &mut d_emb_head, None);
     let mut dx = {
         let (gw, gb) = grads.split_at_mut(lnf_b);
         layernorm_back(&dhf, &lnf, n, c, &params[lnf_w], &mut gw[lnf_w], &mut gb[0])
@@ -1417,7 +1446,307 @@ fn backward(
             grads[a.at(l, off)] = g;
         }
     }
-    Ok((loss, grads, dx, d_emb_head))
+    Ok((grads, dx, d_emb_head))
+}
+
+// ---------------------------------------------------------------- C-183 G2: the patch phase (CPU oracle)
+
+/// A batch of the **patch phase** (C-183 G2; Kronos `model_trepte.pierdere_pe_bucati`): `batch` windows of
+/// `(n + 1)·k` tokens each, cut into `n + 1` patches of `k`; position i of text b takes patch i as input and patch
+/// i + 1 as its `k` targets. At #513 a window is `context + K` = 516 tokens, so n = 128.
+#[derive(Clone, Copy, Debug)]
+pub struct PatchBatch<'a> {
+    /// `[batch, (n + 1)·k]` token ids, row-major.
+    pub windows: &'a [u32],
+    pub batch: usize,
+    /// Positions per text (= patches used as input).
+    pub n: usize,
+    /// Tokens per patch (K).
+    pub k: usize,
+}
+
+impl<'a> PatchBatch<'a> {
+    /// `windows.len()` must be `batch · (n + 1) · k` with n ≥ 1; n is derived (Kronos: `n = len // K − 1`, here the
+    /// window must already be cut to `(n + 1)·K`).
+    pub fn new(windows: &'a [u32], batch: usize, k: usize) -> GpuResult<Self> {
+        need(
+            batch > 0 && k > 0 && windows.len().is_multiple_of(batch * k),
+            "bucati: forma ferestrelor",
+        )?;
+        let patches = windows.len() / (batch * k);
+        need(patches >= 2, "bucati: cel putin doua bucati pe fereastra")?;
+        Ok(Self {
+            windows,
+            batch,
+            n: patches - 1,
+            k,
+        })
+    }
+
+    /// The k tokens of patch `i` (0 ≤ i ≤ n) of text `b`.
+    pub fn patch(&self, b: usize, i: usize) -> &'a [u32] {
+        let at = (b * (self.n + 1) + i) * self.k;
+        &self.windows[at..at + self.k]
+    }
+
+    /// Rows of the forward pass (= rows of logits): batch · n.
+    pub fn rows(&self) -> usize {
+        self.batch * self.n
+    }
+
+    /// The targets, `[batch·n, k]`: row b·n + i holds patch i + 1 of text b.
+    pub fn targets(&self) -> Vec<u32> {
+        let mut out = Vec::with_capacity(self.rows() * self.k);
+        for b in 0..self.batch {
+            for i in 0..self.n {
+                out.extend_from_slice(self.patch(b, i + 1));
+            }
+        }
+        out
+    }
+
+    fn check(&self, a: &Arch) -> GpuResult<()> {
+        need(
+            self.batch > 0
+                && self.k > 0
+                && self.n > 0
+                && self.n <= a.ctx
+                && self.windows.len() == self.batch * (self.n + 1) * self.k,
+            "bucati: forma lotului",
+        )?;
+        need(
+            self.windows.iter().all(|&s| (s as usize) < a.vocab),
+            "bucati: simbol in afara vocabularului",
+        )
+    }
+}
+
+/// `(token, count)` of the distinct tokens of a patch, in the order of first appearance.
+fn patch_counts(p: &[u32]) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::with_capacity(p.len());
+    for &s in p {
+        match out.iter_mut().find(|(t, _)| *t == s) {
+            Some(e) => e.1 += 1,
+            None => out.push((s, 1)),
+        }
+    }
+    out
+}
+
+/// The input of the patch phase: `x[b·n + i, :] = mean_j emb[patch(b, i)[j], :] + pos[i, :]` — the mean as an f64 sum
+/// divided by k, rounded once to f32, then one f32 addition of the position (so k = 1, or k copies of one token, give
+/// [`embed_rows`] bit for bit). The oracle of the board's future `emb_fwd_k` (C-183 G2 step b).
+pub fn embed_patch_rows(emb: &[f32], pos: &[f32], p: &PatchBatch, c: usize) -> GpuResult<Vec<f32>> {
+    need(
+        c > 0 && emb.len().is_multiple_of(c) && pos.len() >= p.n * c,
+        "bucati: tabelele",
+    )?;
+    let vocab = emb.len() / c;
+    need(
+        p.windows.iter().all(|&s| (s as usize) < vocab),
+        "bucati: simbol in afara vocabularului",
+    )?;
+    let mut x = vec![0.0f32; p.rows() * c];
+    for b in 0..p.batch {
+        for i in 0..p.n {
+            let r = b * p.n + i;
+            let toks = p.patch(b, i);
+            for kk in 0..c {
+                let mut s = 0.0f64;
+                for &id in toks {
+                    s += emb[id as usize * c + kk] as f64;
+                }
+                x[r * c + kk] = (s / p.k as f64) as f32 + pos[i * c + kk];
+            }
+        }
+    }
+    Ok(x)
+}
+
+/// Backward of [`embed_patch_rows`]: `d emb_token[s] = Σ dx[r] · (c_rs / k)` over the rows whose input patch holds
+/// token s `c_rs` times (f64 sums in row order, rounded once; `c/k` is exact when k is a power of two), then the tied
+/// head's dW added in f32; `d emb_pozitie[i] = Σ_b dx[b·n + i]`. k = 1 (or a patch of k copies) gives
+/// [`embed_back_rows`] bit for bit.
+pub fn embed_patch_back_rows(
+    dx: &[f32],
+    p: &PatchBatch,
+    c: usize,
+    vocab: usize,
+    ctx: usize,
+    head: Option<&[f32]>,
+) -> GpuResult<(Vec<f32>, Vec<f32>)> {
+    need(
+        c > 0 && p.n <= ctx && dx.len() == p.rows() * c,
+        "bucati inapoi: forma",
+    )?;
+    need(
+        p.windows.iter().all(|&s| (s as usize) < vocab),
+        "bucati inapoi: simbol in afara vocabularului",
+    )?;
+    need(
+        head.is_none_or(|h| h.len() == vocab * c),
+        "bucati inapoi: capul legat",
+    )?;
+    let mut acc_tok = vec![0.0f64; vocab * c];
+    let mut acc_pos = vec![0.0f64; ctx * c];
+    for b in 0..p.batch {
+        for i in 0..p.n {
+            let r = b * p.n + i;
+            let counts = patch_counts(p.patch(b, i));
+            for kk in 0..c {
+                let d = dx[r * c + kk] as f64;
+                for &(s, cnt) in &counts {
+                    acc_tok[s as usize * c + kk] += d * (cnt as f64 / p.k as f64);
+                }
+                acc_pos[i * c + kk] += d;
+            }
+        }
+    }
+    let d_tok = match head {
+        Some(h) => acc_tok
+            .iter()
+            .zip(h)
+            .map(|(&s, &hk)| s as f32 + hk)
+            .collect(),
+        None => acc_tok.iter().map(|&s| s as f32).collect(),
+    };
+    let d_pos = acc_pos.iter().map(|&s| s as f32).collect();
+    Ok((d_tok, d_pos))
+}
+
+/// Softmax + cross-entropy with **k targets per row** (Kronos `pierdere_bucati`), in f64 like [`softmax_xent`]: the
+/// loss of every row (the mean over its k targets of `ln Σ e^(z−max) + max − z[target]`) and
+/// `d(mean loss)/d(logits) = (softmax − count/k) / rows`, `count` = how many of the row's targets are that token.
+/// k = 1 is [`softmax_xent`] bit for bit. The oracle of the board's future `xent_k` (C-183 G2 step b).
+pub fn softmax_xent_k(
+    logits: &[f32],
+    targets: &[u32],
+    v: usize,
+    k: usize,
+) -> GpuResult<(Vec<f64>, Vec<f32>)> {
+    need(
+        v > 0 && k > 0 && !targets.is_empty() && targets.len().is_multiple_of(k),
+        "xent_k: forma",
+    )?;
+    let n = targets.len() / k;
+    need(logits.len() == n * v, "xent_k: logits")?;
+    need(
+        targets.iter().all(|&s| (s as usize) < v),
+        "xent_k: tinta in afara vocabularului",
+    )?;
+    let mut rows = vec![0.0f64; n];
+    let mut dlogits = vec![0.0f32; n * v];
+    let mut e = vec![0.0f64; v];
+    for r in 0..n {
+        let row = &logits[r * v..(r + 1) * v];
+        let max = row.iter().fold(f32::NEG_INFINITY, |m, &z| m.max(z)) as f64;
+        let mut sum = 0.0f64;
+        for (ek, &z) in e.iter_mut().zip(row) {
+            *ek = exp64(z as f64 - max);
+            sum += *ek;
+        }
+        let tg = &targets[r * k..(r + 1) * k];
+        let mut l = 0.0f64;
+        for &t in tg {
+            l += ln64(sum) + max - row[t as usize] as f64;
+        }
+        rows[r] = l / k as f64;
+        for (q, ek) in e.iter().enumerate() {
+            dlogits[r * v + q] = (*ek / sum / n as f64) as f32;
+        }
+        for (s, cnt) in patch_counts(tg) {
+            let q = s as usize;
+            let val = e[q] / sum - cnt as f64 / k as f64;
+            dlogits[r * v + q] = (val / n as f64) as f32;
+        }
+    }
+    Ok((rows, dlogits))
+}
+
+/// The patch step on the processor (F32, like [`loss_and_grad`]): the mean of the k-target cross-entropy over
+/// `batch · n · k` terms and the gradient of every tensor (before clipping), in `params` order. The network between the
+/// input and the logits is the token step's own code ([`loss_and_grad`]'s forward / backward) with T = n.
+pub fn loss_and_grad_patches(
+    a: &Arch,
+    params: &[Vec<f32>],
+    p: &PatchBatch,
+) -> GpuResult<(f32, Vec<Vec<f32>>)> {
+    a.check_params(params)?;
+    p.check(a)?;
+    let x = embed_patch_rows(&params[0], &params[1], p, a.n_emb)?;
+    let fwd = forward_from(a, params, x, p.batch, p.n, Mode::F32)?;
+    let (row_losses, dlogits) = softmax_xent_k(&fwd.logits, &p.targets(), a.vocab, p.k)?;
+    let mut total = 0.0f64;
+    for l in &row_losses {
+        total += *l;
+    }
+    let loss = (total / p.rows() as f64) as f32;
+    let (mut grads, dx, d_emb_head) =
+        backward_from(a, params, fwd, p.batch, p.n, Mode::F32, &dlogits)?;
+    let (d_tok, d_pos) = embed_patch_back_rows(&dx, p, a.n_emb, a.vocab, a.ctx, Some(&d_emb_head))?;
+    grads[0] = d_tok;
+    grads[1] = d_pos;
+    Ok((loss, grads))
+}
+
+/// What [`golden_run_phases`] keeps.
+#[derive(Clone, Debug)]
+pub struct PhaseRun {
+    /// Loss of step k (patch steps first, then token steps).
+    pub losses: Vec<f32>,
+    /// Gradient norm of step k, before clipping.
+    pub grad_norms: Vec<f32>,
+    /// Gradient of patch step 1, before clipping.
+    pub grad_step1: Vec<Vec<f32>>,
+    /// The weights after the last patch step.
+    pub after_patches: Vec<Vec<f32>>,
+    pub after_last: Vec<Vec<f32>>,
+}
+
+/// C-183 G2: `patch_steps` patch steps on `patches`, then `token_steps` token steps on `tokens`, each clipped at 1.0
+/// and stepped by [`AdamW::recipe_513`] — **one** AdamW for both phases, as Kronos (`restart_adam` = a fresh AdamW at
+/// the switch: only the witness that a test sees the difference).
+pub fn golden_run_phases(
+    a: &Arch,
+    initial: &[Vec<f32>],
+    patches: &PatchBatch,
+    tokens: &Batch,
+    patch_steps: usize,
+    token_steps: usize,
+    restart_adam: bool,
+) -> GpuResult<PhaseRun> {
+    need(patch_steps > 0, "bucati: pasi")?;
+    let mut params: Vec<Vec<f32>> = initial.to_vec();
+    let mut adam = AdamW::recipe_513(&params);
+    let mut run = PhaseRun {
+        losses: Vec::new(),
+        grad_norms: Vec::new(),
+        grad_step1: Vec::new(),
+        after_patches: Vec::new(),
+        after_last: Vec::new(),
+    };
+    for k in 0..patch_steps + token_steps {
+        if k == patch_steps && restart_adam {
+            adam = AdamW::recipe_513(&params);
+        }
+        let (loss, mut grads) = if k < patch_steps {
+            loss_and_grad_patches(a, &params, patches)?
+        } else {
+            loss_and_grad(a, &params, tokens)?
+        };
+        run.losses.push(loss);
+        run.grad_norms.push(grad_norm(&grads) as f32);
+        if k == 0 {
+            run.grad_step1 = grads.clone();
+        }
+        clip_grad_norm(&mut grads, 1.0);
+        adam.step(&mut params, &grads)?;
+        if k + 1 == patch_steps {
+            run.after_patches = params.clone();
+        }
+    }
+    run.after_last = params;
+    Ok(run)
 }
 
 /// Total L2 norm of all gradients ("norm of norms", as `clip_grad_norm_`).
