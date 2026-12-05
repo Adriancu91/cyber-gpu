@@ -121,3 +121,19 @@ Mesa 25.0.7 reconstruit în cloud; `emb_fwd` recompilat a ieșit **identic** (ac
 Rămân pentru pasul (b): `xent_k` (K ținte), încorporările înapoi (`emb_back` cu rândurile pe apariție și scara 1/K) și
 lista pasului pe bucăți (`train_step`), apoi pasul întreg pe placa simulată față de `loss_and_grad_patches`.
 
+### 5.3 `xent_k` (sesiunea 394, scrise ÎNAINTE de program)
+
+Programul (PROPUS, `tools/nak/xent_k.comp`, fișier nou — `xent.comp` rămâne neatins): `xent` (bucla de bază, 256 de fire,
+un bloc pe rând) cu **K ≤ 4 ținte** citite din ferestre (bucata i + 1 a textului b, la `(b·(n+1) + i + 1)·K`), grila
+[n, B] (rândul b·n + i fără împărțire). Pentru fiecare k: `p = e^(z−m)·(1/s)`; c = câte ținte sunt k; dacă c > 0,
+`p = p − c·inv_k`; `d = p · scale`. Pierderea rândului: `L = ln s + m` o dată, apoi `l = Σ_j (L − z[t_j])` în ordinea j,
+`loss = l · inv_k`; o țintă ≥ V → NaN. Argumentele: logits, ferestre, dlogits, loss, V, scale, n, K, inv_k. Lanțul de
+producție (`xent_o16` / capul f16) se face după ce pasul întreg merge pe F32.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| X1 | NAK: ≤ 32 de registre, 32 o memorie partajată, aceleași `MUFU.EX2` / `LG2` / `RCP` ca `xent`, 0 memorie locală | dump-ul NAK |
+| X2 | modelul procesorului cu K = 1 = `xent_gpu256` **bit cu bit** (d și pierderea) | test |
+| X3 | SIMULARE: placa simulată = modelul **bit cu bit** (logit-urile fazei pe bucăți ale lui T420, B = 2, n = 8, V = 256, K = 4; plus un rând cu aceeași țintă de 2 ori și unul cu toate 4 la fel) | T422 |
+| X4 | față de oracolul `softmax_xent_k`: d ≤ 1e-6 absolut (scale = 1/16), pierderea ≤ 1e-5 absolut (pierderi ~27) | T422 |
+| X5 | `Args::cbuf` refuză K = 0 sau K > 4, n / B / V = 0, adrese 0, scale nefinit | test în crate |
