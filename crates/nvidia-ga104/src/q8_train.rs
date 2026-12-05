@@ -408,12 +408,32 @@ fn cols_launches(x: u64, part: u64, q: u64, s: u64, rows: u32, cols: u32) -> Opt
 
 /// The int8 product with the scale (and today's tail) in its ending.
 fn product_launch(f: &Found, a: u64, sa: u64, b: u64, sb: u64) -> Option<Launch> {
+    let rs = product_rs(f, a, sa, b, sb);
+    let (p, cbuf) = match f.tail {
+        None => (V9N_NT_RS, s9::cbuf_rs(&V9N_NT_RS, &rs)?),
+        Some((tail, mat)) => (tail.program(), s9::cbuf_tail(&TailArgs { rs, tail, mat })?),
+    };
+    Some(Launch {
+        name: p.name,
+        code: p.code,
+        sha256: p.sha256,
+        registers: p.registers,
+        shared: p.shared(),
+        step_100k: true,
+        cbuf,
+        grid: p.grid(&rs.mm),
+        block: p.block(),
+    })
+}
+
+/// The arguments of the int8 product of `f` (A = `a` / `sa`, B = `b` / `sb`), as [`product_launch`] builds them.
+fn product_rs(f: &Found, a: u64, sa: u64, b: u64, sb: u64) -> RsArgs {
     let (m, nn, kk) = match f.product {
         Product::Fwd => (f.t, f.n, f.k),
         Product::Dx => (f.t, f.k, f.n),
         Product::Dw => (f.n, f.k, f.t),
     };
-    let rs = RsArgs {
+    RsArgs {
         mm: tc::Args {
             a,
             b,
@@ -430,22 +450,7 @@ fn product_launch(f: &Found, a: u64, sa: u64, b: u64, sb: u64) -> Option<Launch>
         },
         sa,
         sb,
-    };
-    let (p, cbuf) = match f.tail {
-        None => (V9N_NT_RS, s9::cbuf_rs(&V9N_NT_RS, &rs)?),
-        Some((tail, mat)) => (tail.program(), s9::cbuf_tail(&TailArgs { rs, tail, mat })?),
-    };
-    Some(Launch {
-        name: p.name,
-        code: p.code,
-        sha256: p.sha256,
-        registers: p.registers,
-        shared: p.shared(),
-        step_100k: true,
-        cbuf,
-        grid: p.grid(&rs.mm),
-        block: p.block(),
-    })
+    }
 }
 
 fn ln_launch(a: &lf::Q8Args) -> Option<Launch> {
@@ -3109,4 +3114,415 @@ pub fn finish_rows_w(
         };
     }
     Ok((qs, kinds))
+}
+
+// ---- C-169 §77 P3 (session 374, `docs/C-169_PAS_8BITI_PLAN.md` §77, §80): the producers' partial maxima in the step ---
+
+/// C-169 §77 P3: one `-wqa` pair ([`DyxArea::pairs`]) with an entry whose partial maxima its producer makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PmaxPair {
+    /// Index in [`DyxArea::pairs`].
+    pub pair: usize,
+    /// Per entry of the pair's table (0 = dY, 1 = X): the producer's index in [`Plan::jobs`] and where it writes the
+    /// partials (`None`: the entry stays on `q8_wmax`).
+    pub moved: [Option<(usize, u64)>; 2],
+    /// The pair's new table ([`WTable::encode_pm`], 128 B), read by `q8_wmax`, `q8_wscale_g` and `q8_wq`.
+    pub table: u64,
+    /// Blocks of `q8_wmax` (fewer), `q8_wscale_g`, `q8_wq` for the pair.
+    pub blocks: [u32; 3],
+}
+
+/// C-169 §77 P3: the VRAM of [`finish_pmax`] — the moved pairs' tables at `base` (written once, before the first step),
+/// then `regions` partial areas of `region_bytes` each. Two moved entries share a region when their lives (from the
+/// producer's launch to the pair's dX launch, where `q8_wscale_g` reads them) do not overlap: the X of `proj` lives
+/// from the forward to the backward (one region per layer), the dY of `fc` only from `proj-dX` to the `fc` pair (one
+/// region for all).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PmaxArea {
+    pub base: u64,
+    /// Bytes from `base`.
+    pub bytes: u64,
+    pub regions: u32,
+    pub region_bytes: u64,
+    pub pairs: Vec<PmaxPair>,
+    /// The tables, in [`PmaxArea::pairs`] order, to write at `base`.
+    pub table_bytes: Vec<u8>,
+}
+
+impl Plan {
+    /// The arguments of the fused product of job `p` when it may write a pair's partials: a forward or dX product with
+    /// a `GeluFwd` / `GeluBack` tail, A = `qa` / `sa` (as [`Plan::job_launches`] / [`Plan::job_launches_dyx`] give it).
+    fn producer_args(&self, p: usize) -> Option<TailArgs> {
+        let f = self.jobs.get(p)?;
+        let w = self.weight(f.layer, f.linear)?;
+        let s = &self.scratch;
+        let (b, sb) = match f.product {
+            Product::Fwd => (w.q_rows, w.s_rows),
+            Product::Dx => (w.q_cols, w.s_cols),
+            Product::Dw => return None,
+        };
+        let (tail, mat) = f.tail?;
+        tail.program_pm()?;
+        Some(TailArgs {
+            rs: product_rs(f, s.qa, s.sa, b, sb),
+            tail,
+            mat,
+        })
+    }
+
+    /// C-169 §77 (T400a's rule, now in the driver): the producer of the matrix `m` [rows, cols] read by the pair (dX job
+    /// `j`, dW job `k`) — the LAST product before `j` that writes `m` (as C or as its tail matrix), nobody writing it
+    /// again up to `k`, a `GeluBack` product whose C is `m` or a `GeluFwd` product whose `act` is `m`, C [rows, cols]
+    /// on whole 128 × 64 tiles. Only the products are checked here; that nothing else in the list writes `m` in between
+    /// is what the 5-step SIMULATION shows (T403).
+    fn producer_of(&self, j: usize, k: usize, m: u64, rows: u32, cols: u32) -> Option<usize> {
+        let writes = |f: &Found| f.out == m || f.tail.is_some_and(|t| t.1 == m);
+        let last = (0..j).rev().find(|&i| writes(&self.jobs[i]))?;
+        if (j..=k).any(|i| self.jobs.get(i).is_some_and(writes)) {
+            return None;
+        }
+        let f = &self.jobs[last];
+        let ok = match f.tail {
+            Some((Tail::GeluBack, _)) => f.out == m,
+            Some((Tail::GeluFwd, act)) => act == m && f.out != m,
+            _ => false,
+        };
+        let a = self.producer_args(last)?.rs.mm;
+        (ok && (a.m, a.n) == (rows, cols)
+            && a.m.is_multiple_of(s9::BLOCK_M)
+            && a.n.is_multiple_of(64))
+        .then_some(last)
+    }
+
+    /// The pairs of `dyx` with a producer (pair index, [producer per entry]), each producer at most once, a pair kept
+    /// only when `q8_wmax` keeps at least one block.
+    fn pmax_found(&self, dyx: &DyxArea) -> Vec<(usize, [Option<usize>; 2])> {
+        let mut used: Vec<usize> = Vec::new();
+        let mut v = Vec::new();
+        for (i, p) in dyx.pairs.iter().enumerate() {
+            let (Some(a), Some(b)) = (self.jobs.get(p.dx), self.jobs.get(p.dw)) else {
+                continue;
+            };
+            let mut e = [
+                self.producer_of(p.dx, p.dw, a.dy, a.t, a.n),
+                self.producer_of(p.dx, p.dw, b.x, b.t, b.k),
+            ];
+            for x in e.iter_mut() {
+                if x.is_some_and(|q| used.contains(&q)) {
+                    *x = None;
+                }
+            }
+            if e[0].is_some() && e[1].is_some() {
+                e[1] = None; // q8_wmax must keep a block
+            }
+            if e.iter().all(Option::is_none) {
+                continue;
+            }
+            used.extend(e.iter().flatten());
+            v.push((i, e));
+        }
+        v
+    }
+
+    /// The layout of [`Plan::pmax_area`] from `base` (`None`: no producer, or a table / partial `encode_pm` refuses).
+    fn pmax_layout(&self, dyx: &DyxArea, base: u64) -> Option<PmaxArea> {
+        let found = self.pmax_found(dyx);
+        if found.is_empty() || base < dyx.part {
+            return None;
+        }
+        // lives: (start list index, end list index, which pair, which entry)
+        let mut lives: Vec<(usize, usize, usize, usize)> = Vec::new();
+        let mut rb = 0u64;
+        for (fi, (pi, e)) in found.iter().enumerate() {
+            let p = &dyx.pairs[*pi];
+            for (ei, q) in e.iter().enumerate() {
+                let Some(q) = q else { continue };
+                let a = self.producer_args(*q)?.rs.mm;
+                rb = rb.max(4 * s9::pm_floats(a.m, a.n));
+                lives.push((self.jobs[*q].index, self.jobs[p.dx].index, fi, ei));
+            }
+        }
+        let region_bytes = up(rb, 256);
+        lives.sort();
+        let mut ends: Vec<usize> = Vec::new(); // per region: the end of its last life
+        let mut at: Vec<[Option<u32>; 2]> = alloc::vec![[None; 2]; found.len()];
+        for (s, e, fi, ei) in lives {
+            let r = match ends.iter().position(|x| *x < s) {
+                Some(r) => {
+                    ends[r] = e;
+                    r
+                }
+                None => {
+                    ends.push(e);
+                    ends.len() - 1
+                }
+            };
+            at[fi][ei] = Some(r as u32);
+        }
+        let regions = ends.len() as u32;
+        let parts = up(base + 128 * found.len() as u64, 256);
+        let bytes = parts + u64::from(regions) * region_bytes - base;
+        let mut pairs = Vec::with_capacity(found.len());
+        let mut table_bytes = Vec::with_capacity(128 * found.len());
+        for (fi, (pi, e)) in found.iter().enumerate() {
+            let p = &dyx.pairs[*pi];
+            let tab = self.dyx_table(p.dx, p.dw, dyx.qc, dyx.sc, dyx.dump_q, dyx.dump_s)?;
+            let mut moved = [None; 2];
+            let mut offs = [None; 2];
+            for ei in 0..2 {
+                if let (Some(q), Some(r)) = (e[ei], at[fi][ei]) {
+                    let pm = parts + u64::from(r) * region_bytes;
+                    let off = (pm - dyx.part) / 4;
+                    if off >= u64::from(p8::PM_BIT) {
+                        return None;
+                    }
+                    moved[ei] = Some((q, pm));
+                    offs[ei] = Some(off as u32);
+                }
+            }
+            let blocks = tab.blocks_pm(&offs)?;
+            table_bytes.extend(tab.encode_pm(&offs)?);
+            pairs.push(PmaxPair {
+                pair: *pi,
+                moved,
+                table: base + 128 * fi as u64,
+                blocks,
+            });
+        }
+        Some(PmaxArea {
+            base,
+            bytes,
+            regions,
+            region_bytes,
+            pairs,
+            table_bytes,
+        })
+    }
+
+    /// C-169 §77 P3: the area of [`finish_pmax`] from `base` (256-byte aligned, after `dyx.part`: the producers'
+    /// partials are addressed from the pairs' partial area, in floats below 2³¹). Refused when no pair has a producer,
+    /// when a producer could not write its partials there ([`s9::fits_tail_pm`]), or when the area touches this plan's
+    /// 8-bit area, the weights, the gradient, a buffer of the step, `dyx` or a region of `avoid`.
+    pub fn pmax_area(
+        &self,
+        dyx: &DyxArea,
+        base: u64,
+        weights: (u64, u64),
+        grads: (u64, u64),
+        avoid: &[(u64, u64)],
+    ) -> GpuResult<PmaxArea> {
+        if base == 0 || !base.is_multiple_of(256) {
+            return Err(bad("q8-pmax: baza zonei lipsa sau nealiniata"));
+        }
+        if !self.dyx_is_mine(dyx) {
+            return Err(bad("q8-pmax: zona perechilor nu e a acestui plan"));
+        }
+        let a = self
+            .pmax_layout(dyx, base)
+            .ok_or(bad("q8-pmax: niciun producator / tabel refuzat"))?;
+        if self.touches(a.base, a.bytes, weights, grads)
+            || overlaps(a.base, a.bytes, dyx.base, dyx.bytes)
+            || avoid.iter().any(|&(x, l)| overlaps(a.base, a.bytes, x, l))
+        {
+            return Err(bad("q8-pmax: zona peste alta zona / un buffer al pasului"));
+        }
+        for p in &a.pairs {
+            for (q, pm) in p.moved.iter().flatten() {
+                let t = self
+                    .producer_args(*q)
+                    .ok_or(bad("q8-pmax: producator refuzat"))?;
+                if !s9::fits_tail_pm(&t, *pm) {
+                    return Err(bad("q8-pmax: producatorul nu poate scrie acolo"));
+                }
+            }
+        }
+        Ok(a)
+    }
+}
+
+/// Where the three new programs of [`finish_pmax`] are loaded (256-byte aligned, non-zero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PmaxPrograms {
+    pub gelu_pm: u64,
+    pub geluf_pm: u64,
+    pub wscale_g: u64,
+}
+
+/// C-169 §77 P3 (session 374): applied to what the `--pas-q8-wqa` chain returned (`out`, after [`finish_wq_dyx`] and
+/// [`finish_cst`] / [`finish_pp`] / [`finish_rows_w`]; **before** [`finish_wsu`], **not** with [`finish_csw`] or
+/// [`finish_wsf`]) for the same `list` / `qmds` / `n_in`: every producer of `area` is rewritten in place onto its `_pm`
+/// program (the same cbuf plus the partials' address), and the `q8_wmax` / `q8_wscale` / `q8_wq` of its pair onto the
+/// pair's new table (`q8_wmax` with fewer blocks, `q8_wscale` → `q8_wscale_g`). The list, its order and its length do
+/// not change. Every rewritten cbuf and QMD must be exactly the one the chain built (`progs` / `wprogs`: where today's
+/// programs are). The tables must already be at `area.base` (written once). Everything is checked before the zone is
+/// touched; on refusal the zone is unchanged. The same bits as without (SIMULARE, T403).
+#[allow(clippy::too_many_arguments)]
+pub fn finish_pmax(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    plan: &Plan,
+    progs: Q8Programs,
+    wprogs: WqPrograms,
+    dyx: &DyxArea,
+    area: &PmaxArea,
+    new: PmaxPrograms,
+) -> GpuResult<(Vec<u64>, Vec<Q8Kind>)> {
+    use crate::q8_step::WSCALE_G;
+    let (q_in, mut kinds) = out;
+    let aligned = |v: u64| v != 0 && v.is_multiple_of(256);
+    if ![
+        new.gelu_pm,
+        new.geluf_pm,
+        new.wscale_g,
+        wprogs.wmax,
+        wprogs.wscale,
+        wprogs.wq,
+    ]
+    .into_iter()
+    .all(aligned)
+    {
+        return Err(bad("q8-pmax: un program lipsa sau nealiniat"));
+    }
+    if q_in.len() != kinds.len() || qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("q8-pmax: listele de alta lungime"));
+    }
+    if !plan.dyx_is_mine(dyx) || plan.pmax_layout(dyx, area.base).as_ref() != Some(area) {
+        return Err(bad("q8-pmax: zona nu e a acestui plan"));
+    }
+    let n = nvidia_rm570::QMD_SIZE;
+    let c = p8::CBUF_BYTES;
+    let units100 = crate::qmd::sm_config_units_ga10x(crate::qmd::SM_CONFIG_STEP_100K)
+        .ok_or(bad("q8-pmax: unitati necunoscute"))?;
+    let off_of = |va: u64| -> GpuResult<usize> {
+        va.checked_sub(zone_va)
+            .map(|o| o as usize)
+            .filter(|o| *o >= c && o.checked_add(n).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("q8-pmax: un QMD in afara zonei"))
+    };
+    // The pairs' rounding QMDs, in pair order (as finish_csw finds them).
+    let at = |name: &str| -> Vec<usize> {
+        kinds
+            .iter()
+            .enumerate()
+            .filter(|(_, k)| matches!(k, Q8Kind::Round { prog } if *prog == name))
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let rounds = [at(WMAX.name), at(WSCALE.name), at(WQ.name)];
+    if rounds.iter().any(|r| r.len() != dyx.pairs.len()) {
+        return Err(bad(
+            "q8-pmax: perechile nu au q8_wmax / q8_wscale / q8_wq de azi (-csw, -wsu, -wsf?)",
+        ));
+    }
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut new_kinds: Vec<(usize, Q8Kind)> = Vec::new();
+    for pp in &area.pairs {
+        let p = &dyx.pairs[pp.pair];
+        for (r, (prog, (old_va, new_va))) in [
+            (&WMAX, (wprogs.wmax, wprogs.wmax)),
+            (&WSCALE, (wprogs.wscale, new.wscale_g)),
+            (&WQ, (wprogs.wq, wprogs.wq)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let li = rounds[r][pp.pair];
+            let qva = q_in[li];
+            let off = off_of(qva)?;
+            let was = WArgs {
+                tab: p.table,
+                part: dyx.part,
+                count: 2,
+                blocks: p.blocks[r],
+            };
+            let ol =
+                small(prog, was.cbuf(), was.grid()).ok_or(bad("q8-pmax: argumentele de azi"))?;
+            if zone[off - c..off] != ol.cbuf[..]
+                || zone[off..off + n] != qmd_of(&ol, old_va, qva - c as u64, units100)?[..]
+            {
+                return Err(bad("q8-pmax: lansarea perechii nu e cea din lista"));
+            }
+            let now = WArgs {
+                tab: pp.table,
+                part: dyx.part,
+                count: 2,
+                blocks: pp.blocks[r],
+            };
+            let np = if r == 1 { &WSCALE_G } else { prog };
+            let nl =
+                small(np, now.cbuf(), now.grid()).ok_or(bad("q8-pmax: tabelul nou refuzat"))?;
+            writes.push((off - c, nl.cbuf.to_vec()));
+            writes.push((off, qmd_of(&nl, new_va, qva - c as u64, units100)?.to_vec()));
+            if r == 1 {
+                new_kinds.push((
+                    li,
+                    Q8Kind::Round {
+                        prog: WSCALE_G.name,
+                    },
+                ));
+            }
+        }
+        for (q, pm) in pp.moved.iter().flatten() {
+            let f = &plan.jobs[*q];
+            let t = plan
+                .producer_args(*q)
+                .ok_or(bad("q8-pmax: producator refuzat"))?;
+            let old = plan
+                .job_launches_dyx(*q, dyx)
+                .and_then(|v| v.last().cloned())
+                .ok_or(bad("q8-pmax: lansarile producatorului refuzate"))?;
+            let qva = qmds[n_in + f.index];
+            let li = q_in
+                .iter()
+                .position(|x| *x == qva)
+                .ok_or(bad("q8-pmax: producatorul lipseste din lista trimisa"))?;
+            let pold = t.tail.program();
+            if kinds[li] != (Q8Kind::Product { prog: pold.name })
+                || s9::cbuf_tail(&t).as_ref().map(|b| &b[..]) != Some(&old.cbuf[..])
+            {
+                return Err(bad("q8-pmax: producatorul nu e cel din lista"));
+            }
+            let off = off_of(qva)?;
+            let old_va = progs
+                .of(pold.name)
+                .ok_or(bad("q8-pmax: programul producatorului fara adresa"))?;
+            if zone[off - c..off] != old.cbuf[..]
+                || zone[off..off + n] != qmd_of(&old, old_va, qva - c as u64, units100)?[..]
+            {
+                return Err(bad("q8-pmax: QMD-ul producatorului nu e cel din lista"));
+            }
+            let pn = t.tail.program_pm().ok_or(bad("q8-pmax: coada fara _pm"))?;
+            let cb = s9::cbuf_tail_pm(&t, *pm).ok_or(bad("q8-pmax: producatorul refuza zona"))?;
+            let nl = Launch {
+                name: pn.name,
+                code: pn.code,
+                sha256: pn.sha256,
+                registers: pn.registers,
+                shared: pn.shared(),
+                cbuf: cb,
+                grid: pn.grid(&t.rs.mm),
+                block: pn.block(),
+                ..old
+            };
+            let va = if t.tail == Tail::GeluBack {
+                new.gelu_pm
+            } else {
+                new.geluf_pm
+            };
+            writes.push((off - c, nl.cbuf.to_vec()));
+            writes.push((off, qmd_of(&nl, va, qva - c as u64, units100)?.to_vec()));
+            new_kinds.push((li, Q8Kind::Product { prog: pn.name }));
+        }
+    }
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    for (i, k) in new_kinds {
+        kinds[i] = k;
+    }
+    Ok((q_in, kinds))
 }

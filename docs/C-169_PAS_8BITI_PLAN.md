@@ -2345,3 +2345,35 @@ producătorii cresc cu > 400 µs, se trece la planul „capătul separat” scri
 Pasul **+2,71 ms** (74 376 față de 71 665 µs), aceleași pierderi; `ln_back_res_cs` 239 µs pe lansare (prezis 75–100): un bloc pe
 bucată = 55 de blocuri pentru 48 de SM, rândurile în serie (~4,3 µs pe rând). Regula §67 → nu intră. Detaliile și lecția („nu lipi
 dacă grila scade sub ~2 blocuri pe SM”): `docs/C-157_OS588.md` §3, T402.
+
+## 80. Codul §77 pasul P3: legarea în pas (`finish_pmax`, `--pas-q8-pmax`) — sesiunea 374, 5 dec 2026 ~03:15–04:15
+
+**Ce s-a adăugat în `q8_train` (doar adăugări; `product_launch` doar despărțit în `product_rs` + același cod):**
+- `Plan::pmax_area(dyx, base, weights, grads, avoid) -> PmaxArea` — regula lui T400a mutată în driver (`producer_of`): pentru
+  fiecare pereche `-wqa`, matricea (dY sau X) are ca **ultim scriitor înaintea perechii** un produs cu coada `GeluBack` (C-ul lui)
+  sau `GeluFwd` (`act`-ul lui), nimeni n-o rescrie până la dW-ul perechii, C pe plăci întregi 128 × 64; fiecare producător cel
+  mult o dată, `q8_wmax` păstrează măcar un bloc. **Zonele parțialelor se împart după viață** (de la lansarea producătorului la
+  dX-ul perechii, unde le citește `q8_wscale_g`): vieți care nu se suprapun folosesc aceeași zonă. Tabelele noi (`encode_pm`, 128 B
+  pe pereche) la `base`, scrise o dată. Parțialele se adresează din zona parțialelor perechilor (`dyx.part`), în float-uri < 2³¹;
+  refuz dacă un producător n-ar putea scrie acolo (`fits_tail_pm`) sau zona atinge altceva.
+- `finish_pmax(zone, zone_va, list, qmds, n_in, out, plan, Q8Programs, WqPrograms, dyx, area, PmaxPrograms)` — peste lanțul
+  `-wqa` (după `finish_cst` / `finish_pp`, înainte sau după `finish_rows_w`, **înainte** de `finish_wsu`; **nu** cu `-csw` /
+  `-wsf`): producătorii → `_gelu_pm` / `_geluf_pm` (același cbuf + `pm`), cele trei rotunjiri ale perechii → tabelul nou
+  (`q8_wmax` cu mai puține blocuri, `q8_wscale` → `q8_wscale_g`, `q8_wq` doar tabelul). Lista, ordinea și lungimea rămân. Verifică
+  întâi fiecare cbuf și QMD (exact cele construite de lanț, programele vechi la adresele date); la refuz zona rămâne neatinsă.
+
+**P3 — judecat: CONFIRMAT (SIMULARE + CALCUL).**
+- **T403a (SIMULARE, modelul mic, 5 pași):** `-wqa -cst`, `-wqa -cst -pp -rw` și `-wqa -cst -wsu`, fiecare cu `finish_pmax` = fără,
+  **bit cu bit** (pierderi, gradientul pasului 1, greutățile după 5 pași, copiile int8); 4 perechi mutate (2 `_gelu_pm` + 2
+  `_geluf_pm`), 3 zone de 8 192 B; programele noi au rulat o dată pe pas; același număr de QMD (96); profilul urmează.
+- **T403b (CALCUL, #513 lot 2 și 6, peste `-wqa -cst` și `-wqa -cst -pp -rw`):** **24 de producători** (12 `proj-dX+gelu` → dY al
+  lui fc, 12 `fc+gelu` → X al lui proj), un singur element mutat pe pereche, **13 zone** (12 pentru X-ul lui proj, care trăiește de
+  la înainte la înapoi, una comună pentru dY-ul lui fc) × 1 179 648 B = **15 335 424 B la lot 6** (= T400d); `q8_wmax` pe perechi
+  **55 296 → 27 648 blocuri** (lot 6; 18 432 → 9 216 la lot 2) = 50 % din coloane, cum prezicea §77; lista neschimbată (486 QMD
+  în test, fără copiile OS-ului); se schimbă doar cbuf-ul + QMD-ul celor 24 de producători și ale celor 3 × 24 rotunjiri; refuzurile
+  (programe lipsă / nealiniate / greșite, altă zonă, după `-wsu`, cu `-csw`, a doua trecere, zonă peste perechi) lasă zona neatinsă.
+- Lecție de test (nu de driver): `q8_rows_w` are 76 496 B și trece de felia de 64 KiB din banca de programe a testului; programele
+  noi stau de la felia 157 (aserțiune la compilare).
+
+**Ce rămâne:** P4–P6 pe placă (nota pentru OS `integration/cyber-universe/C-169_S77_q8-pmax.md`, `--pas-q8-pmax`), regula de citire
+din §77 (≥ 0,8 ms → implicit; 0,3–0,8 → opțiune; < 0,3 → nu intră; producătorii > +400 µs → „capătul separat”).

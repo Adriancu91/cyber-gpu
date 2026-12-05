@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 374 — 5 decembrie 2026, ~03:13–04:10 (ora României), în cloud, FĂRĂ placă — **C-169 §77 P3: `finish_pmax` legat în pas (`--pas-q8-pmax`), modelul mic 5 pași bit cu bit în SIMULARE → PREDARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (02:47), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (ciclul 02:46 =
+rularea obișnuită a lanțului) → codul §77 P3. Copiile locale ale ramurilor (vechi) mutate pe `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `Plan::pmax_area` | regula lui T400a mutată în driver (ultimul scriitor înaintea perechii, coada `GeluBack` / `GeluFwd`, plăci întregi); zonele parțialelor împărțite după viață; tabelele `encode_pm` | scris |
+| `finish_pmax` | producătorii → `_gelu_pm` / `_geluf_pm`, rotunjirile perechilor → tabelul nou + `q8_wscale_g`; lista neschimbată; verifică tot înainte de a scrie | scris |
+| T403a (modelul mic, 5 pași) | `-wqa -cst`, `-wqa -cst -pp -rw`, `-wqa -cst -wsu`: cu `-pmax` = fără **bit cu bit** (pierderi, gradient, greutăți, copii int8); 4 perechi, 3 zone; programele noi o dată pe pas; profilul urmează | **PASS (SIMULARE)** |
+| T403b (#513 lot 2 și 6) | 24 de producători, **13 zone × 1 179 648 B = 15,34 MB** (= T400d); `q8_wmax` pe perechi 55 296 → 27 648 blocuri (50 %); doar lansările rescrise se schimbă; refuzurile (`-csw`, după `-wsu`, a doua trecere, programe / zonă greșite) lasă zona | **PASS (CALCUL)** |
+| Testele vechi ale pasului | 14 (T338, T342, T39x, T400a: `-pp`, `-wsu`, `-wsf`, `-rw` …) PASS; bibliotecile `nvidia-ga104` (590), T401, T400b–d PASS; fmt + clippy (`-D warnings`) + build `no_std` curate | PASS |
+| P4–P6 (placa) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** opțiunea `--pas-q8-pmax` (nota `integration/cyber-universe/C-169_S77_q8-pmax.md`): 3 programe noi
+(`_gelu_pm`, `_geluf_pm`, `q8_wscale_g`) + 15,34 MB VRAM. Niciun registru al plăcii, niciun firmware. Nimic n-a rulat pe placă.
+
+**Pasul următor:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, os-590 D3 / `-pp`, os-592 `-wsf` / `-wsu`, `-rw`,
+apoi `-pmax`); fără ele: pasul 2 al lui §77 (producătorii cu alte forme: LayerNorm, atenția, `ln_back_res`) — plan + predicții întâi.
+
 ## Sesiunea 373 — 5 decembrie 2026, ~02:10–03:00 (ora României), în cloud, FĂRĂ placă — **C-169 §77–§78: producătorii care fac și maximele (`_gelu_pm`, `_geluf_pm`) + `q8_wscale_g` compilate, aceiași biți în SIMULARE; os-588 `-lns` comparat (NU)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (01:40), l-am pus `ocupat`. La început nicio comparație nouă → codul §77 (P1–P2). Pe drum
