@@ -10375,8 +10375,10 @@ fn names_addr(l: &MixedLaunch, m: u64) -> bool {
     };
     if let Some(cb) = cb {
         return cb
-            .chunks_exact(8)
-            .any(|w| u64::from_le_bytes(w.try_into().unwrap()) == m);
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .any(|w| u64::from_le_bytes(*w) == m);
     }
     // the mm_tc variants: their Debug text holds every address as a decimal number
     let s = format!("{l:?}");

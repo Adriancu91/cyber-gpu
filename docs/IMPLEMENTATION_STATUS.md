@@ -13,7 +13,8 @@ nerulat) → codul §81 Q1–Q2. Unealta NAK (Mesa 26.3.1) reconstruită în con
 | T405a | capetele modelate fir cu fir: fiecare parțială scrisă o dată, = `q8_pm_partials` (±0, subnormale, NaN, coloană nulă); 2 greșeli plantate prinse | **PASS (SIMULARE)** |
 | T405b–c | prin QMD + pushbuffer: att / P / dqkv = programele de azi bit cu bit + parțialele (T 64 / 128 / 192 / 256); modul 0 nu scrie nimic | **PASS (SIMULARE)** |
 | T405d–e | refuzurile fără nicio scriere (`pm` 0 / nealiniat / suprapus, `pm_rows` greșit, grilă parțială, d = 32); `fits_pm` / `cbuf_pm` refuză la fel | **PASS (SIMULARE)** |
-| Suita locală (`tools/check.sh`) | fmt, clippy `-D warnings`, toate testele, build `x86_64-unknown-none` | PASS |
+| CI-ul commit-ului `16f0dbb` (sesiunea 375) | **roșu**: clippy-ul din Rust 1.100 (CI) are o regulă nouă (`chunks_exact_to_as_chunks`) — un test vechi (`sim_c168_p3_treapta_pe_lansare.rs`) folosea `chunks_exact(8)`; reparat cu `as_chunks::<8>()`, același rezultat; Rust local adus la 1.100.1 | **REPARAT** |
+| Suita locală | fmt; clippy `-D warnings` cu Rust 1.100.1 (ca CI-ul); build `x86_64-unknown-none`; testele noi + `nvidia-ga104` (594) + T401 PASS; suita întreagă pe 2 nuclee: 189 de binare de test trecute, 0 eșecuri, oprită la cel lent (restul îl rulează CI) | PASS |
 | Q3 (legarea în pas), Q4–Q6 (placa) | — | **NOT TESTED** |
 
 **Adăugări (interfața veche neschimbată):** `nvidia_ga104::attn_fwd_tc::{ATTN_FWD_TC_PM, ATTN_FWD_TC_PM_SHA256, PM_REGISTERS, PM_SHARED,
