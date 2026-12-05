@@ -73,3 +73,60 @@ lui PyTorch (`loss / N`, sumă în ordine, tăiere, AdamW o dată). La rețeta l
 **Pasul următor (nu în sesiunea asta):** aceeași adunare pe pașii de producție (`--pas-q8…`, `step_mixed`): acolo gradientele
 trec prin zona pe 8 biți și prin pasul AdamW cu umbra f16 — de verificat că factorul 1/N ajunge exact la `xent` și că scara
 de pe coloane nu se schimbă; apoi nota pentru OS cu rândul de probă (martor fără adunare în aceeași pornire).
+
+---
+
+## 6. Pasul 2 — adunarea pe pasul mixt (drumul spre `--pas-q8…`): planul + predicțiile, scrise ÎNAINTE de cod (sesiunea 389)
+
+**Sesiunea 389, 5 decembrie 2026, 19:25, în cloud, FĂRĂ placă.** Pe placă n-a venit nimic nou de comparat
+(`--proba-gol-lansari`, `-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian), deci continui coada cu pasul 2.
+
+### 6.1 Problema
+
+Pasul de producție nu e o listă simplă: `step_mixed` → împachetarea P3p → `v10_step::finish` → `v10_head` →
+`q8_train::plan` / `finish` → încă 10+ rescrieri (`-wq`, `-wqa`, `-cst`, `-csw`, `-pp`, `-wsf`, `-pmax` …). Dacă aș face
+câte o listă „doar gradiente” pentru fiecare micro-lot, fiecare rescriere ar trebui să accepte o listă fără optimizator
+(unele, ca `-wqa`, se leagă chiar de `opt_step`). Prea fragil.
+
+### 6.2 Ideea: același pas, tăiat în două la începutul optimizatorului
+
+1. **Nu împart pierderea la N, ci scara de la final.** Pasul mixt înmulțește deja d(logits) cu S (putere a lui 2) și,
+   la optimizator, compară norma cu S·1,0 și împarte coeficientul cu S (`1/S` scris de procesor la `res + 16`). Pentru
+   adunare: drumul înapoi rămâne **exact cel de azi, cu S**, iar optimizatorul primește **S·N** (norma comparată cu
+   S·N·1,0, `1/(S·N)` la `res + 16`). Suma `S·g₁ + … + S·g_N` = S·N × (media lui PyTorch, `Σ gᵢ/N`), **exact** (puterile
+   lui 2 nu rotunjesc), deci norma și coeficientul ies aceleași. Bonus: valorile f16 din drumul înapoi nu scad de N ori
+   (cu `loss/N` ar coborî spre numerele f16 subnormale).
+2. Funcție nouă `Plan::step_mixed_accum(recipe, opt, step, S, N)` = `step_mixed` cu drumul înapoi pe S și optimizatorul
+   pe S·N. La N = 1 e **exact** `step_mixed`. Lista ei trece prin **toate rescrierile de azi neschimbate** (e o listă
+   de pas întreagă, ca azi).
+3. Tăietura: prima lansare a optimizatorului (eticheta `opt:` — `opt:norma-parti` la AdamW). Tot ce e înainte =
+   „drumul înainte + înapoi”; de acolo încolo = optimizatorul (și ce rescrierile pun după el, de ex. rotunjirea
+   greutăților pe 8 biți de la `-wqa`).
+4. Ca la pasul de aur: micro-lotul 0 rulează **partea dinainte** a pasului făcut pe planul cu `g = acc`; micro-loturile
+   1 … N−2 partea dinainte a pasului normal + `vadd acc = acc + g`; ultimul partea dinainte + `vadd g = acc + g` +
+   **partea de după** (optimizatorul, o dată). Pe placă: OS-ul împachetează lanțul de două ori (planul cu `g` și cel cu
+   `g = acc`) și trimite din fiecare doar QMD-urile de care e nevoie; cele două `vadd` stau într-o zonă mică separată.
+5. Cântarul: greutățile nu se schimbă între micro-loturi, deci ce se reface la începutul fiecărui pas (copiile f16 ale
+   greutăților, copiile pe 8 biți) dă aceiași octeți de fiecare dată — corect, doar puțin timp în plus.
+
+**În sesiunea asta:** pașii 1–4 pe pasul mixt (`mm_tc`, `mm_tc_gelu`) în SIMULARE, pe forma `antrenare mini`, la nivel
+de listă (`Accum::micro_mixed`). Lanțul întreg de producție (tăietura găsită pe QMD-uri după toate rescrierile,
+zona `g = acc`) = pasul 2b, într-o sesiune următoare, cu predicțiile lui (M8–M10 de mai jos, scrise acum).
+
+### 6.3 Predicțiile (scrise înainte de cod)
+
+| # | Ce prezic | Cum se verifică | Încredere |
+|---|---|---|---|
+| M1 | `step_mixed_accum(…, S, 1)` = `step_mixed(…, S)`, lansare cu lansare; `Accum::micro_mixed` la N = 1 = `step_mixed` | test pe listă | 95 % |
+| M2 | pentru N = 2, 4, 8: partea de dinaintea tăieturii e **identică** cu a lui `step_mixed(S)` (lansare cu lansare); partea de după are aceleași lansări, doar pragul normei S·N·1,0 diferă; partea de după = 4 lansări (`norma-parti`, `norma-taiere`, `descalare`, `pas`) | test pe listă | 90 % |
+| M3 | N = 2 cu **același lot de două ori** = pasul mixt obișnuit pe acel lot, **bit cu bit**: pierderile, greutățile după 3 pași, iar norma din `res[0]` = exact 2 × norma pasului obișnuit (SIMULARE, planul simplu și cel cu ambele lipiri) | SIMULARE | 80 % (riscul: `+1e-6` din numitorul tăierii; prezic că se pierde în rotunjire, norma scalată fiind ≫ 16) |
+| M4 | N = 4 pe 12 loturi diferite, 3 pași: față de oracolul procesorului (`loss/N`, sumă, tăiere, AdamW) pierderile în `MIX_TOL_LOSS_REL` (1e-3) și greutățile în `MIX_TOL_W_REL_NORM` (1e-3); abaterea greutăților ≤ 3 × cea a pasului mixt fără adunare față de oracolul lui (același punct de plecare) | SIMULARE + oracol | 80 % |
+| M5 | partea dinainte a planului cu `g = acc` nu scrie **niciun octet** în zona `g` (verificat pe memoria simulării: `g` umplut cu un tipar înainte, neschimbat după) | SIMULARE | 90 % |
+| M6 | refuzuri: N nu e putere a lui 2, S·N > 2²⁴, N > 64; micro-lot în afara pasului; pasul 0 | test | 95 % |
+| M7 | `mixed_uploads` pentru adunare = `1/(S·N)` la `res + 16` (o funcție nouă, `Accum::mixed_uploads`); cu `1/S` (greșeala probabilă a legării) testul vede greutăți diferite (tăierea de N ori prea slabă) | SIMULARE (plantat) | 90 % |
+| M8 (2b) | după tot lanțul `--pas-q8` (#513, CALCUL pe zonă): tăietura = primul QMD al programului `gnorm`; după el doar `gnorm`, `gnorm`, descalarea, `opt_step` și ce pune `-wqa` după optimizator (rotunjirea greutăților); niciun produs al gradientelor | test pe zonă | 75 % |
+| M9 (2b) | lanțul împachetat pe planul cu `g = acc`: partea dinainte nu atinge `g` (aceeași probă ca M5, pe lanțul q8 al modelului mic) | SIMULARE | 70 % (riscul: o rescriere care ia adresa gradientelor din altă parte decât lista) |
+| M10 (2b) | costul (CALCUL): zona de control dublă la #513 + 2 lansări `vadd` pe micro-lot; aceleași ~2,0–2,6 ms pe `vadd` ca la A7 | calcul | 70 % |
+
+Dacă M3 ratează doar din `+1e-6`: notez abaterea exactă (în ulp) și nu slăbesc testul fără să scriu de ce. Dacă M5
+ratează: tăietura e greșită sau planul cu `g = acc` scapă o adresă — se repară înainte de orice notă pentru OS.
