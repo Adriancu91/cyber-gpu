@@ -6438,6 +6438,151 @@ pub fn mm_s8_v9n_nt_rs_geluf_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-169 §81 (session 376): the partials area of an attention `_pm` launch — `pm` (u64 at `pm_at` after the
+/// arguments) and `pm_rows` (u32 at `pm_at + 8`): `pm` non-zero, a multiple of 16, `pm_rows` = B·T (the grid's z
+/// times T) and the `pm_rows·(n/64) + pm_rows/64·n` floats overlapping none of `others` (address, bytes).
+fn attn_pm_area(
+    l: &Launch<'_>,
+    pm_at: u64,
+    rows: usize,
+    n: usize,
+    others: &[(u64, u64)],
+    what: &'static str,
+) -> GpuResult<u64> {
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let pm = l.mem.read_u64(base + pm_at)?;
+    let pm_rows = l.mem.read_u32(base + pm_at + 8)? as usize;
+    let len = 4 * (rows * (n / 64) + rows / 64 * n) as u64;
+    if pm == 0
+        || !pm.is_multiple_of(16)
+        || pm_rows != rows
+        || others.iter().any(|&(a, al)| pm < a + al && a < pm + len)
+    {
+        return Err(bad(what));
+    }
+    Ok(pm)
+}
+
+/// C-169 §81 (session 376): what `tools/nak/out2/attn_fwd_tc_pm.sm86.sass` needs — `attn_fwd_tc`'s 27 648 bytes
+/// and one barrier (the 2 KiB of column maxima live in the Y area, free at the end of a row tile).
+pub const ATTN_FWD_TC_PM_NEEDS: Needs = ATTN_FWD_TC_NEEDS;
+
+/// C-169 §81 step 2a (session 376): the CPU stand-in for `attn_fwd_tc_pm` (`attn_fwd_tc.comp -DPMAX`) —
+/// [`attn_fwd_tc_on_cpu`] (the same checks, the same p and att) plus the partial maxima [`q8_pm_partials`] of att
+/// [B·T, C] at `pm` (cbuf0 0x730; `pm_rows` = B·T at 0x738). Only the whole grid (⌈T/64 / 2⌉ pairs × H × B: then
+/// every partial has its writer); a partial grid, `pm` at 0, misaligned, overlapping qkv / p / att, or `pm_rows` ≠
+/// B·T is REFUSED, nothing written.
+pub fn attn_fwd_tc_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    const WHAT: &str =
+        "SIM: attn_fwd_tc_pm: pm lipsa / nealiniat / suprapus, pm_rows != B*T sau grila partiala";
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let (qkv, p, att) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 0x08)?,
+        l.mem.read_u64(base + 0x10)?,
+    );
+    let (t, c, heads) = (
+        l.mem.read_u32(base + 0x18)? as usize,
+        l.mem.read_u32(base + 0x1c)? as usize,
+        l.mem.read_u32(base + 0x20)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if t == 0
+        || !t.is_multiple_of(64)
+        || c != 64 * heads
+        || gx != (t / 64).div_ceil(2)
+        || gy != heads
+        || gz == 0
+    {
+        return Err(bad(WHAT));
+    }
+    let rows = gz * t;
+    let pm = attn_pm_area(
+        l,
+        0x30,
+        rows,
+        c,
+        &[
+            (qkv, 4 * (rows * 3 * c) as u64),
+            (p, 4 * (gz * heads * t * t) as u64),
+            (att, 4 * (rows * c) as u64),
+        ],
+        WHAT,
+    )?;
+    attn_fwd_tc_on_cpu(l)?;
+    let a = q8_f32s(l, att, rows * c)?;
+    let parts = q8_pm_partials(&a, rows, c);
+    q8_write_f32s(l, pm, &parts);
+    Ok(())
+}
+
+/// C-169 §81 (session 376): what `tools/nak/out2/attn_back_tile_tc16_v4_pm.sm86.sass` needs — tc16's 16 KiB plus
+/// 1 536 bytes of maxima (`pms`), one barrier.
+pub const ATTN_BACK_TILE_TC16_V4_PM_NEEDS: Needs = Needs {
+    shared_bytes: 64 * 64 * 4 + 384 * 4,
+    barriers: 1,
+};
+
+/// C-169 §81 step 2a (session 376): the CPU stand-in for `attn_back_tile_tc16_v4_pm`
+/// (`attn_back_tile_tc16_v4.comp -DPMAX`) — [`attn_back_tile_tc16_v4_on_cpu`] (the same checks, the same dqkv) plus
+/// the partial maxima [`q8_pm_partials`] of dqkv [B·T, 3C] at `pm` (cbuf0 0x740; `pm_rows` = B·T at 0x748). A mode
+/// other than 1 exits at once (nothing written, as the program). Only d = 64, T a multiple of 64 and the whole grid
+/// (T/64 × H × B: every element of dqkv stored, every partial has its writer); anything else, `pm` at 0, misaligned,
+/// overlapping qkv / p / dout / dS / dqkv, or `pm_rows` ≠ B·T is REFUSED, nothing written.
+pub fn attn_back_tile_tc16_v4_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    const WHAT: &str = "SIM: attn_back_tile_tc16_v4_pm: d != 64, T nu e multiplu de 64, grila partiala, pm lipsa / nealiniat / suprapus sau pm_rows != B*T";
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? != 1 {
+        return Ok(());
+    }
+    let r64 = |l: &Launch<'_>, o: u64| l.mem.read_u64(base + o);
+    let (qkv, p, dout, ds, dqkv) = (
+        r64(l, 0x00)?,
+        r64(l, 0x08)?,
+        r64(l, 0x10)?,
+        r64(l, 0x18)?,
+        r64(l, 0x20)?,
+    );
+    let (t, c, heads, d) = (
+        l.mem.read_u32(base + 0x28)? as usize,
+        l.mem.read_u32(base + 0x2c)? as usize,
+        l.mem.read_u32(base + 0x30)? as usize,
+        l.mem.read_u32(base + 0x34)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if d != 64
+        || c != 64 * heads
+        || t == 0
+        || !t.is_multiple_of(64)
+        || gx != t / 64
+        || gy != heads
+        || gz == 0
+    {
+        return Err(bad(WHAT));
+    }
+    let rows = gz * t;
+    let pp = 4 * (gz * heads * t * t) as u64;
+    let pm = attn_pm_area(
+        l,
+        0x40,
+        rows,
+        3 * c,
+        &[
+            (qkv, 4 * (rows * 3 * c) as u64),
+            (p, pp),
+            (dout, 4 * (rows * c) as u64),
+            (ds, pp),
+            (dqkv, 4 * (rows * 3 * c) as u64),
+        ],
+        WHAT,
+    )?;
+    attn_back_tile_tc16_v4_on_cpu(l)?;
+    let g = q8_f32s(l, dqkv, rows * 3 * c)?;
+    let parts = q8_pm_partials(&g, rows, 3 * c);
+    q8_write_f32s(l, pm, &parts);
+    Ok(())
+}
+
 /// C-169 §63 (session 359, `docs/C-169_PAS_8BITI_PLAN.md` §63): what `tools/nak/out2/mm_s8_v9n_nt_rs_ns.sm86.sass`
 /// needs — exactly `mm_s8_v9n_nt`'s shared memory and barrier (only the ending differs).
 pub const MM_S8_V9N_RS_NS_NEEDS: Needs = MM_S8_V9N_NEEDS;

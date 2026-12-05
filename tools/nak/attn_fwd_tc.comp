@@ -26,6 +26,18 @@
 // 2307.08691: tiles in shared memory, the running maximum and sum), pairs of row tiles for the causal balance (public
 // idea). No line copied. Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run
 // on a board.
+// C-169 §81 step 2a (plan + predictions Q1-Q6 written before this code, session 375; code session 376): -DPMAX makes
+//   each row tile also write the partial maxima q8_wmax would take from the 64x64 tile of att it just wrote (att = X of
+//   the out pair), from the same words of sm: v = the value stored, |v| as q8_wmax (abs, FMNMX), the form of §77
+//   (mm_s8_v9.comp -DPMAX): for att [m = B T, n = C] the row partials rp[r, j] = max |att[r, 64 j .. 64 j + 63]| at
+//   pm + 4 (r (n / 64) + j) and the column partials cp[g, c] = max |att[64 g .. 64 g + 63, c]| at
+//   pm + 4 (m (n / 64) + g n + c); here j = h (d = 64) and g = (b T + 64 rt) / 64. Thread lid holds rows
+//   lid / 16 + 16 s (s = 0..3) and columns 4 (lid % 16) .. +3: the 16 lanes of a row meet by 4 shuffles (xor 1..8),
+//   lanes L and L ^ 16 share the columns (one shuffle), the 8 warps meet in 2 KiB of the Y area (free at the end: P is
+//   no longer read; O sits in Z + X, words 0 .. 4 351) after one barrier. Each partial has exactly one writer (the
+//   block of that row tile and head). pm (any 4-byte aligned address, 0 never) and m = pm_rows after today's 44 bytes:
+//   pm at +0x30, pm_rows at +0x38 (60 bytes). att, p: the same bits as without -DPMAX (the ending only reads sm).
+//   Without -DPMAX the source compiles to the same bytes as before.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -38,10 +50,17 @@
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { vec4 v[]; };
+#ifdef PMAX
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
+#endif
 // attn_fwd_tile3's 44 bytes (the same order), the addresses declared 16-byte aligned.
 layout(push_constant) uniform Args {
     In4 qkv; Out4 p; Out4 att;
     uint t; uint c; uint heads; uint d; float scale;
+#ifdef PMAX
+    PmOut1 pm;      // C-169 §81: the partial maxima of att (row partials [m, C/64], then column partials [m/64, C])
+    uint pm_rows;   // m = B T, the rows of att
+#endif
 } args;
 
 #define ZW 0u        // word offsets of the three areas
@@ -287,6 +306,10 @@ void main() {
             coopMatStore(acco[jj], sm, wr * SW + wc + 8u * jj, SW, gl_CooperativeMatrixLayoutRowMajor);
         }
         barrier();
+#ifdef PMAX
+        float pmr[4];
+        vec4 pmc = vec4(0.0);
+#endif
         [[unroll]] for (uint s = 0u; s < 4u; s++) {
             uint e = lid + 256u * s;
             uint rr = e >> 4u;
@@ -294,6 +317,43 @@ void main() {
             uint o = rr * SW + x;
             vec4 ov = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
             args.att.v[((brow + i0 + rr) * C + h * 64u + x) >> 2u] = ov;
+#ifdef PMAX
+            vec4 av = abs(ov);
+            pmc = max(pmc, av);
+            pmr[s] = max(0.0, max(max(av.x, av.y), max(av.z, av.w)));
+#endif
         }
+#ifdef PMAX
+        // C-169 §81: the partials of this row tile (see the head comment). The lane's place is the copy-out's for s = 0
+        // (row rr0 = lid / 16, columns x0 = 4 (lid % 16)), the same expressions, so nothing new is kept from the loops.
+        uint rr0 = lid >> 4u;
+        uint x0 = (lid & 15u) << 2u;
+        [[unroll]] for (uint s = 0u; s < 4u; s++) {
+            [[unroll]] for (uint x = 1u; x < 16u; x *= 2u) {
+                pmr[s] = max(pmr[s], subgroupShuffleXor(pmr[s], x));
+            }
+        }
+        pmc = max(pmc, subgroupShuffleXor(pmc, 16u));
+        if (x0 == 0u) {
+            [[unroll]] for (uint s = 0u; s < 4u; s++) {
+                args.pm.v[(brow + i0 + rr0 + 16u * s) * args.heads + h] = pmr[s];
+            }
+        }
+        if ((rr0 & 1u) == 0u) {
+            uint so = YW + (rr0 >> 1u) * 64u + x0;
+            sm[so] = floatBitsToUint(pmc.x);
+            sm[so + 1u] = floatBitsToUint(pmc.y);
+            sm[so + 2u] = floatBitsToUint(pmc.z);
+            sm[so + 3u] = floatBitsToUint(pmc.w);
+        }
+        barrier();
+        if (lid < 64u) {
+            float cm = 0.0;
+            [[unroll]] for (uint k = 0u; k < 8u; k++) {
+                cm = max(cm, uintBitsToFloat(sm[YW + 64u * k + lid]));
+            }
+            args.pm.v[args.pm_rows * args.heads + ((brow + i0) >> 6u) * C + h * 64u + lid] = cm;
+        }
+#endif
     }
 }

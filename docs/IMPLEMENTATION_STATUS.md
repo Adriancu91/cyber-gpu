@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 376 — 5 decembrie 2026, ~05:10–05:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81–§82: atenția care face și maximele (`attn_fwd_tc_pm`, `attn_back_tile_tc16_v4_pm`) compilată, aceiași biți în SIMULARE (Q1–Q2)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (04:19), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (os-593 e gata de test,
+nerulat) → codul §81 Q1–Q2. Unealta NAK (Mesa 26.3.1) reconstruită în container (~10 min).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Programele vechi recompilate | `attn_fwd_tc`, `attn_back_tile_tc16_v4`, `mm_s8_v9n_nt_rs_gelu_pm`, `q8_wscale_g`: aceleași SHA-256 | **PASS (listare)** |
+| Q1 `attn_fwd_tc_pm` (`8794e57b…`) | 120 registre (= azi), 27 648 B comună (= azi), 0 memorie locală, `fmnmx.ftz`; produsele și trecerea 1 = aceleași instrucțiuni; **corpul trecerii 2 +4 instrucțiuni de adresă** (abatere mică de la „aceleași instrucțiuni”) | **PASS (listare), cu abaterea scrisă** |
+| Q1 `attn_back_tile_tc16_v4_pm` (`7985df42…`) | 72 registre (= azi), 17 920 B comună, 0 memorie locală, `fmnmx.ftz`; produsele identice, blocul de încărcare 413 → 410 instrucțiuni | **PASS (listare)** |
+| T405a | capetele modelate fir cu fir: fiecare parțială scrisă o dată, = `q8_pm_partials` (±0, subnormale, NaN, coloană nulă); 2 greșeli plantate prinse | **PASS (SIMULARE)** |
+| T405b–c | prin QMD + pushbuffer: att / P / dqkv = programele de azi bit cu bit + parțialele (T 64 / 128 / 192 / 256); modul 0 nu scrie nimic | **PASS (SIMULARE)** |
+| T405d–e | refuzurile fără nicio scriere (`pm` 0 / nealiniat / suprapus, `pm_rows` greșit, grilă parțială, d = 32); `fits_pm` / `cbuf_pm` refuză la fel | **PASS (SIMULARE)** |
+| Suita locală (`tools/check.sh`) | fmt, clippy `-D warnings`, toate testele, build `x86_64-unknown-none` | PASS |
+| Q3 (legarea în pas), Q4–Q6 (placa) | — | **NOT TESTED** |
+
+**Adăugări (interfața veche neschimbată):** `nvidia_ga104::attn_fwd_tc::{ATTN_FWD_TC_PM, ATTN_FWD_TC_PM_SHA256, PM_REGISTERS, PM_SHARED,
+PM_AT, PM_ROWS_AT, pm_floats, fits_pm, cbuf_pm}`, aceleași nume în `attn_back_tile_tc16_v4`; `gpu_sim::cmdproc::{attn_fwd_tc_pm_on_cpu,
+attn_back_tile_tc16_v4_pm_on_cpu, ATTN_FWD_TC_PM_NEEDS, ATTN_BACK_TILE_TC16_V4_PM_NEEDS}`; `-DPMAX` în cele două surse GLSL;
+`build2.sh attn_fwd_tc_pm | attn_back_tile_tc16_v4_pm`. Detalii: `docs/C-169_PAS_8BITI_PLAN.md` §82.
+
+**Ce e nou pentru placă:** nimic încă (programele nu sunt legate în pas, deci OS-ul nu are ce rula). Niciun registru, niciun firmware.
+
+**Pasul următor:** comparațiile de pe placă au întâietate când rulează (os-593 `-rw`, `--proba-gol-lansari`, D3 / `-pp`, `-wsf` / `-wsu`,
+`-pmax`); fără ele: §81 Q3 — `Plan::pmax_area_attn` + `finish_pmax_attn` (zona 29,49 MB), modelul de probă cu d = 64 cinci pași bit cu
+bit, #513 48 de intrări mutate, apoi nota pentru OS `--pas-q8-pmax2`.
+
 ## Sesiunea 375 — 5 decembrie 2026, ~04:12–04:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81: §77 pasul 2 — cine scrie restul matricilor perechilor (T404a) și planul pasului 2a (atenția), scris înainte de cod**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:51), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă după ciclul 02:46 →

@@ -12,6 +12,17 @@
 // One read difference (not a value difference): a vec4 touching the diagonal of P / dS reads up to 3 numbers above
 // it, in the same row (inside the buffer since T % 4 == 0); they are dropped by the select.
 // Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
+// C-169 §81 step 2a (plan + predictions Q1-Q6 written before this code, session 375; code session 376): -DPMAX makes
+//   each pass also write the partial maxima q8_wmax would take from the 64x64 tile of dqkv it just wrote (dqkv = dY of
+//   the qkv pair), from the same words of sm: |v| as q8_wmax (abs, FMNMX), the form of §77: for dqkv [m = B T, n = 3 C]
+//   the row partials rp[r, j] at pm + 4 (r (n / 64) + j) and the column partials cp[g, c] at pm + 4 (m (n / 64) + g n + c),
+//   here j = (pass C + 64 h) / 64 and g = (b T + t0) / 64, so the three passes write different places. Thread lid holds
+//   column x = lid % 64 of rows lid / 64 + 4 s (s = 0..15): its column maximum over 16 rows goes to 1 KiB of shared
+//   memory (4 per column), each row's 32 columns of a warp meet by 5 shuffles, the two warps of a row in 512 bytes;
+//   one barrier, then threads 0..63 write the row partials and threads 64..127 the column partials. Each partial has
+//   exactly one writer. Only for d = 64 and T a multiple of 64 (every element stored). pm (4-byte aligned, 0 never)
+//   and m = pm_rows after today's 64 bytes: pm at +0x40, pm_rows at +0x48 (76 bytes). dqkv: the same bits as without
+//   -DPMAX (the ending only reads sm). Without -DPMAX the source compiles to the same bytes as before.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -19,18 +30,31 @@
 #extension GL_EXT_control_flow_attributes : require
 #extension GL_KHR_memory_scope_semantics : require
 #extension GL_KHR_cooperative_matrix : require
+#ifdef PMAX
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#ifdef PMAX
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
+#endif
 // The same 64 bytes as tc16: the same 64-bit addresses, the inputs only declared 16-byte aligned.
 layout(push_constant) uniform Args {
     In4 qkv; In4 p; In4 dout; In4 ds; Out dqkv;
     uint t; uint c; uint heads; uint d; uint mode; float scale;
+#ifdef PMAX
+    PmOut1 pm;      // C-169 §81: the partial maxima of dqkv (row partials [m, 3C/64], then column partials [m/64, 3C])
+    uint pm_rows;   // m = B T, the rows of dqkv
+#endif
 } args;
 
 // As tc16: words 0..2047 sa, words 2048..4095 sb (two f16 per word, low half first); after the last product of a
 // pass the f32 result [t][e] over all 4096 words.
 shared uint sm[64 * 64];
+#ifdef PMAX
+shared float pms[384];   // C-169 §81: [0, 256) column maxima (4 per column), [256, 384) row maxima (2 per row)
+#endif
 const uint SB = 2048u;
 #define NV 4u  // vec4 loads per thread per tile, for sa and for sb: 64 * 64 / (4 * 256)
 
@@ -156,6 +180,10 @@ void main() {
             coopMatStore(res, sm, wr * 64u + wc + 16u * j, 64u, gl_CooperativeMatrixLayoutRowMajor);
         }
         barrier();
+#ifdef PMAX
+        float pmr[16];
+        float pmc = 0.0;
+#endif
         [[unroll]] for (uint s = 0u; s < 16u; s++) {
             uint e = lid + 256u * s;
             uint r = e >> 6u;
@@ -164,6 +192,34 @@ void main() {
             if (tp < T && x < d) {
                 args.dqkv.v[(b * T + tp) * row3 + pass * C + h * d + x] = uintBitsToFloat(sm[e]);
             }
+#ifdef PMAX
+            float av = abs(uintBitsToFloat(sm[e]));
+            pmc = max(pmc, av);
+            pmr[s] = max(0.0, av);
+#endif
         }
+#ifdef PMAX
+        // C-169 §81: the partials of this pass (see the head comment).
+        [[unroll]] for (uint s = 0u; s < 16u; s++) {
+            [[unroll]] for (uint x = 1u; x < 32u; x *= 2u) {
+                pmr[s] = max(pmr[s], subgroupShuffleXor(pmr[s], x));
+            }
+        }
+        pms[lid] = pmc;
+        if ((lid & 31u) == 0u) {
+            [[unroll]] for (uint s = 0u; s < 16u; s++) {
+                pms[256u + ((lid >> 5u) & 1u) * 64u + (lid >> 6u) + 4u * s] = pmr[s];
+            }
+        }
+        barrier();
+        uint pm_n64 = (3u * C) >> 6u;
+        if (lid < 64u) {
+            args.pm.v[(b * T + t0 + lid) * pm_n64 + ((pass * C) >> 6u) + h] = max(pms[256u + lid], pms[320u + lid]);
+        } else if (lid < 128u) {
+            uint x = lid - 64u;
+            float cm = max(max(pms[x], pms[64u + x]), max(pms[128u + x], pms[192u + x]));
+            args.pm.v[args.pm_rows * pm_n64 + ((b * T + t0) >> 6u) * row3 + pass * C + h * 64u + x] = cm;
+        }
+#endif
     }
 }

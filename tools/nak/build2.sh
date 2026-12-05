@@ -73,6 +73,8 @@
 #   sh tools/nak/build2.sh attn_back_tile0_tc_v5 # C-173 (2) A1: attn_back_tile0_tc_v4.comp with -DV5, no zeros right of the diagonal tile (session 353)
 #   sh tools/nak/build2.sh attn_back_tile0_tc_v6 # C-173 (2) A2: attn_back_tile0_tc_v4.comp with -DV6, dP never written, recomputed in pass 2 (session 354)
 #   sh tools/nak/build2.sh attn_fwd_tc  # C-168 p.4: causal attention forward on the tensor cores, two passes, P written once (session 282)
+#   sh tools/nak/build2.sh attn_fwd_tc_pm # C-169 §81: attn_fwd_tc.comp with -DPMAX: + the partial maxima of att (session 376)
+#   sh tools/nak/build2.sh attn_back_tile_tc16_v4_pm # C-169 §81: attn_back_tile_tc16_v4.comp with -DPMAX: + the partial maxima of dqkv (session 376)
 #   sh tools/nak/build2.sh kernel <name> <push-constant bytes>
 #
 # Needs (Ubuntu 24.04): the apt packages listed in build.sh, plus
@@ -426,6 +428,14 @@ attn_back_tile0_tc_v6)
     ;;
 attn_fwd_tc)
     exec sh "$0" kernel attn_fwd_tc 44
+    ;;
+attn_fwd_tc_pm)
+    GLSL_DEFS=-DPMAX; KSRC=attn_fwd_tc; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_fwd_tc_pm 60
+    ;;
+attn_back_tile_tc16_v4_pm)
+    GLSL_DEFS=-DPMAX; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_back_tile_tc16_v4_pm 76
     ;;
 kernel)
     NAME=${2:?nume}; PUSH=${3:?octeti push constants}

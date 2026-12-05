@@ -150,6 +150,68 @@ const _: () = assert!(REGISTERS <= 128);
 const _: () = assert!(2 * (SHARED.bytes + 1024) <= 64 * 1024);
 const _: () = assert!(BLOCKS_PER_SM * BLOCK[0] * REGISTERS <= 65_536);
 
+// ---- C-169 §81 step 2a (session 376): the variant that also writes the partial maxima of att
+
+/// `tools/nak/out2/attn_fwd_tc_pm.sm86.sass` — `attn_fwd_tc.comp -DPMAX` (Mesa NAK 26.3.1, SM 8.6): the same program
+/// plus, at the end of every row tile, the partial maxima `q8_wmax` would take from the 64 × 64 tile of att it just
+/// wrote (C-169 §81: att = X of the out pair). Row partials `rp[r, h]` at `pm + 4 (r H + h)`, column partials
+/// `cp[g, c]` at `pm + 4 (m H + g C + c)`, m = B·T ([`pm_floats`] in all). Nothing here has run on a board.
+pub const ATTN_FWD_TC_PM: &[u8] =
+    include_bytes!("../../../tools/nak/out2/attn_fwd_tc_pm.sm86.sass");
+/// SHA-256 of [`ATTN_FWD_TC_PM`] (`sh tools/nak/build2.sh attn_fwd_tc_pm`; checked by a test).
+pub const ATTN_FWD_TC_PM_SHA256: &str =
+    "8794e57b12f5cea72bebaca705f6178b0d842b043fe40aa4820e0e3066acd3fe";
+/// Registers per thread (NAK dump `attn_fwd_tc_pm.sm86.txt`: 120, = [`REGISTERS`]).
+pub const PM_REGISTERS: u32 = 120;
+/// Shared memory: [`SHARED`] (the 2 KiB of column maxima live in the third area, free at the end of a row tile).
+pub const PM_SHARED: SharedMemory = SHARED;
+/// Where the program reads `pm` (u64) in cbuf 0: right after today's 44 bytes, 8-byte aligned.
+pub const PM_AT: usize = PUSH_BASE + 0x30;
+/// Where the program reads `pm_rows` (u32, = B·T).
+pub const PM_ROWS_AT: usize = PUSH_BASE + 0x38;
+
+/// Floats of the partials of one launch: m·(C/64) row partials + (m/64)·C column partials, m = B·T.
+pub fn pm_floats(a: &Args) -> u64 {
+    let m = u64::from(a.batch) * u64::from(a.t);
+    let c = u64::from(a.c);
+    m * (c / 64) + m / 64 * c
+}
+
+/// May `attn_fwd_tc_pm` run this launch with its partials at `pm`? [`fits`], `pm` a non-zero multiple of 16 and the
+/// partials overlapping none of qkv, p, att.
+pub fn fits_pm(a: &Args, pm: u64) -> bool {
+    if !fits(a) || pm == 0 || !pm.is_multiple_of(16) {
+        return false;
+    }
+    let m = u64::from(a.batch) * u64::from(a.t);
+    let c = u64::from(a.c);
+    let t = u64::from(a.t);
+    let Some(end) = pm.checked_add(4 * pm_floats(a)) else {
+        return false;
+    };
+    let over = |x: u64, len: u64| pm < x.saturating_add(len) && x < end;
+    !(over(a.qkv, 4 * m * 3 * c)
+        || over(a.p, 4 * u64::from(a.batch) * u64::from(a.heads) * t * t)
+        || over(a.att, 4 * m * c))
+}
+
+/// Constant buffer 0 of `attn_fwd_tc_pm`: [`cbuf`] plus `pm` at [`PM_AT`] and `pm_rows` = B·T at [`PM_ROWS_AT`].
+/// `None` unless [`fits_pm`].
+pub fn cbuf_pm(a: &Args, pm: u64) -> Option<[u8; CBUF_BYTES]> {
+    if !fits_pm(a, pm) {
+        return None;
+    }
+    let rows = a.batch.checked_mul(a.t)?;
+    let mut cb = cbuf(a)?;
+    cb[PM_AT..PM_AT + 8].copy_from_slice(&pm.to_le_bytes());
+    cb[PM_ROWS_AT..PM_ROWS_AT + 4].copy_from_slice(&rows.to_le_bytes());
+    Some(cb)
+}
+
+// Q1 in the constants: still 2 blocks per SM.
+const _: () = assert!(BLOCKS_PER_SM * BLOCK[0] * PM_REGISTERS <= 65_536);
+const _: () = assert!(PM_ROWS_AT + 4 <= CBUF_BYTES);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,5 +369,45 @@ mod tests {
             }
             assert!(seen.iter().all(|&s| s == 1), "nt = {nt}");
         }
+    }
+
+    const DUMP_PM: &str = include_str!("../../../tools/nak/out2/attn_fwd_tc_pm.sm86.txt");
+
+    /// C-169 §81 Q1 (listing): `_pm` = 120 registers (as today), 0 local memory, the same shared size, the maxima as
+    /// `fmnmx.ftz` (q8_wmax's mode), the arguments read at 0x700..0x72c plus `pm` / `pm_rows` at 0x730..0x73c.
+    #[test]
+    fn pm_q1_listing() {
+        assert_eq!(hex(&sha256(ATTN_FWD_TC_PM)), ATTN_FWD_TC_PM_SHA256);
+        assert!(DUMP_PM.contains(&alloc::format!("Num GPRs: {PM_REGISTERS}\n")));
+        assert!(DUMP_PM.contains("SLM size: 0\n"));
+        assert!(DUMP_PM.contains("Spills to mem: 0\n"));
+        assert!(DUMP_PM.contains(&alloc::format!("Shared size: {}\n", PM_SHARED.bytes)));
+        assert!(DUMP_PM.matches("fmnmx.ftz").count() > DUMP.matches("fmnmx.ftz").count());
+        assert_eq!(DUMP_PM.matches("fmnmx ").count(), 0);
+        for part in DUMP_PM.split("c[0x0][").skip(1) {
+            let off = part.trim_start_matches('+').split(']').next().unwrap();
+            let v = u32::from_str_radix(off.trim_start_matches("0x"), 16).unwrap();
+            assert!(
+                v <= 0x8 || (0x700..PM_ROWS_AT as u32 + 4).contains(&v),
+                "{v:#x}"
+            );
+        }
+        // the products: as many hmma as today
+        assert_eq!(
+            DUMP_PM.matches("hmma").count(),
+            DUMP.matches("hmma").count()
+        );
+    }
+
+    #[test]
+    fn pm_cbuf_and_refusals() {
+        let a = a513();
+        let pm = 0x4000_0000;
+        let cb = cbuf_pm(&a, pm).unwrap();
+        assert_eq!(&cb[..PM_AT], &cbuf(&a).unwrap()[..PM_AT]);
+        assert_eq!(pm_floats(&a), 3072 * 12 + 48 * 768);
+        assert!(cbuf_pm(&a, 0).is_none() && cbuf_pm(&a, pm + 8).is_none());
+        assert!(cbuf_pm(&a, a.att).is_none() && cbuf_pm(&a, a.p + 64).is_none());
+        assert!(cbuf_pm(&a, u64::MAX - 15).is_none());
     }
 }

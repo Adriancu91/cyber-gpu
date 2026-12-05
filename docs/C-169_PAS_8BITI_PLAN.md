@@ -2456,3 +2456,48 @@ diagonală — toate rândurile au O (fiecare rând de interogare are măcar pla
 în Q2; (3) pachetul poate alege programul vechi (`attn_back_tile_tc16`, `attn_fwd_tile3`) la forme nealiniate → acolo perechea rămâne
 la `q8_wmax` (refuz, nu eroare). **Nou pentru placă (când vine codul):** 2 programe noi de atenție + ~14 MB VRAM în plus; niciun
 registru al plăcii, niciun firmware. Codul: sesiunile următoare (Q1–Q2 programele, Q3 legarea, apoi nota pentru OS).
+
+## 82. Codul §81 pasul 2a: atenția care face și maximele (`attn_fwd_tc_pm`, `attn_back_tile_tc16_v4_pm`) — Q1 pe listare, Q2 în SIMULARE — sesiunea 376, 5 dec 2026 ~05:10–05:40
+
+Unealta NAK (Mesa 26.3.1) reconstruită în container. **Programele vechi recompilate: aceleași SHA-256** (`attn_fwd_tc` `ce2b2f22…`,
+`attn_back_tile_tc16_v4` `b19c8451…`, `mm_s8_v9n_nt_rs_gelu_pm` `86473cbe…`, `q8_wscale_g` `b51d10ff…`): `-DPMAX` nu atinge nimic când
+lipsește.
+
+| Program | SHA-256 | Instrucțiuni | Registre | Comună | Ce se vede pe listare |
+|---|---|---|---|---|---|
+| `attn_fwd_tc_pm` | `8794e57b…d3fe` | 1 390 (azi 1 247, +11 %) | **120 (= azi)** | 27 648 B (= azi) | produsele (ldsm + 16 hmma) și trecerea 1: **aceleași instrucțiuni** ca azi; corpul trecerii 2: **+4 instrucțiuni de adresă** (315 → 319: rândul citirii lui V recalculat din `lid` în loc să stea într-un registru); 52 `fmnmx.ftz` + 20 `shfl.bfly` în capăt, o barieră în plus pe placă de rânduri; 0 memorie locală; `pm` / `pm_rows` citite la 0x730 / 0x738 |
+| `attn_back_tile_tc16_v4_pm` | `7985df42…68a5` | 1 346 (azi 1 033, +30 %, toate în capetele celor 3 treceri) | **72 (= azi)** | 17 920 B (16 384 + 1 536) | bucla plăcilor: produsele **identice**, blocul de încărcare 413 → **410** instrucțiuni (4 `mov` mai puțin, un `imad` în plus; cele 8 citiri de 128 de biți în aceleași locuri); 99 `fmnmx.ftz`, 80 `shfl.bfly`; 3 blocuri pe SM rămân (registre și comună); `pm` / `pm_rows` la 0x740 / 0x748 |
+
+**Cum scriu (doar capătul, după copierea lui O / a plăcii dQ, dK, dV; valorile = cuvintele din `sm` pe care le scrie deja):**
+- `attn_fwd_tc_pm`: firul ține rândurile lid/16 + 16 s și coloanele 4 (lid % 16)…+3; rândul = 4 `shuffle` (xor 1…8), coloanele: lane-urile
+  L și L ^ 16 + cele 8 warp-uri prin 2 KiB din zona Y (liberă la sfârșitul plăcii: P nu mai e citit; O stă în Z + X). A doua formă a
+  capătului (lid luat din `gl_SubgroupID` / `gl_SubgroupInvocationID`) a urcat la **128 de registre** și a stricat trecerea 1 → aruncată;
+  forma păstrată ia locul firului din aceleași expresii ca copierea lui O (s = 0).
+- `attn_back_tile_tc16_v4_pm`: firul ține coloana lid % 64 pe 16 rânduri → 4 parțiale pe coloană în 1 KiB; fiecare rând = 5 `shuffle`
+  pe warp, cele 2 warp-uri ale rândului prin 512 B; firele 0–63 scriu rândurile, 64–127 coloanele.
+- Forma parțialelor = cea a lui §77 (`rp[r, n/64]`, apoi `cp[r/64, c]`), deci `q8_wscale_g`, `q8_wmax` (intrări mutate) și `encode_pm`
+  rămân neschimbate pentru pasul 2a, cum spunea §81. Adresa `pm` + `pm_rows` (= B·T, ca să știe unde încep coloanele) după argumentele de azi.
+
+**Q1 — judecat: CONFIRMAT în mare, cu o abatere mică spusă cinstit.** Registre = azi (120 / 72, ≤ pragurile 128 / 80), 0 memorie
+locală, `fmnmx.ftz` (modul lui `q8_wmax`), comună ≤ cea prezisă, SHA-urile vechi neschimbate, produsele identice în ambele programe.
+Abaterea: corpul trecerii 2 din `attn_fwd_tc_pm` are 4 instrucțiuni întregi în plus pe placă de chei (~1,3 % din bloc; nu e
+memorie, nu e produs) — prezisesem „aceleași instrucțiuni”. Pe placă ar trebui să fie sub zgomot (pasul 2 așteaptă memoria și
+produsele), dar se vede doar la Q4.
+
+**Q2 — SIMULARE, PASS (T405a–e, `crates/nvidia-ga104/tests/sim_c169_s81_attn_pm.rs`):**
+- (a) **capetele GLSL modelate fir cu fir** (aceiași lid, s, e; `max` în ordinea programului; amestecările xor; memoria comună verificată
+  scrisă o dată înainte de citire): pe întreaga matrice (B 1–2, T 64 / 128 / 192 / 512, H 1–3) fiecare parțială scrisă **exact o
+  dată** și = `q8_pm_partials` bit cu bit, cu ±0, subnormale, rânduri NaN, coloană nulă, valori uriașe; parțialele pe rânduri ale lui
+  dqkv unite câte două = parțiala pe 128 de coloane a lui `q8_wmax`. Două greșeli plantate (rândul greșit în `pms`, amestecarea xor 16
+  lipsă) sunt prinse.
+- (b) prin pushbuffer + QMD: `_pm` = programul de azi **bit cu bit** pe att + P (înainte) și dqkv (înapoi), plus parțialele, nimic după
+  ele; T = 64 (o placă), 128, 192 (număr impar de plăci: blocul din mijloc face una), 256; B 1–2; H 1–2.
+- (c) modul 0 (înapoi): nimic scris, nici parțialele (ca programul).
+- (d) refuzuri fără nicio scriere (att / P / dqkv / parțiale neatinse): `pm` 0, nealiniat, peste qkv / att / dqkv / dS, `pm_rows` ≠ B·T,
+  grilă parțială (x, y, z), d = 32.
+- (e) partea driverului: `attn_fwd_tc::{ATTN_FWD_TC_PM, PM_REGISTERS, PM_SHARED, PM_AT, PM_ROWS_AT, pm_floats, fits_pm, cbuf_pm}` și
+  la fel în `attn_back_tile_tc16_v4` — refuză ce refuză modelul, cbuf-ul de azi neschimbat până la `pm`. În `gpu-sim`:
+  `attn_fwd_tc_pm_on_cpu`, `attn_back_tile_tc16_v4_pm_on_cpu`, `ATTN_*_PM_NEEDS`. **Doar adăugări**, interfața veche neschimbată.
+
+**Ce rămâne:** Q3 — legarea în pas (`Plan::pmax_area_attn`, `finish_pmax_attn`, zona 29,49 MB, modelul de probă cu d = 64 cinci pași
+bit cu bit, #513 48 de intrări mutate), apoi nota pentru OS (`--pas-q8-pmax2`); Q4–Q6 pe placă, după ce `-pmax` (pasul 1) a rulat.
