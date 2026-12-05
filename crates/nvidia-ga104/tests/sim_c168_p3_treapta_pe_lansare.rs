@@ -8261,29 +8261,12 @@ fn c_attn_back_pm(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuR
     gpu_sim::cmdproc::attn_back_tile_tc16_v4_pm_on_cpu(l)
 }
 
-/// [`sim_run_q8_x`] with, when `pmax` = 1, the producers' partial maxima (`finish_pmax`, C-169 §77 P3) applied after
-/// `finish_pp` and before the last rewrite (its tables written once, before step 1); when `pmax` = 2, the same with
-/// the attention producers too (`pmax_area_attn` + `finish_pmax_attn`, C-169 §81 Q3).
-#[allow(clippy::type_complexity)]
-fn sim_run_q8_y(
-    csw: bool,
-    lns: bool,
-    pp: bool,
-    ws: WsLast,
-    pmax: u8,
-) -> (
-    Run8,
-    usize,
-    Vec<Q8Kind>,
-    Vec<u8>,
-    Option<(qt::CstArea, qt::CswArea)>,
-) {
+/// The simulated board with every program of the 8-bit chains of [`sim_run_q8_y`] registered and loaded (`-wq`,
+/// `-wqa`, `-cst`, `-csw`, `-lns`, `-pp`, `-wsu`, `-wsf`, `-rw`, `-pmax`, `-pmax2`).
+fn board_q8_full() -> CommandProcessor {
     use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_CS_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
     use nvidia_ga104::colsum_tab::COLSUM_TAB;
     use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WMAX_CS, WQ, WSCALE, WSCALE_H};
-    let (inputs, targets) = batch();
-    let params = initial();
-    let plan = plan_mini(&inputs, true);
     let mut cp = board_q8();
     cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
     cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
@@ -8365,6 +8348,30 @@ fn sim_run_q8_y(
         cp.mem.write(PATTN.fwd_pm, ATTN_FWD_TC_PM);
         cp.mem.write(PATTN.back_pm, ATTN_BACK_TILE_TC16_V4_PM);
     }
+    cp
+}
+
+/// [`sim_run_q8_x`] with, when `pmax` = 1, the producers' partial maxima (`finish_pmax`, C-169 §77 P3) applied after
+/// `finish_pp` and before the last rewrite (its tables written once, before step 1); when `pmax` = 2, the same with
+/// the attention producers too (`pmax_area_attn` + `finish_pmax_attn`, C-169 §81 Q3).
+#[allow(clippy::type_complexity)]
+fn sim_run_q8_y(
+    csw: bool,
+    lns: bool,
+    pp: bool,
+    ws: WsLast,
+    pmax: u8,
+) -> (
+    Run8,
+    usize,
+    Vec<Q8Kind>,
+    Vec<u8>,
+    Option<(qt::CstArea, qt::CswArea)>,
+) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let mut cp = board_q8_full();
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -11097,4 +11104,415 @@ fn t416_q8_chain_accumulation() {
 fn t416_q8_wqa_chain_accumulation() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     t416_case(true);
+}
+
+// ------------------------------------------------------------------ C-170 G3 (b) step 2c (session 390): T417
+// The same accumulation probe as T416 on the rest of the 8-bit chain (`sim_run_q8_y`'s: `finish_wq_dyx` →
+// `finish_cst` → [`finish_csw` → `finish_lns`] → [`finish_pp`] → [`finish_pmax`] → [`finish_wsu` / `finish_wsf` /
+// `finish_rows_w`]), started from `step_mixed_accum`. Predictions M11–M14: `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §7.
+// SIMULARE only.
+
+/// Which rewrites go on top of `-wqa -cst`.
+struct ChainX {
+    csw: bool,
+    lns: bool,
+    pp: bool,
+    pmax: bool,
+    ws: WsLast,
+}
+
+/// One packed step of the chain `x` for `n`-fold accumulation, its areas from `base` (avoiding `[HEAP, arena_end)`).
+struct Q8XZone {
+    zone: Vec<u8>,
+    qmds: Vec<u64>,
+    /// Index in `qmds` of the first `opt:` launch's QMD.
+    cut: usize,
+    /// (address, bytes) to write once, before the chain's first use.
+    tables: Vec<(u64, Vec<u8>)>,
+    /// `-wsf`'s counter area (address, its bytes as written): headers + counters every launch must leave 0 again.
+    wsf_counter: Option<(u64, Vec<u8>)>,
+    /// End (exclusive) of the chain's areas.
+    end: u64,
+}
+
+fn q8x_accum_zone(
+    plan: &Plan,
+    opt: &AdamW,
+    step: u32,
+    n: usize,
+    base: u64,
+    arena_end: u64,
+    x: &ChainX,
+) -> Q8XZone {
+    let list = plan
+        .step_mixed_accum(Recipe::AdamW513, opt, step, scale(), n)
+        .unwrap();
+    let list =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let bytes = 4 * plan.n_params as u64;
+    let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+    let p = qt::plan(&list, w, g, base).unwrap();
+    let mut z = zone.clone();
+    let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+    let mut av = vec![
+        (HEAP, arena_end - HEAP),
+        (p.base, p.bytes),
+        (a.table, a.bytes),
+        (d.base, d.bytes),
+    ];
+    let c = qt::cst_area(&list, up_mib(d.base + d.bytes), &av).unwrap();
+    av.push((c.base, c.bytes));
+    let mut tables = vec![
+        (a.table, a.table_bytes.clone()),
+        (d.base, d.table_bytes.clone()),
+        (c.base, c.table_bytes.clone()),
+    ];
+    let out = qt::finish_wq_dyx(
+        &mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3,
+    )
+    .unwrap();
+    let out = qt::finish_cst(&mut z, ZONE, &list, &qmds, 0, out, &c, PCST).unwrap();
+    let out = if x.csw {
+        let s = p
+            .csw_area(&list, &d, &c, up_mib(c.base + c.bytes), &av)
+            .unwrap();
+        tables.push((s.base, s.table_bytes.clone()));
+        av.push((s.base, s.bytes));
+        let r = qt::finish_csw(&mut z, ZONE, &list, &qmds, 0, out, &p, &d, &c, &s, PCSW).unwrap();
+        if x.lns {
+            let la = qt::lns_area(&list, &c).unwrap();
+            qt::finish_lns(&mut z, ZONE, &list, &qmds, 0, r, &c, &la, PLNS).unwrap()
+        } else {
+            r
+        }
+    } else {
+        out
+    };
+    let out = if x.pp {
+        qt::finish_pp(&mut z, ZONE, out, Q8P.rs, PPP).unwrap()
+    } else {
+        out
+    };
+    let out = if x.pmax {
+        let end = av.iter().map(|r| r.0 + r.1).max().unwrap();
+        let m = p.pmax_area(&d, up_mib(end), w, g, &av).unwrap();
+        tables.push((m.base, m.table_bytes.clone()));
+        av.push((m.base, m.bytes));
+        qt::finish_pmax(
+            &mut z, ZONE, &list, &qmds, 0, out, &p, Q8P, PWQ, &d, &m, PMAXP,
+        )
+        .unwrap()
+    } else {
+        out
+    };
+    let mut wsf_counter = None;
+    let (qo, _k) = match x.ws {
+        WsLast::No => out,
+        WsLast::U => qt::finish_wsu(&mut z, ZONE, out, [PWQ.wscale, PWSU]).unwrap(),
+        WsLast::F => {
+            let end = av.iter().map(|r| r.0 + r.1).max().unwrap();
+            let f = p.wsf_area(up_mib(end), w, g, &a, Some(&d), &av).unwrap();
+            tables.push((f.base, f.counter_bytes.clone()));
+            wsf_counter = Some((f.base, f.counter_bytes.clone()));
+            av.push((f.base, f.counter_bytes.len() as u64));
+            qt::finish_wsf(&mut z, ZONE, out, &f, [PWQ.wmax, PWQ.wscale, PWSF]).unwrap()
+        }
+        WsLast::Rw => {
+            qt::finish_rows_w(&mut z, ZONE, out, [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW]).unwrap()
+        }
+    };
+    let at = qo
+        .iter()
+        .position(|&q| q == qmds[cut])
+        .expect("QMD-ul primei lansari opt: lipseste din lant");
+    let end = av[1..].iter().map(|r| r.0 + r.1).max().unwrap();
+    Q8XZone {
+        zone: z,
+        qmds: qo,
+        cut: at,
+        tables,
+        wsf_counter,
+        end,
+    }
+}
+
+struct Run8X {
+    losses: Vec<f32>,
+    norms: Vec<f32>,
+    weights: Vec<u32>,
+    /// The program of every QMD after the cut (step 1, the chain on g).
+    after_cut: Vec<u64>,
+    /// M12: g unchanged by micro-batch 0 of step 1.
+    g_left_alone: bool,
+    /// M14: the chains' areas do not overlap, and `-wsf`'s area is as written (counters 0) after every part that ran.
+    apart: bool,
+    counter_zero: bool,
+}
+
+fn sim_run_q8x_accum(n: usize, steps: u32, x: &ChainX) -> Run8X {
+    use nvidia_ga104::grad_accum::Accum;
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let acc = Accum::new(&plan, n).unwrap();
+    let mut cp = board_q8_full();
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.uploads(&plan) {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.mixed_uploads(&plan, scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let mut plan_acc = plan.clone();
+    plan_acc.g = acc.acc;
+    let arena_end = acc.end.max(HEAP + plan.bytes());
+    let base_g = up_mib(arena_end);
+    let base_acc = base_g + 0x400_0000;
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut out = Run8X {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        after_cut: Vec::new(),
+        g_left_alone: true,
+        apart: true,
+        counter_zero: true,
+    };
+    let vadd = |o: (u64, u64, u64), tag| {
+        let l = Plan::vadd_launch(o, plan.n_params, tag).unwrap();
+        ts::pack(&[l], prog_va, ZONE).unwrap()
+    };
+    let qmd_prog = |zone: &[u8], q: u64| {
+        let off = (q - ZONE) as usize;
+        qmd_field(
+            &zone[off..off + 0x100],
+            nvidia_rm570::regs::qmd_v03_00::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+        )
+    };
+    let counter_ok = |cp: &CommandProcessor, c: &Option<(u64, Vec<u8>)>| match c {
+        None => true,
+        Some((va, want)) => {
+            let mut v = vec![0u8; want.len()];
+            cp.mem.read(*va, &mut v).unwrap();
+            &v == want
+        }
+    };
+    let (mut wrote_g, mut wrote_acc) = (false, false);
+    for step in 1..=steps {
+        let zg = q8x_accum_zone(&plan, &opt, step, n, base_g, arena_end, x);
+        if !wrote_g {
+            for (va, b) in &zg.tables {
+                cp.mem.write(*va, b);
+            }
+            wrote_g = true;
+            out.after_cut = zg.qmds[zg.cut..]
+                .iter()
+                .map(|&q| qmd_prog(&zg.zone, q))
+                .collect();
+            out.apart &= zg.end <= base_acc;
+        }
+        let mut sum = 0.0f64;
+        for i in 0..n {
+            if n == 1 {
+                submit(&mut cp, &mut first, &zg.zone, &zg.qmds).unwrap();
+                out.counter_zero &= counter_ok(&cp, &zg.wsf_counter);
+            } else if i == 0 {
+                let za = q8x_accum_zone(&plan_acc, &opt, step, n, base_acc, arena_end, x);
+                if !wrote_acc {
+                    for (va, b) in &za.tables {
+                        cp.mem.write(*va, b);
+                    }
+                    wrote_acc = true;
+                    out.apart &= za.end <= base_acc + 0x400_0000;
+                }
+                let pattern: Vec<u8> = if step == 1 {
+                    let p: Vec<u8> = (0..4 * plan.n_params)
+                        .map(|k| (k * 37 % 251) as u8)
+                        .collect();
+                    cp.mem.write(plan.g, &p);
+                    p
+                } else {
+                    Vec::new()
+                };
+                submit(&mut cp, &mut first, &za.zone, &za.qmds[..za.cut]).unwrap();
+                out.counter_zero &= counter_ok(&cp, &za.wsf_counter);
+                if step == 1 {
+                    let mut now = vec![0u8; 4 * plan.n_params];
+                    cp.mem.read(plan.g, &mut now).unwrap();
+                    out.g_left_alone = now == pattern;
+                }
+            } else {
+                submit(&mut cp, &mut first, &zg.zone, &zg.qmds[..zg.cut]).unwrap();
+                out.counter_zero &= counter_ok(&cp, &zg.wsf_counter);
+                let last = i + 1 == n;
+                let (vz, vq) = if last {
+                    vadd((acc.acc, plan.g, plan.g), "adunare:final")
+                } else {
+                    vadd((acc.acc, plan.g, acc.acc), "adunare:acc")
+                };
+                submit(&mut cp, &mut first, &vz, &vq).unwrap();
+                if last {
+                    submit(&mut cp, &mut first, &zg.zone, &zg.qmds[zg.cut..]).unwrap();
+                    out.counter_zero &= counter_ok(&cp, &zg.wsf_counter);
+                }
+            }
+            let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+            sum += ts::Outcome::mean_loss(&rows) as f64;
+        }
+        out.losses.push((sum / n as f64) as f32);
+        out.norms.push(cp.mem.read_f32s(plan.res, 1).unwrap()[0]);
+    }
+    out.weights = cp
+        .mem
+        .read_f32s(plan.w, plan.n_params)
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect();
+    out
+}
+
+/// T417 (M11–M14), SIMULARE: the chain `x` with 2-fold accumulation on the same batch twice = the plain step of the
+/// same chain, bit for bit (3 optimizer steps, the norm exactly doubled); after the cut only the optimizer; micro-batch
+/// 0 leaves g alone; the two chains' areas apart; `-wsf`'s counter back to 0.
+fn t417_case(what: &str, x: ChainX) {
+    let plain = sim_run_q8x_accum(1, 3, &x);
+    let two = sim_run_q8x_accum(2, 3, &x);
+    let names: Vec<&str> = plain
+        .after_cut
+        .iter()
+        .map(|&a| {
+            let lo = |v: u64| v & 0xffff_ffff;
+            if a == lo(prog_va(Prog::Gnorm)) {
+                "gnorm"
+            } else if a == lo(prog_va(Prog::OptStep)) {
+                "opt_step"
+            } else if a == lo(prog_va(Prog::MmTrain)) {
+                "mm_train"
+            } else {
+                "ALTUL"
+            }
+        })
+        .collect();
+    let differ = two
+        .weights
+        .iter()
+        .zip(&plain.weights)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!(
+        "T417 {what}: dupa taietura {names:?}; pierderi {:?} / {:?}; norme {:?} / {:?}; greutati diferite {differ} din {}; g neatins {}; zone separate {}; contor 0 {}",
+        two.losses,
+        plain.losses,
+        two.norms,
+        plain.norms,
+        plain.weights.len(),
+        two.g_left_alone,
+        two.apart && plain.apart,
+        two.counter_zero && plain.counter_zero
+    );
+    assert_eq!(
+        names,
+        ["gnorm", "gnorm", "mm_train", "opt_step"],
+        "M11 {what}: dupa taietura doar optimizatorul"
+    );
+    assert!(two.g_left_alone, "M12 {what}: micro-lotul 0 nu atinge g");
+    assert!(two.apart && plain.apart, "M14 {what}: zonele separate");
+    assert!(
+        two.counter_zero && plain.counter_zero,
+        "M14 {what}: contorul -wsf ramane 0"
+    );
+    let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        lb(&two.losses),
+        lb(&plain.losses),
+        "M13 {what}: pierderile bit cu bit"
+    );
+    let twice: Vec<f32> = plain.norms.iter().map(|x| 2.0 * x).collect();
+    assert_eq!(lb(&two.norms), lb(&twice), "M13 {what}: norma exact 2 x");
+    assert_eq!(differ, 0, "M13 {what}: greutatile bit cu bit");
+}
+
+#[test]
+fn t417a_accum_os_default_wqa_cst_pmax() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case(
+        "-wqa -cst -pmax",
+        ChainX {
+            csw: false,
+            lns: false,
+            pp: false,
+            pmax: true,
+            ws: WsLast::No,
+        },
+    );
+}
+
+#[test]
+fn t417b_accum_all_options_wsf() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case(
+        "-wqa -cst -csw -lns -pp -wsf",
+        ChainX {
+            csw: true,
+            lns: true,
+            pp: true,
+            pmax: false,
+            ws: WsLast::F,
+        },
+    );
+}
+
+/// `-pmax` refuses pairs already moved by `-csw` / `-wsu` / `-wsf` (the OS treats them as exclusive too): on top of
+/// the OS default, only `-pp` stacks.
+#[test]
+fn t417e_accum_pp_pmax() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case(
+        "-wqa -cst -pp -pmax",
+        ChainX {
+            csw: false,
+            lns: false,
+            pp: true,
+            pmax: true,
+            ws: WsLast::No,
+        },
+    );
+}
+
+#[test]
+fn t417c_accum_pmax_wsu() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case(
+        "-wqa -cst -pmax -wsu",
+        ChainX {
+            csw: false,
+            lns: false,
+            pp: false,
+            pmax: true,
+            ws: WsLast::U,
+        },
+    );
+}
+
+#[test]
+fn t417d_accum_rows_w() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case(
+        "-wqa -cst -rw",
+        ChainX {
+            csw: false,
+            lns: false,
+            pp: false,
+            pmax: false,
+            ws: WsLast::Rw,
+        },
+    );
 }

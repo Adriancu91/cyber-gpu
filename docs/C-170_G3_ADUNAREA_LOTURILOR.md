@@ -191,3 +191,29 @@ pe planul cu `g = acc`, cu zonele și tabelele lui, la 64 MiB distanță), dar l
 Dacă M12 ratează pe un caz: rescrierea aceea citește o adresă de gradient din altă parte decât lista — se repară (sau se
 notează pentru OS „nu se combină cu adunarea”) înainte de orice notă. Dacă M13 ratează doar pe `-pmax` sau `-wsf`: caut
 o stare care rămâne între micro-loturi (maxime parțiale, contor).
+
+### 7.2 Rezultatele (sesiunea 390, după cod) — T417, `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`
+
+Modelul mic, S = 1024, 3 pași, N = 1 față de N = 2 cu același lot; pregătirea plăcii simulate mutată în `board_q8_full`
+(aceeași pentru `sim_run_q8_y`; T385e trece neschimbat).
+
+| Caz | M11 după tăietură | M12 `g` neatins | M13 bit cu bit (pierderi, 2 502 144 greutăți, norma 2 ×) | M14 zone / contor | Stare |
+|---|---|---|---|---|---|
+| T417a `-wqa -cst -pmax` (**implicit OS**) | `gnorm, gnorm, mm_train, opt_step` | da | da (9,732143 / 9,12507 / 8,67881; norma 10 000,218 = 2 × 5 000,109) | da / — | **CONFIRMAT** (SIMULARE) |
+| T417b `-wqa -cst -csw -lns -pp -wsf` | idem | da | da | da / zona `-wsf` identică cu cea scrisă după fiecare parte | **CONFIRMAT** (SIMULARE) |
+| T417c `-wqa -cst -pmax -wsu` | idem | da | da | da / — | **CONFIRMAT** (SIMULARE) |
+| T417d `-wqa -cst -rw` | idem | da | da | da / — | **CONFIRMAT** (SIMULARE) |
+| T417e `-wqa -cst -pp -pmax` | idem | da | da | da / — | **CONFIRMAT** (SIMULARE) |
+
+**Două greșeli ale mele, prinse de teste (nu ale bibliotecii):** (1) primul T417b avea `-pmax` peste `-csw` / `-wsf` —
+biblioteca refuză corect („perechile nu au q8_wmax / q8_wscale / q8_wq de azi”), exact cum OS-ul le tratează ca excluse;
+cazul a fost refăcut fără `-pmax` și am adăugat T417e (`-pp -pmax`). (2) Verificam zona `-wsf` ca „numai zerouri”, dar
+ea are și anteturi; semnul corect = zona arată exact ca la scriere (contoarele înapoi la 0).
+
+**Concluzie:** adunarea pe N micro-loturi merge pe **lanțul implicit al OS-ului** (`--pas-q8` = `-wq -wqa -cst -pmax`) și pe
+toate opțiunile lui de azi, în SIMULARE: tăietura e aceeași peste tot (după ea doar optimizatorul), lanțul pe `g = acc`
+nu atinge `g`, iar N = 2 cu același lot dă exact pasul obișnuit. **Încă netestat:** capul v10 (`plan_v10_head`, pasul 2d)
+și placa.
+
+**Pasul următor:** 2d (capul v10) — sau, dacă OS-ul leagă acum, rândul de probă din nota
+`integration/cyber-universe/C-170_G3_adunarea-pe-lantul-q8.md`.

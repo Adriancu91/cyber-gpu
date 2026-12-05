@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 390 — 5 decembrie 2026, ~20:10–20:55 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2c: adunarea loturilor pe lanțul implicit `--pas-q8` (`-wqa -cst -pmax`) și pe opțiunile lui — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (19:48), l-am pus `ocupat`. Din hub: nimic nou de pe placă (`--proba-gol-lansari`,
+`-wsf` / `-wsu` n-au rulat; C-180 așteaptă „da”-ul lui Adrian) → C-170 G3 (b) pasul 2c. Clona locală era despărțită; adusă pe `origin`.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile M11–M14 | scrise și urcate ÎNAINTE de cod (`c86f2dc`, `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §7) | făcut |
+| `board_q8_full` (pregătirea plăcii simulate, mutată din `sim_run_q8_y`) | același comportament; T385e trece | **PASS** |
+| T417a `-wqa -cst -pmax` (**implicitul OS**) | după tăietură doar optimizatorul; `g` neatins; N = 2 același lot = pasul obișnuit **bit cu bit** (pierderi, 2 502 144 greutăți, 3 pași), norma exact 2 × | **PASS (SIMULARE)** |
+| T417b `-wqa -cst -csw -lns -pp -wsf` | idem; zona `-wsf` identică cu cea scrisă după fiecare parte | **PASS (SIMULARE)** |
+| T417c `-wqa -cst -pmax -wsu`, T417d `-wqa -cst -rw`, T417e `-wqa -cst -pp -pmax` | idem | **PASS (SIMULARE)** |
+| Greșelile mele prinse | `-pmax` peste `-csw`/`-wsf` (refuz corect al bibliotecii → caz refăcut); verificarea zonei `-wsf` ca „doar zerouri” (are anteturi → comparată cu cea scrisă) | corectate |
+| Capul v10 cu adunare | — | NOT TESTED (pasul 2d) |
+| fmt, clippy `nvidia-ga104` (all-targets, `-D warnings`), build `x86_64-unknown-none`, T417 (5), T385e | toate trec (suita întreagă: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (se poate lega pe lanțul implicit, fără capul v10; rândul de probă propus): `integration/cyber-universe/C-170_G3_adunarea-pe-lantul-q8.md`.
+
+**Următorul pas:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, `-wsf` / `-wsu`, rândul de adunare dacă OS-ul îl
+leagă); fără ele C-170 G3 (b) pasul 2d — aceeași probă pe capul v10 (`plan_v10_head`), plan + predicții întâi.
+
 ## Sesiunea 389 — 5 decembrie 2026, ~19:10–20:05 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2: adunarea loturilor pe pasul mixt — gata în SIMULARE (drumul înapoi neschimbat, optimizatorul pe S·N)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (18:37), l-am pus `ocupat`. Din hub: nimic nou de pe placă (`--proba-gol-lansari`,
