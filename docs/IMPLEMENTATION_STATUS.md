@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 375 — 5 decembrie 2026, ~04:12–04:40 (ora României), în cloud, FĂRĂ placă — **C-169 §81: §77 pasul 2 — cine scrie restul matricilor perechilor (T404a) și planul pasului 2a (atenția), scris înainte de cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (03:51), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă după ciclul 02:46 →
+pasul 2 al lui §77, plan + predicții întâi. CI-ul ultimelor trei commit-uri încă rula la pornire.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| T404a (lista #513, lot 2 și 6) | scriitorii tuturor celor 96 de matrici ale perechilor: X al lui out = `attn_fwd_tc` (12), dY al lui qkv = atenția înapoi pe nuclee (12), X al lui qkv / fc = `ln_fwd` (24), dY al lui out / proj = `ln_back_res` (23) + `ln_back` (1); pasul 1 confirmat (`mm_tc_gelu` / `_geluf`); între scriitor și pereche doar cititori | **PASS (CALCUL)** |
+| T404b | `q8_wmax` pe perechi: 1,812 GB azi → 0,906 după pasul 1 → **0,453 după 2a** (25 %) | **PASS (CALCUL)** |
+| T404c | 2a: net **−0,60 … −0,83 ms** pe pas (brut −0,81…−0,91; atenția +73…+205 µs) — pe pragul de 0,8 → cel mai probabil „opțiune” | **PASS (CALCUL)** |
+| T404d | zona parțialelor 29,49 MB cu regiuni egale (19,76 pe mărimi) | **PASS (CALCUL)** |
+| Planul §81 (`docs/C-169_PAS_8BITI_PLAN.md`) | 2a = `attn_fwd_tc_pm` + `attn_back_tile_tc16_v4_pm` (plăcile lor sunt deja 64 × 64 = formele §77 → `q8_wscale_g` / `q8_wmax` / tabelele neschimbate); driver `pmax_area_attn` + `finish_pmax_attn`; Q1–Q6 + regula de citire; 2b (LayerNorm, `ln_back_res`) amânat după `-rw` și `-pmax` pe placă, cu motivul scris | scris |
+| Suita locală | fmt + clippy (`-D warnings`) pe testele noi; T400a, T404a–d PASS; restul îl rulează CI (doar teste și documente adăugate, niciun crate schimbat) | PASS |
+| Q1–Q3 (cod, SIMULARE), Q4–Q6 (placa) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic (doar plan și socoteli). Niciun registru, niciun firmware.
+
+**Pasul următor:** comparațiile de pe placă au întâietate când rulează (`--proba-gol-lansari`, D3 / `-pp`, `-wsf` / `-wsu`, `-rw`,
+`-pmax`); fără ele: codul §81 Q1–Q2 (`attn_fwd_tc.comp` și `attn_back_tile_tc16_v4.comp` cu `-DPMAX`, listarea NAK, SIMULAREA).
+
 ## Sesiunea 374 — 5 decembrie 2026, ~03:13–03:51 (ora României), în cloud, FĂRĂ placă — **C-169 §77 P3: `finish_pmax` legat în pas (`--pas-q8-pmax`), modelul mic 5 pași bit cu bit în SIMULARE → PREDARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (02:47), l-am pus `ocupat`. Din hub: nicio comparație nouă de pe placă (ciclul 02:46 =

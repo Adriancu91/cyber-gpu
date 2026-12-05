@@ -10362,3 +10362,114 @@ fn t403b_513_pmax() {
         assert!(p.pmax_area(&d, mb + 8, w, g, &av).is_err());
     }
 }
+
+/// Does the launch name the address `m` (its cbuf, or the arguments of a `mm_tc` variant)? A CALCUL helper of T404a:
+/// it cannot tell a read from a write, so the test lists every launch that names the matrix and judges them by tag.
+fn names_addr(l: &MixedLaunch, m: u64) -> bool {
+    let cb = match l {
+        MixedLaunch::Std(x)
+        | MixedLaunch::AttnTc(x)
+        | MixedLaunch::Attn0Tc(x)
+        | MixedLaunch::AttnFwdTc(x) => Some(x.cbuf),
+        _ => None,
+    };
+    if let Some(cb) = cb {
+        return cb
+            .chunks_exact(8)
+            .any(|w| u64::from_le_bytes(w.try_into().unwrap()) == m);
+    }
+    // the mm_tc variants: their Debug text holds every address as a decimal number
+    let s = format!("{l:?}");
+    let d = m.to_string();
+    s.match_indices(&d).any(|(i, _)| {
+        let b = s.as_bytes();
+        (i == 0 || !b[i - 1].is_ascii_digit())
+            && b.get(i + d.len()).is_none_or(|c| !c.is_ascii_digit())
+    })
+}
+
+/// T404a (CALCUL, C-169 §81 — written BEFORE any code): who writes the pair matrices §77 step 1 left with `q8_wmax`
+/// (lot 2 and 6 of #513, the list the q8 step is built from). For every pair: the launches that name the matrix,
+/// from its last writer to the pair's dW. Step 2a = the producers whose tiles are §77's shapes (64 x 64, one
+/// writer per tile): `attn_fwd_tc` (att = X of out) and `attn_back_tile_tc16_v4` (dqkv = dY of qkv).
+#[test]
+fn t404a_513_pmax_step2_producers() {
+    use nvidia_ga104::q8_train::Linear;
+    for bsz in [2usize, 6] {
+        let (plan, l) = list_513(bsz, true);
+        let bytes = 4 * plan.n_params as u64;
+        let base = up_mib(VA + (1 << 30) + plan.bytes());
+        let p = qt::plan(&l, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+        let pairs = p.dyx_pairs();
+        assert_eq!(pairs.len(), 48);
+        let mut seen: std::collections::BTreeMap<String, u32> = Default::default();
+        let (mut attn_fwd, mut attn_back) = (0u32, 0u32);
+        let mut cols_2a = 0u64;
+        for &(j, k) in &pairs {
+            let (a, b) = (p.jobs[j], p.jobs[k]);
+            let (ij, ik) = (a.index, b.index);
+            for (what, m, rows, cols) in [("dY", a.dy, a.t, a.n), ("X", b.x, b.t, b.k)] {
+                // the last launch before the pair's dX that names m and is not a product reading it
+                // products that only read m (as their x or dY) are readers, not writers
+                let reads_only = |i: usize| {
+                    p.jobs.iter().any(|f| {
+                        f.index == i
+                            && f.out != m
+                            && f.tail.is_none_or(|t| t.1 != m)
+                            && (f.x == m || f.dy == m)
+                    })
+                };
+                let names: Vec<usize> = (0..ik).filter(|&i| names_addr(&l[i], m)).collect();
+                let writers: Vec<usize> =
+                    names.iter().copied().filter(|&i| !reads_only(i)).collect();
+                let before: Vec<usize> = writers.iter().copied().filter(|&i| i < ij).collect();
+                let last = *before.last().expect("a launch before the pair");
+                let key = format!("{:?} {what} <- {}", a.linear, l[last].name());
+                *seen.entry(key).or_default() += 1;
+                // between the last one and dW only the pair itself (and products that read it) may name m
+                let between: Vec<&str> = names
+                    .iter()
+                    .filter(|&&i| i > last && i != ij && i != ik && !reads_only(i))
+                    .map(|&i| l[i].tag())
+                    .collect();
+                match (a.linear, what) {
+                    (Linear::Out, "X") => {
+                        let MixedLaunch::AttnFwdTc(x) = &l[last] else {
+                            panic!("X of out: {}", l[last].name())
+                        };
+                        assert_eq!(x.layer, Some(a.layer));
+                        // att at 0x38 (attn_fwd_tc: qkv, p, att), [t, C], C = d * heads, d = 64
+                        assert_eq!(&x.cbuf[0x38..0x40], &m.to_le_bytes());
+                        assert_eq!((rows % 64, cols % 64), (0, 0));
+                        // nothing but readers between the forward and the pair
+                        assert!(between.is_empty(), "{between:?}");
+                        attn_fwd += 1;
+                        cols_2a += u64::from(cols);
+                    }
+                    (Linear::Qkv, "dY") => {
+                        let MixedLaunch::AttnTc(x) = &l[last] else {
+                            panic!("dY of qkv: {}", l[last].name())
+                        };
+                        assert_eq!(x.layer, Some(a.layer));
+                        // dqkv at 0x48 (qkv, p, dout, ds, dqkv), [t, 3C]: the three passes dQ, dK, dV, 64 x 64 tiles
+                        assert_eq!(&x.cbuf[0x48..0x50], &m.to_le_bytes());
+                        assert_eq!((rows % 64, cols % 64), (0, 0));
+                        assert!(between.is_empty(), "{between:?}");
+                        attn_back += 1;
+                        cols_2a += u64::from(cols);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (k, v) in &seen {
+            println!("kt c404a: lot {bsz}: {k}: {v}");
+        }
+        assert_eq!((attn_fwd, attn_back), (12, 12), "lot {bsz}");
+        // 768 + 2 304 columns per layer move in step 2a: 25 % of the 12 288 q8_wmax reads today
+        assert_eq!(cols_2a, 12 * 3_072);
+        println!(
+            "kt c404a: lot {bsz}: pasul 2a: 12 attn_fwd_tc (X al lui out) + 12 attn_back_tile_tc16_v4 (dY al lui qkv), {cols_2a} coloane"
+        );
+    }
+}

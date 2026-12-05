@@ -2377,3 +2377,82 @@ dacă grila scade sub ~2 blocuri pe SM”): `docs/C-157_OS588.md` §3, T402.
 
 **Ce rămâne:** P4–P6 pe placă (nota pentru OS `integration/cyber-universe/C-169_S77_q8-pmax.md`, `--pas-q8-pmax`), regula de citire
 din §77 (≥ 0,8 ms → implicit; 0,3–0,8 → opțiune; < 0,3 → nu intră; producătorii > +400 µs → „capătul separat”).
+
+## 81. Maximele făcute de producători, pasul 2: cine scrie restul matricilor și pasul 2a (atenția) — planul și predicțiile (scrise ÎNAINTE de cod, sesiunea 375, 5 dec 2026 ~04:15–04:45)
+
+**De ce acum.** Nicio comparație nouă de pe placă de la sesiunea 374 (hub: nimic după ciclul 02:46); `-pmax` (pasul 1), proba
+golului, D3, `-pp`, `-wsf` / `-wsu`, `-rw` încă nerulate. Pasul următor al cozii: §77 pasul 2 — plan + predicții întâi. Socoteala:
+**T404a** (`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`, CALCUL pe lista #513) și **T404b–d**
+(`crates/nvidia-ga104/tests/calc_c169_s81_pmax2.rs`, CALCUL pe profilul os-588, ciclul `ciclu-auto-20261205-0131`).
+
+**Cine scrie fiecare matrice a perechilor (T404a, lot 2 și 6, toate cele 48 de perechi).** Pentru fiecare matrice: ultima lansare
+dinaintea dX-ului perechii care o numește și nu e un produs care doar o citește; apoi, până la dW, nicio altă lansare în afară de
+cititori. (Lansările care nu sunt produse sunt judecate după adresele din cbuf: testul nu deosebește citirea de scriere, deci le
+listează pe toate și cere să nu fie niciuna între scriitor și pereche — trecut.)
+
+| Matrice (coloane) | Scriitorul pe listă | Formă la scriitor | Pas |
+|---|---|---|---|
+| dY al lui fc (3 072) | `proj-dX+gelu` (`mm_tc_gelu` → `_gelu` pe 8 biți) | plăci 128 × 64 | 1 (§77, predat) |
+| X al lui proj (3 072) | `fc+gelu` (`mm_tc_geluf` → `_geluf`) | plăci 128 × 64 | 1 (§77, predat) |
+| **X al lui out (768)** | **`attn_fwd_tc`** (att, la 0x38 în cbuf), același strat | **plăci 64 × 64** (rândurile unei plăci de interogări × capul, d = 64), o singură scriere pe placă, din memoria comună | **2a** |
+| **dY al lui qkv (2 304)** | **`attn_back_tile_tc16_v4`** (dqkv, la 0x48), același strat | **plăci 64 × 64**: trecerea 0 = dQ (placa de interogări bx), 1 = dK, 2 = dV (placa de chei bx), fiecare placă finală scrisă o dată, din memoria comună | **2a** |
+| X al lui qkv, X al lui fc (768 + 768) | `ln_fwd` (pe 8 biți `ln_fwd_q8`, cu `-rw` `ln_fwd_q8_w`) | un rând pe bloc (azi) / un rând pe warp (`-rw`) | 2b |
+| dY al lui out, dY al lui proj (768 + 768) | `ln_back_res` (11 + 12), ultimul strat `ln_back` (1) | un rând pe bloc (256 de fire) | 2b |
+
+**Pasul 2a = cei doi producători ai atenției.** Plăcile lor sunt **exact formele lui §77**: maximele pe rânduri pe 64 de coloane
+(`rp[r, n/64]`) și pe coloane pe 64 de rânduri (`cp[r/64, c]`), fiecare parțială cu un singur scriitor → **`q8_wscale_g`, `q8_wmax`
+(intrările mutate sărite) și tabelele `encode_pm` rămân neschimbate**; se adaugă doar doi producători noi și găsirea lor în driver.
+- **`attn_fwd_tc_pm`** (`attn_fwd_tc.comp -DPMAX`): după ce O e pus în memoria comună (rânduri de 68 de cuvinte), firul care scrie
+  vec4-urile rândului rr = e >> 4 (16 fire pe rând, în același warp) face maximul rândului cu 4 `shuffle` (xor 1…8); coloanele: fiecare
+  fir ține aceleași 4 coloane pe 4 rânduri, lane-urile l și l ^ 16 se unesc cu un `shuffle`, cele 8 warp-uri prin 2 KiB de memorie
+  comună + o barieră. Scrieri: 64 de parțiale pe rânduri + 64 pe coloane pe placă. Memoria comună ≤ 27 648 + 2 048 B.
+- **`attn_back_tile_tc16_v4_pm`** (`-DPMAX`): după fiecare trecere (dQ / dK / dV), din `sm` (placa f32 64 × 64): coloana x = lid & 63
+  pe 16 rânduri → 4 parțiale pe coloană unite prin 1 KiB; rândul pe 2 warp-uri (32 de coloane fiecare, `subgroupMax`) unit prin 512 B.
+  Coloanele parțialelor = `pass·C + h·d` + x, deci cele trei treceri scriu locuri diferite. Memoria comună ≤ 16 384 + 1 536 B.
+- **Aceiași biți (argumentul lui §77, neschimbat):** maximele sunt ale acelorași f32 scrise (aceleași cuvinte din `sm`), `abs` +
+  `FMNMX` cu același mod FTZ ca `q8_wmax`, independente de ordine și grupare; atenția însăși (att, dqkv, p) = aceiași biți (capătul doar
+  citește `sm`).
+- **Driverul (doar adăugări):** `q8_train::Plan` cunoaște azi doar produsele; pasul 2a cere lista: `Plan::pmax_area_attn(list, &dyx,
+  base, w, g, &avoid)` = regula lui §80 (`producer_of`) + atenția (ultimul scriitor dinaintea perechii = `AttnFwdTc` / `AttnTc` din
+  același strat, cu adresa la 0x38 / 0x48, forme t % 64 = 0, d = 64, nimeni altcineva până la dW) și `finish_pmax_attn(…, PmaxPrograms,
+  AttnPmPrograms)` care, în plus față de `finish_pmax`, mută QMD-urile atenției pe `_pm` (verifică întâi că pachetul a ales chiar
+  `attn_fwd_tc` / `attn_back_tile_tc16_v4`; altfel perechea rămâne la `q8_wmax`) și pune adresa parțialelor după argumentele de azi.
+  Fiecare pereche are după 2a **exact o intrare** la `q8_wmax` (qkv: X, out: dY, fc: X, proj: dY) → regula „`q8_wmax` păstrează un
+  bloc” rămâne adevărată fără nicio schimbare.
+- **Zona:** regiunile de azi au toate 1 179 648 B; att trăiește de la înainte la înapoi (ca X-ul lui proj) → +12 regiuni, dqkv e scurt.
+  **29,49 MB** cu regiuni egale (azi 15,34), 19,76 MB dacă regiunile s-ar împărți pe mărimi (T404d). Încep cu regiuni egale (VRAM-ul
+  ajunge; arena e 2,5 GB).
+- **Opțiune nouă pentru OS (doar adăugare):** `--pas-q8-pmax2` = `-pmax` + atenția; martorul este `-pmax` (pasul 1), deci 2a se
+  compară **după** ce pasul 1 a rulat pe placă. Cu `-wsf` nu (ca la pasul 1).
+
+**Cât (CALCUL, T404b–c).** `q8_wmax` citește azi 1,812 GB pe perechi; după pasul 1 0,906 GB; după 2a **0,453 GB** (25 %, doar
+LayerNorm + `ln_back_res`). Câștig brut 2a: 0,453 GB = **−0,81 … −0,91 ms**; producătorii: parțialele (0,29 MB / 0,88 MB pe lansare) +
+capătul pe 576 / 3 × 576 de plăci → **+73 … +205 µs** pe pas (azi 3 137 + 5 471 µs: sub 2,5 %); `q8_wscale_g` +6 µs. **Net −0,60 …
+−0,83 ms** pe pas, banda scrisă −0,4 … −1,0.
+
+| # | Ce | Prezis | Sigur |
+|---|---|---|---|
+| Q1 | listare NAK: `attn_fwd_tc_pm` ≤ 128 registre (2 blocuri pe SM ca azi, 120), `attn_back_tile_tc16_v4_pm` ≤ 80 (3 blocuri pe SM ca azi, 72); 0 memorie locală; bucla principală (produsele, cele două treceri / trei treceri) **aceleași instrucțiuni** ca azi; `fmnmx.ftz` ca `q8_wmax`; programele vechi recompilate = aceleași SHA-256 | da | 55 % |
+| Q2 | SIMULARE: `_pm` = programele de azi **bit cu bit** pe att / p / dqkv, iar parțialele = `q8_pm_partials` (deci, unite câte două, = `q8_wmax`) pe formele mici + ±0, subnormale, NaN (deasupra diagonalei nu se scrie nimic nou) | da | 85 % |
+| Q3 | SIMULARE: modelul mic 5 pași (d = 16 nu încape în `attn_fwd_tc` → modelul de probă al lui T188 cu d = 64) cu `-pmax2` = `-pmax` **bit cu bit**; CALCUL #513 lot 2 și 6: 48 de intrări mutate (24 + 24), lista neschimbată, `q8_wmax` pe perechi 25 % din coloane | da | 75 % |
+| Q4 | pe placă: `q8_wmax` pe perechi (după pasul 1 ~1 700–1 900 µs) → **~800–1 000 µs**; `attn_fwd_tc` + `attn_back_tile_tc16_v4` **+70 … +210 µs** împreună | da | 50 % |
+| Q5 | pe placă: pasul **−0,6 … −0,85 ms** față de martorul `-pmax` din aceeași pornire | da | 45 % |
+| Q6 | pe placă: aceleași 10 pierderi și norme ca martorul | da | 90 % |
+
+**Regula de citire (scrisă acum, aceeași ca la §77):** câștig ≥ 0,8 ms cu Q6 → implicit; 0,3–0,8 → opțiune; < 0,3 → nu intră. Banda
+stă pe pragul de 0,8 — cel mai probabil „opțiune” (spus de acum, ca să nu fie citit după). Dacă atenția crește cu > 300 µs, capătul se
+scoate (cauza se caută pe listare: registre / bariere).
+
+**Pasul 2b (LayerNorm și `ln_back_res`) — nu acum, de ce.** Cele 4 × 768 de coloane rămase (tot ~0,8–0,9 ms brut) au scriitori cu un
+rând pe bloc / pe warp: maximele pe coloane pe 64 de rânduri nu se pot face fără (a) un bloc pe 64 de rânduri (48 de blocuri pentru 48
+de SM = lecția os-588 `-lns`, §79: rândurile în serie, mai lent) sau (b) parțiale pe coloane pe mai puține rânduri (alt format în
+`q8_wscale_g`) ori operații atomice de maxim (zona pusă pe 0 de cititor). Și `ln_fwd_q8` tocmai e rescris de `-rw` (încă nerulat).
+Ordinea: întâi `-rw` și `-pmax` pe placă, apoi planul 2b. Când și 2b e făcut, `q8_wmax` dispare de tot din perechi (−48 de lansări,
+~0,4 ms de porniri de val în plus) — dar atunci regula „păstrează un bloc” trebuie schimbată.
+
+**Riscuri:** (1) registrele / bariera în plus în atenție — capătul e după buclă, dar NAK poate muta valori (lecția §78: o variabilă
+folosită după capăt a stricat bucla K) → Q1 se verifică pe listare înainte de orice; (2) `attn_fwd_tc` scrie O doar pe plăcile de sub
+diagonală — toate rândurile au O (fiecare rând de interogare are măcar placa diagonalei), deci toate parțialele se scriu; se verifică
+în Q2; (3) pachetul poate alege programul vechi (`attn_back_tile_tc16`, `attn_fwd_tile3`) la forme nealiniate → acolo perechea rămâne
+la `q8_wmax` (refuz, nu eroare). **Nou pentru placă (când vine codul):** 2 programe noi de atenție + ~14 MB VRAM în plus; niciun
+registru al plăcii, niciun firmware. Codul: sesiunile următoare (Q1–Q2 programele, Q3 legarea, apoi nota pentru OS).
