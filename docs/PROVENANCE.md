@@ -895,3 +895,10 @@ scris de noi. Niciun program nou pentru placă, niciun registru, niciun firmware
 `step_mixed_scales`, aceeași listă) + `grad_accum::{Accum::micro_mixed, mixed_uploads, opt_scale, opt_start}` + testul T415.
 Cod scris de noi. Specificația: aceeași ca la sesiunea 388 (`pas_optimizator` din Kronos, documentația publică PyTorch) plus
 ideea obișnuită a scalării pierderii la precizie mixtă (scara mutată la optimizator). Niciun program nou, niciun registru.
+
+**C-183 G1 (5 dec, sesiunea 392):** `crates/gpu-compute/src/run_loop.rs` (bucla lungă: rata după ceas, oprirea, semnalele)
++ `crates/gpu-compute/src/kgr1.rs` (scrierea / citirea KGR1 F32) + testul T418 (`crates/nvidia-ga104/tests/sim_c183_g1_loop.rs`).
+Cod scris de noi. Specificația: bucla lui Kronos (`cyberspace/module/model_trepte.py`: `bucla`, `rata_dupa_ceas`,
+`secunde_bucati` — proiectul nostru) și formatul KGR1 (hub `integrare/kronos/format_greutati.md`, scris de Kronos;
+`cyberspace/unelte/exporta_greutati.py` citit ca specificație). Valorile de control ale ratei: calculate cu Python 3 în
+sesiune. Niciun program nou, niciun registru, nimic de la NVIDIA.

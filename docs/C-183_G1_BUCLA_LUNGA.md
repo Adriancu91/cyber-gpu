@@ -54,6 +54,29 @@ scalarii din cbuf-ul programului `opt_step` (CITIT `train_step.rs`). **Niciun pr
 Ce **nu** face G1: faza pe bucăți (G2), comanda OS (O1), scrierea pe disc (OS), paznicul de temperatură (doar
 `stop_guard`, motivul vine din OS).
 
-## 4. Rezultate
+## 4. Rezultate (sesiunea 392, commit `acc0b17`)
 
-(se completează după cod)
+Modelul T418: cel mic al pasului de aur (vocabular 256, context 32, E 64, 4 capete, 2 straturi), lot 2 × 32, N = 2,
+AdamW 0,9 / 0,999 / 1e-8 / 0,1, tăierea 1,0; loturi aleatorii (de aceea pierderea stă la ~ln 256 = 5,55 — testul
+verifică aritmetica, nu învățarea).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| R1 | 12 / 12 puncte, aceiași biți f64 ca Python (`run_loop::tests::r1_…`) | **CONFIRMAT** |
+| R2 | 50 de pași; semnale după 10, 20, 30, 40, 50; niciun semnal final; `pasi_max` 7 → 7 pași + semnalul final (media 4,0) — și pe placa simulată (T418b) | **CONFIRMAT** |
+| R3 | NaN / +inf / −inf la pasul 23 → oprit după 23 (logica); NaN pus în `ln.bias` pe placa simulată înainte de pasul 4 → oprit după pasul 4 (T418d) | **CONFIRMAT (SIMULARE)** |
+| R4 | 50 × N = 2, rata alta la fiecare pas: pierderi 8,6e-8, greutăți **1,5e-6** față de oracol (prag 1e-3) | **CONFIRMAT (SIMULARE)**; prezisesem 1e-5–1e-4 → abaterea e de ~10 × mai mică decât am crezut (modelul mic, N = 2) |
+| R5 | rata fixă 1e-3 față de rata după ceas: 1,05e-1 (= 70 000 × abaterea de la oracol) | **CONFIRMAT (SIMULARE)** |
+| R6 | pasul 1 cu rata 0: greutățile = cele de start bit cu bit; m mișcat | **CONFIRMAT (SIMULARE)** |
+| R7 | greutățile din placa simulată → KGR1 F32 (476 064 o) → citite înapoi = aceiași biți; fișa: `f32`, cap legat, forma modelului; bucățile scrise una după alta = fișierul întreg | **CONFIRMAT (SIMULARE)** |
+| R8 | #513: 148 tensori, zona de date 392 128 512 o, antetul < 12 KiB (fără tokenizer) | **CONFIRMAT (CALCUL)** |
+| R9 | fișierul tăiat (la fiecare 97 de octeți) → eroare; un tensor Q8_0 → refuz; alt model → refuz | **CONFIRMAT** |
+
+Ce rămâne (nu e G1): G2 faza pe bucăți; O1 comanda OS (ceasul, discul, `progres.csv` din `Snapshot`, paznicul prin
+`stop_guard`); P1 pe placă. **Nimic nou pentru placă**: niciun program, niciun registru; rata intră prin scalarii
+`opt_step` de azi.
+
+Cum se folosește din OS (schiță, pentru O1): `LongRun::new(cfg)`; la fiecare tură `next(secunde)` → `Step { step, lr }`:
+`opt.lr = lr`, apoi listele `Accum::micro(.., &opt, step)` ca azi; după pas `after_step(pierdere, normă, secunde)` →
+`Signal` = un rând în `progres.csv`, `Stop` = salvarea și sfârșitul; la final `finish(secunde)` → `rezultat.json`;
+modelul: `kgr1::header_f32` + `kgr1::tensor_bytes` pe fiecare tensor citit din placă (`Plan::unflat`).

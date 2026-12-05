@@ -1,5 +1,29 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 392 — 5 decembrie 2026, ~22:10–22:40 (ora României), în cloud, FĂRĂ placă — **C-183 G1: bucla lungă în crate + modelul pe disc (KGR1 F32) — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Nimic nou de pe placă de comparat → pasul G1 din planul
+C-183 (`docs/C-183_ANTRENARI_IN_OS.md`). Clona locală era despărțită de `origin` (aceleași schimbări cu alte coduri);
+ramura pusă pe `origin`, copia veche păstrată local.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul + predicțiile R1–R9 | scrise și urcate ÎNAINTE de cod (`e7e5805`, `docs/C-183_G1_BUCLA_LUNGA.md`) | făcut |
+| `gpu_compute::run_loop` (rata după ceas, oprirea la buget / `pasi_max` / NaN / paznic, semnalele la 60 s ca Kronos) | R1 rata = Python **bit cu bit** (12 puncte); R2, R3 logica | **PASS** |
+| `gpu_compute::kgr1` (KGR1 F32: scriere pe bucăți, citire, `params_for`) | R7 dus-întors aceiași biți, R8 #513 = 392 128 512 o (CALCUL), R9 tăieturi / Q8_0 refuzate | **PASS** |
+| T418b: 50 de pași × N = 2 pe placa simulată, rata alta la fiecare pas | față de oracol: pierderi 8,6e-8, greutăți 1,5e-6 (prezis 1e-5–1e-4: mai bine); rata fixă departe 1,05e-1; KGR1 din placă aceiași biți | **PASS (SIMULARE)** |
+| T418c: pasul 1 cu rata 0 | greutățile neatinse bit cu bit, m mișcat | **PASS (SIMULARE)** |
+| T418d: NaN pus în `ln.bias` înainte de pasul 4 | bucla oprită după pasul 4 | **PASS (SIMULARE)** |
+| fmt, clippy (workspace, all-targets, `-D warnings`), build `x86_64-unknown-none`, `gpu-compute` întreg (106), T418 (3) | toate trec (suita întreagă: CI) | **PASS** |
+| Faza pe bucăți (G2), comanda OS (O1) | — | NOT TESTED (pașii următori) |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (piesa de crate pentru O1, nimic obligatoriu de legat): `integration/cyber-universe/C-183_G1_bucla-lunga.md`.
+Commit-uri: `e7e5805` (plan), `acc0b17` (cod + teste).
+
+**Următorul pas:** G2 (faza pe bucăți, K = 4: media încorporărilor, eroarea pe 4 ținte), plan + predicții întâi — dacă
+Adrian / Kronos nu schimbă ordinea; comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 391 — 5 decembrie 2026, ~21:12–22:30 (ora României), în cloud, FĂRĂ placă — **C-183 punctul 3: planul scurt „antrenările Kronos în OS” (ce lipsește)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (20:36), l-am pus `ocupat`. Din hub: comanda nouă **C-183** (Adrian, 21:01) cere
