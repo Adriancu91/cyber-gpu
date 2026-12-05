@@ -18,6 +18,9 @@
 //!   bit-identical to the reference, no global state;
 //! - [`train`]: the CPU oracle of a whole training step (C-160 point 3: forward,
 //!   loss, backward, clipping, SGD / AdamW), checked against PyTorch's golden step;
+//! - [`run_loop`]: the long training loop of a Kronos lab run (C-183 G1: rate after the clock, stop rules,
+//!   snapshots), without a clock of its own;
+//! - [`kgr1`]: writing / reading KGR1 files of F32 weights (C-183 G1, the trained model on disk);
 //! - [`card`]: the model card read from a KGR1 header (C-157 point 8), which
 //!   picks the compute pack;
 //! - [`cpu`]: a [`gpu_core::ComputeDevice`] that executes on the **CPU**. It is
@@ -35,6 +38,7 @@ pub mod card;
 pub mod cpu;
 pub mod f16sum;
 pub mod kernels;
+pub mod kgr1;
 pub mod layer;
 pub mod math;
 pub mod mm_tc;
@@ -46,6 +50,7 @@ pub mod q8;
 pub mod q8_step;
 pub mod reference;
 pub mod rows;
+pub mod run_loop;
 pub mod tensor;
 pub mod train;
 pub mod v2;
