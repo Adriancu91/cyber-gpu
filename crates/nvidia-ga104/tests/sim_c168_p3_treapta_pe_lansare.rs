@@ -10857,3 +10857,218 @@ fn t406b_513_pmax2() {
         assert!(p.pmax_area_attn(&l, &d, mb + 8, w, g, &av).is_err());
     }
 }
+
+// ------------------------------------------------------------------ C-170 G3 (b) step 2b (session 389): T416
+// Gradient accumulation on the **8-bit step** (`step_mixed_accum` → the tiered P3p packer → `q8_train::finish_wq`):
+// the packed sequence is cut at the QMD of its first `opt:` launch; micro-batch 0 runs the part before the cut of the
+// chain packed on the plan with g = acc. Predictions M8–M9: `docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6. SIMULARE only.
+
+/// One packed 8-bit step (`-wq`, T368b's chain) of `plan` for `n`-fold accumulation: (zone, QMDs in order, cut).
+fn q8_accum_zone(
+    plan: &Plan,
+    opt: &AdamW,
+    step: u32,
+    n: usize,
+    weight_copies: u64,
+    wq_table: &mut Option<(u64, Vec<u8>)>,
+) -> (Vec<u8>, Vec<u64>, usize) {
+    let list = plan
+        .step_mixed_accum(Recipe::AdamW513, opt, step, scale(), n)
+        .unwrap();
+    let list =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let bytes = 4 * plan.n_params as u64;
+    let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), weight_copies).unwrap();
+    let a = p
+        .wq_area(up_mib(p.base + p.bytes), (plan.w, bytes), (plan.g, bytes))
+        .unwrap();
+    *wq_table = Some((a.table, a.table_bytes.clone()));
+    let mut z = zone.clone();
+    let (qo, _) =
+        qt::finish_wq(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, 3).unwrap();
+    let at = qo
+        .iter()
+        .position(|&q| q == qmds[cut])
+        .expect("QMD-ul primei lansari opt: lipseste din lant");
+    (z, qo, at)
+}
+
+struct Run8Accum {
+    losses: Vec<f32>,
+    norms: Vec<f32>,
+    weights: Vec<u32>,
+    /// The program of every QMD after the cut (step 1, the plan with g).
+    after_cut: Vec<u64>,
+    /// M9: g unchanged by micro-batch 0 of step 1.
+    g_left_alone: bool,
+}
+
+fn sim_run_q8_accum(n: usize, steps: u32) -> Run8Accum {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
+    use nvidia_ga104::grad_accum::Accum;
+    use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WQ, WSCALE};
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true);
+    let acc = Accum::new(&plan, n).unwrap();
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(WMAX.code, c_wmax, Q8_WMAX_NEEDS);
+    cp.register_program_with_needs(WSCALE.code, c_wscale, Needs::default());
+    cp.register_program_with_needs(WQ.code, c_wq, Q8_WQ_NEEDS);
+    for (va, p) in [(PWQ.wmax, WMAX), (PWQ.wscale, WSCALE), (PWQ.wq, WQ)] {
+        cp.mem.write(va, p.code);
+    }
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.uploads(&plan) {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.mixed_uploads(&plan, scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let mut plan_acc = plan.clone();
+    plan_acc.g = acc.acc;
+    // the 8-bit copies after the accumulation area (the same place for both chains)
+    let copies = up_mib(acc.end.max(HEAP + plan.bytes()));
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut out = Run8Accum {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        after_cut: Vec::new(),
+        g_left_alone: true,
+    };
+    let vadd = |o: (u64, u64, u64), tag| {
+        let l = Plan::vadd_launch(o, plan.n_params, tag).unwrap();
+        ts::pack(&[l], prog_va, ZONE).unwrap()
+    };
+    let qmd_prog = |zone: &[u8], q: u64| {
+        let off = (q - ZONE) as usize;
+        qmd_field(
+            &zone[off..off + 0x100],
+            nvidia_rm570::regs::qmd_v03_00::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER,
+        )
+    };
+    for step in 1..=steps {
+        let mut table = None;
+        let (zg, qg, cg) = q8_accum_zone(&plan, &opt, step, n, copies, &mut table);
+        if step == 1 {
+            let (va, b) = table.clone().unwrap();
+            cp.mem.write(va, &b);
+            out.after_cut = qg[cg..].iter().map(|&q| qmd_prog(&zg, q)).collect();
+        }
+        let mut sum = 0.0f64;
+        for i in 0..n {
+            if n == 1 {
+                submit(&mut cp, &mut first, &zg, &qg).unwrap();
+            } else if i == 0 {
+                let mut t2 = None;
+                let (za, qa, ca) = q8_accum_zone(&plan_acc, &opt, step, n, copies, &mut t2);
+                let pattern: Vec<u8> = if step == 1 {
+                    let p: Vec<u8> = (0..4 * plan.n_params)
+                        .map(|k| (k * 37 % 251) as u8)
+                        .collect();
+                    cp.mem.write(plan.g, &p);
+                    p
+                } else {
+                    Vec::new()
+                };
+                submit(&mut cp, &mut first, &za, &qa[..ca]).unwrap();
+                if step == 1 {
+                    let mut now = vec![0u8; 4 * plan.n_params];
+                    cp.mem.read(plan.g, &mut now).unwrap();
+                    out.g_left_alone = now == pattern;
+                }
+            } else {
+                submit(&mut cp, &mut first, &zg, &qg[..cg]).unwrap();
+                let last = i + 1 == n;
+                let (vz, vq) = if last {
+                    vadd((acc.acc, plan.g, plan.g), "adunare:final")
+                } else {
+                    vadd((acc.acc, plan.g, acc.acc), "adunare:acc")
+                };
+                submit(&mut cp, &mut first, &vz, &vq).unwrap();
+                if last {
+                    submit(&mut cp, &mut first, &zg, &qg[cg..]).unwrap();
+                }
+            }
+            let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+            sum += ts::Outcome::mean_loss(&rows) as f64;
+        }
+        out.losses.push((sum / n as f64) as f32);
+        out.norms.push(cp.mem.read_f32s(plan.res, 1).unwrap()[0]);
+    }
+    out.weights = cp
+        .mem
+        .read_f32s(plan.w, plan.n_params)
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect();
+    out
+}
+
+/// T416 (M8, M9), SIMULARE: the 8-bit step (`-wq` chain) with 2-fold accumulation on the same batch twice = the plain
+/// 8-bit step, bit for bit (3 optimizer steps, the norm exactly doubled); after the cut only the optimizer's programs
+/// (and the weight-copy programs `-wq` keeps there); micro-batch 0 leaves g alone.
+#[test]
+fn t416_q8_chain_accumulation() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let plain = sim_run_q8_accum(1, 3);
+    let two = sim_run_q8_accum(2, 3);
+    let names: Vec<&str> = plain
+        .after_cut
+        .iter()
+        .map(|&a| {
+            let lo = |v: u64| v & 0xffff_ffff;
+            if a == lo(prog_va(Prog::Gnorm)) {
+                "gnorm"
+            } else if a == lo(prog_va(Prog::OptStep)) {
+                "opt_step"
+            } else if a == lo(prog_va(Prog::MmTrain)) {
+                "mm_train"
+            } else if a == lo(PWQ.wmax) {
+                "q8_wmax"
+            } else if a == lo(PWQ.wscale) {
+                "q8_wscale"
+            } else if a == lo(PWQ.wq) {
+                "q8_wq"
+            } else {
+                "ALTUL"
+            }
+        })
+        .collect();
+    let differ = two
+        .weights
+        .iter()
+        .zip(&plain.weights)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!(
+        "T416: dupa taietura {names:?}; pierderi {:?} / {:?}; norme {:?} / {:?}; greutati diferite {differ} din {}; g neatins {}",
+        two.losses,
+        plain.losses,
+        two.norms,
+        plain.norms,
+        plain.weights.len(),
+        two.g_left_alone
+    );
+    assert!(
+        !names.contains(&"ALTUL"),
+        "M8: dupa taietura doar optimizatorul"
+    );
+    assert_eq!(&names[..2], ["gnorm", "gnorm"], "M8");
+    assert!(two.g_left_alone, "M9: micro-lotul 0 nu atinge g");
+    let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(lb(&two.losses), lb(&plain.losses), "pierderile bit cu bit");
+    let twice: Vec<f32> = plain.norms.iter().map(|x| 2.0 * x).collect();
+    assert_eq!(lb(&two.norms), lb(&twice), "norma exact 2 x");
+    assert_eq!(differ, 0, "greutatile bit cu bit");
+}
