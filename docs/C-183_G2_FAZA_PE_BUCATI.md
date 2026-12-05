@@ -103,3 +103,21 @@ pos, x, C, n, K, inv_k (48 de octeți de constante).
 | E4 | față de oracolul `embed_patch_rows` (suma în f64): ≤ 1e-6 absolut pe greutățile de start ale pasului de aur (lanțul f32 de 4 termeni ~N(0,1): ≤ 3 rotunjiri de ~2⁻²³·4, apoi ÷ 4) | T421 |
 | E5 | `Args::cbuf` refuză adrese 0, C / n / K = 0, n sau B peste limita grilei, `inv_k` ≠ 1/K | test în crate |
 | E6 | nimic nou pentru placă în afară de program: niciun registru, aceeași cale de lansare | citire de cod |
+
+### 5.2 Rezultate `emb_fwd_k` (sesiunea 394) — COMPILAT, rulat doar în SIMULARE
+
+Mesa 25.0.7 reconstruit în cloud; `emb_fwd` recompilat a ieșit **identic** (aceeași sumă SHA-256), deci unealta e aceeași.
+`emb_fwd_k.sm86.sass`: 55 de instrucțiuni, 19 registre, SHA-256 `c43b8b289ce052ad8ae9261a22689827e956c6ebb28fa2419ae2a32423c8738d`.
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| E1 | 19 registre, 0 memorie locală / partajată, o buclă cu un `fadd.ftz`, la sfârșit **`ffma.ftz a, c[0x54], pos`** (NAK a unit înmulțirea cu adunarea); nicio `mufu`, barieră, atomică | CONFIRMATĂ |
+| E2 | K = 1 = `emb_fwd_gpu` **bit cu bit**; `ffma(a, ¼, p)` = `fadd(fmul(a, ¼), p)` pe 200 000 de perechi — **doar cât a/4 e număr normal**: sub 2⁻¹²⁶ FTZ-ul produsului le desparte (predicția mea nu spunea asta; modelul procesorului urmează exact `ffma`, cum a ales NAK, deci nu contează pentru rezultat) | CONFIRMATĂ, cu limita scrisă |
+| E3 | placa simulată = modelul **bit cu bit** (MIC, ferestrele lui T420; și C = 96, B = 3, n = 5, un simbol repetat); nimic scris după x | **PASS (SIMULARE)** |
+| E4 | față de oracolul `embed_patch_rows`: 2,4e-7 maxim (849 din 1 024 valori identice); C = 96: 2,4e-7 | **PASS (SIMULARE)** |
+| E5 | `Args::cbuf` refuză adrese 0, C / n / K / B = 0, n sau B > 65 535; `inv_k` îl calculează `Args` (1/K), deci nu poate fi dat greșit — partea „`inv_k` ≠ 1/K” din predicție nu se aplică | CONFIRMATĂ (reformulată) |
+| E6 | un singur program nou, niciun registru, aceeași cale de lansare | CONFIRMATĂ |
+
+Rămân pentru pasul (b): `xent_k` (K ținte), încorporările înapoi (`emb_back` cu rândurile pe apariție și scara 1/K) și
+lista pasului pe bucăți (`train_step`), apoi pasul întreg pe placa simulată față de `loss_and_grad_patches`.
+

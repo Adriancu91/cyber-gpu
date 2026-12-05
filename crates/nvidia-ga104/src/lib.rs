@@ -97,6 +97,7 @@ pub mod colsum_tab;
 pub mod driver_split;
 pub mod emb_back;
 pub mod emb_fwd;
+pub mod emb_fwd_k;
 pub mod f16_copy;
 pub mod fb_layout;
 pub mod firmware;

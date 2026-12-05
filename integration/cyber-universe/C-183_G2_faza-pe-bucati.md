@@ -12,3 +12,7 @@ tăiate în bucăți, ca `pierdere_pe_bucati` din Kronos), `train::loss_and_grad
 fereastră (768 de rânduri pe micro-lot de 6 în loc de 3 072), aceleași simboluri văzute pe pas.
 
 **Ce e nou pentru placă:** nimic (niciun program, niciun registru).
+
+**Adăugat tot în sesiunea 394:** primul program al plăcii pentru faza pe bucăți, `nvidia_ga104::emb_fwd_k`
+(`EMB_FWD_K`, 19 registre, `Args` cu ferestrele, C, n, K; grila [⌈C/64⌉, n, B]) — doar SIMULARE (T421). Nu-l legați
+singur: are sens abia cu pasul pe bucăți întreg (lista din `train_step`), care vine cu nota lui.

@@ -917,3 +917,10 @@ Specificația: faza pe bucăți a lui Kronos (`cyberspace/module/model_trepte.py
 Training” (arXiv 2407.12665, citat de Kronos). Datele de control: generate în sesiune cu PyTorch 2.15.0 (BSD) pe procesor,
 rulând codul Kronos neschimbat. SHA-256 din test: implementarea noastră după FIPS 180-4. Niciun program nou, niciun
 registru, nimic de la NVIDIA.
+
+**C-183 G2 pasul (b), `emb_fwd_k` (6 dec, sesiunea 394):** `tools/nak/emb_fwd_k.comp` + `tools/nak/out/emb_fwd_k.sm86.{sass,txt}`
+(compilat de noi cu Mesa NAK 25.0.7, MIT, pe gazdă), `crates/nvidia-ga104/src/emb_fwd_k.rs`,
+`gpu_compute::layer::emb_fwd_k_gpu`, `gpu_sim::cmdproc::emb_fwd_k_on_cpu`, testul T421
+(`crates/nvidia-ga104/tests/sim_c183_g2_emb_fwd_k.rs`). Cod scris de noi, după `emb_fwd.comp` (al nostru) și
+specificația Kronos de mai sus. Niciun registru, nimic de la NVIDIA.
+

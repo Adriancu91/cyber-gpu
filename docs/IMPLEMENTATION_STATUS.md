@@ -1,10 +1,10 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 394 — 6 decembrie 2026, ~00:10–01:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (a): faza pe bucăți (K = 4), oracolul procesorului verificat față de PyTorch cu codul Kronos — gata (PROCESOR)**
+## Sesiunea 394 — 6 decembrie 2026, ~00:10–01:10 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (a): faza pe bucăți (K = 4), oracolul procesorului verificat față de PyTorch cu codul Kronos — gata (PROCESOR); pasul (b) început: programul `emb_fwd_k` gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (23:39), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic nou
 pentru noi de la OS sau Kronos (Kronos e de acord cu ordinea C-183) → C-183 G2. CI-ul lui `fca0592` (repararea clippy) încă
-rula testele lungi la 01:00 (după 45 de minute; formatul și clippy trecuseră). Rust local adus la 1.100.1 (ca GitHub).
+rula încă testele lungi (formatul și clippy trecuseră). Rust local adus la 1.100.1 (ca GitHub).
 
 | Ce | Rezultat | Stare |
 |---|---|---|
@@ -14,14 +14,16 @@ rula testele lungi la 01:00 (după 45 de minute; formatul și clippy trecuseră)
 | B4–B6 față de PyTorch (codul Kronos neschimbat, 5 pași pe bucăți + 5 pe simboluri, AdamW 513) | pierderi 8,6e-8 relativ, gradient 8,3e-7 abs, greutăți 1,1e-5 (prag 1e-4); martorul cu AdamW repornit 4,2e-4 (se vede) | **PASS (PROCESOR)** |
 | B3, B7, B8 | xent cu 4 ținte ≤ 1 ulp; forme greșite → eroare; #513: 768 de rânduri pe micro-lot | **PASS** |
 | fmt, clippy (workspace, all-targets, `-D warnings`, 1.100.1), build `x86_64-unknown-none`, `gpu-compute` întreg, T418 | toate trec (suita întreagă: CI) | **PASS** |
-| Programele plăcii pentru bucăți (pasul b) | — | NOT TESTED (următorul pas) |
+| Pasul (b), primul program: `emb_fwd_k` (media celor K încorporări + poziția, simbolurile citite direct din ferestre; NAK, 19 registre) — predicțiile E1–E6 urcate înainte (`7b8b521`) | placa simulată = modelul **bit cu bit**; față de oracol 2,4e-7; `emb_fwd` recompilat identic (Mesa refăcut în cloud) | **PASS (SIMULARE)** |
+| Restul pasului (b): `xent_k`, încorporările înapoi, lista pasului pe bucăți | — | NOT TESTED (următorul pas) |
 | Pe placă | nimic rulat | NOT TESTED |
 
 Nota pentru OS (doar de citit, nimic de legat): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md`.
-Commit-uri: `6ad02c9` (plan), `c8c2545` (cod + teste + datele PyTorch).
+Commit-uri: `6ad02c9` (plan), `c8c2545` (cod + teste + datele PyTorch), `7b8b521` (predicțiile `emb_fwd_k`), commit-ul
+`emb_fwd_k` (vezi `git log`).
 
-**Următorul pas:** C-183 G2 pasul (b) — predicțiile plăcii în §5, apoi programele NAK `emb_fwd_k` și `xent_k` (Mesa de
-reconstruit în cloud, ~15 min) în SIMULARE față de oracolul de azi; comparațiile de pe placă au întâietate când apar.
+**Următorul pas:** C-183 G2 pasul (b) — `xent_k` (K ținte; predicții întâi), apoi încorporările înapoi și lista pasului pe
+bucăți, în SIMULARE față de `loss_and_grad_patches`; comparațiile de pe placă au întâietate când apar.
 
 ## Sesiunea 393 — 5 decembrie 2026, ~23:10–00:10 (ora României), în cloud, FĂRĂ placă — **C-170 G3 (b) pasul 2d: adunarea loturilor cu capul v10 (lanțul de producție `--pas-q8`) — gata în SIMULARE; răspunsul (a) pentru OS la P6-366**
 

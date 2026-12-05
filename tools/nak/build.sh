@@ -29,6 +29,7 @@
 #   sh tools/nak/build.sh attn_back      # C-160 point 4, program 6 (backward): causal attention backward, rows / columns (session 148)
 #   sh tools/nak/build.sh attn_fwd       # C-160 point 4, program 6 (forward): causal attention over T positions, writes P (session 149)
 #   sh tools/nak/build.sh emb_fwd        # C-160 point 4, program 8 (forward): x = emb[tok] + pos (session 150)
+#   sh tools/nak/build.sh emb_fwd_k      # C-183 G2 step b: the patch phase's input, mean of K embeddings + pos (session 394)
 #   sh tools/nak/build.sh emb_back       # C-160 point 4, program 8 (backward): embedding gradients by segments, no atomics (session 150)
 #   sh tools/nak/build.sh gnorm          # C-160 point 4, program 9: total gradient norm + clipping factor, no atomics (session 152)
 #   sh tools/nak/build.sh opt_step       # C-160 point 4, program 10: SGD / AdamW step over all parameters (session 152)
@@ -236,6 +237,9 @@ attn_back128)
     ;;
 emb_fwd)
     exec sh "$0" kernel emb_fwd 40
+    ;;
+emb_fwd_k)
+    exec sh "$0" kernel emb_fwd_k 48
     ;;
 emb_back)
     exec sh "$0" kernel emb_back 48

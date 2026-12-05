@@ -1,0 +1,28 @@
+// C-183 G2 step (b): the input of the patch phase (Kronos model_trepte, K tokens per patch), F32:
+//   x[b*n + i, k] = (sum_j emb[tok[(b*(n+1) + i)*K + j], k]) * inv_k + pos[i, k]
+// The token ids are read straight from the windows ((n+1)*K tokens per text; the targets are the next patch, read by
+// the loss program from the same buffer). One thread per (row, k): block 64 along k, grid [ceil(C/64), n, B]. The sum is
+// a chain of f32 additions from 0 in j order; inv_k comes from the driver (no division, no RCP on the board).
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Ids { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+layout(push_constant) uniform Args { Ids tok; In emb; In pos; Out x; uint c; uint t; uint k; float inv_k; } args;
+void main() {
+    uint col = gl_GlobalInvocationID.x;
+    uint i = gl_WorkGroupID.y;
+    uint b = gl_WorkGroupID.z;
+    if (col >= args.c) {
+        return;
+    }
+    uint base = (b * (args.t + 1u) + i) * args.k;
+    float a = 0.0;
+    for (uint j = 0u; j < args.k; j++) {
+        a += args.emb.v[args.tok.v[base + j] * args.c + col];
+    }
+    uint r = b * args.t + i;
+    args.x.v[r * args.c + col] = a * args.inv_k + args.pos.v[i * args.c + col];
+}

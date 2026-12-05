@@ -1158,6 +1158,49 @@ pub fn emb_fwd_gpu(emb: &[f32], pos: &[f32], tok: &[u32], t: usize, c: usize) ->
     Some(x)
 }
 
+/// C-183 G2 step (b): the board's `emb_fwd_k.comp` on the CPU — the input of the patch phase, x [B·n, C] with
+/// `a = 0; a = fadd.ftz(a, emb[tok_j, k])` for the K tokens of patch i of text b, read from the windows at
+/// `(b·(n+1) + i)·K + j` (`windows.len()` = B·(n+1)·K), then `x[b·n + i, k] = ffma.ftz(a, inv_k, pos[i, k])`.
+/// For K a power of two and `inv_k` = 1/K the product is exact, so `ffma` and `fmul` + `fadd` give the same bits.
+/// `None` for a bad shape, an id past the table or a position table shorter than n rows (the driver's checks).
+pub fn emb_fwd_k_gpu(
+    emb: &[f32],
+    pos: &[f32],
+    windows: &[u32],
+    batch: usize,
+    k: usize,
+    inv_k: f32,
+    c: usize,
+) -> Option<Vec<f32>> {
+    if c == 0 || batch == 0 || k == 0 || !windows.len().is_multiple_of(batch * k) {
+        return None;
+    }
+    let patches = windows.len() / (batch * k);
+    if patches < 2 || !emb.len().is_multiple_of(c) {
+        return None;
+    }
+    let n = patches - 1;
+    let vocab = emb.len() / c;
+    if pos.len() < n * c || windows.iter().any(|&id| id as usize >= vocab) {
+        return None;
+    }
+    let mut x = alloc::vec![0.0f32; batch * n * c];
+    for b in 0..batch {
+        for i in 0..n {
+            let base = (b * (n + 1) + i) * k;
+            let r = b * n + i;
+            for kk in 0..c {
+                let mut a = 0.0f32;
+                for &id in &windows[base..base + k] {
+                    a = add_f32_ftz(a, emb[id as usize * c + kk]);
+                }
+                x[r * c + kk] = fma_f32_ftz(a, inv_k, pos[i * c + kk]);
+            }
+        }
+    }
+    Some(x)
+}
+
 /// The segments of one `emb_back` launch (C-160 point 4, program 8, backward), built on the CPU: segment s sums the
 /// rows `rows[off[s]..off[s+1]]` of dx into row `dst[s]` of the gradient. `dst` rows are distinct (no two threads of
 /// the launch write the same element), every list is in a fixed order (the same bits on every run).
