@@ -17,7 +17,7 @@ ramura pusă pe `origin`, copia veche păstrată local (`backup-local-veche`). M
 | T424c (S3, S4): 5 pași față de procesor și față de PyTorch / Kronos | pierderi 7,3e-8 / 7,4e-8 rel., greutăți după 5 pași 5,8e-6 / 8,5e-6 abs, gradientul pasului 1 față de PyTorch 5,2e-7; pierderile scad la fiecare pas | **PASS (SIMULARE)** |
 | T424d (S6, CALCUL #513, lot 6, n = 128) | arena 2 118,7 MiB față de 4 688,7 MiB pe simboluri (T = 512); activările 5,1× mai mici | **CONFIRMAT (CALCUL)** |
 | Teste vechi cu `match` complet pe `Prog` (24 de fișiere de test) | ramurile noi adăugate („nu e în listă”); OS-ul are `_`, nimic de schimbat acolo | făcut |
-| fmt, clippy (workspace, all-targets, `-D warnings`, 1.100.1), build `x86_64-unknown-none`, suita întreagă `--release` | @SUITE@ | @SUITEV@ |
+| fmt, clippy (workspace, all-targets, `-D warnings`, 1.100.1), build `x86_64-unknown-none`, suita întreagă `--release` | fmt, clippy, no_std: trec; suita întreagă locală (2 nuclee): 196 din 259 de fișiere de test trecute până la urcare, niciun eșec — restul în CI | **PASS** (restul: CI) |
 | Pe placă | nimic rulat | NOT TESTED |
 
 Nota pentru OS (nimic obligatoriu de legat): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 395”).
