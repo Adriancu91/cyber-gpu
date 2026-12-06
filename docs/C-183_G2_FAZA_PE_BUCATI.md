@@ -389,3 +389,27 @@ pasul mixt și prin pasul pe 8 biți de bază fără nicio schimbare. Nimic din 
 
 **Următorul pas (partea 2b):** `v10_head::plan` acceptă `eroarea` pe `xent_k` + rescrierea `xent_k` → `xent_ko16`;
 apoi 2c, lanțul întreg (`-v10 -cap -wqa -cst -pmax`) pe bucăți. Predicții întâi.
+
+### 5.15 Lanțul `--pas-q8` pe bucăți, partea 2b: capul f16 pe `xent_k` → `xent_ko16` (sesiunea 399, scrise ÎNAINTE de cod)
+
+Sesiunea Cyber-GPU 399, 6 dec 2026, de la ~06:15 (ora României), în cloud, FĂRĂ placă.
+
+**DEDUS din cod:** `v10_head::plan` caută `eroarea` doar pe `Prog::Xent` și citește rândurile din grila `[rânduri, 1, 1]`;
+`xent_k` are aceleași locuri în constante pentru `dlogits` (0x38) și `v` (0x48), dar grila `[n, B, 1]`. `v10_head::finish`
+verifică eroarea tot prin aceeași funcție. `v10_xent16` / `v10_xent_o16` citesc argumentele cu `xent_args`, care întoarce
+`None` pentru `xent_k` → pe bucăți ar refuza singure (bine: n-au voie să pună `xent_h16` peste `xent_k`).
+
+**Ce scriu (PROPUS; doar adăugări):** (1) în `v10_head`: eroarea poate fi și `xent_k` (rânduri = n·B din grilă); nimic
+altceva nu se schimbă pe simboluri. (2) modulul nou `v10_xent_ko16::finish` = pașii `v10_xent16` + `v10_xent_o16` într-unul
+singur, pe bucăți: `eroarea` (`xent_k`) trece pe `xent_ko16` (constantele lui `xent_k` + `dl16` = copia planului capului),
+copia `f16_copy` de după ea iese din pas; aceleași condiții ca `xent_o16` (capul cu ambele produse pe copie, nimeni altcineva
+nu numește `dlogits` f32). (3) `StepProfile::with_v10_xent_ko16` (copia iese, `xent_k` → `xent_ko16`).
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| U1 | CALCUL, MINI, lot 2, n = 64, K = 4, arena rezidentă `tiles3`, lista mixtă: `v10_head::plan(.., dx = true)` găsește `eroarea` pe `xent_k` la **același index** ca pe lista pe simboluri `plan_mini`, cele 2 lucrări la xent+1 / xent+2 cu aceleași forme (m, n, k, steaguri); copia n = B·n·V = 2 097 152, 4 MiB | T429a |
+| U2 | refuzuri, zona neatinsă: `v10_xent16::finish` și `v10_xent_o16::finish` refuză planul capului pe bucăți; `v10_xent_ko16::finish` refuză planul pe simboluri, un cap fără cap-dX, un program lipsă / nealiniat, o copie care nu e după eroare | T429a |
+| U3 | SIMULARE, K = 1, 3 pași (mixt + v10 + cap): pe bucăți cu `xent_ko16` = pe simboluri cu `xent_h16` + `xent_o16` **bit cu bit** (pierderi, w, m, v); `xent_ko16` a rulat de 3 ori, `xent_k` și `f16_copy`-ul lui `dlogits` de 0 ori pe lanțul pe bucăți | T429b |
+| U4 | SIMULARE, K = 4, 3 pași: lanțul pe bucăți cu cap + `xent_ko16` = același pas pe bucăți doar cu v10 (fără cap) **bit cu bit** (ca T343 N3 / M19: `mm_tc*` rotunjesc oricum operanzii la f16); `dlogits` f32 umplut cu NaN înainte rămâne NaN (nimeni nu-l scrie, iar dacă l-ar citi cineva biții n-ar mai fi aceiași) | T429c |
+| U5 | profilul pasului pe bucăți (`from_mixed` → `with_v10` → `with_v10_head` → `with_v10_xent_ko16`) are atâtea lansări câte QMD-uri se trimit, cu `xent_ko16` în loc de `xent_k` și fără `f16_copy`-ul capului | T429a |
+| U6 | nimic nou pentru placă: niciun program nou (doar `xent_ko16` din sesiunea 397), niciun registru; pe simboluri `v10_head` dă aceleași planuri (T343, T346, T347, T419 trec) | suita |
