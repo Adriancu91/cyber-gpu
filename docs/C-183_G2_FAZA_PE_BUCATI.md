@@ -266,3 +266,16 @@ drumul lent. Nimic din asta n-a rulat pe RTX 3070 Ti.
 
 **Ce rămâne din G2:** adunarea loturilor (`grad_accum`) pe bucăți și lanțul de producție (`--pas-q8`: capul f16 cu
 `xent_o16` → un `xent_k` pe f16, 8 biți).
+
+### 5.9 Adunarea loturilor pe bucăți (sesiunea 396, scrise ÎNAINTE de test)
+
+**DEDUS din cod:** `grad_accum::Accum` (C-170 G3) lucrează pe orice `Plan` prin `grads_only(1/n)` + `vadd` + `opt_only`;
+la planul pe bucăți factorul ajunge în `xent_k` (`scale = factor / (lot·n)`), deci **nu trebuie cod nou** — doar
+verificat. Fiecare micro-lot = `rebatch_patches` + `batch_uploads_patches` pe aceeași arenă rezidentă (§5.8).
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| A1 | `Accum` cu n = 1 pe un plan pe bucăți = `plan.step` (aceeași listă); cu n = 2 micro-lotul 0 scrie în `acc`, ultimul se termină cu `vadd` + normă + `opt_step`; programele = cele ale pasului pe bucăți + `vadd` | T426a |
+| A2 | SIMULARE, MIC: n = 2 cu **aceleași** ferestre în ambele micro-loturi, 3 pași = pasul pe bucăți obișnuit pe acele ferestre **bit cu bit** (pierderi, w, m, v) — g/2 + g/2 = g exact | T426b |
+| A3 | SIMULARE, MIC: n = 4 cu 4 loturi **diferite** pe micro-lot, 3 pași (12 micro-loturi) față de procesor (gradientul fiecărui micro-lot × 1/4, adunat în ordine în f32, tăierea 1,0, AdamW 513): media pierderilor ≤ 1e-5 relativ, greutățile după pasul 3 ≤ 1e-4 abs | T426b |
+| A4 | CALCUL #513 (lot 6, n = 128, K = 4, n = 4 micro-loturi = 24 de texte pe pas): `acc` = 4 · parametri (~374 MiB) → arena cu `acc` ≈ 2,49 GiB, sub plafonul de ~7 GB al workstation-ului | T426c (CALCUL) |
