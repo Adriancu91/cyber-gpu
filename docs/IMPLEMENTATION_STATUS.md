@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 403 — 6 decembrie 2026, ~12:20–12:45 (ora României), în cloud, FĂRĂ placă — **predicțiile pentru os-611 (`--pas-q8-adunare-2`) scrise ÎNAINTE de rulare**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (11:25), l-am pus `ocupat`. CI: `c93dc14` verde, `9b09997` încă rula (niciun roșu).
+Din hub: os-611 (adunarea loturilor, P6-366) e pe stick, pornește la predarea K2 (centrul, 11:55). Coada C-157 p.2 cere
+comparația după fiecare test pe placă — am scris predicțiile înainte, ca să se poată judeca cinstit.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile AD1–AD5 (`docs/C-170_G3_OS611.md`) | 985 lansări pe pas; pierderi și norme identice cu martorul; pasul 2 × martorul − 3,4 ms ± 0,7 (136,4 … 137,8 ms pe martorul de ~70,3); +2,3 … +2,6 % simboluri pe secundă | scrise înainte (`739a324`) |
+| T434a–d (CALCUL pe martorul MĂSURAT os-595) | socoteala predicțiilor + ce s-ar mai putea tăia (lanțul A reface copiile acelorași greutăți, ~1,83 ms) | **PASS (CALCUL)** |
+| fmt + clippy `-D warnings` (Rust 1.100.1) pe testul nou | trec | **PASS** |
+| os-611 pe placă | încă n-a rulat | NOT TESTED |
+
+Nicio linie de driver schimbată; nimic nou pentru placă.
+
+**Următorul pas:** când apare os-611 în `rezultate/`: comparația cu AD1–AD5 (C-157 p.2). Altfel coada C-157 nu are nimic
+care să nu ceară placa sau fișierele reale ale pachetului → sesiunile următoare se opresc scurt.
+
 ## Sesiunea 402 — 6 decembrie 2026, ~11:10–11:20 (ora României), în cloud, FĂRĂ placă — **C-183 A0 partea 2: rețeta pachetului Kronos → setările buclei lungi (`RunConfig`)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:42), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat; nou
