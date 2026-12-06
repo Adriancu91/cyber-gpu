@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 397 — 6 decembrie 2026, ~04:10–04:45 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 1: programul `xent_ko16` — gata în SIMULARE**
+## Sesiunea 397 — 6 decembrie 2026, ~04:10–04:30 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 1: programul `xent_ko16` — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:45), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
 nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. Mesa 25.0.7 reconstruit în cloud (o reconstruire stricată de
