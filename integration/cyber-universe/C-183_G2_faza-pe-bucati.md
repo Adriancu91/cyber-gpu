@@ -59,5 +59,9 @@ norma). `Plan::traffic()` e corect și pentru planul pe bucăți. Schimbare mic�
 **Ce înseamnă:** #513 pe bucăți urcă ~49 KB pe pas, greutățile stau pe placă. T425 (SIMULARE): 6 loturi diferite pe o
 singură arenă = „plan nou la fiecare pas” bit cu bit; față de procesor pierderi 8e-8.
 
+**Și adunarea loturilor:** `grad_accum::Accum` (cel din P6-366) merge neschimbat pe planul pe bucăți: la fiecare
+micro-lot `rebatch_patches` + `batch_uploads_patches`, apoi `acc.micro(&plan, i, …)`. T426 (SIMULARE): n = 2 cu același
+lot = pasul obișnuit bit cu bit; n = 4 cu loturi diferite = procesorul (1,8e-8). #513 cu 4 micro-loturi: arena 2,49 GiB.
+
 **Ce aveți de legat acum:** nimic obligatoriu (fără lanțul `--pas-q8` pe bucăți nu e încă ceva de rulat pe placă).
 **Ce e nou pentru placă:** nimic (niciun program nou, niciun registru).

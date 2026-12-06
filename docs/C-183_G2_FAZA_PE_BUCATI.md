@@ -279,3 +279,16 @@ verificat. Fiecare micro-lot = `rebatch_patches` + `batch_uploads_patches` pe ac
 | A2 | SIMULARE, MIC: n = 2 cu **aceleași** ferestre în ambele micro-loturi, 3 pași = pasul pe bucăți obișnuit pe acele ferestre **bit cu bit** (pierderi, w, m, v) — g/2 + g/2 = g exact | T426b |
 | A3 | SIMULARE, MIC: n = 4 cu 4 loturi **diferite** pe micro-lot, 3 pași (12 micro-loturi) față de procesor (gradientul fiecărui micro-lot × 1/4, adunat în ordine în f32, tăierea 1,0, AdamW 513): media pierderilor ≤ 1e-5 relativ, greutățile după pasul 3 ≤ 1e-4 abs | T426b |
 | A4 | CALCUL #513 (lot 6, n = 128, K = 4, n = 4 micro-loturi = 24 de texte pe pas): `acc` = 4 · parametri (~374 MiB) → arena cu `acc` ≈ 2,49 GiB, sub plafonul de ~7 GB al workstation-ului | T426c (CALCUL) |
+
+### 5.10 Rezultate adunarea loturilor pe bucăți (sesiunea 396) — rulat doar în SIMULARE
+
+Niciun cod nou în bibliotecă (cum prezisesem la §5.9): doar testul T426 (`crates/nvidia-ga104/tests/sim_c183_g2_accum.rs`).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| A1 | n = 1 = `plan.step` (75 de lansări, aceleași cbuf-uri); n = 2: micro-lotul 0 = 72 de lansări (fără normă / optimizator), ultimul = 76 (`adunare:final` + normă + `opt_step`); doar programele pasului pe bucăți + `vadd` | CONFIRMATĂ |
+| A2 | n = 2 cu aceleași ferestre de două ori, 3 pași = pasul obișnuit pe bucăți **bit cu bit** (pierderi, w, m, v) | **PASS (SIMULARE)** |
+| A3 | n = 4 cu 4 loturi diferite, 3 pași (12 micro-loturi): media pierderilor 26,197302 / 26,057268 / 25,91933 = procesorul (1,8e-8 relativ), greutăți după pasul 3: 3,0e-6 abs | **PASS (SIMULARE)** |
+| A4 | CALCUL #513 (lot 6, n = 128, K = 4, 4 micro-loturi = 24 de texte pe pas): `acc` 374,0 MiB, arena cu `acc` **2 492,7 MiB** | CONFIRMATĂ (CALCUL) |
+
+**Ce rămâne din G2:** lanțul de producție `--pas-q8` pe bucăți (capul f16 cu `xent_o16` → un `xent_k` pe f16, 8 biți).

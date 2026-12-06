@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 396 — 6 decembrie 2026, ~03:10–04:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (c): arena rezidentă pe bucăți — gata în SIMULARE**
+## Sesiunea 396 — 6 decembrie 2026, ~03:10–04:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pașii (c) și (d): arena rezidentă pe bucăți + adunarea loturilor pe bucăți — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (02:30), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
 nou pentru noi de la OS sau Kronos (OS-ul lucrează la P6-366, adunarea pe `--pas-q8`) → C-183 G2 mai departe. CI-ul
@@ -14,12 +14,14 @@ commit-urilor 394/395 încă rula la început (GitHub lent). Rust 1.100.1 instal
 | T425b (R2, R3): 6 pași pe 6 loturi pe o singură arenă | = „plan nou la fiecare pas” **bit cu bit** (pierderi, w, m, v); față de procesor pierderi 8,3e-8 rel., greutăți 6,0e-6 | **PASS (SIMULARE)** |
 | T425c (R5, CALCUL #513) | urcare pe pas 49 252 B (exact cât socotisem), citire 3 076 B | **CONFIRMAT (CALCUL)** |
 | fmt, clippy (`-D warnings`, 1.100.1, workspace), build `x86_64-unknown-none`; testele atinse (`nvidia-ga104` lib 601, T424, T425, T418, C-160 P8 / P10, T151-ul plăcii, `c157_persistent`, adunarea C-170) | trec (restul suitei: CI) | **PASS** |
+| Predicțiile A1–A4 (adunarea loturilor pe bucăți) | urcate ÎNAINTE de test (`b4fd6f8`, §5.9): `Accum` (C-170) merge deja pe planul pe bucăți, factorul 1/n ajunge în `xent_k` | făcut |
+| T426 (A1–A4): `Accum` pe arena rezidentă pe bucăți | n = 2 cu același lot = pasul obișnuit **bit cu bit**; n = 4 cu 4 loturi diferite, 3 pași = procesorul (pierderi 1,8e-8, greutăți 3,0e-6); #513 cu 4 micro-loturi: arena 2 492,7 MiB | **PASS (SIMULARE)** |
 | Pe placă | nimic rulat | NOT TESTED |
 
 Nota pentru OS (nimic obligatoriu): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 396”).
 
-**Următorul pas:** C-183 G2 — adunarea loturilor (`grad_accum`) pe bucăți, apoi lanțul `--pas-q8` pe bucăți (capul f16
-cu un `xent_k` pe f16); predicții întâi. Comparațiile de pe placă au întâietate când apar.
+**Următorul pas:** C-183 G2 — lanțul `--pas-q8` pe bucăți (capul f16 cu un `xent_k` pe f16, 8 biți); predicții întâi.
+Comparațiile de pe placă au întâietate când apar.
 
 ## Sesiunea 395 — 6 decembrie 2026, ~01:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (b): `emb_back_k` + pasul întreg pe bucăți (`Plan::new_patches`) — gata în SIMULARE, = PyTorch cu codul Kronos**
 

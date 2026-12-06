@@ -943,3 +943,4 @@ scris de noi; formula = derivata lui `inainte_bucati` / `pierdere_bucati` din Kr
 `crates/nvidia-ga104/tests/sim_c183_g2_resident.rs` (T425) — scrise de noi, după modelul nostru C-160 P8
 (`resident` / `rebatch`); specificația pasului = `cyberspace/module/model_trepte.py` (citit). Niciun cod străin, niciun
 program nou.
+Tot în sesiunea 396: `crates/nvidia-ga104/tests/sim_c183_g2_accum.rs` (T426, adunarea loturilor pe bucăți) — scris de noi.
