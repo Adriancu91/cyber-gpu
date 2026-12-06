@@ -52,6 +52,7 @@ pub mod q8_step;
 pub mod reference;
 pub mod rows;
 pub mod run_loop;
+pub mod run_recipe;
 pub mod tensor;
 pub mod train;
 pub mod v2;

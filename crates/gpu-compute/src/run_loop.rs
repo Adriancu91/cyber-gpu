@@ -16,6 +16,8 @@
 
 use alloc::string::String;
 
+pub use crate::run_recipe::KronosArgs;
+
 /// The learning rate after the clock: linear warm-up from 0 over `warmup_s`, constant, linear cool-down to 0 over the
 /// last `cooldown_s` seconds of the budget (`rata_dupa_ceas`). 0 seconds = that part is absent.
 #[derive(Clone, Copy, Debug, PartialEq)]
