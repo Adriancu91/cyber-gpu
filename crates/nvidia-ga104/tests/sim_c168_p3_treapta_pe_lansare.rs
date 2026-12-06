@@ -11191,8 +11191,17 @@ fn q8x_accum_zone(
         let first = v.copies.len();
         let h = vh::plan(&list, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
         let (q2, kh) = vh::finish(&mut z, ZONE, &list, &q1, first, &picks, &h, HP).unwrap();
-        let (q3, _) = vx::finish(&mut z, ZONE, &list, &q2, &kh, first, &h, PXH).unwrap();
-        vo16::finish(&mut z, ZONE, &list, &q3, first, &h, PXO).unwrap();
+        // C-183 G2 2c (T430): on a patch plan `eroarea` is `xent_k`, finished by `xent_ko16` (the copy leaves, as
+        // with `xent_h16` on tokens, so the 8-bit rewrites get a list of the same shape)
+        let q3 = if plan.patch_k() > 0 {
+            vko::finish(&mut z, ZONE, &list, &q2, &kh, first, &h, PXKO)
+                .unwrap()
+                .0
+        } else {
+            let (q3, _) = vx::finish(&mut z, ZONE, &list, &q2, &kh, first, &h, PXH).unwrap();
+            vo16::finish(&mut z, ZONE, &list, &q3, first, &h, PXO).unwrap();
+            q3
+        };
         (q3, first, up_mib(up_mib(f16 + v.f16_bytes) + h.f16_bytes))
     } else {
         (qmds.clone(), 0, f16)
@@ -11296,16 +11305,30 @@ struct Run8X {
 }
 
 fn sim_run_q8x_accum(n: usize, steps: u32, x: &ChainX) -> Run8X {
-    use nvidia_ga104::grad_accum::Accum;
     let (inputs, targets) = batch();
-    let params = initial();
     let plan = plan_mini(&inputs, true);
-    let acc = Accum::new(&plan, n).unwrap();
+    let ups = plan.uploads(&initial(), &inputs, &targets).unwrap();
     let mut cp = board_q8_full();
     if x.head {
         add_cap_programs(&mut cp);
     }
-    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+    sim_run_q8x_accum_on(&plan, ups, cp, n, steps, x)
+}
+
+/// [`sim_run_q8x_accum`] on `plan` (its uploads `ups`, on the board `cp`); C-183 G2 2c (T430): also a patch plan.
+fn sim_run_q8x_accum_on(
+    plan: &Plan,
+    ups: Vec<(u64, Vec<u8>)>,
+    mut cp: CommandProcessor,
+    n: usize,
+    steps: u32,
+    x: &ChainX,
+) -> Run8X {
+    use nvidia_ga104::grad_accum::Accum;
+    let params = initial();
+    let plan = plan.clone();
+    let acc = Accum::new(&plan, n).unwrap();
+    for (va, b) in ups {
         cp.mem.write(va, &b);
     }
     for (va, b) in acc.uploads(&plan) {
@@ -11428,8 +11451,13 @@ fn sim_run_q8x_accum(n: usize, steps: u32, x: &ChainX) -> Run8X {
 /// same chain, bit for bit (3 optimizer steps, the norm exactly doubled); after the cut only the optimizer; micro-batch
 /// 0 leaves g alone; the two chains' areas apart; `-wsf`'s counter back to 0.
 fn t417_case(what: &str, x: ChainX) -> Run8X {
-    let plain = sim_run_q8x_accum(1, 3, &x);
-    let two = sim_run_q8x_accum(2, 3, &x);
+    t417_case_with(what, x, &sim_run_q8x_accum)
+}
+
+/// [`t417_case`] with the runner `run` (`n`, steps, chain); C-183 G2 2c (T430): the patch plan's runner.
+fn t417_case_with(what: &str, x: ChainX, run: &dyn Fn(usize, u32, &ChainX) -> Run8X) -> Run8X {
+    let plain = run(1, 3, &x);
+    let two = run(2, 3, &x);
     let names: Vec<&str> = plain
         .after_cut
         .iter()
@@ -12287,4 +12315,144 @@ fn t429c_k4_head_same_bits_as_without() {
     // the head adds nothing to the launches: the copy came in with v10_head and left with xent_ko16
     assert_eq!(sent_with, sent_without, "U4: aceleasi lansari pe pas");
     same428(&with, &without, "K = 4, cap f16 fata de fara cap");
+}
+
+// ------------------------------------------------------------------ C-183 G2 part 2c (session 400): T430
+// The OS's whole production chain (`-v10 -cap -wqa -cst -pmax`, T419's) on the patch step: T417 / T419's probe on the
+// resident tiles3 patch plan, the head finished by `xent_ko16`. Predictions V1–V6: `docs/C-183_G2_FAZA_PE_BUCATI.md`
+// §5.17 (written before the code). SIMULARE only — nothing here ran on the RTX 3070 Ti.
+
+/// [`board_q8_full`] + the three patch programs + the head's programs + `xent_ko16`.
+fn board_q8_full_patch_head() -> CommandProcessor {
+    use gpu_sim::cmdproc::{emb_back_k_on_cpu, emb_fwd_k_on_cpu, xent_k_on_cpu};
+    use nvidia_ga104::xent_ko16 as xko;
+    let mut cp = board_q8_full();
+    for p in ts::PROGRAMS_PATCH_EXTRA {
+        let code = p.code();
+        match p {
+            Prog::EmbFwdK => cp.register_program(code, emb_fwd_k_on_cpu),
+            Prog::XentK => cp.register_program_with_needs(code, xent_k_on_cpu, XENT_NEEDS),
+            Prog::EmbBackK => cp.register_program(code, emb_back_k_on_cpu),
+            other => panic!("program neasteptat: {other:?}"),
+        };
+        cp.mem.write(prog_va(p), code);
+    }
+    add_cap_programs(&mut cp);
+    cp.register_program_with_needs(xko::XENT_KO16, c_xko, XENT_NEEDS);
+    cp.mem.write(PXKO, xko::XENT_KO16);
+    cp
+}
+
+/// The runner of T417 / T419's probe on the resident tiles3 patch plan with `k` targets.
+fn patch_runner(k: usize) -> impl Fn(usize, u32, &ChainX) -> Run8X {
+    move |n, steps, x| {
+        let wnd = patch_windows(k);
+        let plan = patch_plan_mini(k, &wnd, true);
+        let ups = plan.uploads_patches(&initial(), &wnd).unwrap();
+        sim_run_q8x_accum_on(&plan, ups, board_q8_full_patch_head(), n, steps, x)
+    }
+}
+
+fn os_chain(head: bool) -> ChainX {
+    ChainX {
+        head,
+        csw: false,
+        lns: false,
+        pp: false,
+        pmax: true,
+        ws: WsLast::No,
+    }
+}
+
+fn same430(a: &Run8X, b: &Run8X, what: &str) {
+    let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let differ = a
+        .weights
+        .iter()
+        .zip(&b.weights)
+        .filter(|(p, q)| p != q)
+        .count();
+    println!(
+        "kt t430 {what}: pierderi {:?} / {:?}; norme {:?} / {:?}; greutati diferite {differ} din {} (3 pasi, SIMULARE)",
+        a.losses,
+        b.losses,
+        a.norms,
+        b.norms,
+        a.weights.len()
+    );
+    assert_eq!(lb(&a.losses), lb(&b.losses), "{what}: pierderile");
+    assert_eq!(lb(&a.norms), lb(&b.norms), "{what}: normele");
+    assert_eq!(differ, 0, "{what}: greutatile");
+}
+
+/// T430 (V3, V4): T419's probe on the patch plan: the accumulation of 2 = the plain step, and the head's programs ran
+/// on every micro-batch (`xent_ko16` instead of `xent_h16` / `xent_o16`).
+fn t430_case(what: &str, k: usize, mut x: ChainX) -> Run8X {
+    x.head = true;
+    let ctr = [&RUN_TN, &RUN_NN, &RUN_XO, &RUN_XH, &RUN_XKO];
+    let before = ctr.map(|c| c.load(Ordering::SeqCst));
+    let plain = t417_case_with(what, x, &patch_runner(k));
+    let after = ctr.map(|c| c.load(Ordering::SeqCst));
+    let ran: Vec<usize> = after.iter().zip(before).map(|(a, b)| a - b).collect();
+    println!("kt t430 {what}: tn / nn / xent_o16 / xent_h16 / xent_ko16 au rulat {ran:?}");
+    assert_eq!(
+        ran,
+        vec![9, 9, 0, 0, 9],
+        "V4 {what}: capul pe fiecare micro-lot, pe xent_ko16"
+    );
+    plain
+}
+
+/// T430a (V1), SIMULARE: K = 1, the OS's chain on the patch plan = the same chain on tokens (T419a's), bit for bit.
+#[test]
+fn t430a_k1_os_chain_same_bits_as_tokens() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let before = RUN_XKO.load(Ordering::SeqCst);
+    let p = patch_runner(1)(1, 3, &os_chain(true));
+    assert_eq!(
+        RUN_XKO.load(Ordering::SeqCst) - before,
+        3,
+        "V1: xent_ko16 o data pe pas"
+    );
+    let t = sim_run_q8x_accum(1, 3, &os_chain(true));
+    same430(
+        &p,
+        &t,
+        "V1 K = 1 cap + -wqa -cst -pmax pe bucati = pe simboluri",
+    );
+}
+
+/// T430b (V2, V3, V4), SIMULARE: K = 4, the OS's chain: the accumulation of 2 = the plain step, and with the head =
+/// without it (M19 on patches), bit for bit.
+#[test]
+fn t430b_k4_os_chain_accum_and_head() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let with = t430_case("V3 K = 4 cap + -wqa -cst -pmax", 4, os_chain(true));
+    let without = patch_runner(4)(1, 3, &os_chain(false));
+    same430(
+        &with,
+        &without,
+        "V2 K = 4 cu cap = fara cap (M19 pe bucati)",
+    );
+}
+
+/// T430c (V5), SIMULARE: K = 4 with every option (`-wqa -cst -csw -lns -pp -wsf`).
+#[test]
+fn t430c_k4_all_options_wsf() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = |head| ChainX {
+        head,
+        csw: true,
+        lns: true,
+        pp: true,
+        pmax: false,
+        ws: WsLast::F,
+    };
+    let with = t430_case("V5 K = 4 cap + -wqa -cst -csw -lns -pp -wsf", 4, x(true));
+    let without = patch_runner(4)(1, 3, &x(false));
+    same430(
+        &with,
+        &without,
+        "V5 K = 4 toate optiunile, cu cap = fara cap",
+    );
 }

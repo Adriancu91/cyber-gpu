@@ -459,3 +459,26 @@ o listă cu aceeași formă. `grad_accum::Accum` merge pe bucăți (sesiunea 396
 | V4 | programele capului au rulat pe fiecare micro-lot: `mm_tc_v10_tn` / `mm_tc_v10n_nn` / `xent_ko16` câte **9** (3 pași × (1 + 2) micro-loturi), `xent_h16` / `xent_o16` **0** | T430b |
 | V5 | (încredere medie) aceleași V2–V4 și cu toate opțiunile (`-wqa -cst -csw -lns -pp -wsf`): bit cu bit, contorul `-wsf` rămâne 0 | T430c |
 | V6 | nimic nou pentru placă: niciun program nou, niciun registru, nicio funcție nouă în crate; T417, T419, T428, T429 neschimbate | suita |
+
+### 5.18 Rezultate partea 2c (sesiunea 400) — rulat doar în SIMULARE
+
+Niciun program nou, nicio funcție nouă în crate-uri. Doar testul: sonda T417 / T419 (`sim_run_q8x_accum_on`,
+`t417_case_with`) primește planul și placa din afară; pe un plan pe bucăți capul se termină cu `xent_ko16` (în locul
+perechii `xent_h16` + `xent_o16`). T430 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`.
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| V1 | K = 1, lanțul OS (`cap + -wqa -cst -pmax`), 3 pași: pe bucăți = pe simboluri **bit cu bit** (pierderi 9,7321 → 9,1251 → 8,6788; norme 5 000,1 / 5 957,6 / 6 144,9; 0 greutăți diferite din 2 502 144); `xent_ko16` o dată pe pas | **PASS (SIMULARE)** |
+| V2 | K = 4: cu cap = fără cap **bit cu bit** (pierderi 9,7186 → 9,4246 → 9,1590, aceleași cu pasul F32 al lui T428d la ~1e-4; 0 greutăți diferite) | **PASS (SIMULARE)** |
+| V3 | K = 4, cu cap, 2 loturi adunate = pasul simplu **bit cu bit**; norma exact × 2 (5 608,342 = 2 × 2 804,171); după tăietură `gnorm`, `gnorm`, `mm_train`, `opt_step`; g neatins de micro-lotul 0; zonele separate | **PASS (SIMULARE)** |
+| V4 | `mm_tc_v10_tn` / `mm_tc_v10n_nn` / `xent_ko16` câte 9, `xent_o16` / `xent_h16` 0 | CONFIRMATĂ |
+| V5 | toate opțiunile (`-wqa -cst -csw -lns -pp -wsf`), K = 4: 2 loturi = pasul simplu, cu cap = fără cap **bit cu bit** (aceleași pierderi ca V2), contorul `-wsf` rămas 0; capul 9 / 9 / 9 pe `xent_ko16` | **PASS (SIMULARE)** (încrederea medie, confirmată) |
+| V6 | nimic nou pentru placă; T417a, T419a, T428a, T429a–c trec după schimbarea sondei (aceleași cifre) | CONFIRMATĂ |
+
+**Ce înseamnă:** lanțul de producție al OS-ului (`--pas-q8`: v10 + capul f16 + 8 biți + `-pmax`) merge acum întreg și
+pe pasul pe bucăți (faza K = 4 a Kronos), inclusiv cu adunarea loturilor, cu aceleași cifre ca fără cap. Cu asta
+**pasul G2 din C-183 e gata în SIMULARE**. Nimic din asta n-a rulat pe RTX 3070 Ti.
+
+**Ce rămâne pentru OS (O1, partea lor):** comanda din OS care alege planul pe bucăți (`Plan::new_patches_resident_tiles3`
++ opțiunile lui `plan_mini`) în faza K = 4 și leagă capul cu `v10_xent_ko16::finish` în locul lui `v10_xent16` +
+`v10_xent_o16`; placa are nevoie în plus de 4 programe (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`).

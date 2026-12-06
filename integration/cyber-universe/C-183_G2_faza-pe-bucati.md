@@ -94,3 +94,21 @@ T429 (SIMULARE, MINI, n = 64): K = 1 = lanțul de azi pe simboluri bit cu bit; K
 
 **Ce aveți de legat acum:** nimic obligatoriu (lanțul întreg cu 8 biți pe bucăți vine în partea 2c).
 **Ce e nou pentru placă:** nimic în afară de programul `xent_ko16` (din sesiunea 397), încă nerulat pe placă.
+
+## Sesiunea 400 (6 dec 2026) — lanțul întreg `--pas-q8` pe bucăți: **G2 gata în SIMULARE**
+
+Nicio funcție nouă. Ordinea pe un pas pe bucăți (faza K = 4) = ordinea `--pas-q8` de azi, cu o singură diferență:
+1. planul: `Plan::new_patches_resident_tiles3(cfg, b, n, k, &ferestre, heap)` + aceleași opțiuni ca azi
+   (`with_colsum_split`, `with_fused_back`, `with_fused_gelu`, `with_fused_gelu_fwd`, `with_fused_res_fwd`);
+   încărcările cu `uploads_patches`, loturile noi cu `rebatch_patches` / `batch_uploads_patches`;
+2. `qt::plan` → `qt::plan_v10_head` → `v10_step::finish` → `v10_head::plan` / `finish` — neschimbate;
+3. **în locul** perechii `v10_xent16::finish` + `v10_xent_o16::finish`: `v10_xent_ko16::finish` (sesiunea 399);
+4. `qt::finish_wq_dyx` → `finish_cst` → `finish_pmax` (și celelalte) — neschimbate, cu lista QMD întoarsă de pasul 3;
+5. adunarea loturilor (`grad_accum::Accum`) — neschimbată.
+
+T430 (SIMULARE, MINI, n = 64): K = 1 = lanțul de azi pe simboluri bit cu bit; K = 4 cu cap = fără cap bit cu bit;
+2 loturi adunate = pasul simplu bit cu bit (norma exact × 2). Detalii: `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.17–5.18.
+
+**Ce aveți de legat (O1, când îl porniți):** comanda care pune faza K = 4 pe planul de mai sus.
+**Ce e nou pentru placă:** cele 4 programe pe bucăți (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`), niciunul
+rulat încă pe placă; niciun registru nou.
