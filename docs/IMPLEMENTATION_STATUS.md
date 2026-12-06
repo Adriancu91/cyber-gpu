@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 401 — 6 decembrie 2026, ~08:12–09:00 (ora României), în cloud, FĂRĂ placă — **C-183 A0 → Cyber-GPU: citirea pachetului de pornire Kronos (`ferestre.bin` + cheile `kronos.*` duse în modelul salvat)**
+## Sesiunea 401 — 6 decembrie 2026, ~08:12–08:40 (ora României), în cloud, FĂRĂ placă — **C-183 A0 → Cyber-GPU: citirea pachetului de pornire Kronos (`ferestre.bin` + cheile `kronos.*` duse în modelul salvat)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:40), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat (placa
 liberă, predarea K2 nefăcută); CI-ul 398–400 încă rula pe GitHub (niciun roșu). Nou de la Kronos: fișa pachetului A0
