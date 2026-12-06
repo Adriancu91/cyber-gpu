@@ -2,7 +2,7 @@
 //!
 //! The fixtures in `date/pachet_a0_mic/` are written by `tools/c183_a0/genereaza_fixturi.py`: the two `.kgr` by
 //! Kronos's own writer (`cyberspace/unelte/exporta_greutati.scrie`, with the 15 keys of `kgr1_in_model_pt.chei_kgr1`),
-//! the two `ferestre_*.bin` after the package's FORMAT.md. Predictions A1–A3, F1–F3: `docs/C-183_A0_PACHET.md`.
+//! the two `ferestre_*.kfe1` (not `.bin`: `.gitignore` keeps every `.bin` out, for the firmware rule) after the package's FORMAT.md. Predictions A1–A3, F1–F3: `docs/C-183_A0_PACHET.md`.
 
 use gpu_compute::card::ModelCard;
 use gpu_compute::kfe1::{self, NO_GROUP, Windows};
@@ -20,8 +20,8 @@ const A: Arch = Arch {
 
 const START: &[u8] = include_bytes!("date/pachet_a0_mic/start.kgr");
 const TRAINED: &[u8] = include_bytes!("date/pachet_a0_mic/antrenat.kgr");
-const W_MIX: &[u8] = include_bytes!("date/pachet_a0_mic/ferestre_amestec.bin");
-const W_UNI: &[u8] = include_bytes!("date/pachet_a0_mic/ferestre_uniform.bin");
+const W_MIX: &[u8] = include_bytes!("date/pachet_a0_mic/ferestre_amestec.kfe1");
+const W_UNI: &[u8] = include_bytes!("date/pachet_a0_mic/ferestre_uniform.kfe1");
 const GROUPS: [&str; 7] = ["en", "wiki", "web", "carti", "ro_alt", "cod", "numere"];
 
 /// The numbers the fixture script puts in tensor `t` (same formula as Python; every value is k / 64, exact in f32).

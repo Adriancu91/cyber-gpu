@@ -63,8 +63,8 @@ argument; nimic copiat). Sumele SHA-256:
 ```
 c182f51198630e8778fd4357cb73b6883ea81934b2d9d67a7bbdf6e81886a21a  start.kgr            (6 400 o)
 86f1e29d461f5d49c3faba706f17f474a14307d7cc0a86f5ab5f2ce8fd0de20c  antrenat.kgr         (6 400 o)
-be2a5ea7bdeba6af6cc49c210d3e2e0edc83dad9ef2c2e7860e52014ca5b86b8  ferestre_amestec.bin (309 o)
-e77fe54b84003a12e1b3d9a632115cc09c42aa0c4dfb057264388058ccbad03e  ferestre_uniform.bin (309 o)
+be2a5ea7bdeba6af6cc49c210d3e2e0edc83dad9ef2c2e7860e52014ca5b86b8  ferestre_amestec.kfe1 (309 o)
+e77fe54b84003a12e1b3d9a632115cc09c42aa0c4dfb057264388058ccbad03e  ferestre_uniform.kfe1 (309 o)
 ```
 
 | predicția | rezultat |

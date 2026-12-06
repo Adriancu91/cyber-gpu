@@ -5,7 +5,7 @@
 
 `start.kgr` and `antrenat.kgr` are written by `cyberspace/unelte/exporta_greutati.scrie` (numpy only, unchanged,
 imported from the checkout given; nothing of it is copied here) with the 15 keys of `unelte/kgr1_in_model_pt.chei_kgr1`
-(same order). `ferestre_amestec.bin` / `ferestre_uniform.bin` follow the package's FORMAT.md byte for byte (written
+(same order). `ferestre_amestec.kfe1` / `ferestre_uniform.kfe1` follow the package's FORMAT.md byte for byte (written
 here with `struct`, independently of the Rust writer). The Rust test T432 must read them and write `antrenat.kgr`
 again, byte for byte.
 """
@@ -82,10 +82,10 @@ def main() -> None:
     ordine.insert(1, "cap.weight")  # in model.pt the tied head is in the state_dict; KGR1 does not write it
     eg.scrie(iesire / "start.kgr", chei("S165 start (fixtura T432)", ordine), start)
     eg.scrie(iesire / "antrenat.kgr", chei("OS: T432", ordine), antrenat)
-    ferestre(iesire / "ferestre_amestec.bin", 3, 2, 4, 512, 4, uniform=False)
-    ferestre(iesire / "ferestre_uniform.bin", 3, 2, 4, 512, 4, uniform=True)
+    ferestre(iesire / "ferestre_amestec.kfe1", 3, 2, 4, 512, 4, uniform=False)
+    ferestre(iesire / "ferestre_uniform.kfe1", 3, 2, 4, 512, 4, uniform=True)
     for p in sorted(iesire.glob("*")):
-        if p.suffix in (".kgr", ".bin"):
+        if p.suffix in (".kgr", ".kfe1"):
             print(hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_size, p.name)
 
 
