@@ -264,6 +264,113 @@ pub fn params_for(arch: &Arch, tensors: Vec<F32Tensor>) -> GpuResult<Vec<Vec<f32
     Ok(out)
 }
 
+/// One key-value read from a file (owned: the start file is dropped before the trained model is written).
+#[derive(Clone, Debug, PartialEq)]
+pub enum OwnedValue {
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+/// The keys Kronos's way back (`unelte/kgr1_in_model_pt.py`) needs besides the usual ones: without them a model
+/// trained in the OS cannot become a `model.pt` for the exams (C-183 L10). `kronos.metadata` is optional there.
+pub const KRONOS_BACK_KEYS: [&str; 3] = ["kronos.setari", "kronos.vocabular", "kronos.ordine"];
+
+/// C-183 A0: every key-value of a KGR1 file, in file order (texts must be UTF-8).
+pub fn read_keys(f: &[u8]) -> GpuResult<Vec<(String, OwnedValue)>> {
+    let mut c = Cursor { f, at: 0 };
+    if c.take(4)? != b"KGR1" {
+        return Err(bad("kgr1: nu incepe cu KGR1"));
+    }
+    if c.u32()? != 1 {
+        return Err(bad("kgr1: alta versiune decat 1"));
+    }
+    let n_kv = c.u64()?;
+    c.u64()?;
+    let utf8 = |b: &[u8]| -> GpuResult<String> {
+        core::str::from_utf8(b)
+            .map(String::from)
+            .map_err(|_| bad("kgr1: text care nu e UTF-8"))
+    };
+    let mut out = Vec::new();
+    for _ in 0..n_kv {
+        let k = utf8(c.text()?)?;
+        let v = match c.u32()? {
+            1 => OwnedValue::Int(c.u64()? as i64),
+            2 => OwnedValue::Float(f64::from_bits(c.u64()?)),
+            3 => OwnedValue::Text(utf8(c.text()?)?),
+            _ => return Err(bad("kgr1: felul unei valori necunoscut")),
+        };
+        out.push((k, v));
+    }
+    Ok(out)
+}
+
+/// C-183 A0: the keys of the model trained in the OS, from the keys of the package's `start_f32.kgr`: the same keys
+/// in the same order, only `sursa` replaced (the start and the trained model share architecture, settings, vocabulary
+/// and tensor order, so this is exact). Refused: a missing [`KRONOS_BACK_KEYS`] key or `sursa`, `fel` ≠ `f32`,
+/// `arhitectura` ≠ `kronos_gpt`, or a shape key that differs from `arch`.
+pub fn carry_keys(
+    start: &[(String, OwnedValue)],
+    arch: &Arch,
+    sursa: &str,
+) -> GpuResult<Vec<(String, OwnedValue)>> {
+    let get = |k: &str| start.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let text_is = |k: &str, want: &str| matches!(get(k), Some(OwnedValue::Text(t)) if t == want);
+    if !text_is("arhitectura", "kronos_gpt") {
+        return Err(bad("kgr1: start fara arhitectura kronos_gpt"));
+    }
+    if !text_is("fel", "f32") {
+        return Err(bad("kgr1: startul nu e F32"));
+    }
+    for k in KRONOS_BACK_KEYS {
+        if !matches!(get(k), Some(OwnedValue::Text(_))) {
+            return Err(bad(
+                "kgr1: startul n-are cheile kronos.* (nu e scris de pachet_os / kgr1_in_model_pt)",
+            ));
+        }
+    }
+    let shape = [
+        ("n_straturi", arch.layers),
+        ("n_capete", arch.heads),
+        ("n_emb", arch.n_emb),
+        ("context", arch.ctx),
+        ("vocabular", arch.vocab),
+    ];
+    for (k, want) in shape {
+        if get(k) != Some(&OwnedValue::Int(want as i64)) {
+            return Err(bad("kgr1: forma din cheile startului alta decat modelul"));
+        }
+    }
+    if get("sursa").is_none() {
+        return Err(bad("kgr1: startul n-are cheia sursa"));
+    }
+    Ok(start
+        .iter()
+        .map(|(k, v)| {
+            if k == "sursa" {
+                (k.clone(), OwnedValue::Text(sursa.into()))
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect())
+}
+
+/// Borrowed view of owned keys, for [`header_f32`] / [`write_f32`].
+pub fn key_values(keys: &[(String, OwnedValue)]) -> Vec<(&str, KeyValue<'_>)> {
+    keys.iter()
+        .map(|(k, v)| {
+            let v = match v {
+                OwnedValue::Int(i) => KeyValue::Int(*i),
+                OwnedValue::Float(f) => KeyValue::Float(*f),
+                OwnedValue::Text(t) => KeyValue::Text(t.as_str()),
+            };
+            (k.as_str(), v)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -38,6 +38,7 @@ pub mod card;
 pub mod cpu;
 pub mod f16sum;
 pub mod kernels;
+pub mod kfe1;
 pub mod kgr1;
 pub mod layer;
 pub mod math;

@@ -55,4 +55,27 @@ Toate pe procesor (CALCUL, nu SIMULARE: nu e nimic de placă aici). Nimic nou pe
 
 ## 4. Rezultatul
 
-(se completează după cod)
+Cod + test: `gpu_compute::kfe1` (nou), `kgr1::{read_keys, carry_keys, key_values, OwnedValue, KRONOS_BACK_KEYS}`
+(adăugări), T432 (`crates/gpu-compute/tests/c183_a0_package.rs`, 5 teste). Fixturile `tests/date/pachet_a0_mic/` le
+scrie `tools/c183_a0/genereaza_fixturi.py` cu scriitorul Kronos neschimbat (importat din copia `cyberspace` dată ca
+argument; nimic copiat). Sumele SHA-256:
+
+```
+c182f51198630e8778fd4357cb73b6883ea81934b2d9d67a7bbdf6e81886a21a  start.kgr            (6 400 o)
+86f1e29d461f5d49c3faba706f17f474a14307d7cc0a86f5ab5f2ce8fd0de20c  antrenat.kgr         (6 400 o)
+be2a5ea7bdeba6af6cc49c210d3e2e0edc83dad9ef2c2e7860e52014ca5b86b8  ferestre_amestec.bin (309 o)
+e77fe54b84003a12e1b3d9a632115cc09c42aa0c4dfb057264388058ccbad03e  ferestre_uniform.bin (309 o)
+```
+
+| predicția | rezultat |
+|---|---|
+| A1 aceiași octeți ca scriitorul Kronos | **CONFIRMAT** din prima: fișierul întreg și cel scris pe bucăți (antet + tensori) = `antrenat.kgr` octet cu octet |
+| A2 cheile duse | **CONFIRMAT**: 15 chei, aceeași ordine, doar `sursa` diferă, diacriticele identice; fișierul scris poartă iar cheile |
+| A3 refuzurile | **CONFIRMAT**: fără oricare din cele 3 chei `kronos.*` / fără `sursa` / `fel` q8_0 / `n_emb` 16 / alt număr de straturi → eroare; fără `kronos.metadata` → merge (opțională la Kronos); fișierul G1 de azi → eroare |
+| F1 mărimea pachetului real | **CONFIRMAT** (CALCUL): 3 520 029 o; fișierele mici: 309 o = formula |
+| F2 citirea | **CONFIRMAT**: 24 de începuturi (> 2³², deci chiar pe 64 de biți) și grupe = cele scrise; `index` ca în fișă; 516 / 513; scriitorul nostru = scriitorul de test după FORMAT.md, octet cu octet |
+| F3 refuzurile | **CONFIRMAT**: magic, versiune, ±1 octet, grupa 7, început negativ, `pasi` = 2⁶⁴−1, orice tăietură → eroare, fără panică |
+
+Nimic nou pentru placă. Ce NU e verificat: fișierele reale ale pachetului (stau pe workstation, nu în repo), `reteta.json`
+(nu e în hub) și `start_f32.kgr` (încă nescris, după S165 „init”). Nota pentru OS:
+`integration/cyber-universe/C-183_A0_pachetul-kronos.md`.

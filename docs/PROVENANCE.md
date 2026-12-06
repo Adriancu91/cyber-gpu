@@ -956,3 +956,10 @@ noi; formula = `pierdere_bucati` a lui Kronos. Niciun registru, nimic de la NVID
 `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` — scrise de noi, compun doar funcții existente ale
 proiectului (`build_patches`, `set_tiles`); nicio sursă externă nouă. Specificația fazei pe bucăți rămâne cea de la pasul (a)
 (Kronos `model_trepte.py`).
+
+**C-183 A0, citirea pachetului de pornire Kronos (6 dec, sesiunea 401):** `crates/gpu-compute/src/kfe1.rs` (nou) și
+`kgr1::{read_keys, carry_keys, key_values}` — scrise de noi după specificația formatelor Kronos (hub
+`integrare/kronos/PACHET_OS.md`, `FORMAT.md` din `cyberspace/unelte/pachet_os.py`, `integrare/kronos/format_greutati.md`;
+proiectul Kronos e al lui Adrian, proprietar, nu open-source). Fixturile T432 le scrie `tools/c183_a0/genereaza_fixturi.py`
+apelând scriitorul Kronos `exporta_greutati.scrie` dintr-o copie `cyberspace` dată ca argument (nimic copiat în repo);
+`ferestre_*.bin` sunt scrise în script cu `struct`, după FORMAT.md. Nicio sursă externă nouă.
