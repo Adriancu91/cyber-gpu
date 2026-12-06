@@ -208,6 +208,7 @@ pub mod wave_model;
 pub mod xent;
 pub mod xent_h16;
 pub mod xent_k;
+pub mod xent_ko16;
 pub mod xent_o16;
 pub mod xent_r;
 pub mod xent_r3;

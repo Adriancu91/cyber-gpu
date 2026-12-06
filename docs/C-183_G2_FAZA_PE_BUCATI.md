@@ -318,3 +318,21 @@ Partea 1 (această sesiune) = (1); (2) + (3) + pasul întreg pe placa simulată 
 | H4 | față de oracolul `softmax_xent_k`: copia f16 ≤ ½ ulp f16 al valorii + 1e-6 absolut (rotunjirea f16 domină: la scale = 1/16 valorile ≤ 1/16, ½ ulp ≤ 2⁻¹⁶ ≈ 1,5e-5) | T427 |
 | H5 | `Args::cbuf` refuză în plus `dl16` = 0 sau impar; modelul refuză o copie peste logits / ferestre / dlogits / pierderi, înainte să scrie ceva | test în crate + T427 |
 | H6 | nimic nou pentru placă în afară de program: niciun registru, aceeași cale de lansare; `Plan::new_patches` și lanțurile de azi neatinse | citire de cod, suita |
+
+### 5.12 Rezultate `xent_ko16` (sesiunea 397) — COMPILAT, rulat doar în SIMULARE
+
+Mesa 25.0.7 reconstruit în cloud; `xent_k` recompilat din sursa cu `#ifdef H16`: **aceiași octeți** (`20167552…`).
+`xent_ko16.sm86.sass`: 392 de instrucțiuni, 20 de registre, SHA-256 `f7eb44a6be98f8cf6c30665dea4cce2c2fe8c8320637fccab8cb1f17c9ed23b1`.
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| H1 | 20 de registre, 0 memorie locală, 32 o partajată, `MUFU.EX2` / `LG2` / `RCP`, `bar.sync`; aceeași aritmetică a lui `xent_k` (`ffma.ftz … c[0x58]`, `fmul.ftz … c[0x4c]`), apoi **`f2f.f16.f32.re`** și o scriere `u16` la `c[0x60]`; doar 2 scrieri globale (copia u16 + pierderea b32), `c[0x38]` (`dlogits` f32) nu e citit deloc | CONFIRMATĂ |
+| H2 | copia = `f32_to_f16(d)` al lui `xent_k_gpu256` **bit cu bit**, pierderile = ale lui `xent_k` bit cu bit; K = 1 = copia lui `xent_o16` (V = 1, 255, 256, 300, 1 000) | CONFIRMATĂ |
+| H3 | placa simulată = modelul **bit cu bit** (logit-urile T422, rândul cu țintă dublă și cel cu 4 la fel); `dlogits` f32 neatins; nimic scris după copie / pierderi; o țintă ≥ V → NaN doar pe rândul ei | **PASS (SIMULARE)** |
+| H4 | față de `softmax_xent_k`: copia 1,33e-5 maxim (sub ½ ulp f16 al fiecărei valori + 1e-6), pierderile 1,6e-6 | **PASS (SIMULARE)** |
+| H5 | `Args::cbuf` refuză `dl16` 0 / impar / peste logits, ferestre, dlogits, pierderi; modelul refuză singur aceleași cbuf-uri forțate, fără să scrie | CONFIRMATĂ |
+| H6 | un singur program nou, niciun registru, aceeași cale de lansare; `xent_k` și planurile de azi neatinse (T422, T424 trec) | CONFIRMATĂ |
+
+**Ce rămâne din G2 (partea 2 a lanțului `--pas-q8`):** `v10_head::plan` să accepte `eroarea` pe `xent_k` (azi cere
+`xent`), rescrierea zonei `xent_k` → `xent_ko16` (copia scoasă, nimeni altcineva nu citește `dlogits` f32) și pasul întreg
+pe bucăți cu `-v10 -cap -wqa -cst -pmax` pe placa simulată față de pasul pe bucăți F32 / procesor.

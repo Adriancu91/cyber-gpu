@@ -944,3 +944,9 @@ scris de noi; formula = derivata lui `inainte_bucati` / `pierdere_bucati` din Kr
 (`resident` / `rebatch`); specificația pasului = `cyberspace/module/model_trepte.py` (citit). Niciun cod străin, niciun
 program nou.
 Tot în sesiunea 396: `crates/nvidia-ga104/tests/sim_c183_g2_accum.rs` (T426, adunarea loturilor pe bucăți) — scris de noi.
+
+**C-183 G2, lanțul `--pas-q8` pe bucăți, partea 1: `xent_ko16` (6 dec, sesiunea 397):** `tools/nak/xent_k.comp` (al
+nostru) cu `#ifdef H16` / `O16` (după modelul nostru `xent.comp` → `xent_o16`) + `tools/nak/out/xent_ko16.sm86.{sass,txt}`
+(NAK 25.0.7, pe gazdă; `xent_k` recompilat = aceiași octeți), `crates/nvidia-ga104/src/xent_ko16.rs`,
+`gpu_sim::cmdproc::xent_ko16_on_cpu`, testul T427 (`crates/nvidia-ga104/tests/sim_c183_g2_xent_ko16.rs`). Cod scris de
+noi; formula = `pierdere_bucati` a lui Kronos. Niciun registru, nimic de la NVIDIA.

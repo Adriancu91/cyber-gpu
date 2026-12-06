@@ -1740,6 +1740,74 @@ pub fn xent_k_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-183 G2, the `--pas-q8` chain on patches: the CPU stand-in for `xent_ko16.sm86.sass` (`tools/nak/xent_k.comp`
+/// with `-DH16 -DO16`): [`xent_k_on_cpu`]'s rows (the same cbuf up to 0x5c) **without** the f32 `dlogits` write — only
+/// the loss and the binary16 copy (`gpu_compute::mma::f32_to_f16` of `xent_k`'s d, to nearest, ties to even) at
+/// `dl16 + 2·(row·v + k)`, dl16 at cbuf0 0x60 (NAK dump). The `dlogits` field at 0x38 stays in the cbuf, its memory
+/// untouched. `dl16` missing, odd, or over logits / windows / dlogits / loss: REFUSED before anything is written.
+/// v = 0, K = 0 or K > 4: the program returns at once. Needs = [`XENT_NEEDS`].
+pub fn xent_ko16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    if l.block != [256, 1, 1] || l.grid[2] != 1 {
+        return Err(bad("SIM: xent_ko16 cere blocuri de 256x1x1, grila [n, B]"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0) diferita de 0, nemodelata",
+        ));
+    }
+    let r = |l: &Launch<'_>, o: u64| l.mem.read_u64(l.cbuf0 + o);
+    let (z, win, d, loss, h) = (
+        r(l, 0x28)?,
+        r(l, 0x30)?,
+        r(l, 0x38)?,
+        r(l, 0x40)?,
+        r(l, 0x60)?,
+    );
+    let v = l.mem.read_u32(l.cbuf0 + 0x48)? as usize;
+    let scale = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x4c)?);
+    let n = l.mem.read_u32(l.cbuf0 + 0x50)? as usize;
+    let k = l.mem.read_u32(l.cbuf0 + 0x54)? as usize;
+    let inv_k = f32::from_bits(l.mem.read_u32(l.cbuf0 + 0x58)?);
+    if v == 0 || k == 0 || k > 4 {
+        return Ok(());
+    }
+    let batch = l.grid[1] as usize;
+    let rows = (batch * n) as u64;
+    let nv = rows * v as u64;
+    let wb = 4 * (batch * (n + 1) * k) as u64;
+    if h == 0
+        || !h.is_multiple_of(2)
+        || ranges_overlap(z, 4 * nv, h, 2 * nv)
+        || ranges_overlap(win, wb, h, 2 * nv)
+        || ranges_overlap(d, 4 * nv, h, 2 * nv)
+        || ranges_overlap(loss, 4 * rows, h, 2 * nv)
+    {
+        return Err(bad(
+            "SIM: xent_ko16: copia lipsa, impara sau peste logits / ferestre / dY / pierdere",
+        ));
+    }
+    for b in 0..batch {
+        for i in 0..l.grid[0] as usize {
+            let row = b * n + i;
+            let tb = (b * (n + 1) + i + 1) * k;
+            let mut tg = [0u32; 4];
+            for (j, t) in tg.iter_mut().enumerate().take(k) {
+                *t = l.mem.read_u32(win + 4 * (tb + j) as u64)?;
+            }
+            let zr = l.mem.read_f32s(z + 4 * (row * v) as u64, v)?;
+            let (dr, lr) = gpu_compute::layer::xent_k_gpu256(&zr, &tg[..k], inv_k, scale)
+                .ok_or_else(|| bad("SIM: xent_ko16 tinte"))?;
+            let hb: Vec<u8> = dr
+                .iter()
+                .flat_map(|x| gpu_compute::mma::f32_to_f16(*x).to_le_bytes())
+                .collect();
+            l.mem.write(h + 2 * (row * v) as u64, &hb);
+            l.mem.write_u32(loss + 4 * row as u64, lr.to_bits());
+        }
+    }
+    Ok(())
+}
+
 /// C-168 v10 F4d: the CPU stand-in for `xent_h16.sm86.sass` (`tools/nak/xent.comp` with `-DH16`, first NAK tool):
 /// [`xent_on_cpu`] (the same cbuf up to 0x50) + every `dlogits` number also written as binary16 (to nearest, ties to
 /// even, `gpu_compute::mma::f32_to_f16`) at `dl16 + 2·(row·v + k)`, dl16 at cbuf0 0x50 (NAK dump). Needs = [`XENT_NEEDS`].

@@ -30,6 +30,7 @@
 #   sh tools/nak/build.sh attn_back      # C-160 point 4, program 6 (backward): causal attention backward, rows / columns (session 148)
 #   sh tools/nak/build.sh attn_fwd       # C-160 point 4, program 6 (forward): causal attention over T positions, writes P (session 149)
 #   sh tools/nak/build.sh emb_fwd        # C-160 point 4, program 8 (forward): x = emb[tok] + pos (session 150)
+#   sh tools/nak/build.sh xent_ko16      # C-183 G2 --pas-q8 on patches: xent_k.comp with -DH16 -DO16, d written ONLY as f16 at dl16 (session 397)
 #   sh tools/nak/build.sh emb_fwd_k      # C-183 G2 step b: the patch phase's input, mean of K embeddings + pos (session 394)
 #   sh tools/nak/build.sh emb_back       # C-160 point 4, program 8 (backward): embedding gradients by segments, no atomics (session 150)
 #   sh tools/nak/build.sh emb_back_k     # C-183 G2 step b: emb_back.comp with -DSCALE, the segment sum times 1/K (session 395)
@@ -274,6 +275,10 @@ xent_r2)
 xent_r3)
     GLSL_DEFS="-DH16 -DO16 -DR64 -DRX -DRFULL"; KSRC=xent; export GLSL_DEFS KSRC
     exec sh "$0" kernel xent_r3 48
+    ;;
+xent_ko16)
+    GLSL_DEFS="-DH16 -DO16"; KSRC=xent_k; export GLSL_DEFS KSRC
+    exec sh "$0" kernel xent_ko16 64
     ;;
 emb_back_k)
     GLSL_DEFS=-DSCALE; KSRC=emb_back; export GLSL_DEFS KSRC
