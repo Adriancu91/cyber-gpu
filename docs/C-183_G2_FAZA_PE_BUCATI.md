@@ -435,3 +435,27 @@ n-a rulat pe RTX 3070 Ti.
 **Următorul pas (partea 2c):** lanțul întreg `-v10 -cap -wqa -cst -pmax` pe bucăți (`qt::plan_v10_head` + rescrierile pe
 8 biți peste capul pe `xent_ko16`) = același lanț fără cap bit cu bit (ca M19), apoi adunarea loturilor (ca T419).
 Predicții întâi.
+
+### 5.17 Lanțul `--pas-q8` pe bucăți, partea 2c: lanțul întreg `-v10 -cap -wqa -cst -pmax` (sesiunea 400, scrise ÎNAINTE de cod)
+
+Sesiunea Cyber-GPU 400, 6 dec 2026, de la ~07:15 (ora României), în cloud, FĂRĂ placă.
+
+**DEDUS din cod:** lanțul de producție al OS-ului (T419, `q8x_accum_zone`) = `qt::plan_v10_head` + `v10_step::finish` →
+`v10_head` → (`xent_h16`, `xent_o16`) → `finish_wq_dyx` → `finish_cst` → [`finish_pmax`] cu lista QMD a capului
+(`qmds[n_in + index]`). Pe simboluri `v10_xent16::finish` scoate copia f16 a lui `dlogits` din listă, deci indicii de după
+ea se aliniază din nou cu lista; `v10_xent_ko16::finish` (2b) scoate exact aceeași copie → rescrierile pe 8 biți primesc
+o listă cu aceeași formă. `grad_accum::Accum` merge pe bucăți (sesiunea 396). Deci pe bucăți lipsește doar **legarea**:
+în locul perechii `xent_h16` + `xent_o16` vine `xent_ko16`; nicio funcție nouă în crate.
+
+**Ce scriu (PROPUS):** doar test (T430, în `sim_c168_p3_treapta_pe_lansare.rs`): sonda T417 / T419 primește planul,
+încărcările și placa din afară (pe simboluri aceleași apeluri ca azi), iar pe un plan pe bucăți capul se termină cu
+`xent_ko16`. Placa = `board_q8_full` + cele 3 programe pe bucăți + capul + `xent_ko16`. Nimic schimbat în crate-uri.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| V1 | SIMULARE, MINI, lot 2, n = 64, **K = 1**, arena rezidentă `tiles3`, N = 1, 3 pași, lanțul OS (`cap + -wqa -cst -pmax`): pe bucăți = același lanț pe simboluri (T419a) **bit cu bit** (pierderi, norme, greutăți) | T430a |
+| V2 | la fel cu **K = 4**: lanțul cu cap = același lanț pe bucăți fără cap **bit cu bit** (M19 pe bucăți) | T430b |
+| V3 | K = 4, cu cap, **adunarea a 2 loturi** (același lot de două ori) = pasul simplu al aceluiași lanț **bit cu bit**: pierderi, greutăți, norma exact × 2; după tăietură doar optimizatorul (`gnorm`, `gnorm`, `mm_train`, `opt_step`); micro-lotul 0 nu atinge g; zonele lanțurilor separate | T430b |
+| V4 | programele capului au rulat pe fiecare micro-lot: `mm_tc_v10_tn` / `mm_tc_v10n_nn` / `xent_ko16` câte **9** (3 pași × (1 + 2) micro-loturi), `xent_h16` / `xent_o16` **0** | T430b |
+| V5 | (încredere medie) aceleași V2–V4 și cu toate opțiunile (`-wqa -cst -csw -lns -pp -wsf`): bit cu bit, contorul `-wsf` rămâne 0 | T430c |
+| V6 | nimic nou pentru placă: niciun program nou, niciun registru, nicio funcție nouă în crate; T417, T419, T428, T429 neschimbate | suita |
