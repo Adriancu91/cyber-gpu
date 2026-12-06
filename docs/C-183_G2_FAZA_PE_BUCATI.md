@@ -482,3 +482,22 @@ pe pasul pe bucăți (faza K = 4 a Kronos), inclusiv cu adunarea loturilor, cu a
 **Ce rămâne pentru OS (O1, partea lor):** comanda din OS care alege planul pe bucăți (`Plan::new_patches_resident_tiles3`
 + opțiunile lui `plan_mini`) în faza K = 4 și leagă capul cu `v10_xent_ko16::finish` în locul lui `v10_xent16` +
 `v10_xent_o16`; placa are nevoie în plus de 4 programe (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`).
+
+### 5.19 Partea 2d: trecerea bucăți → simboluri **pe placă** (sesiunea 400, scrise ÎNAINTE de cod)
+
+**De ce:** trecerea cu același AdamW e verificată azi doar pe PROCESOR (T420c, B5–B6). Pe placă întrebarea e alta: ce
+trebuie scris în memorie la trecere. **DEDUS din cod:** `build_cap` pune w, g, m, v primele, de la `base`, în ambele
+planuri (pe bucăți arena simbolurilor e construită cu același `build_cap`) → la aceeași bază și același model au
+aceleași adrese oricare ar fi n față de T. Restul (simboluri, liste, blocul `res`, scara 1/S) și zonele lanțului pe
+8 biți (tabelele, copiile) depind de plan → se scriu din nou la trecere. AdamW: pasul (corecția) continuă (4, 5, 6).
+
+**Procedura propusă pentru OS:** la trecere se construiește planul pe simboluri la aceeași bază, se scrie tot ce dă
+`uploads` **în afară de w, g, m, v**, plus `mixed_uploads` și tabelele lanțului pe simboluri; numărul pasului continuă.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| W1 | CALCUL: w, g, m, v la aceleași adrese în planul pe bucăți (K = 4, n = 64) și în cel pe simboluri (T = 64) pe MINI; la fel cu T = 128 față de n = 64 și pe forma #513 (lot 6, n = 128, K = 4 față de T = 512) | T431a |
+| W2 | SIMULARE, MINI, lot 2, lanțul OS (`cap + -wqa -cst -pmax`), N = 1: 3 pași pe bucăți (K = 4) + 3 pe simboluri **pe aceeași placă**, după procedura de mai sus = o placă nouă care primește w, m, v citite după pasul 3 și face pașii 4–6 pe simboluri: **bit cu bit** (pierderi; w, m, v) — nimic altceva nu trece dintr-o fază în alta | T431b |
+| W3 | SIMULARE, pasul F32, aceeași trecere față de oracolul procesorului (`loss_and_grad_patches` × 3, apoi `loss_and_grad` × 3, același AdamW): pierderi ≤ 1e-5 relativ, greutăți ≤ 2·lr | T431c |
+| W4 | martorul: m-ul plăcii după pasul 6 față de un AdamW **repornit** la pasul 4 se depărtează de cel puțin 10 × mai mult decât față de cel nerepornit (testul chiar vede că optimizatorul nu se repornește) | T431c |
+| W5 | nimic nou pentru placă: niciun program, niciun registru, nicio funcție nouă în crate | suita |
