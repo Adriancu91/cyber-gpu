@@ -46,3 +46,18 @@ dintr-o singură zonă) și listele pe bucăți; în `step` trei lansări schimb
 
 **Ce e nou pentru placă:** trei programe (`emb_fwd_k`, `xent_k`, `emb_back_k`), niciun registru, aceeași cale de lansare.
 Nimic de rulat pe placă încă.
+
+## Sesiunea 396 (6 dec 2026) — arena rezidentă pe bucăți, doar SIMULARE
+
+**Nou (doar adăugări):** `Plan::new_patches_resident(arch, lot, n, K, ferestre, bază)`, `Plan::rebatch_patches(ferestre)`,
+`Plan::batch_uploads_patches(ferestre)` — perechea pe bucăți a lui `resident` / `rebatch` / `batch_uploads`. Arena se face
+o dată (`uploads_patches` la început), apoi la fiecare pas: `let p = plan0.rebatch_patches(&ferestre)?;` + scrieți
+`p.batch_uploads_patches(&ferestre)?` + `p.step(...)`; după pas citiți `p.step_reads()` (pierderile pe `lot·n` rânduri +
+norma). `Plan::traffic()` e corect și pentru planul pe bucăți. Schimbare mică de comportament, doar pe planuri noi:
+`with_batch_slots` refuză un plan pe bucăți (înainte ar fi luat ferestrele drept simboluri); planurile pe simboluri — neschimbate.
+
+**Ce înseamnă:** #513 pe bucăți urcă ~49 KB pe pas, greutățile stau pe placă. T425 (SIMULARE): 6 loturi diferite pe o
+singură arenă = „plan nou la fiecare pas” bit cu bit; față de procesor pierderi 8e-8.
+
+**Ce aveți de legat acum:** nimic obligatoriu (fără lanțul `--pas-q8` pe bucăți nu e încă ceva de rulat pe placă).
+**Ce e nou pentru placă:** nimic (niciun program nou, niciun registru).

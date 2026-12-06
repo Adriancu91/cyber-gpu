@@ -1083,6 +1083,35 @@ impl Plan {
         windows: &[u32],
         base: u64,
     ) -> GpuResult<Self> {
+        Self::build_patches(arch, batch, n, k, windows, base, false)
+    }
+
+    /// C-183 G2 step (c) (`docs/C-183_G2_FAZA_PE_BUCATI.md` §5.7): the arena of [`Plan::new_patches`] laid out so that
+    /// **no address depends on the batch** (the patch counterpart of [`Plan::resident`]): the token part built resident,
+    /// the patch token lists with room for the worst batch (`min(batch·n·K, vocab)` segments; the rows are always
+    /// `batch·n·K`, one per occurrence). The arena is made once and kept for the whole run: between steps the CPU writes
+    /// only [`Plan::batch_uploads_patches`] (for the plan [`Plan::rebatch_patches`] gives) and reads only
+    /// [`Plan::step_reads`]. Same launches as [`Plan::new_patches`] on the same windows.
+    pub fn new_patches_resident(
+        arch: Arch,
+        batch: usize,
+        n: usize,
+        k: usize,
+        windows: &[u32],
+        base: u64,
+    ) -> GpuResult<Self> {
+        Self::build_patches(arch, batch, n, k, windows, base, true)
+    }
+
+    fn build_patches(
+        arch: Arch,
+        batch: usize,
+        n: usize,
+        k: usize,
+        windows: &[u32],
+        base: u64,
+        resident: bool,
+    ) -> GpuResult<Self> {
         if k == 0
             || k > xek::MAX_K as usize
             || n == 0
@@ -1101,18 +1130,26 @@ impl Plan {
         let firsts: Vec<u32> = (0..batch * n)
             .map(|r| windows[((r / n) * (n + 1) + r % n) * k])
             .collect();
-        let mut p = Self::build(arch, batch, n, &firsts, base, false, false)?;
+        // A resident token part has no address that depends on `firsts`.
+        let mut p = Self::build_cap(arch, batch, n, &firsts, base, false, false, resident, false)?;
+        // The patch lists: room for this batch, or (resident) for the worst batch of the shape.
+        let cap = if resident {
+            (batch * n * k).min(arch.vocab)
+        } else {
+            st.len()
+        };
         let mut b = Bump(p.end);
         p.tok = b.alloc(windows.len());
         p.tgt = p.tok;
         p.seg_tok = SegVas {
-            off: b.alloc(st.off.len()),
-            dst: b.alloc(st.dst.len()),
+            off: b.alloc(cap + 1),
+            dst: b.alloc(cap),
             rows: b.alloc(st.rows.len()),
             count: st.len(),
         };
         p.segs[0] = st;
         p.patch_k = k;
+        p.tok_cap = if resident { cap } else { 0 };
         p.end = b.0;
         Ok(p)
     }
@@ -1169,6 +1206,60 @@ impl Plan {
         }
         out.push((self.res, f(&mut [0.0f32, 1.0].into_iter())));
         Ok(out)
+    }
+
+    /// C-183 G2 step (c): the plan of a resident patch arena ([`Plan::new_patches_resident`]) for the next windows
+    /// (same shape): **every address the same**, only the patch token lists (and their segment count) new. Refuses a
+    /// token plan and a patch plan that is not resident.
+    pub fn rebatch_patches(&self, windows: &[u32]) -> GpuResult<Self> {
+        let st = self.resident_patch_lists(windows)?;
+        let mut p = self.clone();
+        p.seg_tok.count = st.len();
+        p.segs[0] = st;
+        Ok(p)
+    }
+
+    /// C-183 G2 step (c): what the CPU writes between the steps of a resident patch arena — the windows (inputs and
+    /// targets at once) and the three patch token lists (the position lists do not depend on the batch;
+    /// [`Plan::uploads_patches`] wrote them once). `windows` must be this plan's ([`Plan::rebatch_patches`]).
+    pub fn batch_uploads_patches(&self, windows: &[u32]) -> GpuResult<Vec<(u64, Vec<u8>)>> {
+        let st = self.resident_patch_lists(windows)?;
+        if st != self.segs[0] {
+            return Err(bad("pas-bucati: alte ferestre decat cele ale planului"));
+        }
+        let u = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        Ok(alloc::vec![
+            (self.tok, u(windows)),
+            (self.seg_tok.off, u(&st.off)),
+            (self.seg_tok.dst, u(&st.dst)),
+            (self.seg_tok.rows, u(&st.rows)),
+        ])
+    }
+
+    /// The patch token lists of `windows` for this resident patch plan, checked against its room.
+    fn resident_patch_lists(&self, windows: &[u32]) -> GpuResult<EmbSegments> {
+        if self.patch_k == 0 {
+            return Err(bad(
+                "pas-bucati: planul nu e pe bucati (Plan::new_patches_resident)",
+            ));
+        }
+        if self.tok_cap == 0 {
+            return Err(bad(
+                "pas-bucati: lotul nou cere un plan rezident (Plan::new_patches_resident)",
+            ));
+        }
+        if windows.len() != self.batch * (self.len + 1) * self.patch_k {
+            return Err(bad("pas-bucati: forma ferestrelor"));
+        }
+        let st = EmbSegments::patch_tokens(windows, self.batch, self.patch_k, self.arch.vocab)
+            .ok_or(bad("pas-bucati: simbol in afara vocabularului"))?;
+        if !st.check(self.batch * self.len, self.arch.vocab)
+            || st.len() > self.tok_cap
+            || st.rows.len() != self.batch * self.len * self.patch_k
+        {
+            return Err(bad("pas-bucati: segmentele lotului nou"));
+        }
+        Ok(st)
     }
 
     /// The refusal of the options a patch plan does not have yet.
@@ -2109,6 +2200,7 @@ impl Plan {
     /// the board runs the step of one slot, the CPU reads the other slot's losses and writes the next batch there.
     /// Refuses a plan that is not resident; a plan that already has two slots comes back unchanged (slot 0's view).
     pub fn with_batch_slots(self) -> GpuResult<Self> {
+        self.token_plan_only("pas-bucati: doua locuri de lot nu sunt inca pe bucati")?;
         if self.tok_cap == 0 {
             return Err(bad(
                 "pas-aur: doua locuri de lot cer un plan rezident (Plan::resident)",
@@ -2185,11 +2277,19 @@ impl Plan {
         } else {
             self.segs[0].len()
         } as u64;
-        let tok_lists = 4 * (cap + 1 + cap + n);
+        // C-183 G2 step (c): a patch plan uploads its windows (inputs and targets at once) and lists a row once per
+        // occurrence (K per row).
+        let (batch_bytes, list_rows) = if self.patch_k > 0 {
+            let k = self.patch_k as u64;
+            (4 * self.batch as u64 * (self.len as u64 + 1) * k, n * k)
+        } else {
+            (8 * n, n)
+        };
+        let tok_lists = 4 * (cap + 1 + cap + list_rows);
         let pos = &self.segs[1];
         let pos_lists = 4 * (pos.off.len() + pos.dst.len() + pos.rows.len()) as u64;
-        let once_up = tensors * p + 8 * n + tok_lists + pos_lists + 8;
-        let step_up = 8 * n + tok_lists;
+        let once_up = tensors * p + batch_bytes + tok_lists + pos_lists + 8;
+        let step_up = batch_bytes + tok_lists;
         let step_down = 4 * n + 4;
         let read_state = if self.mv_ram { p } else { 3 * p };
         Traffic {

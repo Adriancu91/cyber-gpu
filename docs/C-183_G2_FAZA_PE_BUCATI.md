@@ -245,3 +245,24 @@ dar pentru planul pe bucăți, prin metode **noi** (cele de azi rămân refuzate
 | R3 | aceeași rulare față de oracolul procesorului (`loss_and_grad_patches` + tăierea 1,0 + AdamW 513 pe aceleași 6 loturi): pierderile ≤ 1e-5 relativ, greutățile după pasul 6 ≤ 1e-4 abs | T425b |
 | R4 | refuzuri fără scriere: `rebatch_patches` / `batch_uploads_patches` pe un plan nerezident sau pe simboluri; ferestre de altă formă, simbol ≥ V; `batch_uploads_patches` cu alte ferestre decât ale planului; `with_batch_slots` pe bucăți; `resident()` / `rebatch()` de azi tot refuză planul pe bucăți | T425a |
 | R5 | CALCUL #513 (lot 6, n = 128, K = 4): între pași urcă ferestrele (12 384 B) + listele (`cap` = min(3 072, V) segmente: ≤ 4·(2·3 072 + 1 + 3 072) ≈ 36,9 KB) → **< 50 KB pe pas**; se citesc 4·768 + 4 = 3 076 B; arena rezidentă față de `new_patches` mai mare doar cu listele (< 64 KiB) | T425c (CALCUL) |
+
+### 5.8 Rezultate arena rezidentă pe bucăți (sesiunea 396) — rulat doar în SIMULARE
+
+Niciun program nou (aceleași trei de la §5.6). Cod: `Plan::new_patches_resident`, `Plan::rebatch_patches`,
+`Plan::batch_uploads_patches`; `Plan::traffic` socotește ferestrele și rândurile pe apariție pentru planul pe bucăți;
+`with_batch_slots` refuză acum un plan pe bucăți. `new_patches` dă exact ce dădea (aceeași funcție, ramura nerezidentă).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| R1 | aceleași lansări ca `new_patches` (program, etichetă, grilă, strat); pe 6 loturi `rebatch_patches` păstrează toate adresele (w, g, m, v, ferestre, liste, sfârșitul arenei) și toate cbuf-urile în afară de `emb_back_k`; segmente pe lot 54, 59, 57, **64 (loc plin)**, 59, **3** | CONFIRMATĂ |
+| R2 | 6 pași pe 6 loturi pe o singură arenă = „plan nou la fiecare pas” **bit cu bit** (pierderile, w, m, v după fiecare pas), și după lotul cu loc plin, și după cel cu 3 simboluri | **PASS (SIMULARE)** |
+| R3 | față de procesor: pierderi 8,3e-8 relativ (26,742 → 27,009 → 24,773 → 25,928 → 23,129 → 12,236 — loturi diferite, deci nu scad monoton; ultimul are doar 3 simboluri), greutăți după pasul 6: 6,0e-6 abs | **PASS (SIMULARE)** |
+| R4 | refuzurile: plan nerezident, plan pe simboluri, altă formă, simbol ≥ V, alte ferestre decât ale planului, `with_batch_slots`, `resident()` / `rebatch()` / `batch_uploads()` de azi | CONFIRMATĂ |
+| R5 | CALCUL #513 (lot 6, n = 128, K = 4): urcă pe pas **49 252 B** (ferestre 12 384 + liste 36 868 — exact cât socotisem), se citesc 3 076 B; arena rezidentă = cea a lui `new_patches` (2 118,7 MiB; diferența 0 aici, pentru că lotul de probă are deja toate cele 3 072 de simboluri distincte) | CONFIRMATĂ (CALCUL) |
+
+**Ce înseamnă:** faza pe bucăți poate rula acum ca antrenarea de azi pe simboluri: arena urcată o dată, apoi la fiecare
+pas doar ~49 KB (ferestrele + listele), greutățile rămân pe placă. Pe placa simulată dă exact aceleași numere ca
+drumul lent. Nimic din asta n-a rulat pe RTX 3070 Ti.
+
+**Ce rămâne din G2:** adunarea loturilor (`grad_accum`) pe bucăți și lanțul de producție (`--pas-q8`: capul f16 cu
+`xent_o16` → un `xent_k` pe f16, 8 biți).

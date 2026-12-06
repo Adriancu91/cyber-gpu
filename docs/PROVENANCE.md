@@ -937,3 +937,9 @@ aceiași octeți), `crates/nvidia-ga104/src/emb_back_k.rs`, `gpu_compute::layer:
 emb_back_k_gpu}`, `gpu_sim::cmdproc::emb_back_k_on_cpu`, `train_step::{Plan::new_patches, uploads_patches,
 PROGRAMS_PATCH_EXTRA}`, testele T423 / T424 (`crates/nvidia-ga104/tests/sim_c183_g2_{emb_back_k,patch_step}.rs`). Cod
 scris de noi; formula = derivata lui `inainte_bucati` / `pierdere_bucati` din Kronos. Niciun registru, nimic de la NVIDIA.
+
+**C-183 G2 pasul (c), arena rezidentă pe bucăți (6 dec, sesiunea 396):** `crates/nvidia-ga104/src/train_step.rs`
+(`Plan::new_patches_resident`, `rebatch_patches`, `batch_uploads_patches`, `traffic` pe bucăți) și
+`crates/nvidia-ga104/tests/sim_c183_g2_resident.rs` (T425) — scrise de noi, după modelul nostru C-160 P8
+(`resident` / `rebatch`); specificația pasului = `cyberspace/module/model_trepte.py` (citit). Niciun cod străin, niciun
+program nou.

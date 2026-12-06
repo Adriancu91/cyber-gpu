@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 396 — 6 decembrie 2026, ~03:10–04:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (c): arena rezidentă pe bucăți — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (02:30), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
+nou pentru noi de la OS sau Kronos (OS-ul lucrează la P6-366, adunarea pe `--pas-q8`) → C-183 G2 mai departe. CI-ul
+commit-urilor 394/395 încă rula la început (GitHub lent). Rust 1.100.1 instalat (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile R1–R5 | scrise și urcate ÎNAINTE de cod (`f62c231`, `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.7) | făcut |
+| `Plan::new_patches_resident` / `rebatch_patches` / `batch_uploads_patches`; `traffic` pe bucăți; `with_batch_slots` refuză bucățile | doar adăugări; `new_patches` neschimbat | făcut |
+| T425a (R1, R4): aceleași lansări ca `new_patches`; pe 6 loturi toate adresele și cbuf-urile la fel (în afară de `emb_back_k`); refuzurile | segmente 54/59/57/64 (plin)/59/3 | **PASS** |
+| T425b (R2, R3): 6 pași pe 6 loturi pe o singură arenă | = „plan nou la fiecare pas” **bit cu bit** (pierderi, w, m, v); față de procesor pierderi 8,3e-8 rel., greutăți 6,0e-6 | **PASS (SIMULARE)** |
+| T425c (R5, CALCUL #513) | urcare pe pas 49 252 B (exact cât socotisem), citire 3 076 B | **CONFIRMAT (CALCUL)** |
+| fmt, clippy (`-D warnings`, 1.100.1, workspace), build `x86_64-unknown-none`; testele atinse (`nvidia-ga104` lib 601, T424, T425, T418, C-160 P8 / P10, T151-ul plăcii, `c157_persistent`, adunarea C-170) | trec (restul suitei: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (nimic obligatoriu): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 396”).
+
+**Următorul pas:** C-183 G2 — adunarea loturilor (`grad_accum`) pe bucăți, apoi lanțul `--pas-q8` pe bucăți (capul f16
+cu un `xent_k` pe f16); predicții întâi. Comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 395 — 6 decembrie 2026, ~01:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pasul (b): `emb_back_k` + pasul întreg pe bucăți (`Plan::new_patches`) — gata în SIMULARE, = PyTorch cu codul Kronos**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (00:46), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
