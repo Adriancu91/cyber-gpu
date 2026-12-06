@@ -950,3 +950,9 @@ nostru) cu `#ifdef H16` / `O16` (după modelul nostru `xent.comp` → `xent_o16`
 (NAK 25.0.7, pe gazdă; `xent_k` recompilat = aceiași octeți), `crates/nvidia-ga104/src/xent_ko16.rs`,
 `gpu_sim::cmdproc::xent_ko16_on_cpu`, testul T427 (`crates/nvidia-ga104/tests/sim_c183_g2_xent_ko16.rs`). Cod scris de
 noi; formula = `pierdere_bucati` a lui Kronos. Niciun registru, nimic de la NVIDIA.
+
+**C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a (6 dec, sesiunea 398):** `crates/nvidia-ga104/src/train_step.rs`
+(`Plan::new_patches_tiles3`, `Plan::new_patches_resident_tiles3`) și testul T428 din
+`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` — scrise de noi, compun doar funcții existente ale
+proiectului (`build_patches`, `set_tiles`); nicio sursă externă nouă. Specificația fazei pe bucăți rămâne cea de la pasul (a)
+(Kronos `model_trepte.py`).

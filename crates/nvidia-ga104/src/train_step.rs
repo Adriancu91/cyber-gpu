@@ -1103,6 +1103,42 @@ impl Plan {
         Self::build_patches(arch, batch, n, k, windows, base, true)
     }
 
+    /// C-183 G2, the `--pas-q8` chain on patches, part 2a (`docs/C-183_G2_FAZA_PE_BUCATI.md` §5.13): the arena of
+    /// [`Plan::new_patches`] (every address the same) with the attention of [`Plan::new_tiles3`] — the plan shape the
+    /// production chain starts from (then `with_colsum_split`, `with_fused_back`, `with_fused_gelu`,
+    /// `with_fused_gelu_fwd`, `with_fused_res_fwd`). Needs d = C / H ≤ 64. Its programs are [`PROGRAMS_TILES3`] plus
+    /// [`Plan::patch_programs`].
+    pub fn new_patches_tiles3(
+        arch: Arch,
+        batch: usize,
+        n: usize,
+        k: usize,
+        windows: &[u32],
+        base: u64,
+    ) -> GpuResult<Self> {
+        let mut plan = Self::build_patches(arch, batch, n, k, windows, base, false)?;
+        plan.set_tiles(Prog::AttnFwdTile2)?;
+        plan.tiles3 = true;
+        Ok(plan)
+    }
+
+    /// C-183 G2 part 2a: [`Plan::new_patches_resident`] (no address depends on the batch; between steps
+    /// [`Plan::rebatch_patches`] + [`Plan::batch_uploads_patches`], which keep the attention and the options) with the
+    /// attention of [`Plan::new_tiles3`].
+    pub fn new_patches_resident_tiles3(
+        arch: Arch,
+        batch: usize,
+        n: usize,
+        k: usize,
+        windows: &[u32],
+        base: u64,
+    ) -> GpuResult<Self> {
+        let mut plan = Self::build_patches(arch, batch, n, k, windows, base, true)?;
+        plan.set_tiles(Prog::AttnFwdTile2)?;
+        plan.tiles3 = true;
+        Ok(plan)
+    }
+
     fn build_patches(
         arch: Arch,
         batch: usize,

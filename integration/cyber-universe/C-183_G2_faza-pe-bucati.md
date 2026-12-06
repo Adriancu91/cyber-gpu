@@ -65,3 +65,16 @@ lot = pasul obișnuit bit cu bit; n = 4 cu loturi diferite = procesorul (1,8e-8)
 
 **Ce aveți de legat acum:** nimic obligatoriu (fără lanțul `--pas-q8` pe bucăți nu e încă ceva de rulat pe placă).
 **Ce e nou pentru placă:** nimic (niciun program nou, niciun registru).
+
+## Sesiunea 398 (6 dec 2026) — planul pe bucăți pe forma lanțului de producție
+
+Doar adăugări: `Plan::new_patches_tiles3` și `Plan::new_patches_resident_tiles3` (aceleași argumente ca
+`new_patches` / `new_patches_resident`) = arena pe bucăți cu atenția pe plăci `_3`, ca `new_tiles3` de azi. Opțiunile
+pe care le pune OS-ul pe `--pas-q8` (`with_colsum_split`, `with_fused_back`, `with_fused_gelu`, `with_fused_gelu_fwd`,
+`with_fused_res_fwd`) se pun la fel, după constructor; `rebatch_patches` le păstrează.
+
+T428 (SIMULARE, model MINI, n = 64): cu K = 1 dă exact biții planului pe simboluri pe pasul F32, pe cel mixt și pe pasul
+pe 8 biți de bază; cu K = 4 pierderile = procesorul (1e-7). Detalii: `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.13–5.14.
+
+**Ce aveți de legat acum:** nimic obligatoriu (capul f16 pe bucăți și lanțul întreg vin în părțile 2b / 2c).
+**Ce e nou pentru placă:** nimic (niciun program nou, niciun registru).

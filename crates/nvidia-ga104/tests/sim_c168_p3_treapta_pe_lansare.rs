@@ -158,8 +158,24 @@ fn prog_va(p: Prog) -> u64 {
         // Index 24 = TCG's slot in this harness: put `colsum_part` after every other program.
         return CSP;
     }
+    // C-183 G2 (T428): the patch programs' indices 31 / 32 are taken by this harness's own slots — put the three
+    // patch programs above every other program.
+    match p {
+        Prog::EmbFwdK => return PATCH_SLOTS[0],
+        Prog::XentK => return PATCH_SLOTS[1],
+        Prog::EmbBackK => return PATCH_SLOTS[2],
+        _ => {}
+    }
     PROGS + 0x1_0000 * p.index() as u64
 }
+
+/// Where T428 loads `emb_fwd_k`, `xent_k`, `emb_back_k` (see [`prog_va`]; the highest slot used before was 162).
+const PATCH_SLOTS: [u64; 3] = [
+    PROGS + 0x1_0000 * 170,
+    PROGS + 0x1_0000 * 171,
+    PROGS + 0x1_0000 * 172,
+];
+const _: () = assert!(PATCH_SLOTS[2] + 0x1_0000 <= HEAP);
 
 fn needs(s: nvidia_ga104::qmd::SharedMemory) -> Needs {
     Needs {
@@ -11638,4 +11654,373 @@ fn t419c_accum_head_all_options_wsf() {
             ws: WsLast::F,
         },
     );
+}
+
+// ------------------------------------------------------------------ C-183 G2 part 2a (session 398): T428
+// The patch plan on the production chain's plan shape: `Plan::new_patches_tiles3` /
+// `Plan::new_patches_resident_tiles3` + the options of `plan_mini`. Predictions T1–T5:
+// `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.13 (written before the code). SIMULARE only — nothing here ran on the RTX 3070 Ti.
+
+/// The windows `[B, (T+1)·K]`: with K = 1 exactly the rows of [`batch`] (inputs = the first T, targets = the last T);
+/// with K = 4 pseudo-random tokens.
+fn patch_windows(k: usize) -> Vec<u32> {
+    if k == 1 {
+        let mut g = Rng(0x5eed_0000_0000_0253);
+        return (0..B * (T + 1))
+            .map(|_| (g.next() % MINI.vocab as u64) as u32)
+            .collect();
+    }
+    let mut g = Rng(0x0c18_3a2a_2026_1206);
+    (0..B * (T + 1) * k)
+        .map(|_| (g.next() % MINI.vocab as u64) as u32)
+        .collect()
+}
+
+/// `plan_mini`'s options on a patch plan.
+fn patch_plan_mini(k: usize, w: &[u32], resident: bool) -> Plan {
+    let p = if resident {
+        Plan::new_patches_resident_tiles3(MINI, B, T, k, w, HEAP)
+    } else {
+        Plan::new_patches_tiles3(MINI, B, T, k, w, HEAP)
+    }
+    .unwrap();
+    p.with_colsum_split()
+        .with_fused_back()
+        .with_fused_gelu()
+        .with_fused_gelu_fwd()
+        .with_fused_res_fwd()
+}
+
+fn board_patch() -> CommandProcessor {
+    use gpu_sim::cmdproc::{emb_back_k_on_cpu, emb_fwd_k_on_cpu, xent_k_on_cpu};
+    let mut cp = board_q8();
+    for p in ts::PROGRAMS_PATCH_EXTRA {
+        let code = p.code();
+        match p {
+            Prog::EmbFwdK => cp.register_program(code, emb_fwd_k_on_cpu),
+            Prog::XentK => cp.register_program_with_needs(code, xent_k_on_cpu, XENT_NEEDS),
+            Prog::EmbBackK => cp.register_program(code, emb_back_k_on_cpu),
+            other => panic!("program neasteptat: {other:?}"),
+        };
+        cp.mem.write(prog_va(p), code);
+    }
+    cp
+}
+
+fn bits_at(cp: &CommandProcessor, va: u64, n: usize) -> Vec<u32> {
+    cp.mem
+        .read_f32s(va, n)
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect()
+}
+
+/// After every step: the losses' bits; at the end w, m, v (bits).
+struct Run428 {
+    losses: Vec<Vec<u32>>,
+    w: Vec<u32>,
+    m: Vec<u32>,
+    v: Vec<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind428 {
+    F32,
+    Mixed,
+    Q8,
+}
+
+/// `steps` steps of `kind` on `plan` (already uploaded by `ups`).
+fn run428(plan: &Plan, ups: Vec<(u64, Vec<u8>)>, kind: Kind428, steps: u32) -> Run428 {
+    let params = initial();
+    let mut cp = board_patch();
+    for (va, b) in ups {
+        cp.mem.write(va, &b);
+    }
+    if kind != Kind428::F32 {
+        for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+            cp.mem.write(va, &b);
+        }
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut losses = Vec::new();
+    for step in 1..=steps {
+        if kind == Kind428::F32 {
+            let list = plan.step(Recipe::AdamW513, &opt, step).unwrap();
+            let (zone, qmds) = ts::pack(&list, prog_va, ZONE).unwrap();
+            submit(&mut cp, &mut first, &zone, &qmds)
+                .unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        } else {
+            let list = plan
+                .step_mixed(Recipe::AdamW513, &opt, step, scale())
+                .unwrap();
+            let list =
+                ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                    .unwrap();
+            let (zone, qmds, picks) =
+                pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+            if kind == Kind428::Q8 {
+                let bytes = 4 * plan.n_params as u64;
+                let base = up_mib(HEAP + plan.bytes());
+                let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+                let mut z = zone.clone();
+                let (qo, _) = qt::finish(&mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P).unwrap();
+                submit(&mut cp, &mut first, &z, &qo)
+                    .unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+            } else {
+                submit(&mut cp, &mut first, &zone, &qmds)
+                    .unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+            }
+        }
+        losses.push(bits_at(&cp, plan.loss_rows, B * T));
+    }
+    Run428 {
+        losses,
+        w: bits_at(&cp, plan.w, plan.n_params),
+        m: bits_at(&cp, plan.m, plan.n_params),
+        v: bits_at(&cp, plan.v, plan.n_params),
+    }
+}
+
+fn token_run428(kind: Kind428) -> Run428 {
+    let (inputs, targets) = batch();
+    let plan = plan_mini(&inputs, true);
+    let ups = plan.uploads(&initial(), &inputs, &targets).unwrap();
+    run428(&plan, ups, kind, 3)
+}
+
+fn patch_run428(k: usize, kind: Kind428) -> (Plan, Run428) {
+    let w = patch_windows(k);
+    let plan = patch_plan_mini(k, &w, true);
+    let ups = plan.uploads_patches(&initial(), &w).unwrap();
+    let r = run428(&plan, ups, kind, 3);
+    (plan, r)
+}
+
+fn same428(a: &Run428, b: &Run428, what: &str) {
+    for (s, (x, y)) in a.losses.iter().zip(&b.losses).enumerate() {
+        assert_eq!(x, y, "{what}: pierderile pasului {}", s + 1);
+    }
+    let differ = |x: &[u32], y: &[u32]| x.iter().zip(y).filter(|(p, q)| p != q).count();
+    let (dw, dm, dv) = (differ(&a.w, &b.w), differ(&a.m, &b.m), differ(&a.v, &b.v));
+    println!(
+        "kt t428 {what}: K = 1 pe bucati = pe simboluri; greutati diferite {dw}, m {dm}, v {dv} din {} (3 pasi, SIMULARE)",
+        a.w.len()
+    );
+    assert_eq!((dw, dm, dv), (0, 0, 0), "{what}: w, m, v bit cu bit");
+}
+
+/// T428a (T1): the arena and the launches; refusals.
+#[test]
+fn t428a_tiles3_patch_arena_and_launches() {
+    let w = patch_windows(4);
+    let addrs = |p: &Plan| {
+        (
+            [
+                p.w,
+                p.g,
+                p.m,
+                p.v,
+                p.tok,
+                p.tgt,
+                p.hf,
+                p.logits,
+                p.dlogits,
+                p.loss_rows,
+                p.res,
+                p.end,
+            ],
+            p.seg_tok,
+            p.seg_pos,
+            p.xs.clone(),
+        )
+    };
+    for resident in [false, true] {
+        let (simple, tiled) = if resident {
+            (
+                Plan::new_patches_resident(MINI, B, T, 4, &w, HEAP).unwrap(),
+                Plan::new_patches_resident_tiles3(MINI, B, T, 4, &w, HEAP).unwrap(),
+            )
+        } else {
+            (
+                Plan::new_patches(MINI, B, T, 4, &w, HEAP).unwrap(),
+                Plan::new_patches_tiles3(MINI, B, T, 4, &w, HEAP).unwrap(),
+            )
+        };
+        assert_eq!(
+            addrs(&simple),
+            addrs(&tiled),
+            "T1: aceleasi adrese (rezident {resident})"
+        );
+        assert_eq!(tiled.programs(), &ts::PROGRAMS_TILES3[..]);
+        assert_eq!(tiled.patch_programs(), &ts::PROGRAMS_PATCH_EXTRA[..]);
+        assert!(tiled.tiles() && tiled.patch_k() == 4 && tiled.is_resident() == resident);
+        let params = initial();
+        let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+        let a = simple.step(Recipe::AdamW513, &opt, 1).unwrap();
+        let b = tiled.step(Recipe::AdamW513, &opt, 1).unwrap();
+        assert_eq!(a.len(), b.len(), "T1: acelasi numar de lansari");
+        let mut attn = 0;
+        for (x, y) in a.iter().zip(&b) {
+            if x.prog == y.prog {
+                assert_eq!(
+                    (x.cbuf, x.grid, x.tag),
+                    (y.cbuf, y.grid, y.tag),
+                    "T1: {}",
+                    x.tag
+                );
+            } else {
+                attn += 1;
+                assert!(
+                    matches!(x.prog, Prog::AttnFwd | Prog::AttnBack)
+                        && matches!(
+                            y.prog,
+                            Prog::AttnFwdTile3 | Prog::AttnBackTile0_3 | Prog::AttnBackTile3
+                        ),
+                    "T1: doar atentia difera ({:?} -> {:?}, {})",
+                    x.prog,
+                    y.prog,
+                    x.tag
+                );
+                assert_eq!(y.grid, [T.div_ceil(64) as u32, MINI.heads as u32, B as u32]);
+            }
+        }
+        println!(
+            "kt t428a rezident {resident}: {} lansari, {attn} pe atentia pe placi (_3), restul identice",
+            b.len()
+        );
+        assert!(attn > 0);
+        if resident {
+            let w2: Vec<u32> = w.iter().rev().copied().collect();
+            let next = tiled.rebatch_patches(&w2).unwrap();
+            assert_eq!(
+                addrs(&next),
+                addrs(&tiled),
+                "rebatch_patches: aceleasi adrese"
+            );
+            assert!(next.tiles() && next.programs() == &ts::PROGRAMS_TILES3[..]);
+        }
+    }
+    // d = 128 > 64: refused, as `new_tiles`.
+    let wide = Arch { heads: 1, ..MINI };
+    assert!(Plan::new_patches(wide, B, T, 4, &w, HEAP).is_ok());
+    assert!(Plan::new_patches_tiles3(wide, B, T, 4, &w, HEAP).is_err());
+    assert!(Plan::new_patches_resident_tiles3(wide, B, T, 4, &w, HEAP).is_err());
+    // the patch-shape refusals stay
+    assert!(Plan::new_patches_tiles3(MINI, B, T, 5, &w, HEAP).is_err());
+    assert!(Plan::new_patches_tiles3(MINI, B, T, 4, &w[1..], HEAP).is_err());
+}
+
+/// T428b (T2), SIMULARE: K = 1 on the patch plan = the token plan, F32 step, bit for bit.
+#[test]
+fn t428b_k1_f32_same_bits_as_tokens() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, p) = patch_run428(1, Kind428::F32);
+    let t = token_run428(Kind428::F32);
+    same428(&p, &t, "F32");
+}
+
+/// T428c (T3), SIMULARE: K = 1, the mixed step and the base 8-bit step, bit for bit.
+#[test]
+fn t428c_k1_mixed_and_q8_same_bits_as_tokens() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, p) = patch_run428(1, Kind428::Mixed);
+    let t = token_run428(Kind428::Mixed);
+    same428(&p, &t, "mixt");
+    let (_, p) = patch_run428(1, Kind428::Q8);
+    let t = token_run428(Kind428::Q8);
+    same428(&p, &t, "8 biti (q8_train::finish)");
+}
+
+/// T428d (T4), SIMULARE: K = 4 on the resident tiles3 patch arena against the processor oracle (F32) and the mixed
+/// step against the board's F32 step.
+#[test]
+fn t428d_k4_against_oracle() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let w = patch_windows(4);
+    let (plan, f) = patch_run428(4, Kind428::F32);
+    let mut params = initial();
+    let mut adam = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let pb = train::PatchBatch::new(&w, B, 4).unwrap();
+    let mut worst = 0.0f64;
+    let mut board_losses = Vec::new();
+    for step_rows in &f.losses {
+        let (loss, mut g) = train::loss_and_grad_patches(&MINI, &params, &pb).unwrap();
+        train::clip_grad_norm(&mut g, 1.0);
+        adam.step(&mut params, &g).unwrap();
+        let rows: Vec<f32> = step_rows.iter().map(|&x| f32::from_bits(x)).collect();
+        let b = ts::Outcome::mean_loss(&rows);
+        board_losses.push(b);
+        worst = worst.max((b as f64 - loss as f64).abs() / (loss as f64).abs());
+    }
+    let flat: Vec<f32> = params.iter().flatten().copied().collect();
+    let ww =
+        f.w.iter()
+            .zip(&flat)
+            .map(|(a, b)| (f32::from_bits(*a) as f64 - *b as f64).abs())
+            .fold(0.0f64, f64::max);
+    // Where the largest weight gap sits (tensor, and how many elements are above 1e-4).
+    {
+        let mut at = 0usize;
+        for (t, ten) in MINI.tensors().iter().zip(&params) {
+            let (mut worst_t, mut over) = (0.0f64, 0usize);
+            for (i, x) in ten.iter().enumerate() {
+                let d = (f32::from_bits(f.w[at + i]) as f64 - *x as f64).abs();
+                worst_t = worst_t.max(d);
+                over += usize::from(d > 1e-4);
+            }
+            if worst_t > 1e-5 {
+                println!(
+                    "kt t428d   {}: max {worst_t:.2e}, peste 1e-4: {over} din {}",
+                    t.name,
+                    ten.len()
+                );
+            }
+            at += ten.len();
+        }
+    }
+    // The same measure on the token plan (`plan_mini`, the same LR): how far AdamW's weights drift from the
+    // processor on this model at all (session 398: the K = 4 prediction 1e-4 was the 513 recipe's, lr 5e-5).
+    let t = token_run428(Kind428::F32);
+    let (inputs, targets) = batch();
+    let tb = train::Batch {
+        inputs: &inputs,
+        targets: &targets,
+        batch: B,
+        len: T,
+    };
+    let mut tp = initial();
+    let mut tadam = AdamW::new(&tp, LR, 0.9, 0.999, 1e-8, 0.1);
+    for _ in 0..3 {
+        let (_, mut g) = train::loss_and_grad(&MINI, &tp, &tb).unwrap();
+        train::clip_grad_norm(&mut g, 1.0);
+        tadam.step(&mut tp, &g).unwrap();
+    }
+    let tflat: Vec<f32> = tp.iter().flatten().copied().collect();
+    let tw =
+        t.w.iter()
+            .zip(&tflat)
+            .map(|(a, b)| (f32::from_bits(*a) as f64 - *b as f64).abs())
+            .fold(0.0f64, f64::max);
+    let (_, m) = patch_run428(4, Kind428::Mixed);
+    let mut worst_mixed = 0.0f64;
+    let mut mixed_losses = Vec::new();
+    for s in 0..3 {
+        let rows: Vec<f32> = m.losses[s].iter().map(|&x| f32::from_bits(x)).collect();
+        let x = ts::Outcome::mean_loss(&rows);
+        mixed_losses.push(x);
+        worst_mixed =
+            worst_mixed.max((x as f64 - board_losses[s] as f64).abs() / board_losses[s] as f64);
+    }
+    println!(
+        "kt t428d K = 4, n = {T}, MINI, arena rezidenta tiles3 ({} MiB): pierderi F32 {board_losses:?} fata de procesor {worst:.2e} rel, greutati dupa 3 pasi {ww:.2e} abs (pe simboluri, acelasi LR: {tw:.2e}); mixt {mixed_losses:?} fata de F32 {worst_mixed:.2e} rel (SIMULARE)",
+        plan.bytes() >> 20
+    );
+    assert!(worst <= 1e-5, "T4 pierderi F32: {worst:e}");
+    // The project's AdamW rule is 2 · lr (`TOL_ADAMW_W_ABS` = 2 · 5e-5 for the 513 recipe); here lr = 1e-3.
+    assert!(ww <= 2.0 * LR, "T4 greutati: {ww:e}");
+    assert!(tw <= 2.0 * LR, "pe simboluri: {tw:e}");
+    assert!(worst_mixed <= 1e-3, "T4 mixt: {worst_mixed:e}");
 }

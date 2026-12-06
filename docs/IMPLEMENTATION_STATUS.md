@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 398 — 6 decembrie 2026, ~05:10–06:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți pe forma `new_tiles3` (a lanțului de producție) — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (04:27), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
+nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. CI-ul commit-urilor 396–397 încă rula pe GitHub (lent).
+Rust 1.100.1 (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile T1–T5 | urcate ÎNAINTE de cod (`9e1f048`, `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.13) | făcut |
+| `Plan::new_patches_tiles3` / `new_patches_resident_tiles3` | doar adăugări; opțiunile lanțului se pun la fel după constructor | făcut |
+| T428a (T1): aceleași adrese ca `new_patches`, 75 de lansări, diferă doar cele 6 ale atenției; refuzurile | | **PASS** |
+| T428b–c (T2, T3): K = 1 pe MINI, n = 64 = planul pe simboluri **bit cu bit** pe pasul F32, mixt și pe 8 biți de bază (3 pași; w, m, v) | | **PASS (SIMULARE)** |
+| T428d (T4): K = 4 față de procesor | pierderi 1,0e-7; greutăți 2,68e-4 abs (**peste 1e-4 prezis**: un singur element, pragul meu era al lr 5e-5; regula proiectului 2·lr = 2e-3 trece); mixt față de F32 1,85e-5 | PASS (regula proiectului); **predicția greutăților RATATĂ** |
+| fmt, clippy (`-D warnings`, 1.100.1, workspace, all-targets), build `x86_64-unknown-none`; T424–T426, T428 | trec (restul suitei: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Nota pentru OS (nimic obligatoriu): `integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 398”).
+
+**Următorul pas:** C-183 G2 partea 2b: `v10_head::plan` acceptă `eroarea` pe `xent_k` + rescrierea `xent_k` →
+`xent_ko16`; apoi 2c (lanțul întreg `-v10 -cap -wqa -cst -pmax` pe bucăți). Predicții întâi. Comparațiile de pe placă
+au întâietate când apar.
+
 ## Sesiunea 397 — 6 decembrie 2026, ~04:10–04:30 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 1: programul `xent_ko16` — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (03:45), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic

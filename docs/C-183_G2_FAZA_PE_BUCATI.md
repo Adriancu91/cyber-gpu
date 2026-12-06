@@ -364,3 +364,28 @@ argumente ca `new_patches` / `new_patches_resident`) = arena pe bucăți + aten�
 | T3 | la fel pe **pasul mixt** (`step_mixed` + atenția pe nucleele tensoriale + `pack_tiered_nt_filled`, ca `sim_run` din T339): 3 pași bit cu bit (pierderi, w); (T3b, încredere mică) și pasul pe 8 biți de bază (`q8_train::plan` + `finish`) primește lista pe bucăți și dă aceiași biți | T428c |
 | T4 | SIMULARE, MINI, lot 2, n = 64, **K = 4**, arena rezidentă `tiles3`: pasul F32 pe 3 pași față de oracolul `loss_and_grad_patches` + tăierea 1,0 + AdamW: pierderi ≤ 1e-5 relativ, greutăți ≤ 1e-4 abs; pasul mixt față de pasul F32 al plăcii: pierderi ≤ 1e-3 relativ | T428d |
 | T5 | nimic nou pentru placă: niciun program nou, niciun registru; `new_patches` / `new_tiles3` neschimbate (T424, T425 trec) | suita |
+
+### 5.14 Rezultate partea 2a (sesiunea 398) — rulat doar în SIMULARE
+
+Niciun program nou. Cod: `Plan::new_patches_tiles3`, `Plan::new_patches_resident_tiles3` (doar adăugări). Test T428 în
+`crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` (aceeași placă simulată ca T339 / T417; cele 3 programe
+pe bucăți încărcate deasupra celorlalte, în locurile 170–172, pentru că indicii lor 31 / 32 erau ocupați în acel test).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| T1 | toate adresele = ale lui `new_patches` (și rezident); 75 de lansări în ambele, diferă doar cele **6** ale atenției (`_3`, grila [1, 2, 2]), restul identice (program, cbuf, grilă, etichetă); `rebatch_patches` păstrează adresele și atenția; d = 128 refuzat; refuzurile formei rămân | CONFIRMATĂ |
+| T2 | K = 1, pasul F32, 3 pași: = `plan_mini` pe simboluri **bit cu bit** (pierderi; w, m, v: 0 diferențe din 2 502 144) | **PASS (SIMULARE)** |
+| T3 | K = 1, pasul mixt: bit cu bit; **și pasul pe 8 biți de bază** (`q8_train::plan` + `finish`) primește lista pe bucăți și dă aceiași biți (T3b, unde avusesem încredere mică) | **PASS (SIMULARE)** |
+| T4 | K = 4, arena rezidentă `tiles3`, F32 față de procesor: pierderi 1,0e-7 relativ (9,7187 → 9,4241 → 9,1596); greutăți după 3 pași **2,68e-4 abs — peste 1e-4 cât prezisesem** (pragul meu era al rețetei 513, lr 5e-5; aici lr = 1e-3, iar regula proiectului e 2·lr = 2e-3); e **un singur element** din 2,5 milioane peste 1e-4 (`straturi.0.mlp.2.weight`), restul ≤ 2,6e-5; pe simboluri, același LR: 2,3e-5. Pasul mixt față de F32: 1,85e-5 relativ | pierderi + mixt CONFIRMATE; **greutățile: predicția RATATĂ** (PASS pe regula proiectului) |
+| T5 | niciun program nou, niciun registru; T424, T425, T426 trec | CONFIRMATĂ |
+
+**De ce un singur element (DEDUS, neverificat):** AdamW împarte la √v; unde gradientul unui element e foarte mic,
+o diferență mică de rotunjire între placă și procesor mută pasul aproape cât lr. Pe bucăți gradientul încorporărilor
+și al straturilor e o medie pe 4 ținte, deci mai multe elemente mici. Nu e o greșeală de structură: pierderile se
+potrivesc la 1e-7 și K = 1 dă exact biții planului pe simboluri.
+
+**Ce înseamnă:** planul pe bucăți are acum forma de plan a lanțului de producție, cu arena rezidentă, și trece prin
+pasul mixt și prin pasul pe 8 biți de bază fără nicio schimbare. Nimic din asta n-a rulat pe RTX 3070 Ti.
+
+**Următorul pas (partea 2b):** `v10_head::plan` acceptă `eroarea` pe `xent_k` + rescrierea `xent_k` → `xent_ko16`;
+apoi 2c, lanțul întreg (`-v10 -cap -wqa -cst -pmax`) pe bucăți. Predicții întâi.
