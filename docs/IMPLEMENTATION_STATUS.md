@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 399 — 6 decembrie 2026, ~06:10–06:55 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2b: capul f16 pe `xent_k` → `xent_ko16` — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (05:40), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
+nou pentru noi de la OS sau Kronos (Adrian a dat „da A0” pentru Kronos — pachetul de pornire, partea lor) → C-183 G2 mai
+departe. CI-ul: commit-ul 397 verde, 396–398 încă rulau (GitHub lent), niciun roșu. Rust 1.100.1 (ca GitHub) pentru clippy.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile U1–U6 | urcate ÎNAINTE de cod (`a459971`, `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.15) | făcut |
+| `v10_head` acceptă `eroarea` pe `xent_k`; modulul nou `v10_xent_ko16::finish`; `StepProfile::with_v10_xent_ko16` | doar adăugări; pe simboluri nimic schimbat | făcut |
+| T429a (U1, U2, U5): planul capului pe bucăți = pe simboluri (index 17, aceleași 2 lucrări, copia 4 MiB); refuzurile lasă zona neatinsă; profilul = QMD-urile | | **PASS** |
+| T429b (U3): K = 1, 3 pași, cap f16 pe bucăți (`xent_ko16`) = pe simboluri (`xent_h16` + `xent_o16`) | **bit cu bit** (pierderi, w, m, v) | **PASS (SIMULARE)** |
+| T429c (U4): K = 4, 3 pași, cu cap = fără cap | **bit cu bit**; `dlogits` f32 umplut cu NaN rămâne NaN | **PASS (SIMULARE)** |
+| fmt, clippy (`-D warnings`, 1.100.1, `nvidia-ga104` all-targets), build `x86_64-unknown-none` (workspace); 604 teste ale crate-ului; T343, T346, T347, T419a, T428, T429 (15 teste) | trec (restul suitei: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Commit-uri: `a459971` (predicții), `8ed7aec` (cod + test). Nota pentru OS (nimic obligatoriu):
+`integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 399”).
+
+**Următorul pas:** C-183 G2 partea 2c: lanțul întreg `-v10 -cap -wqa -cst -pmax` pe bucăți (`qt::plan_v10_head` +
+rescrierile pe 8 biți peste capul pe `xent_ko16`) = același lanț fără cap bit cu bit (ca M19), apoi adunarea loturilor
+(ca T419). Predicții întâi. Comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 398 — 6 decembrie 2026, ~05:10–05:40 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți pe forma `new_tiles3` (a lanțului de producție) — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:27), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
