@@ -963,3 +963,11 @@ proiectului (`build_patches`, `set_tiles`); nicio sursă externă nouă. Specifi
 proiectul Kronos e al lui Adrian, proprietar, nu open-source). Fixturile T432 le scrie `tools/c183_a0/genereaza_fixturi.py`
 apelând scriitorul Kronos `exporta_greutati.scrie` dintr-o copie `cyberspace` dată ca argument (nimic copiat în repo);
 `ferestre_*.bin` sunt scrise în script cu `struct`, după FORMAT.md. Nicio sursă externă nouă.
+
+**C-183 A0 partea 2, rețeta pachetului → `RunConfig` (6 dec, sesiunea 402):** `crates/gpu-compute/src/run_recipe.rs`
+(nou) — scris de noi după specificația din codul Kronos (`cyberspace/unelte/pachet_os.py` `_argv_din`,
+`unelte/laborator_date.py` parserul și bucla, `unelte/laborator_trepte.py` `setari_model`, `module/model_trepte.py`
+`rata_dupa_ceas` / `secunde_bucati`; proiectul lui Adrian, proprietar). Fixturile T433 le scrie
+`tools/c183_a0/reteta_fixtura.py` apelând acest cod neschimbat dintr-o copie dată ca argument (nimic copiat în repo);
+comanda S160_A_t38 e cea publicată în raportul Kronos `docs/rapoarte/2026-12-05_1959_S160_date_d4.md`. Nicio sursă
+externă nouă, nicio dependență nouă.

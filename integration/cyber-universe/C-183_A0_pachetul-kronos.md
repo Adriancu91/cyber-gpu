@@ -36,3 +36,20 @@ fișă). `run_loop::Phase` spune lungimea; începuturile nu depind de fază.
 
 Nimic de legat obligatoriu până la O1. `reteta.json` nu e în hub (doar suma lui), deci potrivirea câmpurilor lui cu
 `run_loop::RunConfig` din G1 **nu e verificată** — de făcut când fișierul e disponibil (NOT TESTED).
+
+## Sesiunea 402 — rețeta pachetului → setările buclei (doar adăugări)
+
+Pentru O1: setările buclei lungi nu se mai scriu de mână, se citesc din `reteta.json` → `comanda_windows` (un text pe un
+rând; în JSON nu are ghilimele sau escape-uri în pachetul S160):
+
+```rust
+use gpu_compute::run_loop::{KronosArgs, LongRun, RunConfig};
+let args = KronosArgs::from_command(comanda_windows)?;    // implicitele Kronos pentru ce lipsește; refuză ce nu știe
+args.check_windows(&ferestre)?;                           // ferestre.bin e al acestei rețete (adunare, lot, context, K)
+args.check_arch(&arch_din_start)?;                        // start_f32.kgr are forma rețetei
+let run = LongRun::new(RunConfig::from_kronos(&args));    // buget 2 280 s, bucăți 912 s, rata 114 / 570 s (S160_A_t38)
+```
+
+Verificat (T433, CALCUL): pe comanda S160_A_t38 scrisă de codul Kronos neschimbat, toate setările și rata în 24 de
+secunde = Kronos **bit cu bit**. Asta închide „potrivirea cu `RunConfig` NOT TESTED” de mai sus, pe fixtură;
+`reteta.json` reală rămâne NOT TESTED (e pe workstation). Commit `9b09997`. **Ce e nou pentru placă:** nimic.

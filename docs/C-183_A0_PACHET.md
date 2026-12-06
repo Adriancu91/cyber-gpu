@@ -138,3 +138,39 @@ secunde alese (marginile fazelor, 0, bugetul, după buget). Valorile f64 se dau 
   straturi. La rețeta 0, K-ul cerut e 1.
 
 Toate pe procesor (CALCUL). Nimic nou pentru placă.
+
+### 5.4 Rezultatul (sesiunea 402)
+
+Cod (doar adăugări, `gpu-compute`): modulul nou `run_recipe` (`KronosArgs`, `KronosArgs::DEFAULT`, `from_command`,
+`k_bucata`, `patch_minutes`, `check_windows`, `check_arch`; `RunConfig::from_kronos`), `KronosArgs` reexportat și din
+`run_loop`. Test T433 (`crates/gpu-compute/tests/c183_a0_recipe.rs`, 5 teste). Fixturile `tests/date/reteta_s160/` le
+scrie `tools/c183_a0/reteta_fixtura.py` cu codul Kronos neschimbat (importat dintr-o copie `cyberspace` la `1dd0842`,
+PyTorch pe procesor, nimic copiat):
+
+```
+80f951f9a78892ee5a6ce5d2afb9ff848472a163401349c93e7828422686b98b  reteta_fixtura.json (1 770 o)
+5153ac552c1185eab1f7436398c641f7868cbc81922f50d971440d371d225d67  asteptat.txt        (1 372 o)
+```
+
+`comanda_windows` scrisă de `_argv_din` pentru S160_A_t38: `--reteta 1 --minute 38.0 --minute-bucati 15.2 --iesire
+lucru/laborator/S160_A_t38 --adunare 2 --incalzire-minute 1.9 --racire-minute 9.5 --fara-r1 --amestec … --martori`
+(`--k 4`, `--rata 6e-4`, `--samanta 1163`, `--dispozitiv cuda` lipsesc: sunt implicitele).
+
+| predicția | rezultat |
+|---|---|
+| R1 numerele S160_A_t38 | **CONFIRMAT** din prima: 2 280 / 912 / 114 / 570 s, vârf 6e-4, semnale 60 s, 2 × 12 × 512 = 12 288 simboluri pe pas — toate = `setari_model` / `secunde_bucati` Kronos **bit cu bit** (`1.9 · 60.0` dă exact 114 în f64) |
+| R2 rata și faza în 24 de secunde | **CONFIRMAT**: `ClockLr::at` = `rata_dupa_ceas` bit cu bit în toate (marginile încălzirii, ale fazei pe bucăți la 912 s ± 1e-9, ale răcirii, bugetul, după buget); faza la fel |
+| R3 dus-întors | **CONFIRMAT**: cele 14 câmpuri = `argumente` din fixtură; comanda din raport (toate opțiunile scrise) = `comanda_windows` (doar cele diferite); doar opțiunile, fără program = la fel |
+| R4 implicitele | **CONFIRMAT**: rețeta 0 → fără fază pe bucăți, 3 600 s, adunare 8; rețeta 1 → 2 400 s; 10 min cu bucăți 40 min → 600 s (`min`, ca Kronos) |
+| R5 refuzurile | **CONFIRMAT**: 14 intrări greșite (necunoscut, `--amestec-2`, fără valoare, `abc`, `nan`, `--reteta 2`, fără `--reteta`, K 1, bucăți 0, lot 0, K −4, `--minute=38`, gol) → eroare, fără panică; rețeta 0 cu K 1 trece (ca la Kronos) |
+| R6 potrivirea cu pachetul | **CONFIRMAT**: antetul pachetului (2 × 12, 512, K 4) trece; lot 6 / K 1 / context 256 / adunare 8 refuzate; la rețeta 0 se cere K 1; forma 12 × 12 × 768 × 512 trece, 11 straturi / context 513 refuzate |
+
+Ce rămâne NOT TESTED: `reteta.json` reală (9 228 o, pe workstation; comanda din ea e scrisă de același `_argv_din`, deci
+DEDUS să dea același rezultat), fișierele reale ale pachetului, orice pe placă.
+
+**O diferență de știut (nu se schimbă nimic acum):** rețeta Kronos spune `precizie: bf16 cu autocast`, greutățile și
+AdamW în f32; pasul din OS (`--pas-q8`, lanțul implicit) e pe 8 biți / f16, cu greutățile și AdamW în f32. Bucla și rata
+sunt acum aceleași biți; pierderea pe pas nu va fi (altă precizie) — exact ce măsoară pragurile P1 (c) (|Δ pierdere| ≤
+0,03 la 5 și 30 min). Restul rețetei: AdamW (0,9 / 0,999 / 1e-8, scădere 0,1 pe toți parametrii, tăiere 1,0) = cel din
+`gpu_compute::train::AdamW` și pasul de aur; `dropout` 0; `abatere_incorporari` nu contează (startul vine din fișier);
+amestecul e deja în grupele din `ferestre.bin`. Nimic nou pentru placă.

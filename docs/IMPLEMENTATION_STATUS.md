@@ -1,5 +1,34 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 402 — 6 decembrie 2026, ~11:10–11:50 (ora României), în cloud, FĂRĂ placă — **C-183 A0 partea 2: rețeta pachetului Kronos → setările buclei lungi (`RunConfig`)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (08:42), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat; nou
+C-187 (doar Kronos: L1 / L3 / L5d) și S165 terminat (`start_f32.kgr` făcut pe placă de Kronos, sumele în fișă).
+`reteta.json` nu e în hub, dar codul care îl scrie e public (`cyberspace/unelte/pachet_os.py`), iar comanda S160_A_t38 e
+în raportul Kronos → punctul rămas din sesiunea 401 („potrivirea rețetei cu `RunConfig`”) s-a putut face.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile R1–R6 | urcate ÎNAINTE de cod (`e8e8858`, `docs/C-183_A0_PACHET.md` §5.3) | făcut |
+| Cod (doar adăugări, `gpu-compute`) | `run_recipe` nou: `KronosArgs::{DEFAULT, from_command, k_bucata, patch_minutes, check_windows, check_arch}`, `RunConfig::from_kronos`; `KronosArgs` reexportat din `run_loop` | făcut |
+| T433a (R1, R2): comanda S160_A_t38 scrisă de `_argv_din` Kronos → `RunConfig` | 2 280 / 912 / 114 / 570 s, 6e-4, 60 s, 2 × 12 × 512 = Kronos **bit cu bit**; rata și faza în 24 de secunde = `rata_dupa_ceas` bit cu bit | **PASS (CALCUL)** |
+| T433b (R3): dus-întors cu `argumente`; comanda din raport = `comanda_windows` | identice | **PASS (CALCUL)** |
+| T433c–d (R4, R5): implicitele; 14 intrări greșite | ca la Kronos; toate refuzate fără panică | **PASS (CALCUL)** |
+| T433e (R6): `ferestre.bin` / forma startului ale altei rețete | refuzate; cele potrivite trec | **PASS (CALCUL)** |
+| fmt, clippy `-D warnings` pe tot workspace-ul (Rust 1.100.1), build no_std, testele `gpu-compute` `--release` | trec | **PASS** |
+| `reteta.json` reală, fișierele reale ale pachetului | pe workstation, nu în repo / hub | NOT TESTED |
+| Pe placă | nimic | NOT TESTED |
+
+Diferența de precizie (Kronos bf16 cu autocast, OS pe 8 biți / f16; greutățile și AdamW f32 la amândouă) e scrisă în
+§5.4: bucla și rata sunt aceiași biți, pierderea nu — o măsoară P1 (c). CI: `1891563` roșu (fixturile `.bin` lipsă,
+reparat în `c93dc14`, care încă rula la 11:45 — nightly verde, stable în lucru); `9b09997` pornit.
+Commit-uri: `e8e8858` (predicții), `9b09997` (cod + test). Nota pentru OS: secțiunea „Sesiunea 402” din
+`integration/cyber-universe/C-183_A0_pachetul-kronos.md`.
+
+**Următorul pas:** O1 (comanda din OS) e a sesiunii OS, P1 pe placă cu Adrian. Pentru Cyber-GPU: CI-ul lui `c93dc14` /
+`9b09997`; comparațiile de pe placă când apar. Din coada C-157 nu mai rămâne nimic socotit care să nu ceară placa (sau
+fișierele reale ale pachetului) → sesiunile următoare se opresc scurt dacă nu apare ceva nou.
+
 ## Sesiunea 401 — 6 decembrie 2026, ~08:12–08:40 (ora României), în cloud, FĂRĂ placă — **C-183 A0 → Cyber-GPU: citirea pachetului de pornire Kronos (`ferestre.bin` + cheile `kronos.*` duse în modelul salvat)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (07:40), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat (placa
