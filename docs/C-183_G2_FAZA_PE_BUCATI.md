@@ -292,3 +292,29 @@ Niciun cod nou în bibliotecă (cum prezisesem la §5.9): doar testul T426 (`cra
 | A4 | CALCUL #513 (lot 6, n = 128, K = 4, 4 micro-loturi = 24 de texte pe pas): `acc` 374,0 MiB, arena cu `acc` **2 492,7 MiB** | CONFIRMATĂ (CALCUL) |
 
 **Ce rămâne din G2:** lanțul de producție `--pas-q8` pe bucăți (capul f16 cu `xent_o16` → un `xent_k` pe f16, 8 biți).
+
+### 5.11 Lanțul `--pas-q8` pe bucăți, partea 1: programul `xent_ko16` (sesiunea 397, scrise ÎNAINTE de program)
+
+Sesiunea Cyber-GPU 397, 6 dec 2026, de la ~04:15 (ora României), în cloud, FĂRĂ placă.
+
+**DEDUS din cod:** lanțul de producție (`--pas-q8` în OS: `-v10 -cap` + `-wqa -cst -pmax`) pune capul pe f16: `v10_head`
+adaugă copia f16 a lui `dlogits` după `eroarea`, apoi `v10_xent16` mută `eroarea` pe `xent_h16` (scrie și copia) și
+`v10_xent_o16` pe `xent_o16` (scrie **doar** copia f16 + pierderea). Toate trei cer `eroarea` = `Prog::Xent` (o țintă pe
+rând); planul pe bucăți are acolo `xent_k` → azi lanțul refuză planul pe bucăți. Restul lanțului (v10, 8 biți) nu
+depinde de eroare. Deci lipsesc: (1) un `xent_k` care scrie doar copia f16 (`xent_ko16`), (2) rescrierea zonei care
+mută `eroarea` de pe `xent_k` pe `xent_ko16` și scoate copia, (3) `v10_head::plan` să accepte `xent_k` (azi refuză).
+Partea 1 (această sesiune) = (1); (2) + (3) + pasul întreg pe placa simulată = partea 2.
+
+**Programul (PROPUS):** `xent_k.comp` cu `-DH16 -DO16` → `xent_ko16` (sursa e una; fără opțiuni aceiași octeți ca
+`xent_k`). Constantele = cele ale lui `xent_k` + `dl16` (adresa copiei f16) la 0x60 (după `inv_k` la 0x58, aliniat la
+8); `d[k]` calculat exact ca în `xent_k`, scris **doar** ca binary16 (la cel mai apropiat, egalitate → par) la
+`dl16 + 2·(rând·V + k)`; `dlogits` f32 rămâne în constante, nescris; pierderea neschimbată.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| H1 | `xent_k` recompilat din sursa cu `#ifdef` = **aceiași octeți** (`20167552…`); `xent_ko16`: ≤ 24 de registre, 32 o partajată, aceleași `MUFU.EX2` / `LG2` / `RCP`, 0 memorie locală, o conversie f32→f16 (`f2f.f16.f32`) și o scriere de 16 biți în bucla finală, nicio scriere de 32 de biți în bucla finală | dump-ul NAK |
+| H2 | modelul procesorului (`xent_ko16_on_cpu`): copia = `f32_to_f16` a lui `d` din `xent_k_gpu256` **bit cu bit**, pierderile = ale lui `xent_k` bit cu bit; cu K = 1 copia = cea a lui `xent_o16_on_cpu` pe aceleași rânduri bit cu bit | T427 |
+| H3 | SIMULARE: placa simulată (pushbuffer + QMD) = modelul **bit cu bit** (logit-urile fazei pe bucăți ale lui T422, B = 2, n = 8, V = 256, K = 4, cu rândul cu țintă dublă și cel cu 4 ținte la fel); `dlogits` f32 și tot ce e după copie / pierderi neatinse | T427 |
+| H4 | față de oracolul `softmax_xent_k`: copia f16 ≤ ½ ulp f16 al valorii + 1e-6 absolut (rotunjirea f16 domină: la scale = 1/16 valorile ≤ 1/16, ½ ulp ≤ 2⁻¹⁶ ≈ 1,5e-5) | T427 |
+| H5 | `Args::cbuf` refuză în plus `dl16` = 0 sau impar; modelul refuză o copie peste logits / ferestre / dlogits / pierderi, înainte să scrie ceva | test în crate + T427 |
+| H6 | nimic nou pentru placă în afară de program: niciun registru, aceeași cale de lansare; `Plan::new_patches` și lanțurile de azi neatinse | citire de cod, suita |
