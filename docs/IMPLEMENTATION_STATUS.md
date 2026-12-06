@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 403 — 6 decembrie 2026, ~12:20–12:45 (ora României), în cloud, FĂRĂ placă — **predicțiile pentru os-611 (`--pas-q8-adunare-2`) scrise ÎNAINTE de rulare**
+## Sesiunea 403 — 6 decembrie 2026, ~12:10–12:20 (ora României), în cloud, FĂRĂ placă — **predicțiile pentru os-611 (`--pas-q8-adunare-2`) scrise ÎNAINTE de rulare**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:25), l-am pus `ocupat`. CI: `c93dc14` verde, `9b09997` încă rula (niciun roșu).
 Din hub: os-611 (adunarea loturilor, P6-366) e pe stick, pornește la predarea K2 (centrul, 11:55). Coada C-157 p.2 cere
