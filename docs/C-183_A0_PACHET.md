@@ -82,7 +82,7 @@ Nimic nou pentru placă. Ce NU e verificat: fișierele reale ale pachetului (sta
 
 ## 5. Partea a doua (sesiunea 402): rețeta pachetului → `RunConfig` (plan + predicții ÎNAINTE de cod)
 
-Sesiunea 402, 6 dec 2026, ~11:20, în cloud, fără placă. `reteta.json` nu e în hub (doar sumele: 9 228 o / 9 243 o), dar
+Sesiunea 402, 6 dec 2026, ~11:12, în cloud, fără placă. `reteta.json` nu e în hub (doar sumele: 9 228 o / 9 243 o), dar
 **codul care îl scrie e public**: `cyberspace/unelte/pachet_os.py` (`main`, `_argv_din`, `argumente_din_rulare`), iar
 comanda rulării de referință `S160_A_t38` e scrisă în raportul Kronos `docs/rapoarte/2026-12-05_1959_S160_date_d4.md`
 (§(3): cea de la (1) cu `--minute 38 --minute-bucati 15.2 --incalzire-minute 1.9 --racire-minute 9.5`). Rețeta are

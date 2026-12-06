@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 402 — 6 decembrie 2026, ~11:10–11:50 (ora României), în cloud, FĂRĂ placă — **C-183 A0 partea 2: rețeta pachetului Kronos → setările buclei lungi (`RunConfig`)**
+## Sesiunea 402 — 6 decembrie 2026, ~11:10–11:20 (ora României), în cloud, FĂRĂ placă — **C-183 A0 partea 2: rețeta pachetului Kronos → setările buclei lungi (`RunConfig`)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (08:42), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat; nou
 C-187 (doar Kronos: L1 / L3 / L5d) și S165 terminat (`start_f32.kgr` făcut pe placă de Kronos, sumele în fișă).
@@ -21,7 +21,7 @@ C-187 (doar Kronos: L1 / L3 / L5d) și S165 terminat (`start_f32.kgr` făcut pe 
 
 Diferența de precizie (Kronos bf16 cu autocast, OS pe 8 biți / f16; greutățile și AdamW f32 la amândouă) e scrisă în
 §5.4: bucla și rata sunt aceiași biți, pierderea nu — o măsoară P1 (c). CI: `1891563` roșu (fixturile `.bin` lipsă,
-reparat în `c93dc14`, care încă rula la 11:45 — nightly verde, stable în lucru); `9b09997` pornit.
+reparat în `c93dc14`, care încă rula la 11:18 — nightly verde, stable în lucru); `9b09997` pornit.
 Commit-uri: `e8e8858` (predicții), `9b09997` (cod + test). Nota pentru OS: secțiunea „Sesiunea 402” din
 `integration/cyber-universe/C-183_A0_pachetul-kronos.md`.
 
@@ -977,7 +977,7 @@ predicțiile N1–N6 scrise și urcate înainte de cod (`4f1682a`, `docs/C-169_P
 K5–K6; `--pas-q8-lns` N5–N6) au întâietate. Fără ele, din lista „piese rămase” nu mai e nimic socotit care să nu ceară placa: programul
 persistent pentru `mm_s8_v9n_nt_rs` așteaptă proba `--mm-s8-desparte` (regula §63).
 
-## Sesiunea 360 — 4 decembrie 2026, ~11:10–11:50 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele pe coloane, prima trecere”: cele 48 de sume bias lipite în `q8_wmax` al perechilor, gata de legat (`--pas-q8-csw`), aceiași biți în SIMULARE**
+## Sesiunea 360 — 4 decembrie 2026, ~11:10–11:20 (ora României), în cloud, FĂRĂ placă — **piesa rămasă „sumele pe coloane, prima trecere”: cele 48 de sume bias lipite în `q8_wmax` al perechilor, gata de legat (`--pas-q8-csw`), aceiași biți în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:35), l-am pus `ocupat`. Din hub: os-579 (`-wqa` + `-cst`) încă în CI, `--mm-s8-desparte`
 nelegat în Release → nimic de comparat; am luat următoarea piesă din „piese rămase” (`colsum_part`, „de socotit”). Plan + predicțiile
