@@ -197,6 +197,7 @@ pub mod v10_head;
 pub mod v10_opt;
 pub mod v10_step;
 pub mod v10_xent16;
+pub mod v10_xent_ko16;
 pub mod v10_xent_o16;
 pub mod v10_xent_r;
 pub mod v10_xent_r3;

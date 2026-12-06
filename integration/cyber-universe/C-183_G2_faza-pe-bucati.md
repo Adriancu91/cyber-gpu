@@ -78,3 +78,19 @@ pe 8 biți de bază; cu K = 4 pierderile = procesorul (1e-7). Detalii: `docs/C-1
 
 **Ce aveți de legat acum:** nimic obligatoriu (capul f16 pe bucăți și lanțul întreg vin în părțile 2b / 2c).
 **Ce e nou pentru placă:** nimic (niciun program nou, niciun registru).
+
+## Sesiunea 399 (6 dec 2026) — capul f16 pe bucăți (`xent_k` → `xent_ko16`)
+
+Doar adăugări. Pe un pas pe bucăți, după `v10_step::finish`:
+1. `v10_head::plan` / `finish` — **aceleași apeluri ca azi**; acum acceptă și `eroarea` pe `xent_k` (pe simboluri nimic
+   schimbat).
+2. În locul perechii `v10_xent16::finish` + `v10_xent_o16::finish` (care pe bucăți **refuză**, corect): un singur apel
+   `v10_xent_ko16::finish(zone, zone_va, &list, &sent, &kinds, first, &h, va_xent_ko16)` → `(qmd-uri, KoKind-uri)`;
+   programul `xent_ko16` (`nvidia_ga104::xent_ko16::XENT_KO16`, 20 de registre) încărcat la `va_xent_ko16`.
+3. Profilul: `.with_v10_head(&kh)?.with_v10_xent_ko16(&kk)?` (în loc de `with_v10_xent16` + `with_v10_xent_o16`).
+
+T429 (SIMULARE, MINI, n = 64): K = 1 = lanțul de azi pe simboluri bit cu bit; K = 4 cu cap = fără cap bit cu bit;
+`dlogits` f32 nici scris, nici citit. Detalii: `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.15–5.16.
+
+**Ce aveți de legat acum:** nimic obligatoriu (lanțul întreg cu 8 biți pe bucăți vine în partea 2c).
+**Ce e nou pentru placă:** nimic în afară de programul `xent_ko16` (din sesiunea 397), încă nerulat pe placă.

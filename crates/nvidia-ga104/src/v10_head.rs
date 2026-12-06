@@ -71,14 +71,17 @@ impl HeadPlan {
     }
 }
 
-/// The `dlogits` address and `rows · v` of a cross-entropy launch, read back from its cbuf (0x38, 0x48; rows = grid x).
+/// The `dlogits` address and `rows · v` of a cross-entropy launch, read back from its cbuf (0x38, 0x48; rows = grid x
+/// for `xent`, grid x · grid y = n · B for the patch phase's `xent_k`, C-183 G2 — both keep `dlogits` / `v` there).
 fn xent_out(l: &Launch) -> Option<(u64, u64)> {
-    if l.prog != Prog::Xent {
-        return None;
-    }
+    let rows = match l.prog {
+        Prog::Xent => u64::from(l.grid[0]),
+        Prog::XentK => u64::from(l.grid[0]) * u64::from(l.grid[1]),
+        _ => return None,
+    };
     let d = u64::from_le_bytes(l.cbuf[0x38..0x40].try_into().ok()?);
     let v = u32::from_le_bytes(l.cbuf[0x48..0x4c].try_into().ok()?);
-    Some((d, u64::from(l.grid[0]) * u64::from(v)))
+    Some((d, rows * u64::from(v)))
 }
 
 fn overlaps(a: u64, al: u64, b: u64, bl: u64) -> bool {
@@ -87,7 +90,8 @@ fn overlaps(a: u64, al: u64, b: u64, bl: u64) -> bool {
 
 /// Finds the head's backward in one step's mixed list: `eroarea` (xent), right after it `cap-dW` (`_tn`, A =
 /// `dlogits`, B = a `y` whose `yh` the v10 plan writes), right after that `cap-dX` (`_nn`, A = `dlogits`, B = a piece
-/// of weights the v10 plan copies). `dx = false` moves only cap-dW. The copy of `dlogits` is laid out at `f16_base`
+/// of weights the v10 plan copies). `eroarea` may be the patch phase's `xent_k` (C-183 G2; then only
+/// [`crate::v10_xent_ko16`] may move it, `v10_xent16` / `v10_xent_o16` refuse it). `dx = false` moves only cap-dW. The copy of `dlogits` is laid out at `f16_base`
 /// (256-byte aligned, outside the v10 copies). Anything missing or of another shape is refused (nothing guessed).
 pub fn plan(list: &[MixedLaunch], v: &V10Plan, f16_base: u64, dx: bool) -> GpuResult<HeadPlan> {
     if f16_base == 0 || !f16_base.is_multiple_of(256) {
@@ -95,7 +99,7 @@ pub fn plan(list: &[MixedLaunch], v: &V10Plan, f16_base: u64, dx: bool) -> GpuRe
     }
     let xent = list
         .iter()
-        .position(|l| matches!(l, MixedLaunch::Std(x) if x.prog == Prog::Xent && x.tag == TAG_XENT))
+        .position(|l| matches!(l, MixedLaunch::Std(x) if matches!(x.prog, Prog::Xent | Prog::XentK) && x.tag == TAG_XENT))
         .ok_or(bad("v10 cap: lipseste eroarea (xent)"))?;
     let MixedLaunch::Std(x) = &list[xent] else {
         return Err(bad("v10 cap: lipseste eroarea (xent)"));

@@ -11806,7 +11806,7 @@ fn same428(a: &Run428, b: &Run428, what: &str) {
     let differ = |x: &[u32], y: &[u32]| x.iter().zip(y).filter(|(p, q)| p != q).count();
     let (dw, dm, dv) = (differ(&a.w, &b.w), differ(&a.m, &b.m), differ(&a.v, &b.v));
     println!(
-        "kt t428 {what}: K = 1 pe bucati = pe simboluri; greutati diferite {dw}, m {dm}, v {dv} din {} (3 pasi, SIMULARE)",
+        "kt t428/t429 {what}: bit cu bit; greutati diferite {dw}, m {dm}, v {dv} din {} (3 pasi, SIMULARE)",
         a.w.len()
     );
     assert_eq!((dw, dm, dv), (0, 0, 0), "{what}: w, m, v bit cu bit");
@@ -11919,7 +11919,7 @@ fn t428b_k1_f32_same_bits_as_tokens() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (_, p) = patch_run428(1, Kind428::F32);
     let t = token_run428(Kind428::F32);
-    same428(&p, &t, "F32");
+    same428(&p, &t, "K = 1 pe bucati = pe simboluri, F32");
 }
 
 /// T428c (T3), SIMULARE: K = 1, the mixed step and the base 8-bit step, bit for bit.
@@ -11928,10 +11928,14 @@ fn t428c_k1_mixed_and_q8_same_bits_as_tokens() {
     let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (_, p) = patch_run428(1, Kind428::Mixed);
     let t = token_run428(Kind428::Mixed);
-    same428(&p, &t, "mixt");
+    same428(&p, &t, "K = 1 pe bucati = pe simboluri, mixt");
     let (_, p) = patch_run428(1, Kind428::Q8);
     let t = token_run428(Kind428::Q8);
-    same428(&p, &t, "8 biti (q8_train::finish)");
+    same428(
+        &p,
+        &t,
+        "K = 1 pe bucati = pe simboluri, 8 biti (q8_train::finish)",
+    );
 }
 
 /// T428d (T4), SIMULARE: K = 4 on the resident tiles3 patch arena against the processor oracle (F32) and the mixed
@@ -12023,4 +12027,264 @@ fn t428d_k4_against_oracle() {
     assert!(ww <= 2.0 * LR, "T4 greutati: {ww:e}");
     assert!(tw <= 2.0 * LR, "pe simboluri: {tw:e}");
     assert!(worst_mixed <= 1e-3, "T4 mixt: {worst_mixed:e}");
+}
+
+// ------------------------------------------------------------------ C-183 G2 part 2b (session 399): T429
+// The f16 head on the patch step: `v10_head::plan` on `eroarea` = `xent_k`, then `v10_xent_ko16::finish` (`xent_k` →
+// `xent_ko16`, the head's `f16_copy` of `dlogits` out). Predictions U1–U6: `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.15
+// (written before the code). SIMULARE only — nothing here ran on the RTX 3070 Ti.
+
+use nvidia_ga104::v10_xent_ko16::{self as vko, KoKind};
+
+const PXKO: u64 = PROGS + 0x1_0000 * 173;
+const _: () = assert!(PXKO + 0x1_0000 <= HEAP);
+
+static RUN_XKO: AtomicUsize = AtomicUsize::new(0);
+
+fn c_xko(l: &mut gpu_sim::cmdproc::Launch<'_>) -> gpu_core::error::GpuResult<()> {
+    RUN_XKO.fetch_add(1, Ordering::SeqCst);
+    gpu_sim::cmdproc::xent_ko16_on_cpu(l)
+}
+
+/// [`board_patch`] + the head's programs (`add_cap_programs`) + `xent_ko16` at [`PXKO`].
+fn board_patch_head() -> CommandProcessor {
+    use nvidia_ga104::xent_ko16 as xko;
+    let mut cp = board_patch();
+    add_cap_programs(&mut cp);
+    cp.register_program_with_needs(xko::XENT_KO16, c_xko, XENT_NEEDS);
+    cp.mem.write(PXKO, xko::XENT_KO16);
+    cp
+}
+
+/// One packed mixed step finished by `v10_step` and, with `head`, by `v10_head` + (`xent_h16`, `xent_o16`) on tokens
+/// or `xent_ko16` on patches. Returns the zone, the QMDs to send and the profile's launch count.
+fn zone429(plan: &Plan, opt: &AdamW, step: u32, head: bool) -> (Vec<u8>, Vec<u64>, usize) {
+    let list = plan
+        .step_mixed(Recipe::AdamW513, opt, step, scale())
+        .unwrap();
+    let list =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    let (mut zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let w = (plan.w, 4 * plan.n_params as u64);
+    let base = up_mib(HEAP + plan.bytes());
+    let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+    let (q, kv) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+    let prof = nvidia_ga104::train_profile::StepProfile::from_mixed(&list, &picks)
+        .unwrap()
+        .with_v10(&kv)
+        .unwrap();
+    if !head {
+        let n = prof.launches();
+        return (zone, q, n);
+    }
+    let h = vh::plan(&list, &v, up_mib(base + v.f16_bytes), true).unwrap();
+    let first = q.len() - list.len();
+    let (q2, kh) = vh::finish(&mut zone, ZONE, &list, &q, first, &picks, &h, HP).unwrap();
+    let prof = prof.with_v10_head(&kh).unwrap();
+    if plan.patch_k() > 0 {
+        let (q3, kk) = vko::finish(&mut zone, ZONE, &list, &q2, &kh, first, &h, PXKO).unwrap();
+        let prof = prof.with_v10_xent_ko16(&kk).unwrap();
+        (zone, q3, prof.launches())
+    } else {
+        let (q3, kx) = vx::finish(&mut zone, ZONE, &list, &q2, &kh, first, &h, PXH).unwrap();
+        let ko = vo16::finish(&mut zone, ZONE, &list, &q3, first, &h, PXO).unwrap();
+        let prof = prof
+            .with_v10_xent16(&kx)
+            .unwrap()
+            .with_v10_xent_o16(&ko)
+            .unwrap();
+        (zone, q3, prof.launches())
+    }
+}
+
+/// 3 steps of [`zone429`] on `plan` (uploaded by `ups`); with `poison`, `dlogits` f32 is filled with NaN first. Returns
+/// the run, whether `dlogits` is still all NaN at the end, and the launches sent per step.
+fn run429(
+    plan: &Plan,
+    ups: Vec<(u64, Vec<u8>)>,
+    head: bool,
+    poison: bool,
+) -> (Run428, bool, usize) {
+    let params = initial();
+    let mut cp = board_patch_head();
+    for (va, b) in ups {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let nd = B * T * MINI.vocab;
+    if poison {
+        let nan: Vec<u8> = (0..nd).flat_map(|_| 0x7fc0_0000u32.to_le_bytes()).collect();
+        cp.mem.write(plan.dlogits, &nan);
+    }
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut losses = Vec::new();
+    let mut sent = 0;
+    for step in 1..=3 {
+        let (zone, q, n) = zone429(plan, &opt, step, head);
+        assert_eq!(n, q.len(), "U5: profilul = QMD-urile trimise");
+        sent = q.len();
+        submit(&mut cp, &mut first, &zone, &q).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        losses.push(bits_at(&cp, plan.loss_rows, B * T));
+    }
+    let still_nan = poison
+        && bits_at(&cp, plan.dlogits, nd)
+            .iter()
+            .all(|&b| b == 0x7fc0_0000);
+    (
+        Run428 {
+            losses,
+            w: bits_at(&cp, plan.w, plan.n_params),
+            m: bits_at(&cp, plan.m, plan.n_params),
+            v: bits_at(&cp, plan.v, plan.n_params),
+        },
+        still_nan,
+        sent,
+    )
+}
+
+/// T429a (U1, U2, U5), CALCUL: the head plan on the patch list = the token one (same indices, same shapes); the
+/// refusals leave the zone as it was.
+#[test]
+fn t429a_head_plan_on_xent_k_and_refusals() {
+    let params = initial();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let (inputs, _) = batch();
+    let tp = plan_mini(&inputs, true);
+    let wnd = patch_windows(4);
+    let pp = patch_plan_mini(4, &wnd, true);
+    let prep = |plan: &Plan| {
+        let list = plan.step_mixed(Recipe::AdamW513, &opt, 1, scale()).unwrap();
+        let list =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                .unwrap();
+        let (mut zone, qmds, picks) =
+            pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+        let w = (plan.w, 4 * plan.n_params as u64);
+        let base = up_mib(HEAP + plan.bytes());
+        let v = vs::plan(&list, w, base, vs::narrow_os535).unwrap();
+        let (q, _) = vs::finish(&mut zone, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        let hb = up_mib(base + v.f16_bytes);
+        let h = vh::plan(&list, &v, hb, true).unwrap();
+        let h1 = vh::plan(&list, &v, hb, false).unwrap();
+        let first = q.len() - list.len();
+        let (q2, kh) = vh::finish(&mut zone, ZONE, &list, &q, first, &picks, &h, HP).unwrap();
+        (list, zone, q2, kh, first, h, h1)
+    };
+    let (tl, tz, tq, tk, tf, th, _) = prep(&tp);
+    let (pl, pz, pq, pk, pf, ph, ph1) = prep(&pp);
+    // U1
+    let shape = |h: &vh::HeadPlan| {
+        h.jobs
+            .iter()
+            .map(|j| {
+                (
+                    j.index,
+                    j.prog.name,
+                    j.args.m,
+                    j.args.n,
+                    j.args.k,
+                    j.args.flags,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(matches!(&pl[ph.xent], MixedLaunch::Std(x) if x.prog == Prog::XentK));
+    assert!(matches!(&tl[th.xent], MixedLaunch::Std(x) if x.prog == Prog::Xent));
+    assert_eq!(ph.xent, th.xent, "U1: acelasi index al erorii");
+    assert_eq!(shape(&ph), shape(&th), "U1: aceleasi lucrari");
+    assert_eq!(
+        ph.copy.n as usize,
+        B * T * MINI.vocab,
+        "U1: copia n = B n V"
+    );
+    assert_eq!(ph.f16_bytes, 4 << 20, "U1: 4 MiB");
+    assert_eq!(
+        (pq.len(), pf),
+        (tq.len(), tf),
+        "U1: aceeasi lungime a listei"
+    );
+    // U2: the token rewrites refuse the patch plan, the patch rewrite refuses the token plan; zone untouched.
+    let mut z = pz.clone();
+    assert!(vx::finish(&mut z, ZONE, &pl, &pq, &pk, pf, &ph, PXH).is_err());
+    assert!(vo16::finish(&mut z, ZONE, &pl, &pq, pf, &ph, PXO).is_err());
+    assert!(vko::finish(&mut z, ZONE, &pl, &pq, &pk, pf, &ph1, PXKO).is_err());
+    assert!(vko::finish(&mut z, ZONE, &pl, &pq, &pk, pf, &ph, 0).is_err());
+    assert!(vko::finish(&mut z, ZONE, &pl, &pq, &pk, pf, &ph, PXKO + 0x80).is_err());
+    let mut moved = pk.clone();
+    let ci = pf + ph.xent + 1;
+    moved.swap(ci, ci + 1);
+    assert!(vko::finish(&mut z, ZONE, &pl, &pq, &moved, pf, &ph, PXKO).is_err());
+    assert_eq!(z, pz, "U2: zona pe bucati neatinsa");
+    let mut z = tz.clone();
+    assert!(vko::finish(&mut z, ZONE, &tl, &tq, &tk, tf, &th, PXKO).is_err());
+    assert_eq!(z, tz, "U2: zona pe simboluri neatinsa");
+    // and the accepted one: the copy out, eroarea on xent_ko16
+    let mut z = pz.clone();
+    let (q3, kk) = vko::finish(&mut z, ZONE, &pl, &pq, &pk, pf, &ph, PXKO).unwrap();
+    assert_eq!(q3.len(), pq.len() - 1);
+    assert_eq!(kk[ci], KoKind::Dropped);
+    assert_eq!(kk[ci - 1], KoKind::XentKo16);
+    assert_eq!(kk.iter().filter(|k| **k != KoKind::Same).count(), 2);
+    let xq = &z[(pq[ci - 1] - ZONE) as usize..][..0x100];
+    assert_eq!(
+        qmd_field(
+            xq,
+            nvidia_rm570::regs::qmd_v03_00::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER
+        ),
+        PXKO & 0xffff_ffff
+    );
+    let changed = (0..z.len()).filter(|i| z[*i] != pz[*i]).count();
+    println!(
+        "kt t429a U1/U2/U5 CALCUL: eroarea xent_k la indexul {} (= pe simboluri), lucrarile {:?}, copia dY {} MiB; {} QMD-uri pe pas cu cap (pe simboluri {}); {changed} octeti schimbati de xent_ko16",
+        ph.xent,
+        shape(&ph),
+        ph.f16_bytes >> 20,
+        q3.len(),
+        tq.len() - 1
+    );
+}
+
+/// T429b (U3), SIMULARE: K = 1, the patch step with the f16 head on `xent_ko16` = the token step with the f16 head on
+/// `xent_h16` + `xent_o16`, bit for bit, 3 steps.
+#[test]
+fn t429b_k1_head_same_bits_as_tokens() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (inputs, targets) = batch();
+    let tp = plan_mini(&inputs, true);
+    let tups = tp.uploads(&initial(), &inputs, &targets).unwrap();
+    let wnd = patch_windows(1);
+    let pp = patch_plan_mini(1, &wnd, true);
+    let pups = pp.uploads_patches(&initial(), &wnd).unwrap();
+    let before = RUN_XKO.load(Ordering::SeqCst);
+    let (p, p_nan, p_sent) = run429(&pp, pups, true, true);
+    let ran = RUN_XKO.load(Ordering::SeqCst) - before;
+    let (t, _, t_sent) = run429(&tp, tups, true, false);
+    assert_eq!(ran, 3, "U3: xent_ko16 o data pe pas");
+    assert!(p_nan, "U3: dlogits f32 nescris pe bucati");
+    assert_eq!(p_sent, t_sent, "U3: acelasi numar de lansari");
+    same428(
+        &p,
+        &t,
+        "K = 1 cap f16 pe bucati (xent_ko16) = pe simboluri (xent_h16 + xent_o16)",
+    );
+}
+
+/// T429c (U4), SIMULARE: K = 4, the patch step with the f16 head = the same patch step on v10 without the head, bit
+/// for bit, 3 steps; `dlogits` f32 stays NaN.
+#[test]
+fn t429c_k4_head_same_bits_as_without() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let wnd = patch_windows(4);
+    let pp = patch_plan_mini(4, &wnd, true);
+    let ups = || pp.uploads_patches(&initial(), &wnd).unwrap();
+    let (with, nan, sent_with) = run429(&pp, ups(), true, true);
+    let (without, _, sent_without) = run429(&pp, ups(), false, true);
+    assert!(nan, "U4: dlogits f32 ramane NaN");
+    // the head adds nothing to the launches: the copy came in with v10_head and left with xent_ko16
+    assert_eq!(sent_with, sent_without, "U4: aceleasi lansari pe pas");
+    same428(&with, &without, "K = 4, cap f16 fata de fara cap");
 }

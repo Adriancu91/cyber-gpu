@@ -345,6 +345,36 @@ impl StepProfile {
         Ok(self)
     }
 
+    /// C-183 G2 part 2b (`docs/C-183_G2_FAZA_PE_BUCATI.md` §5.15): the same profile after `v10_xent_ko16::finish`
+    /// rewrote a patch step (`kinds` = what it returned, one per launch of this profile): the dropped `f16_copy` of
+    /// `dlogits` leaves; `eroarea` is renamed `xent_k` → `xent_ko16`.
+    pub fn with_v10_xent_ko16(mut self, kinds: &[crate::v10_xent_ko16::KoKind]) -> GpuResult<Self> {
+        use crate::v10_xent_ko16::KoKind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: xent_ko16 se adauga inaintea pasilor"));
+        }
+        if kinds.len() != self.names.len() {
+            return Err(bad(
+                "profil: xent_ko16 cu alt numar de lansari decat profilul",
+            ));
+        }
+        let mut names = Vec::with_capacity(kinds.len());
+        for (k, (tag, prog)) in kinds.iter().zip(&self.names) {
+            match k {
+                K::Same => names.push((*tag, *prog)),
+                K::Dropped if *tag == HEAD_COPY_TAG && *prog == F16_COPY_PROG => {}
+                K::XentKo16 if *prog == "xent_k" => names.push((*tag, "xent_ko16")),
+                _ => {
+                    return Err(bad(
+                        "profil: xent_ko16 schimba alt program decat cel asteptat",
+                    ));
+                }
+            }
+        }
+        self.names = names;
+        Ok(self)
+    }
+
     /// C-168 v10 F4f (`docs/C-168_V10_F16_PROPUNERE.md` §30): the same profile after `v10_xent_r::finish` (`kinds` =
     /// what it returned, one per QMD sent): `xent_o16` → `xent_r`. Refused when the counts differ, the rename falls on
     /// another program, or steps were already added.

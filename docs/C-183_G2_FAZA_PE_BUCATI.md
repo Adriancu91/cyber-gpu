@@ -413,3 +413,25 @@ nu numește `dlogits` f32). (3) `StepProfile::with_v10_xent_ko16` (copia iese, `
 | U4 | SIMULARE, K = 4, 3 pași: lanțul pe bucăți cu cap + `xent_ko16` = același pas pe bucăți doar cu v10 (fără cap) **bit cu bit** (ca T343 N3 / M19: `mm_tc*` rotunjesc oricum operanzii la f16); `dlogits` f32 umplut cu NaN înainte rămâne NaN (nimeni nu-l scrie, iar dacă l-ar citi cineva biții n-ar mai fi aceiași) | T429c |
 | U5 | profilul pasului pe bucăți (`from_mixed` → `with_v10` → `with_v10_head` → `with_v10_xent_ko16`) are atâtea lansări câte QMD-uri se trimit, cu `xent_ko16` în loc de `xent_k` și fără `f16_copy`-ul capului | T429a |
 | U6 | nimic nou pentru placă: niciun program nou (doar `xent_ko16` din sesiunea 397), niciun registru; pe simboluri `v10_head` dă aceleași planuri (T343, T346, T347, T419 trec) | suita |
+
+### 5.16 Rezultate partea 2b (sesiunea 399) — rulat doar în SIMULARE
+
+Niciun program nou (`xent_ko16` e din sesiunea 397). Cod: `v10_head` acceptă `eroarea` pe `xent_k` (rânduri = n·B din
+grilă); modulul nou `v10_xent_ko16` (`finish`, `xent_k_args`, `KoKind`); `StepProfile::with_v10_xent_ko16`. Doar
+adăugări. Test T429 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs` (`xent_ko16` în locul 173).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| U1 | `eroarea` pe `xent_k` la indexul 17 = pe simboluri; lucrările (18, `mm_tc_v10_tn`, 16 384 × 128 × 128, TA) și (19, `mm_tc_v10n_nn_t2`, 128 × 128 × 16 384) = pe simboluri; copia dY 4 MiB, n = 2 097 152; 85 de QMD-uri pe pas cu cap, ca pe simboluri | CONFIRMATĂ |
+| U2 | `v10_xent16` și `v10_xent_o16` refuză planul pe bucăți; `v10_xent_ko16` refuză planul pe simboluri, capul fără cap-dX, programul 0 / nealiniat, copia mutată; zona neatinsă la fiecare refuz | CONFIRMATĂ |
+| U3 | K = 1, 3 pași: cap f16 pe bucăți (`xent_ko16`) = pe simboluri (`xent_h16` + `xent_o16`) **bit cu bit** (pierderi; w, m, v: 0 diferențe din 2 502 144); `xent_ko16` a rulat de 3 ori; `dlogits` f32 rămas NaN | **PASS (SIMULARE)** |
+| U4 | K = 4, 3 pași: cu cap = fără cap **bit cu bit** (0 diferențe); `dlogits` f32 rămas NaN (nescris, iar un cititor ar fi stricat biții); aceleași lansări pe pas | **PASS (SIMULARE)** |
+| U5 | profilul = QMD-urile trimise la fiecare pas (pe bucăți și pe simboluri) | CONFIRMATĂ |
+| U6 | niciun program nou, niciun registru; T343, T346, T347, T419a, T428 trec (15 teste, 900 s), testele crate-ului 604 | CONFIRMATĂ |
+
+**Ce înseamnă:** capul f16 al lanțului de producție merge acum și pe pasul pe bucăți, cu aceleași cifre. Nimic din asta
+n-a rulat pe RTX 3070 Ti.
+
+**Următorul pas (partea 2c):** lanțul întreg `-v10 -cap -wqa -cst -pmax` pe bucăți (`qt::plan_v10_head` + rescrierile pe
+8 biți peste capul pe `xent_ko16`) = același lanț fără cap bit cu bit (ca M19), apoi adunarea loturilor (ca T419).
+Predicții întâi.
