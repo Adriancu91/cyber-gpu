@@ -1,5 +1,32 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 400 — 6 decembrie 2026, ~07:10–07:40 (ora României), în cloud, FĂRĂ placă — **C-183 G2 părțile 2c + 2d: lanțul întreg `--pas-q8` pe bucăți și trecerea bucăți → simboluri pe placă — G2 gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (06:56), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat
+(predarea K2 a OS-ului încă nefăcută), nimic nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. CI-ul: 397 verde,
+398–399 încă rulau pe GitHub (lent), niciun roșu. Rust 1.100.1 (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile V1–V6 (2c) și W1–W5 (2d) | urcate ÎNAINTE de cod (`83c92fc`, `d814844`; `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.17, §5.19) | făcut |
+| Cod | doar în test: sonda T417 / T419 primește planul și placa din afară; pe bucăți capul se termină cu `xent_ko16`; nicio funcție nouă în crate-uri | făcut |
+| T430a (V1): K = 1, lanțul OS `cap + -wqa -cst -pmax`, 3 pași = același lanț pe simboluri | **bit cu bit** | **PASS (SIMULARE)** |
+| T430b (V2–V4): K = 4: cu cap = fără cap; 2 loturi adunate = pasul simplu (norma exact × 2); capul pe `xent_ko16` 9 / 9 / 9 | **bit cu bit** | **PASS (SIMULARE)** |
+| T430c (V5): la fel cu toate opțiunile (`-csw -lns -pp -wsf`) | **bit cu bit**, contorul `-wsf` 0 | **PASS (SIMULARE)** |
+| T431a (W1): w, g, m, v la aceleași adrese în planul pe bucăți și cel pe simboluri (MINI; forma #513 n = 128 / T = 512) | | CONFIRMATĂ |
+| T431b (W2): lanțul OS, 3 pași pe bucăți + 3 pe simboluri pe aceeași placă = placă nouă cu w, m, v | **bit cu bit** | **PASS (SIMULARE)** |
+| T431c (W3, W4): F32 prin trecere față de procesor; martorul AdamW repornit | pierderi 1,05e-7; greutăți 2,68e-4 (≤ 2·lr); martorul de ~20 000 × mai departe | **PASS (SIMULARE)** |
+| fmt, clippy (`-D warnings`, 1.100.1, `nvidia-ga104` all-targets); T417a, T419a, T428a, T429a–c, T430, T431 | trec (restul suitei: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Commit-uri: `83c92fc`, `f865b11` (2c), `d814844`, `8a867ed` (2d). Nota pentru OS:
+`integration/cyber-universe/C-183_G2_faza-pe-bucati.md` (secțiunea „Sesiunea 400”: ordinea lanțului pe bucăți și ce se
+scrie la trecere).
+
+**Următorul pas:** G2 e gata în SIMULARE; urmează O1 (comanda din OS — sesiunea OS) și P1 (pe placă, cu Adrian).
+Pentru Cyber-GPU: comparațiile de pe placă când apar (inclusiv primele rulări ale celor 4 programe pe bucăți); altfel
+următorul punct al cozii C-157 care nu cere placa — de ales din `stare/cyber-gpu.md` („piese rămase”), plan + predicții întâi.
+
 ## Sesiunea 399 — 6 decembrie 2026, ~06:10–06:55 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2b: capul f16 pe `xent_k` → `xent_ko16` — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (05:40), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
