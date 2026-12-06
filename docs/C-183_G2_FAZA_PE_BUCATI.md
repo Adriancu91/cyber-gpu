@@ -221,3 +221,27 @@ din asta n-a rulat pe RTX 3070 Ti.
 `batch_uploads`), adunarea loturilor (`grad_accum`) pe bucăți și lanțul de producție (`--pas-q8`: capul f16 cu
 `xent_o16`, 8 biți) — azi planul pe bucăți e cel F32 simplu (`Plan::new`), refuză explicit `resident`,
 `with_recompute`, `rebatch`.
+
+### 5.7 Arena rezidentă pe bucăți (sesiunea 396, scrise ÎNAINTE de cod)
+
+Sesiunea Cyber-GPU 396, 6 dec 2026, de la ~03:15 (ora României), în cloud, FĂRĂ placă.
+
+**Ce scriu (PROPUS; doar adăugări):** ca la pasul pe simboluri (C-160 P8: `resident` / `rebatch` / `batch_uploads`),
+dar pentru planul pe bucăți, prin metode **noi** (cele de azi rămân refuzate pentru un plan pe bucăți, ca în T424a):
+- `Plan::new_patches_resident(arch, lot, n, K, ferestre, bază)` — arena lui `new_patches`, dar așezată așa încât
+  **nicio adresă să nu depindă de lot**: partea pe simboluri construită ca rezidentă, iar listele simbolurilor pe bucăți
+  cu loc pentru cel mai rău lot: `cap = min(lot·n·K, V)` segmente; rândurile = exact `lot·n·K` (o intrare pe apariție,
+  mereu atâtea);
+- `Plan::rebatch_patches(ferestre)` — același plan, aceleași adrese, doar listele (și numărul de segmente) noi;
+- `Plan::batch_uploads_patches(ferestre)` — ce scrie procesorul între pași: ferestrele + cele 3 liste (pozițiile nu
+  depind de lot); `step_reads` neschimbat (pierderile pe `lot·n` rânduri + norma);
+- `Plan::traffic` socotit corect și pentru planul pe bucăți; `with_batch_slots` refuză un plan pe bucăți (azi ar lua
+  ferestrele drept simboluri).
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| R1 | `new_patches_resident` dă **aceleași lansări** (programe, etichete, grile) ca `new_patches` pe aceleași ferestre; `rebatch_patches` pe alte ferestre păstrează **toate adresele** (w, g, m, v, activări, ferestre, liste), schimbă doar numărul de segmente al lui `emb_back_k` | T425a |
+| R2 | SIMULARE, MIC (lot 2, n = 8, K = 4): 6 pași pe **6 loturi diferite** (ferestrele T420, apoi 5 loturi pseudo-aleatoare, între ele unul cu toate simbolurile distincte — `cap` plin — și unul cu doar 3 simboluri distincte, ca să se vadă că resturile listelor vechi nu contează) pe **o singură arenă**, urcată o dată, apoi doar `batch_uploads_patches` = drumul „plan nou la fiecare pas” (`new_patches` + w, m, v mutate de mână) **bit cu bit** (pierderile, greutățile, m, v după fiecare pas) | T425b |
+| R3 | aceeași rulare față de oracolul procesorului (`loss_and_grad_patches` + tăierea 1,0 + AdamW 513 pe aceleași 6 loturi): pierderile ≤ 1e-5 relativ, greutățile după pasul 6 ≤ 1e-4 abs | T425b |
+| R4 | refuzuri fără scriere: `rebatch_patches` / `batch_uploads_patches` pe un plan nerezident sau pe simboluri; ferestre de altă formă, simbol ≥ V; `batch_uploads_patches` cu alte ferestre decât ale planului; `with_batch_slots` pe bucăți; `resident()` / `rebatch()` de azi tot refuză planul pe bucăți | T425a |
+| R5 | CALCUL #513 (lot 6, n = 128, K = 4): între pași urcă ferestrele (12 384 B) + listele (`cap` = min(3 072, V) segmente: ≤ 4·(2·3 072 + 1 + 3 072) ≈ 36,9 KB) → **< 50 KB pe pas**; se citesc 4·768 + 4 = 3 076 B; arena rezidentă față de `new_patches` mai mare doar cu listele (< 64 KiB) | T425c (CALCUL) |
