@@ -79,3 +79,62 @@ e77fe54b84003a12e1b3d9a632115cc09c42aa0c4dfb057264388058ccbad03e  ferestre_unifo
 Nimic nou pentru placă. Ce NU e verificat: fișierele reale ale pachetului (stau pe workstation, nu în repo), `reteta.json`
 (nu e în hub) și `start_f32.kgr` (încă nescris, după S165 „init”). Nota pentru OS:
 `integration/cyber-universe/C-183_A0_pachetul-kronos.md`.
+
+## 5. Partea a doua (sesiunea 402): rețeta pachetului → `RunConfig` (plan + predicții ÎNAINTE de cod)
+
+Sesiunea 402, 6 dec 2026, ~11:20, în cloud, fără placă. `reteta.json` nu e în hub (doar sumele: 9 228 o / 9 243 o), dar
+**codul care îl scrie e public**: `cyberspace/unelte/pachet_os.py` (`main`, `_argv_din`, `argumente_din_rulare`), iar
+comanda rulării de referință `S160_A_t38` e scrisă în raportul Kronos `docs/rapoarte/2026-12-05_1959_S160_date_d4.md`
+(§(3): cea de la (1) cu `--minute 38 --minute-bucati 15.2 --incalzire-minute 1.9 --racire-minute 9.5`). Rețeta are
+`argumente` (= `vars(...)` al parserului `laborator_date`) și `comanda_windows` (doar opțiunile diferite de implicite).
+
+### 5.1 Ce lipsește azi
+
+`run_loop::RunConfig` (G1) se construiește de mână. O1 (comanda din OS) va trebui să-l umple din pachet; dacă o
+socoteală (minute → secunde, faza pe bucăți doar la rețeta 1) e făcută altfel decât la Kronos, bucla din OS ar trece pe
+simboluri sau ar răci rata în altă secundă decât Windows — tocmai ce măsoară P1 (c). Și nimic nu verifică azi că
+`ferestre.bin` (adunare, lot, context, K) și startul (straturi, capete, n_emb, context) sunt ale aceleiași rețete.
+
+### 5.2 Ce se adaugă (doar adăugări)
+
+- `run_loop::KronosArgs` — câmpurile `laborator_date` care contează pentru buclă și formă (`reteta`, `minute`, `k`,
+  `minute_bucati`, `straturi`, `capete`, `n_emb`, `context`, `lot`, `adunare`, `rata`, `incalzire_minute`,
+  `racire_minute`, `secunde_intre_randuri`), cu implicitele parserului Kronos (`KronosArgs::DEFAULT`).
+- `KronosArgs::from_command(text)` — citește `comanda_windows` (opțiunile lipsă = implicite, ca argparse). Opțiunile
+  cunoscute care nu schimbă bucla (`--iesire`, `--harta`, `--amestec` — ponderile sunt deja în grupele din
+  `ferestre.bin` —, `--samanta`, `--dispozitiv`, `--martori`, `--fara-r1`, `--fara-examene`, `--memorie-max-gb`) se
+  acceptă; refuză: opțiuni necunoscute, `--amestec-2` / `--minut-schimb` (tragerea după ceas; pachetul le refuză și el),
+  valori lipsă sau necitibile, `--reteta` lipsă sau ≠ 0/1, rețeta 1 cu K < 2 sau `minute_bucati` ≤ 0 (ca
+  `argumente_din_rulare`).
+- `RunConfig::from_kronos(&KronosArgs)` — aceleași operații f64 ca Kronos: buget `minute · 60.0`, încălzire / răcire
+  `· 60.0`, faza pe bucăți `patch_seconds(minute_bucati, k, buget)` doar la rețeta 1 (la 0: K = 1, minute 0),
+  `micro = adunare`, `batch = lot`, `ctx = context`, semnale `secunde_intre_randuri`, `max_steps = 0`.
+- `KronosArgs::check_windows(&kfe1::Windows)` și `KronosArgs::check_arch(&Arch)` — refuză pachetul dacă `ferestre.bin`
+  sau startul nu sunt ale acestei rețete (adunare, lot, context, K-ul fazei; straturi, capete, n_emb, context).
+
+Fixtura (`tools/c183_a0/reteta_fixtura.py`, importă codul Kronos **neschimbat** din copia dată ca argument): parsează
+comanda S160_A_t38 publicată cu `laborator_date.parser()`, scrie blocurile `argumente`, `comanda_windows`
+(`pachet_os._argv_din`), `setari_model` (`laborator_trepte.setari_model`), `faze` ca în `pachet_os.main`, plus rata
+(`ModelTrepte.rata_dupa_ceas`) și pragul bucăților (`ModelTrepte.secunde_bucati`) chemate pe setările acestea, în 24 de
+secunde alese (marginile fazelor, 0, bugetul, după buget). Valorile f64 se dau ca biți.
+
+### 5.3 Predicțiile
+
+- **R1 — rețeta S160_A_t38 dă exact numerele Kronos.** Din `comanda_windows` scrisă de `_argv_din`: buget **2 280 s**,
+  bucăți **912 s**, încălzire **114 s**, răcire **570 s**, adunare 2, lot 12, context 512, semnale 60 s, vârf 6e-4 —
+  fiecare = valoarea din `setari_model` / `faze` **bit cu bit**; 12 288 simboluri pe pas. (Risc: `1.9 · 60.0` nu e
+  exact 114 în f64 — tocmai de aceea comparăm biții, nu zecimalele; DEDUS ~95 %.)
+- **R2 — rata în cele 24 de secunde = `rata_dupa_ceas` Kronos bit cu bit**, iar faza (bucăți dacă `acum < prag`) = a lui
+  Kronos în toate.
+- **R3 — dus-întors.** `from_command(comanda_windows)` = `argumente` din fixtură pe toate cele 14 câmpuri; comanda
+  originală din raport (cu `--minute 40 …` înlocuite) dă același `KronosArgs` ca `comanda_windows` (aceeași rețetă,
+  scrisă altfel: opțiunile implicite lipsă / prezente).
+- **R4 — implicitele.** `--reteta 0 --iesire x` → `KronosArgs::DEFAULT` cu rețeta 0 → fără fază pe bucăți (0 s), buget
+  3 600 s, adunare 8; `--reteta 1 --iesire x` → bucăți 2 400 s (40 min < 60 min).
+- **R5 — refuzurile.** Opțiune necunoscută, `--amestec-2 …`, `--minute` fără valoare, `--minute abc`, `--reteta 2`, fără
+  `--reteta`, `--reteta 1 --k 1` → eroare, fără panică.
+- **R6 — potrivirea cu pachetul.** `check_windows` trece pe un `ferestre.bin` cu antetul pachetului real (16 296 × 2 ×
+  12, context 512, K 4) și refuză lot 6 / K 1 / context 256; `check_arch` trece pe 12 × 12 × 768 × 512 și refuză 11
+  straturi. La rețeta 0, K-ul cerut e 1.
+
+Toate pe procesor (CALCUL). Nimic nou pentru placă.
