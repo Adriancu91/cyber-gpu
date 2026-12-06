@@ -1,9 +1,9 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 398 — 6 decembrie 2026, ~05:10–06:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți pe forma `new_tiles3` (a lanțului de producție) — gata în SIMULARE**
+## Sesiunea 398 — 6 decembrie 2026, ~05:10–05:40 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți pe forma `new_tiles3` (a lanțului de producție) — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (04:27), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
-nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. CI-ul commit-urilor 396–397 încă rula pe GitHub (lent).
+nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. CI-ul commit-urilor 396–397 încă rula pe GitHub (lent), niciun roșu.
 Rust 1.100.1 (ca GitHub).
 
 | Ce | Rezultat | Stare |
