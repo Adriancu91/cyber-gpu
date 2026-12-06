@@ -344,3 +344,23 @@ MINI cu n = 64 (atenția pe plăci cere T multiplu de 64; MIC are n = 8), apoi c
 (2a) planul pe bucăți `tiles3` = planul pe bucăți simplu bit cu bit pe pasul F32 și pe cel mixt; (2b) `v10_head::plan`
 acceptă `xent_k` + rescrierea `xent_k` → `xent_ko16`; (2c) lanțul întreg (`-v10 -cap -wqa -cst -pmax`) = același lanț
 fără cap bit cu bit (ca M19), adunarea loturilor ca T419. Predicțiile fiecărei părți se scriu înainte de cod.
+
+### 5.13 Lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți pe forma `new_tiles3` (sesiunea 398, scrise ÎNAINTE de cod)
+
+Sesiunea Cyber-GPU 398, 6 dec 2026, de la ~05:15 (ora României), în cloud, FĂRĂ placă.
+
+**DEDUS din cod:** `new_tiles3` = arena lui `Plan::new` + `set_tiles(attn_fwd_tile2)` + `tiles3`; opțiunile lanțului
+(`with_colsum_split`, `with_fused_back`, `with_fused_gelu`, `with_fused_gelu_fwd`, `with_fused_res_fwd`) doar pun
+steaguri și nu refuză un plan pe bucăți; `rebatch_patches` clonează planul (păstrează steagurile). Deci lipsește doar
+constructorul.
+
+**Ce scriu (PROPUS; doar adăugări):** `Plan::new_patches_tiles3` și `Plan::new_patches_resident_tiles3` (aceleași
+argumente ca `new_patches` / `new_patches_resident`) = arena pe bucăți + atenția pe plăci, a treia generație.
+
+| # | Predicția | Cum se verifică |
+|---|---|---|
+| T1 | arena lui `new_patches_tiles3` = a lui `new_patches` (toate adresele, sfârșitul arenei), la fel cea rezidentă; pasul F32 are același număr de lansări, diferă **doar** lansările atenției (programele `_3`, grila [⌈n/64⌉, H, B]); `programs()` = `PROGRAMS_TILES3`, `patch_programs()` = cele 3; refuză d > 64 ca `new_tiles` | T428a |
+| T2 | SIMULARE, MINI (V = 16 384, C = 128, H = 2, L = 2), lot 2, n = 64, **K = 1**, cu opțiunile lanțului (forma `plan_mini`): pasul F32 pe 3 pași = planul pe simboluri `plan_mini` pe aceleași simboluri **bit cu bit** (pierderi, w, m, v) — `emb_fwd_k` / `xent_k` / `emb_back_k` cu K = 1 dau biții lui `emb_fwd` / `xent` / `emb_back` (E2, X2, K2) | T428b |
+| T3 | la fel pe **pasul mixt** (`step_mixed` + atenția pe nucleele tensoriale + `pack_tiered_nt_filled`, ca `sim_run` din T339): 3 pași bit cu bit (pierderi, w); (T3b, încredere mică) și pasul pe 8 biți de bază (`q8_train::plan` + `finish`) primește lista pe bucăți și dă aceiași biți | T428c |
+| T4 | SIMULARE, MINI, lot 2, n = 64, **K = 4**, arena rezidentă `tiles3`: pasul F32 pe 3 pași față de oracolul `loss_and_grad_patches` + tăierea 1,0 + AdamW: pierderi ≤ 1e-5 relativ, greutăți ≤ 1e-4 abs; pasul mixt față de pasul F32 al plăcii: pierderi ≤ 1e-3 relativ | T428d |
+| T5 | nimic nou pentru placă: niciun program nou, niciun registru; `new_patches` / `new_tiles3` neschimbate (T424, T425 trec) | suita |
