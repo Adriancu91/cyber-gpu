@@ -336,3 +336,11 @@ Mesa 25.0.7 reconstruit în cloud; `xent_k` recompilat din sursa cu `#ifdef H16`
 **Ce rămâne din G2 (partea 2 a lanțului `--pas-q8`):** `v10_head::plan` să accepte `eroarea` pe `xent_k` (azi cere
 `xent`), rescrierea zonei `xent_k` → `xent_ko16` (copia scoasă, nimeni altcineva nu citește `dlogits` f32) și pasul întreg
 pe bucăți cu `-v10 -cap -wqa -cst -pmax` pe placa simulată față de pasul pe bucăți F32 / procesor.
+**DEDUS la sfârșitul sesiunii 397 (de verificat):** lanțul de producție pornește de la forma de plan `new_tiles3` +
+`with_colsum_split` / `with_fused_back` / `with_fused_gelu` / `with_fused_gelu_fwd` / `with_fused_res_fwd` (atenția pe
+plăci de 64, P comun), iar planul pe bucăți e construit azi pe forma simplă (`build_cap` fără P comun, fără plăci). Deci
+partea 2 începe cu un constructor nou (doar adăugare) — planul pe bucăți rezident pe forma `new_tiles3` — încercat pe
+MINI cu n = 64 (atenția pe plăci cere T multiplu de 64; MIC are n = 8), apoi capul + 8 biți. Ordinea propusă:
+(2a) planul pe bucăți `tiles3` = planul pe bucăți simplu bit cu bit pe pasul F32 și pe cel mixt; (2b) `v10_head::plan`
+acceptă `xent_k` + rescrierea `xent_k` → `xent_ko16`; (2c) lanțul întreg (`-v10 -cap -wqa -cst -pmax`) = același lanț
+fără cap bit cu bit (ca M19), adunarea loturilor ca T419. Predicțiile fiecărei părți se scriu înainte de cod.

@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 397 — 6 decembrie 2026, ~04:10–04:45 (ora României), în cloud, FĂRĂ placă — **C-183 G2, lanțul `--pas-q8` pe bucăți, partea 1: programul `xent_ko16` — gata în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (03:45), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
+nou pentru noi de la OS sau Kronos → C-183 G2 mai departe. Mesa 25.0.7 reconstruit în cloud (o reconstruire stricată de
+schimbarea compilatorului Rust la jumătate, refăcută curat); Rust 1.100.1 (ca GitHub).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Ce lipsește lanțului `--pas-q8` pe bucăți (DEDUS din cod) | capul f16 (`v10_head` → `xent_h16` → `xent_o16`) cere `eroarea` = `xent`; pe bucăți e `xent_k` → trebuie un `xent_k` care scrie doar copia f16, rescrierea zonei, `v10_head::plan` pe `xent_k`, și (văzut la final) planul pe bucăți pe forma `new_tiles3` | scris (§5.11, §5.12) |
+| Predicțiile H1–H6 | urcate ÎNAINTE de program (`1f5fa3c`, `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.11) | făcut |
+| `xent_k.comp` cu `-DH16 -DO16` → `xent_ko16` (NAK) | 392 de instrucțiuni, 20 de registre, SHA `f7eb44a6…`; `xent_k` recompilat = **aceiași octeți** | **PASS** |
+| T427 (H1–H6): `xent_ko16` pe placa simulată | = modelul **bit cu bit**; copia = f16(d-ul lui `xent_k`) bit cu bit, pierderile = ale lui `xent_k`; `dlogits` f32 neatins; față de oracol copia 1,3e-5 (½ ulp f16), pierderile 1,6e-6; refuzurile | **PASS (SIMULARE)** |
+| fmt, clippy (`-D warnings`, 1.100.1, workspace, all-targets), build `x86_64-unknown-none` (workspace); T422, T424, T427, testele `xent_ko16` din crate | trec (restul suitei: CI) | **PASS** |
+| Pe placă | nimic rulat | NOT TESTED |
+
+Commit-uri: `1f5fa3c` (predicții), `9128d56` (program + teste). Nimic nou de legat pentru OS (programul intră în lanț
+abia la partea 2).
+
+**Următorul pas:** C-183 G2, lanțul `--pas-q8` pe bucăți, partea 2a: planul pe bucăți rezident pe forma `new_tiles3`
+(MINI, n = 64) = planul pe bucăți simplu bit cu bit; apoi 2b (capul pe `xent_k` / `xent_ko16`) și 2c (lanțul întreg).
+Predicții întâi. Comparațiile de pe placă au întâietate când apar.
+
 ## Sesiunea 396 — 6 decembrie 2026, ~03:10–04:00 (ora României), în cloud, FĂRĂ placă — **C-183 G2 pașii (c) și (d): arena rezidentă pe bucăți + adunarea loturilor pe bucăți — gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (02:30), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat, nimic
