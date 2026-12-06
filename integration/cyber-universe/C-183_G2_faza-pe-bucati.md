@@ -112,3 +112,10 @@ T430 (SIMULARE, MINI, n = 64): K = 1 = lanțul de azi pe simboluri bit cu bit; K
 **Ce aveți de legat (O1, când îl porniți):** comanda care pune faza K = 4 pe planul de mai sus.
 **Ce e nou pentru placă:** cele 4 programe pe bucăți (`emb_fwd_k`, `xent_k`, `emb_back_k`, `xent_ko16`), niciunul
 rulat încă pe placă; niciun registru nou.
+
+### Trecerea bucăți → simboluri (tot sesiunea 400, T431)
+
+Planul pe simboluri se construiește **la aceeași bază** ca planul pe bucăți: w, g, m, v au aceleași adrese (și pe #513:
+lot 6, n = 128, K = 4 față de T = 512). La trecere scrieți: tot ce dă `uploads` al planului pe simboluri **în afară de
+w, g, m, v**, apoi `mixed_uploads` și tabelele lanțului pe simboluri; numărul pasului continuă (AdamW nu se repornește).
+SIMULARE: = o placă nouă cu w, m, v copiate, bit cu bit; față de procesor 1e-7 la pierderi.

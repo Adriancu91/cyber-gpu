@@ -501,3 +501,20 @@ aceleași adrese oricare ar fi n față de T. Restul (simboluri, liste, blocul `
 | W3 | SIMULARE, pasul F32, aceeași trecere față de oracolul procesorului (`loss_and_grad_patches` × 3, apoi `loss_and_grad` × 3, același AdamW): pierderi ≤ 1e-5 relativ, greutăți ≤ 2·lr | T431c |
 | W4 | martorul: m-ul plăcii după pasul 6 față de un AdamW **repornit** la pasul 4 se depărtează de cel puțin 10 × mai mult decât față de cel nerepornit (testul chiar vede că optimizatorul nu se repornește) | T431c |
 | W5 | nimic nou pentru placă: niciun program, niciun registru, nicio funcție nouă în crate | suita |
+
+### 5.20 Rezultate partea 2d (sesiunea 400) — rulat doar în SIMULARE
+
+Niciun program nou, nicio funcție nouă în crate-uri; doar T431 (același fișier de test).
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| W1 | w, g, m, v la aceleași adrese: MINI (n = T = 64) și forma #513 (lot 6, n = 128, K = 4 față de T = 512; arenele 2 118 / 4 688 MiB). Cazul MINI cu T = 128 din predicție n-a fost făcut (contextul MINI e 64); forma #513 acoperă n ≠ T | CONFIRMATĂ |
+| W2 | lanțul OS, 3 pași pe bucăți (9,7186 → 9,4246 → 9,1590) + 3 pe simboluri pe aceeași placă (9,7370 → 9,4494 → 9,1217) = placa nouă cu w, m, v de după pasul 3: **bit cu bit** (pierderi; w, m, v: 0 diferențe din 2 502 144) | **PASS (SIMULARE)** |
+| W3 | pasul F32 prin aceeași trecere față de procesor (același AdamW): pierderi 1,05e-7 relativ pe toți cei 6 pași; greutăți 2,68e-4 abs (sub 2·lr = 2e-3; același element ca T428d) | **PASS (SIMULARE)** |
+| W4 | m-ul plăcii: 8,0e-7 față de AdamW-ul nerepornit, 1,6e-2 față de cel repornit la pasul 4 (de ~20 000 de ori) | CONFIRMATĂ |
+| W5 | nimic nou pentru placă | CONFIRMATĂ |
+
+**Ce înseamnă:** la trecerea din faza pe bucăți în faza pe simboluri, pe placă nu se mută și nu se copiază nimic din
+starea antrenării: greutățile, m și v stau pe loc; procesorul scrie doar datele noului plan (simbolurile, listele,
+blocul `res`, 1/S, tabelele lanțului) și numărul pasului continuă. Cu 2c și 2d, **G2 (C-183) e gata în SIMULARE**.
+Nimic din asta n-a rulat pe RTX 3070 Ti.

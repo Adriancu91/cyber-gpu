@@ -12456,3 +12456,228 @@ fn t430c_k4_all_options_wsf() {
         "V5 K = 4 toate optiunile, cu cap = fara cap",
     );
 }
+
+// ------------------------------------------------------------------ C-183 G2 part 2d (session 400): T431
+// The switch patches → tokens **on the board**: w, g, m, v sit at the same addresses in both plans (`build_cap` lays
+// them out first), so at the switch the CPU writes the token plan's uploads without w, g, m, v (+ 1/S and the token
+// chain's tables) and the step number goes on. Predictions W1–W5: `docs/C-183_G2_FAZA_PE_BUCATI.md` §5.19 (written
+// before the code). SIMULARE only — nothing here ran on the RTX 3070 Ti.
+
+/// The token plan's uploads without w, g, m, v: what the CPU writes at the switch.
+fn switch_uploads(tp: &Plan, inputs: &[u32], targets: &[u32]) -> Vec<(u64, Vec<u8>)> {
+    let state = [tp.w, tp.g, tp.m, tp.v];
+    let ups = tp.uploads(&initial(), inputs, targets).unwrap();
+    let n = ups.len();
+    let kept: Vec<_> = ups
+        .into_iter()
+        .filter(|(va, _)| !state.contains(va))
+        .collect();
+    assert_eq!(kept.len() + 4, n, "w, g, m, v in uploads, o data fiecare");
+    kept
+}
+
+/// The patch plan (K = 4, resident tiles3) and the token plan (`plan_mini`) on the same base; the common end of the
+/// two arenas (the chains' areas go after it).
+fn plans431() -> (Plan, Vec<u32>, Plan, Vec<u32>, Vec<u32>, u64) {
+    let wnd = patch_windows(4);
+    let pp = patch_plan_mini(4, &wnd, true);
+    let (inputs, targets) = batch();
+    let tp = plan_mini(&inputs, true);
+    let end = HEAP + pp.bytes().max(tp.bytes());
+    (pp, wnd, tp, inputs, targets, end)
+}
+
+/// Steps `steps` of the OS's chain `x` (N = 1) on `plan`; the chain's tables written before its first step.
+fn os_steps431(
+    cp: &mut CommandProcessor,
+    first: &mut u32,
+    plan: &Plan,
+    x: &ChainX,
+    steps: core::ops::RangeInclusive<u32>,
+    arena_end: u64,
+    losses: &mut Vec<Vec<u32>>,
+) {
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let start = *steps.start();
+    for step in steps {
+        let z = q8x_accum_zone(plan, &opt, step, 1, up_mib(arena_end), arena_end, x);
+        if step == start {
+            for (va, b) in &z.tables {
+                cp.mem.write(*va, b);
+            }
+        }
+        submit(cp, first, &z.zone, &z.qmds).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        losses.push(bits_at(cp, plan.loss_rows, B * T));
+    }
+}
+
+/// T431a (W1), CALCUL: w, g, m, v at the same addresses in the patch plan and the token plan from the same base.
+#[test]
+fn t431a_state_at_same_addresses() {
+    let (pp, _, tp, _, _, _) = plans431();
+    let st = |p: &Plan| (p.w, p.g, p.m, p.v);
+    assert_eq!(st(&pp), st(&tp), "W1: MINI, n = T = 64");
+    // the #513 shape: lot 6, the patch phase n = 128 (K = 4) against the token phase T = 512
+    let mut g = Rng(0x513_0000_2026_1206);
+    let mut toks = |n: usize| -> Vec<u32> {
+        (0..n)
+            .map(|_| (g.next() % train::M513.vocab as u64) as u32)
+            .collect()
+    };
+    let w513 = toks(6 * 129 * 4);
+    let i513 = toks(6 * 512);
+    let p513 = Plan::new_patches_resident_tiles3(train::M513, 6, 128, 4, &w513, HEAP).unwrap();
+    let t513 = Plan::new_tiles3(train::M513, 6, 512, &i513, HEAP).unwrap();
+    assert_eq!(st(&p513), st(&t513), "W1: #513, n = 128 fata de T = 512");
+    println!(
+        "kt t431a W1 CALCUL: w, g, m, v la aceleasi adrese (MINI n = T = 64; #513 n = 128, K = 4 fata de T = 512); arenele #513 {} / {} MiB",
+        p513.bytes() >> 20,
+        t513.bytes() >> 20
+    );
+}
+
+/// T431b (W2), SIMULARE: the OS's chain, 3 patch steps + 3 token steps on the same board (the switch writes no w, g,
+/// m, v) = a fresh board given w, m, v after step 3, bit for bit.
+#[test]
+fn t431b_os_chain_switch_on_board() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (pp, wnd, tp, inputs, targets, end) = plans431();
+    let x = os_chain(true);
+    // the same board through both phases
+    let mut cp = board_q8_full_patch_head();
+    let mut first = 0x7000u32;
+    let mut la = Vec::new();
+    for (va, b) in pp.uploads_patches(&initial(), &wnd).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    os_steps431(&mut cp, &mut first, &pp, &x, 1..=3, end, &mut la);
+    let snap = [pp.w, pp.m, pp.v].map(|va| bits_at(&cp, va, pp.n_params));
+    for (va, b) in switch_uploads(&tp, &inputs, &targets) {
+        cp.mem.write(va, &b);
+    }
+    os_steps431(&mut cp, &mut first, &tp, &x, 4..=6, end, &mut la);
+    let a = Run428 {
+        losses: la[3..].to_vec(),
+        w: bits_at(&cp, tp.w, tp.n_params),
+        m: bits_at(&cp, tp.m, tp.n_params),
+        v: bits_at(&cp, tp.v, tp.n_params),
+    };
+    // a fresh board, the token plan's uploads, then w, m, v of step 3
+    let mut cb = board_q8_full_patch_head();
+    let mut fb = 0x7000u32;
+    let mut lb = Vec::new();
+    for (va, b) in tp.uploads(&initial(), &inputs, &targets).unwrap() {
+        cb.mem.write(va, &b);
+    }
+    for (va, s) in [tp.w, tp.m, tp.v].iter().zip(&snap) {
+        let bytes: Vec<u8> = s.iter().flat_map(|x| x.to_le_bytes()).collect();
+        cb.mem.write(*va, &bytes);
+    }
+    os_steps431(&mut cb, &mut fb, &tp, &x, 4..=6, end, &mut lb);
+    let b = Run428 {
+        losses: lb,
+        w: bits_at(&cb, tp.w, tp.n_params),
+        m: bits_at(&cb, tp.m, tp.n_params),
+        v: bits_at(&cb, tp.v, tp.n_params),
+    };
+    let mean = |r: &[Vec<u32>]| {
+        r.iter()
+            .map(|s| {
+                ts::Outcome::mean_loss(&s.iter().map(|x| f32::from_bits(*x)).collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>()
+    };
+    println!(
+        "kt t431b W2 pierderi pe bucati {:?}, pe simboluri dupa trecere {:?}",
+        mean(&la[..3]),
+        mean(&a.losses)
+    );
+    same428(
+        &a,
+        &b,
+        "W2 lantul OS: trecerea pe aceeasi placa = placa noua cu w, m, v",
+    );
+}
+
+/// T431c (W3, W4), SIMULARE: the F32 step through the same switch against the processor oracle (the same AdamW), and
+/// the witness with AdamW restarted at step 4.
+#[test]
+fn t431c_f32_switch_against_oracle() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (pp, wnd, tp, inputs, targets, _) = plans431();
+    let mut cp = board_patch();
+    let mut first = 0x7000u32;
+    for (va, b) in pp.uploads_patches(&initial(), &wnd).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut board = Vec::new();
+    for step in 1..=6u32 {
+        let plan = if step <= 3 { &pp } else { &tp };
+        if step == 4 {
+            for (va, b) in switch_uploads(&tp, &inputs, &targets) {
+                cp.mem.write(va, &b);
+            }
+        }
+        let list = plan.step(Recipe::AdamW513, &opt, step).unwrap();
+        let (zone, qmds) = ts::pack(&list, prog_va, ZONE).unwrap();
+        submit(&mut cp, &mut first, &zone, &qmds).unwrap_or_else(|e| panic!("pasul {step}: {e}"));
+        let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+        board.push(ts::Outcome::mean_loss(&rows));
+    }
+    // the oracle: the same AdamW through both phases; the witness restarts it at step 4
+    let pb = train::PatchBatch::new(&wnd, B, 4).unwrap();
+    let tb = train::Batch {
+        inputs: &inputs,
+        targets: &targets,
+        batch: B,
+        len: T,
+    };
+    let mut params = initial();
+    let mut adam = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut oracle = Vec::new();
+    for _ in 0..3 {
+        let (loss, mut g) = train::loss_and_grad_patches(&MINI, &params, &pb).unwrap();
+        train::clip_grad_norm(&mut g, 1.0);
+        adam.step(&mut params, &g).unwrap();
+        oracle.push(loss);
+    }
+    let mut rp = params.clone();
+    let mut radam = AdamW::new(&rp, LR, 0.9, 0.999, 1e-8, 0.1);
+    for _ in 0..3 {
+        let (loss, mut g) = train::loss_and_grad(&MINI, &params, &tb).unwrap();
+        train::clip_grad_norm(&mut g, 1.0);
+        adam.step(&mut params, &g).unwrap();
+        oracle.push(loss);
+        let (_, mut g) = train::loss_and_grad(&MINI, &rp, &tb).unwrap();
+        train::clip_grad_norm(&mut g, 1.0);
+        radam.step(&mut rp, &g).unwrap();
+    }
+    let rel = board
+        .iter()
+        .zip(&oracle)
+        .map(|(b, o)| ((*b as f64 - *o as f64) / *o as f64).abs())
+        .fold(0.0f64, f64::max);
+    let gap = |va: u64, want: &[Vec<f32>]| {
+        bits_at(&cp, va, tp.n_params)
+            .iter()
+            .zip(want.iter().flatten())
+            .map(|(a, b)| (f32::from_bits(*a) as f64 - *b as f64).abs())
+            .fold(0.0f64, f64::max)
+    };
+    let ww = gap(tp.w, &params);
+    let mm = gap(tp.m, &adam.m);
+    let mm_restart = gap(tp.m, &radam.m);
+    println!(
+        "kt t431c W3/W4 F32: pierderi placa {board:?} / procesor {oracle:?}, {rel:.2e} rel; greutati {ww:.2e} abs; m fata de AdamW nerepornit {mm:.2e}, fata de repornit {mm_restart:.2e} (SIMULARE)"
+    );
+    assert!(rel <= 1e-5, "W3 pierderi: {rel:e}");
+    assert!(ww <= 2.0 * LR, "W3 greutati: {ww:e}");
+    assert!(
+        mm_restart >= 10.0 * mm,
+        "W4 martorul: {mm_restart:e} / {mm:e}"
+    );
+}
