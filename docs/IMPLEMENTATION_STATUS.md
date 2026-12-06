@@ -1,5 +1,34 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 401 — 6 decembrie 2026, ~08:12–09:00 (ora României), în cloud, FĂRĂ placă — **C-183 A0 → Cyber-GPU: citirea pachetului de pornire Kronos (`ferestre.bin` + cheile `kronos.*` duse în modelul salvat)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (07:40), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat (placa
+liberă, predarea K2 nefăcută); CI-ul 398–400 încă rula pe GitHub (niciun roșu). Nou de la Kronos: fișa pachetului A0
+(`integrare/kronos/PACHET_OS.md`, 07:18). Citind-o am găsit **o lipsă reală pe drumul spre examene**: unealta Kronos
+`kgr1_in_model_pt.py` refuză un KGR1 fără cheile `kronos.setari` / `kronos.vocabular` / `kronos.ordine`, iar G1 (nota
+pentru OS) salva modelul doar cu cheile obișnuite → un model antrenat în OS n-ar fi putut ajunge la examenele K1.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Predicțiile A1–A3, F1–F3 | urcate ÎNAINTE de cod (`a6d6350`, `docs/C-183_A0_PACHET.md` §3) | făcut |
+| Cod (doar adăugări, `gpu-compute`) | `kfe1` (nou: `Windows::parse`, `index`, `batch_starts`, `window_len`, `group_counts`, `write`, `file_size`); `kgr1::{read_keys, carry_keys, key_values, OwnedValue, KRONOS_BACK_KEYS}` | făcut |
+| T432a (A1, A2): startul scris de scriitorul Kronos (`exporta_greutati.scrie`, 15 chei) citit; cheile duse cu `sursa` nouă; modelul scris de noi | **octet cu octet** = fișierul scris de Kronos (întreg și pe bucăți) | **PASS (CALCUL)** |
+| T432b (A3): refuzurile (fără `kronos.*`, `fel` q8_0, altă formă, fișierul G1 de azi) | toate erori; `kronos.metadata` opțională | **PASS (CALCUL)** |
+| T432c (F1): mărimea pachetului real din fișă | formula = 3 520 029 o exact | **PASS (CALCUL)** |
+| T432d–e (F2, F3): `ferestre.bin` mic după FORMAT.md (amestec + uniform); refuzurile, orice tăietură | citit exact; scriitorul nostru = cel de test octet cu octet; fără panică | **PASS (CALCUL)** |
+| fmt, clippy (`-D warnings`, 1.100.1), testele `gpu-compute` (și într-o clonă curată), build no_std | trec; restul suitei (`nvidia-ga104`, neatins): pornit local, apoi CI | **PASS** |
+| Fișierele reale ale pachetului, `reteta.json`, `start_f32.kgr` (încă nescris) | nu sunt în repo / hub | NOT TESTED |
+| Pe placă | nimic | NOT TESTED |
+
+O greșeală prinsă pe drum: fixturile `.bin` nu urcaseră (`.gitignore` ține orice `.bin` afară, regula firmware-ului) →
+redenumite `.kfe1` (`c93dc14`), verificat într-o clonă curată. Commit-uri: `a6d6350` (predicții), `1891563`, `c93dc14`.
+Nota pentru OS: `integration/cyber-universe/C-183_A0_pachetul-kronos.md` (corectura față de nota G1: salvarea cu
+`carry_keys` din cheile startului).
+
+**Următorul pas:** O1 (comanda din OS) e a sesiunii OS, P1 pe placă cu Adrian. Pentru Cyber-GPU: comparațiile de pe
+placă când apar; când `start_f32.kgr` și `reteta.json` sunt disponibile (după S165 „init”), o probă pe fișierele reale
+(dacă Kronos pune sumele / un extras în hub). Altfel, din „piese rămase” nu mai e nimic socotit care să nu ceară placa.
+
 ## Sesiunea 400 — 6 decembrie 2026, ~07:10–07:40 (ora României), în cloud, FĂRĂ placă — **C-183 G2 părțile 2c + 2d: lanțul întreg `--pas-q8` pe bucăți și trecerea bucăți → simboluri pe placă — G2 gata în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (06:56), l-am pus `ocupat`. Din hub: nimic nou de pe placă de comparat
