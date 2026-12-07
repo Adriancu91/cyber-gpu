@@ -43,6 +43,20 @@ pub const ATTN_BACK_TILE_TC16_H16_PM_SHA256: &str =
     "e316d19a06d4cfc3ed9b0242054f7ac032baac4a1112323a90678cf7618ea912";
 /// Registers per thread of [`ATTN_BACK_TILE_TC16_H16_PM`] (NAK dump): ≤ `tc16_v4_pm`'s 72.
 pub const DQKV_PM_REGISTERS: u32 = 64;
+/// C-173 F step F-d (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §17, session 433):
+/// `tools/nak/out2/attn_back_tile_tc16_h16_dq.sm86.sass` — `attn_back_tile_tc16_v4.comp -DH16 -DDQ_ONLY`: pass 0 of
+/// [`ATTN_BACK_TILE_TC16_H16`] alone, **dQ = dS·K** from the f16 half rows `attn_back_kv_fa` wrote (FlashAttention F7's
+/// dQ pass). The same 64 bytes of arguments ([`crate::attn_back_tile_tc16_v4::cbuf`], mode 1), the same grid; p and
+/// dout are never read, the dK / dV columns of dqkv never written. Tested **only in SIMULARE** (T447).
+pub const ATTN_BACK_TILE_TC16_H16_DQ: &[u8] =
+    include_bytes!("../../../tools/nak/out2/attn_back_tile_tc16_h16_dq.sm86.sass");
+/// SHA-256 of [`ATTN_BACK_TILE_TC16_H16_DQ`] (`sh tools/nak/build2.sh attn_back_tile_tc16_h16_dq`; checked by a test).
+pub const ATTN_BACK_TILE_TC16_H16_DQ_SHA256: &str =
+    "5351d850133678376d9129c4017b688acec99e45ad6d1e535ae7b0530b5ca44c";
+/// Registers per thread of [`ATTN_BACK_TILE_TC16_H16_DQ`] (NAK dump): D1's 64, ≤ `tc16_v4`'s 72.
+pub const DQ_REGISTERS: u32 = 64;
+/// Shared memory of the dQ pass: `tc16_v4`'s 16 KiB.
+pub const DQ_SHARED: SharedMemory = crate::attn_back_tile_tc16_v4::SHARED;
 /// Shared memory of the dS program: v4's 33 792 B.
 pub const DS_SHARED: SharedMemory = crate::attn_back_tile0_tc_v4::SHARED;
 /// Shared memory of the dqkv program: `tc16_v4`'s 16 KiB.
@@ -52,6 +66,7 @@ pub const DQKV_PM_SHARED: SharedMemory = crate::attn_back_tile_tc16_v4::PM_SHARE
 
 const _: () = assert!(DS_REGISTERS <= crate::attn_back_tile0_tc_v4::REGISTERS);
 const _: () = assert!(DQKV_REGISTERS <= crate::attn_back_tile_tc16_v4::REGISTERS);
+const _: () = assert!(DQ_REGISTERS <= crate::attn_back_tile_tc16_v4::REGISTERS);
 const _: () = assert!(DQKV_PM_REGISTERS <= crate::attn_back_tile_tc16_v4::PM_REGISTERS);
 
 /// May the dS program run this launch (mode 0)? v4's rule ([`crate::attn_back_tile0_tc_v4::fits`]) and T a multiple of 64.
@@ -100,6 +115,7 @@ mod tests {
     const Q_V4: &str = include_str!("../../../tools/nak/out2/attn_back_tile_tc16_v4.sm86.txt");
     const QPM: &str = include_str!("../../../tools/nak/out2/attn_back_tile_tc16_h16_pm.sm86.txt");
     const QPM_V4: &str = include_str!("../../../tools/nak/out2/attn_back_tile_tc16_v4_pm.sm86.txt");
+    const QDQ: &str = include_str!("../../../tools/nak/out2/attn_back_tile_tc16_h16_dq.sm86.txt");
 
     fn hex(b: &[u8]) -> alloc::string::String {
         use core::fmt::Write;
@@ -140,10 +156,15 @@ mod tests {
             hex(&sha256(ATTN_BACK_TILE_TC16_H16_PM)),
             ATTN_BACK_TILE_TC16_H16_PM_SHA256
         );
+        assert_eq!(
+            hex(&sha256(ATTN_BACK_TILE_TC16_H16_DQ)),
+            ATTN_BACK_TILE_TC16_H16_DQ_SHA256
+        );
         for p in [
             ATTN_BACK_TILE0_TC_H16,
             ATTN_BACK_TILE_TC16_H16,
             ATTN_BACK_TILE_TC16_H16_PM,
+            ATTN_BACK_TILE_TC16_H16_DQ,
         ] {
             assert_eq!(p.len() % 16, 0);
         }
@@ -200,6 +221,30 @@ mod tests {
             assert_eq!(n(d, "= f2f.f32.f16"), 16);
             assert_eq!(n(d, "st.global"), n(old, "st.global"));
         }
+    }
+
+    /// F-d (T447a's listing half): the dQ pass keeps D1's registers and shared memory, 0 local memory, 0 spills; the
+    /// same loads, products and f16 conversions per tile as D1 (the loop body is the same code, run once: NAK keeps
+    /// the pass-1 / pass-2 branches, they are never taken), and it is a different, slightly shorter program.
+    #[test]
+    fn f_d_the_dq_listing() {
+        let n = |d: &str, op: &str| d.matches(op).count();
+        assert!(QDQ.contains(&alloc::format!("Num GPRs: {DQ_REGISTERS}\n")));
+        assert!(QDQ.contains("SLM size: 0\n"));
+        assert!(QDQ.contains("Spills to mem: 0\n"));
+        assert!(QDQ.contains(&alloc::format!("Shared size: {}\n", DQ_SHARED.bytes)));
+        for op in [
+            "hmma",
+            "= f2fp.pack_ab",
+            "ld.global.a64.constant.b64",
+            "ld.global.a64.constant.b128",
+            "= f2f.f32.f16",
+            "st.global",
+            "bar.sync",
+        ] {
+            assert_eq!(n(QDQ, op), n(Q, op), "{op}");
+        }
+        assert!(ATTN_BACK_TILE_TC16_H16_DQ.len() < ATTN_BACK_TILE_TC16_H16.len());
     }
 
     #[test]

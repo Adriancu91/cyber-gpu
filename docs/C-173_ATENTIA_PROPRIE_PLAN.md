@@ -473,3 +473,38 @@ loc de ~600), fie strâng așezarea (cere o schimbare în trecerea dQ). Hotără
 **Nou pentru placă (când se va lega, la F-e):** 2 programe — `attn_dsum` 5 776 B (SHA-256 `7ce94da4…126883b5`) și
 `attn_back_kv_fa` 17 856 B (`88de7a4c…5d1ff2cf`); niciun registru al plăcii. **Nimic de legat încă:** fără dQ și fără `Plan::with_flash` drumul nu e întreg. **Următorul pas (F-d):**
 dQ (`tc16_v4 -DH16 -DDQ_ONLY`), `Plan::with_flash` (fără P pe strat, lse, D, dS), pasul întreg în SIMULARE (F-5), arena.
+
+## 17. Pasul F-d, partea 1 făcută: trecerea dQ (`attn_back_tile_tc16_h16_dq`) și toată atenția F7 în SIMULARE (sesiunea 433, 7 dec 2026, ~18:15–19:00, FĂRĂ placă)
+
+**Unealta:** Mesa 26.3.1 refăcută în cloud (`sh tools/nak/build2.sh mesa`, pachetele din capul scriptului, ~10 min); cinci programe
+existente recompilate (`attn_back_tile_tc16_h16`, `_h16_pm`, `tc16_v4`, `tc16_v4_pm`, `attn_fwd_fa`) au ieșit **identice** (git nu vede
+nicio schimbare în `tools/nak/out2/`), deci unealta e aceeași și noile rânduri din sursă nu schimbă programele de azi.
+
+**Programul:** `tools/nak/attn_back_tile_tc16_v4.comp` a primit opțiunea `-DDQ_ONLY` (doar împreună cu `-DH16`, fără `-DPMAX` —
+amândouă verificate de preprocesor): bucla trecerilor rulează doar trecerea 0, **dQ = dS·K** din jumătățile de rând f16 scrise de
+`attn_back_kv_fa`. p și dout nu se citesc, coloanele dK / dV ale lui dqkv nu se scriu. Argumentele, grila și QMD-ul = ale lui D1
+(`tc16_v4::cbuf`, modul 1). `sh tools/nak/build2.sh attn_back_tile_tc16_h16_dq` → 17 344 B, SHA-256 `5351d850…5ca44c`.
+Listarea: **64 registre** (ca D1), 0 memorie locală, 0 vărsări, 16 384 B partajată, aceleași citiri / produse / conversii f16 pe placă
+ca D1 (corpul buclei e același cod; NAK păstrează ramurile trecerilor 1 / 2, care nu se mai iau — de aici doar −592 B).
+
+**Modelul:** `gpu_sim::cmdproc::attn_back_tile_tc16_h16_dq_on_cpu` = trecerea 0 a modelului D1 (dS citit din jumătățile de rând, dQ
+din `gpu_compute::attn_tc::model` cu P și dO zero), scrie doar coloanele dQ ale plăcilor de rânduri din grilă.
+
+| # | Rezultat (T447, `crates/nvidia-ga104/tests/sim_c173_attn_flash_dq.rs`) | Stare |
+|---|---|---|
+| T447a | sursa (gărzile, o trecere), scriptul, listarea = D1 la registre / partajată / instrucțiuni, programul diferit de D1 și de `tc16_v4` | PASS |
+| T447b (F-3 pentru dQ) | `attn_back_kv_fa` apoi trecerea dQ, prin QMD + pushbuffer: **tot dqkv = oracolul `attn_flash::back` bit cu bit**, 5 forme (T 64…256, nt impar, B 1–2, H 1–2, cu și fără chei crescătoare); bufferul P / dO plantat cu NaN rămâne neatins | **CONFIRMAT (SIMULARE)** |
+| T447c | **toată atenția F7, 4 lansări** (`attn_fwd_fa` → `attn_dsum` → `attn_back_kv_fa` → dQ): att, lse, D și dqkv = lanțul oracolului bit cu bit, 5 forme | **CONFIRMAT (SIMULARE)** |
+| T447d | greșelile puse: grila dQ cu o placă de rânduri lipsă (placa rămâne nescrisă, prinsă); oracolul fără masca diagonalei → dQ la > 1e-2 | PASS |
+| T447e | refuzurile fără scriere: T = 96, dS nealiniat, grila peste T / 64 sau peste H | PASS |
+
+**Spus cinstit:** ca la F-b / F-c, „modelul = oracolul bit cu bit” vine din construcție (modelul D1 al trecerii 0 și oracolul F7 fac
+aceeași sumă `prod_into` din aceleași jumătăți f16) — testul dovedește drumul lansărilor (argumentele, ce se citește și ce se scrie,
+ordinea celor 4 programe) și că cele două modele de dQ, scrise separat, dau aceiași biți. Ce face placa se vede doar pe placă.
+
+**Nou pentru placă (când se va lega, la F-e):** 1 program — `attn_back_tile_tc16_h16_dq` 17 344 B (SHA-256 `5351d850…5ca44c`).
+Cu el, atenția F7 are toate cele 4 programe (`attn_fwd_fa` / `_pm`, `attn_dsum`, `attn_back_kv_fa`, `attn_back_tile_tc16_h16_dq`).
+Niciun registru al plăcii. **Nimic de legat încă:** lipsește punerea în pas. **Următorul pas (F-d, partea 2):** `Plan::with_flash`
+(fără P pe strat; zonele lse și D; bufferul dS — hotărârea §16 (3): întreg, de mărime f32, sau strâns), pasul întreg #513 în
+SIMULARE pe 10 pași (F-5) și arena pe `Plan::bytes` (T440b refăcut). Notă: `attn_back_kv_fa` nu are formă `_pm`; sub `-pmax`
+maximele parțiale ale lui dqkv (perechea qkv) trebuie făcute altfel sau `-pmax` rămâne doar pe partea înainte — de hotărât la F-d 2.

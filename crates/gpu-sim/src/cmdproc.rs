@@ -8119,6 +8119,89 @@ pub fn attn_back_tile_tc16_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     attn_back_tile_tc_core(l, true)
 }
 
+/// C-173 F step F-d (session 433): what `tools/nak/out2/attn_back_tile_tc16_h16_dq.sm86.sass` needs — tc16's 16 KiB,
+/// one barrier (the same source as `attn_back_tile_tc16_h16`, pass 0 only).
+pub const ATTN_BACK_TILE_TC16_H16_DQ_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_NEEDS;
+
+/// C-173 F step F-d (session 433): the CPU stand-in for `attn_back_tile_tc16_h16_dq` (`attn_back_tile_tc16_v4.comp
+/// -DH16 -DDQ_ONLY`) — pass 0 of [`attn_back_tile_tc16_h16_on_cpu`] alone: dQ = dS·K from the f16 half rows
+/// ([`ds_half_rows_to_f32`]), written to the dQ columns of dqkv for the row tiles of the grid; p and dout are **not
+/// read** (the program never loads them) and the dK / dV columns are **not written**. The same checks as
+/// `attn_back_tile_tc16_h16` (aligned, T a multiple of 64, d = C / H ≤ 64, the grid inside H and T / 64), anything else
+/// REFUSED (no write); a mode other than 1 exits at once. dQ comes from `gpu_compute::attn_tc::model` (its pass 0
+/// reads only dS and K) with P and dO given as zeros.
+pub fn attn_back_tile_tc16_h16_dq_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::layer::{ATTN_TILE_MAX_D, AttnShape};
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? != 1 {
+        return Ok(());
+    }
+    if l.block != [256, 1, 1]
+        || l.mem.read_u64(l.cbuf0)? != 0
+        || l.mem.read_u32(l.cbuf0 + 0x8)? != 0
+    {
+        return Err(bad(
+            "SIM: attn_back_tile_tc16_h16_dq: bloc / baza grupurilor nemodelate",
+        ));
+    }
+    let r64 = |l: &Launch<'_>, o: u64| l.mem.read_u64(base + o);
+    let r32 = |l: &Launch<'_>, o: u64| l.mem.read_u32(base + o);
+    let (qkv, ds, dqkv) = (r64(l, 0x00)?, r64(l, 0x18)?, r64(l, 0x20)?);
+    let (t, c, heads, d) = (
+        r32(l, 0x28)? as usize,
+        r32(l, 0x2c)? as usize,
+        r32(l, 0x30)? as usize,
+        r32(l, 0x34)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if !qkv.is_multiple_of(16)
+        || !ds.is_multiple_of(16)
+        || !dqkv.is_multiple_of(4)
+        || heads == 0
+        || d == 0
+        || d * heads != c
+        || d > ATTN_TILE_MAX_D
+        || !d.is_multiple_of(4)
+        || t == 0
+        || !t.is_multiple_of(64)
+        || gy > heads
+        || gx > t / 64
+    {
+        return Err(bad(
+            "SIM: attn_back_tile_tc16_h16_dq: forma nealiniata, T nu e multiplu de 64, d != C/H sau grila prea mare",
+        ));
+    }
+    if gz == 0 || gy == 0 || gx == 0 {
+        return Ok(());
+    }
+    let s = AttnShape {
+        batch: gz,
+        t,
+        c,
+        heads,
+    };
+    let (nq, no, np) = s
+        .sizes()
+        .ok_or_else(|| bad("SIM: attn_back_tile_tc16_h16_dq: forma prea mare"))?;
+    let qkv_v = l.mem.read_f32s(qkv, nq)?;
+    let ds_v = ds_half_rows_to_f32(l, ds, &s)?;
+    let zeros_p = alloc::vec![0.0f32; np];
+    let zeros_o = alloc::vec![0.0f32; no];
+    let out = gpu_compute::attn_tc::model(&s, &qkv_v, &zeros_p, &zeros_o, &ds_v).ok_or_else(|| {
+        bad("SIM: attn_back_tile_tc16_h16_dq: o intrare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
+    })?;
+    for b in 0..gz {
+        for tp in 0..64 * gx {
+            let r = b * t + tp;
+            for h in 0..gy {
+                let at = r * 3 * c + h * d;
+                l.mem.write_f32s(dqkv + 4 * at as u64, &out[at..at + d]);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// C-173 p.3 D1 (session 427): what `tools/nak/out2/attn_back_tile_tc16_h16_pm.sm86.sass` needs — `_v4_pm`'s.
 pub const ATTN_BACK_TILE_TC16_H16_PM_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_PM_NEEDS;
 

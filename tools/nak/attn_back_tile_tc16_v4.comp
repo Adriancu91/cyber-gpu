@@ -29,7 +29,17 @@
 //   vector (one 64-bit load instead of a 128-bit one: half the bytes of dS) and widen them to f32 (exact); the f16
 //   rounding below then gives back the same halves, so the same words of sm, the same products, the same dqkv bits as
 //   tc16_v4 reading today's f32 dS. Pass 2 (P) is unchanged. Only T a multiple of 64. Without -DH16 nothing changes.
+// C-173 F step F-d (docs/C-173_ATENTIA_PROPRIE_PLAN.md §13.2 item 4 and §17; plan pushed before this code, 2ffebeb;
+//   session 433): -DDQ_ONLY (only with -DH16) runs pass 0 alone: dQ = dS K from the f16 half rows that
+//   attn_back_kv_fa wrote (dK and dV come from that program). p and dout are never read; the dK / dV columns of dqkv
+//   are never written. Without -DDQ_ONLY nothing changes.
 #version 460
+#if defined(DQ_ONLY) && !defined(H16)
+#error DQ_ONLY needs H16
+#endif
+#if defined(DQ_ONLY) && defined(PMAX)
+#error DQ_ONLY has no PMAX form
+#endif
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
@@ -149,7 +159,12 @@ void main() {
     uint base = (b * args.heads + h) * T * T;
 
     // pass 0: dQ, pass 1: dK (dS with Q), pass 2: dV (P with dO)
-    [[dont_unroll]] for (uint pass = 0u; pass < 3u; pass++) {
+#ifdef DQ_ONLY
+    const uint npass = 1u;
+#else
+    const uint npass = 3u;
+#endif
+    [[dont_unroll]] for (uint pass = 0u; pass < npass; pass++) {
         coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> acc[2];
         acc[0] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);
         acc[1] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0.0);

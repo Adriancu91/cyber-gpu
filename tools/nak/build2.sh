@@ -84,6 +84,7 @@
 #   sh tools/nak/build2.sh attn_back_kv_fa   # C-173 F step F-c: FlashAttention backward per key tile: dK, dV, dS f16 half rows (session 432)
 #   sh tools/nak/build2.sh attn_back_tile0_tc_h16     # C-173 p.3 D1: attn_back_tile0_tc_v4.comp with -DH16: dS stored as f16 half rows (session 427)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_h16    # C-173 p.3 D1: attn_back_tile_tc16_v4.comp with -DH16: reads those half rows (session 427)
+#   sh tools/nak/build2.sh attn_back_tile_tc16_h16_dq # C-173 F step F-d: attn_back_tile_tc16_v4.comp with -DH16 -DDQ_ONLY: pass 0 (dQ) alone (session 433)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_h16_pm # C-173 p.3 D1: the same with -DPMAX (session 427)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_v4_pm # C-169 §81: attn_back_tile_tc16_v4.comp with -DPMAX: + the partial maxima of dqkv (session 376)
 #   sh tools/nak/build2.sh kernel <name> <push-constant bytes>
@@ -454,6 +455,10 @@ attn_back_tile0_tc_v6)
 attn_back_tile0_tc_h16)
     GLSL_DEFS=-DH16; KSRC=attn_back_tile0_tc_v4; export GLSL_DEFS KSRC
     exec sh "$0" kernel attn_back_tile0_tc_h16 64
+    ;;
+attn_back_tile_tc16_h16_dq)
+    GLSL_DEFS="-DH16 -DDQ_ONLY"; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_back_tile_tc16_h16_dq 64
     ;;
 attn_back_tile_tc16_h16)
     GLSL_DEFS=-DH16; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC

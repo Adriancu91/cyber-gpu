@@ -1020,3 +1020,11 @@ Niciun cod străin copiat.
 Idei publice citite ca specificație (nimic copiat): FlashAttention-2 (arXiv 2307.08691) — D = rowsum(dO ∘ O), P refăcut din
 log-sum-exp, bucla peste plăcile de rânduri în interiorul unei plăci de chei pentru dK / dV. Binarele: Mesa NAK 26.3.1 (MIT),
 compilate pe gazdă. Nimic GPL, niciun octet de firmware NVIDIA.
+
+### Sesiunea 433 (7 dec 2026) — C-173 F pasul F-d, partea 1 (trecerea dQ)
+
+Opțiunea `-DDQ_ONLY` din `tools/nak/attn_back_tile_tc16_v4.comp` (programul nostru, D1), intrarea `attn_back_tile_tc16_h16_dq` din
+`tools/nak/build2.sh`, `nvidia_ga104::attn_back_h16::{ATTN_BACK_TILE_TC16_H16_DQ, DQ_REGISTERS, DQ_SHARED}`,
+`gpu_sim::cmdproc::attn_back_tile_tc16_h16_dq_on_cpu` și testul T447 (`crates/nvidia-ga104/tests/sim_c173_attn_flash_dq.rs`) —
+scrise de noi. Ideea (dQ = dS·K într-o trecere separată, după dK / dV) e din planul nostru F7 (§13.2), pornind de la FlashAttention-2
+(arXiv 2307.08691) citit ca specificație. Binarul: Mesa NAK 26.3.1 (MIT), compilat pe gazdă. Nimic GPL, niciun octet de firmware NVIDIA.
