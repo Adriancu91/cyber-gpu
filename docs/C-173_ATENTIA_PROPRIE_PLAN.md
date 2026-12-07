@@ -428,3 +428,48 @@ Varianta fără citiri înainte (104 registre) rămâne de rezervă dacă 128 se
 17 008 B, `0a9edd50…f39d20d6`), memorie partajată 29 696 B (+2 KiB față de azi), niciun registru al plăcii. **Nimic de legat încă:**
 singur, programul înainte nu ajută (întoarcerea de azi citește P). **Următorul pas (F-c):** `attn_dsum` + `attn_back_kv_fa`, modelul,
 F-3 / F-4 pentru ele.
+
+## 16. Pasul F-c făcut: `attn_dsum` + `attn_back_kv_fa` în SIMULARE (sesiunea 432, 7 dec 2026, ~17:15–17:45, FĂRĂ placă)
+
+**Unealta:** Mesa 26.3.1 refăcută în cloud (`sh tools/nak/build2.sh mesa`, cu pachetele din capul scriptului); `attn_fwd_fa`
+recompilat a ieșit **identic** (`5dffa543…`), deci unealta e aceeași.
+
+**`attn_dsum`** (`tools/nak/attn_dsum.comp`, scris de noi): un bloc de 256 pe (placă de 64 de rânduri, cap, secvență); dO
+(rotunjit la f16) și O urcă în memoria partajată în rânduri cu un cuvânt în plus (33 / 65: fără conflicte de bănci), apoi firele
+0…63 merg pe rândul lor: D = Σ_e f16(dO)·O, e crescător. NAK a făcut din primul `fma(a, b, 0)` un `fmul.ftz` (aceeași valoare,
+în afară de semnul unui zero exact) — **oracolul a fost potrivit la fel** (primul pas = înmulțire), T441 rerulat: aceleași verdicte.
+Listarea: **48 registre**, 0 memorie locală, 0 vărsări, 25 088 B partajată, 1 `fmul` + 63 `ffma`, 8 citiri de 128 biți, o scriere.
+SHA-256 `7ce94da4…126883b5`.
+
+**`attn_back_kv_fa`** (`tools/nak/attn_back_kv_fa.comp`, scris de noi, pornind de la `attn_fwd_fa.comp`): un bloc pe pereche de
+plăci de chei (kt și nt − 1 − kt, ca perechile lui `attn_fwd_fa`: fiecare bloc face nt + 1 plăci de rânduri). K și V trec o dată
+prin memoria partajată în **registre** (fiecare warp își ține cele 16 fragmente Kᵀ și 16 Vᵀ ale celor 32 de coloane de chei ale
+lui); apoi, pe fiecare placă de rânduri qt ≥ kt, în ordine: Q și dO (citite din timp) → partajată f16; S = Q·Kᵀ și dP = dO·Vᵀ;
+S, apoi dP, trec pe rând prin aceeași zonă f32 ca fiecare fir să-și ia cele 16 valori ale rândului; x = S·scale,
+P = ex2(x·log2e − lse), dS = (P·(dP − D))·scale (j ≤ i pe placa diagonalei, 0 deasupra), P și dS în f16; dS scris și în
+memorie, în **jumătățile de rând ale lui D1** (citite deja de trecerea dQ `tc16_v4 -DH16`); dV += Pᵀ·dO, dK += dSᵀ·Q (toate cele
+4 trepte de 16 ale plăcii de rânduri, zerourile incluse, ca oracolul). La sfârșit dV și dK ies prin zona f32 cu scrieri de 128 biți.
+Argumentele: 64 de octeți la 0x700 (qkv, dout, lse, dsum, ds, dqkv, t, c, heads, scale).
+
+**Memoria partajată:** prima formă (K, V, Q, dO, S, dP toate în partajată) cerea 71 680 B — peste limita de 48 KiB pe bloc a lui
+NVK, pe care o respectă codificarea noastră a QMD. Forma finală: **45 056 B** (K / V în registre, S și dP pe rând prin aceeași zonă).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| F-3 `attn_dsum` (T445a–d) | modelul = oracolul **bit cu bit**, 5 forme (T 64…512, B 1–2, H 1–3); nimic scris în afara lui D; greșeala pusă (dO nerotunjit la f16) prinsă; refuzurile (D nealiniat, d ≠ 64, D peste O, grila prea mare) fără scriere | **CONFIRMAT (SIMULARE)** |
+| F-3 `attn_back_kv_fa` (T446a–d) | modelul = oracolul `back` **bit cu bit** pe coloanele dK, dV și pe dS f16 (fiecare placă kt ≤ qt), 5 forme (T 64…256, nt impar inclus, B 1–2, H 1–2, cu și fără chei crescătoare); coloanele dQ, a doua jumătate a fiecărui segment al lui dS și plăcile de deasupra diagonalei neatinse; greșeala pusă (fără masca diagonalei) prinsă; refuzurile fără scriere | **CONFIRMAT (SIMULARE)** |
+| F-4 `attn_back_kv_fa` (prezis ≤ 168 registre) | **255 registre**, 0 memorie locală, 0 vărsări, 45 056 B partajată, 64 `hmma` pe placă de rânduri (4 produse), 0 `ffma`, 16 `mufu` | **RATAT** — un singur bloc pe SM |
+
+**Spus cinstit:** (1) ca la F-b, „modelul = oracolul bit cu bit” e adevărat prin construcție; testul dovedește drumul lansării
+(argumentele, perechile, ce se scrie și unde), iar potrivirea program ↔ oracol e verificată pe sursă și pe listare (ordinea
+sumelor, numărul de produse și de `mufu`, `fmul`-ul de la D), nu rulând programul. (2) **F-4 ratat:** 255 de registre (fragmentele
+K / V ținute, 64 de registre, și dK / dV, 32) → un bloc de 256 de fire pe SM, adică 8 warp-uri pe SM. Am încercat o singură
+schimbare: fără citirea din timp a lui Q / dO → 224 de registre, tot un bloc pe SM, deci citirea din timp rămâne. Asta e capătul
+lent al benzii F-6 (scris înainte ca risc). Dacă placa arată că programul așteaptă, varianta următoare e 128 de fire pe bloc cu
+fragmentele pe jumătate. (3) **Memoria lui dS:** jumătățile de rând ale lui D1 stau într-un buffer de mărimea f32 (B·H·T²·4), nu
+de jumătate cum am socotit în T440b; la F-d fie păstrez bufferul întreg (+6 MiB pe secvență: lot 12 tot încape, ~530 MiB liberi în
+loc de ~600), fie strâng așezarea (cere o schimbare în trecerea dQ). Hotărăsc la F-d, cu socoteala pe `Plan::bytes`.
+
+**Nou pentru placă (când se va lega, la F-e):** 2 programe — `attn_dsum` 5 776 B (SHA-256 `7ce94da4…126883b5`) și
+`attn_back_kv_fa` 17 856 B (`88de7a4c…5d1ff2cf`); niciun registru al plăcii. **Nimic de legat încă:** fără dQ și fără `Plan::with_flash` drumul nu e întreg. **Următorul pas (F-d):**
+dQ (`tc16_v4 -DH16 -DDQ_ONLY`), `Plan::with_flash` (fără P pe strat, lse, D, dS), pasul întreg în SIMULARE (F-5), arena.

@@ -1009,3 +1009,14 @@ de firmware NVIDIA.
 PyTorch 2.15.0+cpu (BSD) cu regula S141 scrisă de Kronos în `integrare/kronos/ORACOL_DATE_REALE/ORACOL_DATE_REALE.md`;
 scriptul `tools/loturi-s141/loturi.py` e scris de noi (5 rânduri), verificat pe `loturi.i64` de la lot 2 / 6 (SHA-256).
 Niciun cod străin copiat.
+
+### Sesiunea 432 (7 dec 2026) — lotul 6 / 8 / 9 citit; C-173 F pasul F-c (`attn_dsum`, `attn_back_kv_fa`)
+
+`crates/nvidia-ga104/tests/calc_c173_lot_689_rezultat.rs` (T444) — scris de noi; cifrele = rândurile MĂSURATE ale OS-ului
+(`Cyber-hub/rezultate/os-automat/2026-12-07/ciclu-auto-20261207-1626 / 1634 / 1641.txt`). `tools/nak/attn_dsum.comp`,
+`tools/nak/attn_back_kv_fa.comp`, `crates/nvidia-ga104/src/{attn_dsum,attn_back_kv_fa}.rs`,
+`gpu_compute::attn_flash::{back_kv_tile, FlashBackKvTile}`, `gpu_sim::cmdproc::{attn_dsum_on_cpu, attn_back_kv_fa_on_cpu}`
+și testele T445 / T446 — scrise de noi, pornind de la programele noastre `attn_fwd_fa.comp` / `attn_back_tile0_tc_v4.comp`.
+Idei publice citite ca specificație (nimic copiat): FlashAttention-2 (arXiv 2307.08691) — D = rowsum(dO ∘ O), P refăcut din
+log-sum-exp, bucla peste plăcile de rânduri în interiorul unei plăci de chei pentru dK / dV. Binarele: Mesa NAK 26.3.1 (MIT),
+compilate pe gazdă. Nimic GPL, niciun octet de firmware NVIDIA.

@@ -1,0 +1,75 @@
+// C-173 F, step F-c (docs/C-173_ATENTIA_PROPRIE_PLAN.md §13, plan and predictions F-1..F-7 pushed before any code,
+// 2ffebeb; Adrian's "Da flash", hub DECIZII.md 7 Dec 2026 13:15; the CPU oracle gpu_compute::attn_flash::dsum,
+// 1f604a0): D[b, h, t] = sum over the head's 64 columns e = 0..63 of f16(dO[b t, h 64 + e]) * O[b t, h 64 + e], an
+// fma chain in that order (FlashAttention's "D = rowsum(dO o O)"; dO rounded to binary16 as the products see it).
+// One block of 256 threads per (64-row tile, head, sequence): grid (T / 64, H, B).
+//   1. every thread loads 4 vec4 of dO and 4 vec4 of O (rows e / 16, columns 4 (e % 16) .. +3, e = lid + 256 s):
+//      a warp reads 2 rows of 256 contiguous bytes per load (coalesced), all 8 loads issued before the first store;
+//      dO is rounded to f16 (packFloat2x16: RNE, subnormals kept, as F2FP in the products) and kept as halves,
+//      O as f32, in shared memory with rows padded by one word (33 / 65 words: the column walk below has no
+//      bank conflicts);
+//   2. threads 0..63 (two whole warps) walk their row: acc = fma(float(dO_e), O_e, acc), e ascending, written once.
+// Arguments (40 bytes at cbuf0 0x700, the attn_* place): dout, att, dsum (64-bit addresses), t, c, heads, pad.
+// Only d = C / H = 64, T a multiple of 64, every address a multiple of 16 (nvidia_ga104::attn_dsum::fits); the host
+// refuses anything else. Arithmetic: `precise` fma chain, no reassociation. Ideas: FlashAttention-2 (arXiv
+// 2307.08691) read as a specification; the code is ours (the load pattern of attn_fwd_fa.comp). No line copied.
+// Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out1 { float v[]; };
+layout(push_constant) uniform Args {
+    In4 dout; In4 att; Out1 dsum;
+    uint t; uint c; uint heads; uint pad;
+} args;
+
+#define HW 33u    // dO row: 32 words of f16 pairs + 1
+#define OW 65u    // O row: 64 words + 1
+#define OB 2112u  // O area after the dO area (64 x 33 words)
+
+shared uint sm[2112u + 4160u];
+
+void main() {
+    uint T = args.t;
+    uint C = args.c;
+    uint b = gl_WorkGroupID.z;
+    uint h = gl_WorkGroupID.y;
+    uint row0 = b * T + gl_WorkGroupID.x * 64u;
+    uint lid = gl_LocalInvocationID.x;
+    uint ld4 = C >> 2u;
+    vec4 vd[4];
+    vec4 vo[4];
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        uint at = (row0 + (e >> 4u)) * ld4 + ((h * 64u + ((e & 15u) << 2u)) >> 2u);
+        vd[s] = args.dout.v[at];
+        vo[s] = args.att.v[at];
+    }
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        uint r = e >> 4u;
+        uint x = (e & 15u) << 2u;
+        uint hd = r * HW + (x >> 1u);
+        sm[hd] = packFloat2x16(f16vec2(vd[s].xy));
+        sm[hd + 1u] = packFloat2x16(f16vec2(vd[s].zw));
+        uint od = OB + r * OW + x;
+        sm[od] = floatBitsToUint(vo[s].x);
+        sm[od + 1u] = floatBitsToUint(vo[s].y);
+        sm[od + 2u] = floatBitsToUint(vo[s].z);
+        sm[od + 3u] = floatBitsToUint(vo[s].w);
+    }
+    barrier();
+    if (lid < 64u) {
+        precise float acc = 0.0;
+        [[unroll]] for (uint k = 0u; k < 32u; k++) {
+            vec2 dd = vec2(unpackFloat2x16(sm[lid * HW + k]));
+            acc = fma(dd.x, uintBitsToFloat(sm[OB + lid * OW + 2u * k]), acc);
+            acc = fma(dd.y, uintBitsToFloat(sm[OB + lid * OW + 2u * k + 1u]), acc);
+        }
+        args.dsum.v[(b * args.heads + h) * T + gl_WorkGroupID.x * 64u + lid] = acc;
+    }
+}

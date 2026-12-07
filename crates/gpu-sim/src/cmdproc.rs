@@ -8277,6 +8277,209 @@ pub fn attn_fwd_fa_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     Ok(())
 }
 
+/// C-173 F step F-c (session 432; `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §13, §16): what
+/// `tools/nak/out2/attn_dsum.sm86.sass` needs — dO (64 rows × 33 words) and O (64 rows × 65 words), one barrier.
+pub const ATTN_DSUM_NEEDS: Needs = Needs {
+    shared_bytes: (64 * 33 + 64 * 65) * 4,
+    barriers: 1,
+};
+
+/// C-173 F step F-c (session 432): the CPU stand-in for `tools/nak/out2/attn_dsum.sm86.sass` — D[b, h, t] =
+/// Σ_e f16(dO)·O over the head's 64 columns (`gpu_compute::attn_flash::dsum`: an `ffma` chain, e ascending), blocks of
+/// 256, grid (T / 64, H, B). Arguments at cbuf0 0x700: dout, att, dsum (u64), t, c, heads. Written: the 64 floats of
+/// D of every block's (row tile, head, sequence); nothing else. REFUSED (nothing written): d ≠ 64, T not a multiple
+/// of 64, an address 0 or not a multiple of 16, D overlapping dO or O, a grid past the shape.
+pub fn attn_dsum_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::layer::AttnShape;
+    if l.block != [256, 1, 1] {
+        return Err(bad("SIM: attn_dsum cere blocuri de 256x1x1"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 || l.mem.read_u32(l.cbuf0 + 0x8)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0..0x8) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let (dout, att, dsum) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 0x08)?,
+        l.mem.read_u64(base + 0x10)?,
+    );
+    let (t, c, heads) = (
+        l.mem.read_u32(base + 0x18)? as usize,
+        l.mem.read_u32(base + 0x1c)? as usize,
+        l.mem.read_u32(base + 0x20)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if heads == 0 || c != 64 * heads || t == 0 || !t.is_multiple_of(64) {
+        return Err(bad("SIM: attn_dsum: doar d = 64 = C/H si T multiplu de 64"));
+    }
+    if [dout, att, dsum]
+        .iter()
+        .any(|&a| a == 0 || !a.is_multiple_of(16))
+    {
+        return Err(bad("SIM: attn_dsum: adresa nealiniata la 16 octeti"));
+    }
+    if gx > t / 64 || gy > heads {
+        return Err(bad(
+            "SIM: attn_dsum: grila trece de T / 64 sau H, nemodelata",
+        ));
+    }
+    if gx == 0 || gy == 0 || gz == 0 {
+        return Ok(());
+    }
+    let io = 4 * (gz * t * c) as u64;
+    let end = dsum + 4 * (gz * heads * t) as u64;
+    if [dout, att].iter().any(|&x| dsum < x + io && x < end) {
+        return Err(bad("SIM: attn_dsum: D peste dO sau O, nemodelat"));
+    }
+    let s = AttnShape {
+        batch: gz,
+        t,
+        c,
+        heads,
+    };
+    let dv = l.mem.read_f32s(dout, gz * t * c)?;
+    let ov = l.mem.read_f32s(att, gz * t * c)?;
+    let d = gpu_compute::attn_flash::dsum(&s, &dv, &ov)
+        .ok_or_else(|| bad("SIM: attn_dsum: forma refuzata de oracol"))?;
+    for b in 0..gz {
+        for h in 0..gy {
+            for x in 0..gx {
+                let at = (b * heads + h) * t + 64 * x;
+                l.mem.write_f32s(dsum + 4 * at as u64, &d[at..at + 64]);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// C-173 F step F-c (session 432): what `tools/nak/out2/attn_back_kv_fa.sm86.sass` needs — Q, dO, dS as f16 rows
+/// (3 × 64 × 36 words) and one f32 area (64 × 68 words: K, then S, dP, P, then dV / dK), one barrier.
+pub const ATTN_BACK_KV_FA_NEEDS: Needs = Needs {
+    shared_bytes: (3 * 64 * 36 + 64 * 68) * 4,
+    barriers: 1,
+};
+
+/// C-173 F step F-c (session 432): the CPU stand-in for `tools/nak/out2/attn_back_kv_fa.sm86.sass` — the
+/// FlashAttention backward per key tile: dK and dV of the head's 64 columns, and dS (f16) for every row tile at or
+/// below the key tile, P rebuilt from lse (`gpu_compute::attn_flash::back_kv_tile`, the oracle F7; a HYPOTHESIS for
+/// the board: the tensor-core adder fitted on os-335, `MUFU.EX2` correctly rounded). Blocks of 256, grid (pairs of
+/// key tiles kt = x and nt − 1 − x, H, B). Arguments at cbuf0 0x700: qkv, dout, lse, dsum, ds, dqkv (u64), t, c,
+/// heads, scale. Written: dK at dqkv columns C + 64 h and dV at 2 C + 64 h of the key tile's 64 rows; dS as
+/// `attn_back_tile0_tc_h16`'s half rows (the 32 words at `ds + 4 ((bh T + i) T + 64 kt)` = the 64 halves of row i,
+/// low half first, 0 above the diagonal), the other 32 words of each 64 untouched; nothing else (dQ columns
+/// untouched). REFUSED (nothing written): d ≠ 64, T not a multiple of 64, an address 0 or not a multiple of 16, a grid
+/// past the pairs / H, a value that is not a finite binary16 (Q, K, V, dO, dS).
+pub fn attn_back_kv_fa_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::attn_flash::{TILE, back_kv_tile};
+    use gpu_compute::layer::AttnShape;
+    if l.block != [256, 1, 1] {
+        return Err(bad("SIM: attn_back_kv_fa cere blocuri de 256x1x1"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 || l.mem.read_u32(l.cbuf0 + 0x8)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0..0x8) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let r64 = |l: &Launch<'_>, o: u64| l.mem.read_u64(base + o);
+    let r32 = |l: &Launch<'_>, o: u64| l.mem.read_u32(base + o);
+    let (qkv, dout, lse, dsum, ds, dqkv) = (
+        r64(l, 0x00)?,
+        r64(l, 0x08)?,
+        r64(l, 0x10)?,
+        r64(l, 0x18)?,
+        r64(l, 0x20)?,
+        r64(l, 0x28)?,
+    );
+    let (t, c, heads) = (
+        r32(l, 0x30)? as usize,
+        r32(l, 0x34)? as usize,
+        r32(l, 0x38)? as usize,
+    );
+    let scale = f32::from_bits(r32(l, 0x3c)?);
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if heads == 0 || c != TILE * heads || t == 0 || !t.is_multiple_of(TILE) {
+        return Err(bad(
+            "SIM: attn_back_kv_fa: doar d = 64 = C/H si T multiplu de 64",
+        ));
+    }
+    if [qkv, dout, lse, dsum, ds, dqkv]
+        .iter()
+        .any(|&a| a == 0 || !a.is_multiple_of(16))
+    {
+        return Err(bad("SIM: attn_back_kv_fa: adresa nealiniata la 16 octeti"));
+    }
+    let nt = t / TILE;
+    if gy > heads || gx > nt.div_ceil(2) {
+        return Err(bad(
+            "SIM: attn_back_kv_fa: grila trece de perechi / H, nemodelata",
+        ));
+    }
+    if gz == 0 || gy == 0 || gx == 0 {
+        return Ok(());
+    }
+    let s = AttnShape {
+        batch: gz,
+        t,
+        c,
+        heads,
+    };
+    let (nq, no, _) = s
+        .sizes()
+        .ok_or_else(|| bad("SIM: attn_back_kv_fa: forma prea mare"))?;
+    let nrow = gz * heads * t;
+    let qkv_v = l.mem.read_f32s(qkv, nq)?;
+    let dout_v = l.mem.read_f32s(dout, no)?;
+    let lse_v = l.mem.read_f32s(lse, nrow)?;
+    let d_v = l.mem.read_f32s(dsum, nrow)?;
+    // Every tile first (a refusal writes nothing), then the writes.
+    let mut tiles = alloc::vec::Vec::new();
+    for b in 0..gz {
+        for h in 0..gy {
+            for bx in 0..gx {
+                let second = nt - 1 - bx;
+                let kts: &[usize] = if second > bx { &[bx, second] } else { &[bx] };
+                for &kt in kts {
+                    let tile = back_kv_tile(&s, &qkv_v, &dout_v, &lse_v, &d_v, scale, (b, h, kt))
+                        .ok_or_else(|| {
+                            bad("SIM: attn_back_kv_fa: o valoare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
+                        })?;
+                    tiles.push(((b, h, kt), tile));
+                }
+            }
+        }
+    }
+    let ld = 3 * c;
+    for ((b, h, kt), tile) in tiles {
+        for j in 0..TILE {
+            let row = (b * t + kt * TILE + j) * ld;
+            let dk_at = (row + c + h * TILE) as u64;
+            let dv_at = (row + 2 * c + h * TILE) as u64;
+            l.mem
+                .write_f32s(dqkv + 4 * dk_at, &tile.dk[j * TILE..(j + 1) * TILE]);
+            l.mem
+                .write_f32s(dqkv + 4 * dv_at, &tile.dv[j * TILE..(j + 1) * TILE]);
+        }
+        let bh = b * heads + h;
+        for (n, dsh) in tile.ds16.iter().enumerate() {
+            let qt = kt + n;
+            for i in 0..TILE {
+                let at = ((bh * t + qt * TILE + i) * t + kt * TILE) as u64;
+                let mut words = [0.0f32; 32];
+                for (k, w) in words.iter_mut().enumerate() {
+                    let lo = u32::from(dsh[i * TILE + 2 * k]);
+                    let hi = u32::from(dsh[i * TILE + 2 * k + 1]);
+                    *w = f32::from_bits(lo | hi << 16);
+                }
+                l.mem.write_f32s(ds + 4 * at, &words);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,28 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 432 — 7 decembrie 2026, ~17:11–17:50 (ora României), în cloud, FĂRĂ placă — **lotul 6 / 8 / 9 pe placă: L8 și L9 CONFIRMATE (record 117,6 %); C-173 F pasul F-c: `attn_dsum` + `attn_back_kv_fa` în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (16:40), l-am pus `ocupat`. Din hub: rândurile reparate (varianta A, fără
+`--date-reale`) au rulat la 16:26 / 16:34 / 16:41 (os-620, aceeași pornire, loturi sintetice).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Lot 6 / 8 / 9 (MĂSURAT, mediana a 10 pași) | 70,469 / **90,058** / **100,138** ms; 43 593 / **45 481** / **46 016** simb/s; lot 9 = **117,6 % din Windows** (record) | MĂSURAT |
+| L8 / L9 (prezise înainte: 88,9–91,2 ms, +2,7…+5,3 % / 98,3–101,7 ms, +3,6…+7,2 %) | +4,33 % / +5,56 % față de martorul din aceeași pornire; în benzi și față de martorul planului | **CONFIRMAT** (T444b) |
+| Partea fixă a pasului (T444c, CALCUL pe cifre MĂSURATE) | **11,17 ms** + 9,88 ms pe secvență, dreapta explică rândurile la ≤ 0,15 %; în banda prezisă 7,3–14,2 ms | CONFIRMAT |
+| L-M / L-N (T444d) | lot 9 încape (~930 MiB rămași); pierderi finite, 0 greutăți NaN; „~1,0 pe date reale” neverificabil (date sintetice) | CONFIRMAT / parțial |
+| Regula scrisă înainte (T444e) | L9 > +5 % → lot 12 întâi, prin **F7** (nu „P refăcut”); banda lot 12 strânsă la 116–125 ms, **+12,6…+21,4 %**, 125–135 % din Windows | CALCUL |
+| Unealta NAK 26.3.1 refăcută în cloud | `attn_fwd_fa` recompilat identic (`5dffa543…`) | PASS |
+| `attn_dsum` (program + model + T445a–d) | 48 registre; modelul = oracolul bit cu bit, 5 forme; greșeala pusă prinsă; refuzurile fără scriere; oracolul potrivit la `fmul`-ul NAK (T441 rerulat, aceleași verdicte) | **PASS (SIMULARE)** |
+| `attn_back_kv_fa` (program + model + T446a–d) | modelul = oracolul `back` bit cu bit pe dK, dV, dS f16 (5 forme), nimic scris în afara lor, greșeala pusă prinsă, refuzurile fără scriere; 45 056 B partajată (prima formă, 71 680 B, trecea de 48 KiB) | **PASS (SIMULARE)** |
+| F-4 pentru `attn_back_kv_fa` (prezis ≤ 168 registre) | **255** registre, 0 vărsări → un bloc pe SM; fără citirile din timp 224, tot un bloc | **RATAT** |
+| fmt; clippy `-D warnings` (Rust 1.97 local) pe bibliotecile `gpu-compute` / `gpu-sim` / `nvidia-ga104` și pe testele noi; bibliotecile 96 / 19 / 619; T441, T442, T444–T446; build `x86_64-unknown-none` | toate | **PASS** |
+| F-d…F-7 (dQ, pasul întreg, placa) | — | **NOT TESTED** |
+
+Detalii: `docs/C-173_LOT_MARE_PLAN.md` §8, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §16. Nimic de legat încă în OS (drumul F nu e
+întreg fără dQ și `Plan::with_flash`). **Următorul pas (F-d):** dQ (`tc16_v4 -DH16 -DDQ_ONLY`), `Plan::with_flash`, pasul întreg
+în SIMULARE (F-5), arena pe `Plan::bytes` (cu bufferul dS de mărime f32 — vezi §16).
+
 ## Sesiunea 431 — 7 decembrie 2026, ~16:11–16:40 (ora României), în cloud, FĂRĂ placă — **lotul mare: rândurile `--lot-513 8` / `9` de la 15:42 / 15:49 n-au rulat pasul (greșeala notei noastre); arena confirmată pe placă, rândurile reparate**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (15:42), l-am pus `ocupat`. Din hub: ciclul automat a rulat 15:35 (martor lot 6),

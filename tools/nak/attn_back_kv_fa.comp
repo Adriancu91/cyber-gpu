@@ -1,0 +1,255 @@
+// C-173 F, step F-c (docs/C-173_ATENTIA_PROPRIE_PLAN.md §13, plan and predictions F-1..F-7 pushed before any code,
+// 2ffebeb; Adrian's "Da flash", hub DECIZII.md 7 Dec 2026 13:15; the CPU oracle gpu_compute::attn_flash::back_kv_tile,
+// session 432): causal attention BACKWARD, FlashAttention style, the key-tile part — dK, dV and dS (f16) with P never
+// read from memory (it is rebuilt from S and the forward pass's log-sum-exp).
+// One block of 256 threads per pair of key tiles (kt = bx and nt - 1 - bx, as attn_fwd_fa's pairs of row tiles: every
+// block does nt + 1 row tiles), head, sequence: grid (ceil(nt / 2), H, B). For a key tile, K and V go through shared
+// memory once (f16, rows [j][e]) into REGISTERS: every warp keeps the 16 B fragments of K^T and of V^T it needs (its
+// 32 key columns, all 4 k-steps); then per row tile qt = kt .. nt - 1, in order:
+//   Q and dO of the row tile -> shared (f16, rows [i][e]; loaded into registers during the previous tile's products);
+//   S = Q K^T and dP = dO V^T (fresh f32 sums, attn_fwd_tc's product: warp w -> rows wr = 16 (w / 2), columns
+//   wc = 32 (w % 2), four 16x8 accumulators each); S -> shared f32 (rows of 68 words), thread lid (row r = lid / 4,
+//   columns 4 q + 16 m + i, q = lid % 4) takes its 16 values; then dP through the same area the same way;
+//   x = s * scale, P = 2^(x log2 e - lse), dS = (P (dP - D)) * scale (j <= r on the diagonal tile, 0 above it: a
+//   select), P and dS rounded to f16 (packFloat2x16) -> shared [i][j] (P over the f32 area, dS in its own), and dS -> global in
+//   attn_back_tile0_tc_h16's half rows (the 64 halves of row i of key tile kt at bytes 4 (bh T T + i T + 64 kt), the
+//   layout the dQ pass, attn_back_tile_tc16_v4.comp -DH16, already reads; zeros above the diagonal written too);
+//   dV += P^T dO and dK += dS^T Q (rows = keys: warp w -> keys wr .. wr + 15, columns wc .. wc + 31; all four 16-steps
+//   of the row tile in order, zeros included, as the oracle).
+// At the end of a key tile dV then dK go out through shared memory (f32, rows of 68) as 128-bit stores into dqkv
+// (columns 2 C + 64 h and C + 64 h). dQ is NOT computed here (the dQ pass, step F-d).
+// Arguments (64 bytes at cbuf0 0x700): qkv, dout, lse, dsum, ds, dqkv (64-bit), t, c, heads, scale. Only d = C / H = 64,
+// T a multiple of 64, every address a multiple of 16 (nvidia_ga104::attn_back_kv_fa::fits).
+// Shared memory: Q, dO, dS (3 x 64 x 36 words, f16) + one f32 area (64 x 68 words: K at the start of a key tile, then
+// S, dP, P, and dV / dK at the end) = 45 056 bytes, under NVK's 48 KiB per block (a first layout with K, V, S and dP
+// all in shared memory needed 71 680). Registers: 255, no spills -> ONE block per SM (F-4 predicted <= 168: missed; the
+// 64 registers of the kept K / V fragments and the 32 of dK / dV dominate; without the Q / dO loads ahead: 224, still
+// one block per SM, so the loads ahead stay).
+// Arithmetic: every f32 operation in the written order, no contraction (`precise`), exp2 = MUFU on the board
+// (approximate; the model rounds it correctly). Ideas: FlashAttention-2 (arXiv 2307.08691: P rebuilt from lse, the loop
+// over row tiles inside a key tile for dK dV) read as a specification; the code starts from our attn_fwd_fa.comp. No
+// line copied. Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1). Nothing here has run on a board.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_cooperative_matrix : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In1 { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Out2 { uvec2 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { vec4 v[]; };
+layout(push_constant) uniform Args {
+    In4 qkv; In4 dout; In1 lse; In1 dsum; Out2 ds; Out4 dqkv;
+    uint t; uint c; uint heads; float scale;
+} args;
+
+#define QW 0u        // Q [i][e] f16
+#define OW 2304u     // dO [i][e] f16
+#define SA 4608u     // f32 area: K f16 [j][e] at a key tile's start; S, then dP f32 [i][j]; then P f16 [i][j]; dV / dK at the end
+#define DA 8960u     // dS f16 [i][j]; V f16 [j][e] at a key tile's start
+#define RW 36u       // f16 tile row: 72 halves = 36 words
+#define SW 68u       // f32 tile row: 68 words
+#define LOG2E 1.4426950408889634
+
+shared uint sm[11264];
+
+// The 4 vec4 of a 64x64 f32 tile this thread loads (rows e / 16, columns 4 (e % 16) .. +3, e = lid + 256 s) from rows
+// row0.. of a matrix with ld4 vec4 per row, at column off.
+void load_tile(In4 m, uint ld4, uint row0, uint off, uint lid, out vec4 v[4]) {
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        v[s] = m.v[(row0 + (e >> 4u)) * ld4 + ((off + ((e & 15u) << 2u)) >> 2u)];
+    }
+}
+
+// ... and writes them as f16 by rows (36 words per row) at word `base`.
+void store_rows(uint base, uint lid, vec4 v[4]) {
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        uint o = base + (e >> 4u) * RW + ((e & 15u) << 1u);
+        sm[o] = packFloat2x16(f16vec2(v[s].xy));
+        sm[o + 1u] = packFloat2x16(f16vec2(v[s].zw));
+    }
+}
+
+// Four 16x8 accumulators (rows wr.., columns wc + 8 jj) of this warp -> f32 tile (rows of 68) at word `base`.
+void store_acc(uint base, uint wr, uint wc, coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> a[4]) {
+    [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+        coopMatStore(a[jj], sm, base + wr * SW + wc + 8u * jj, SW, gl_CooperativeMatrixLayoutRowMajor);
+    }
+}
+
+// The f32 tile at word SA (rows of 68) -> dqkv rows row0.., columns col.. (128-bit stores).
+void copy_out(uint row0, uint col, uint lid) {
+    uint ld4 = (3u * args.c) >> 2u;
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        uint rr = e >> 4u;
+        uint x = (e & 15u) << 2u;
+        uint o = SA + rr * SW + x;
+        args.dqkv.v[(row0 + rr) * ld4 + ((col + x) >> 2u)] =
+            uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+    }
+}
+
+void main() {
+    uint T = args.t;
+    uint C = args.c;
+    uint b = gl_WorkGroupID.z;
+    uint h = gl_WorkGroupID.y;
+    uint bx = gl_WorkGroupID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint w = lid >> 5u;
+    uint wr = (w >> 1u) * 16u;
+    uint wc = (w & 1u) * 32u;
+    uint nt = T >> 6u;
+    float scale = args.scale;
+    uint r = lid >> 2u;
+    uint q = lid & 3u;
+    uint bh = b * args.heads + h;
+    uint brow = b * T;
+    uint ldq = (3u * C) >> 2u;
+    uint ldo = C >> 2u;
+
+    [[dont_unroll]] for (uint pr = 0u; pr < 2u; pr++) {
+        uint kt = (pr == 0u) ? bx : nt - 1u - bx;
+        if (pr == 1u && kt <= bx) {
+            break;
+        }
+        uint k0 = kt * 64u;
+        barrier();   // the previous key tile's copy-out read SA
+        {
+            vec4 vk[4];
+            vec4 vv[4];
+            load_tile(args.qkv, ldq, brow + k0, C + h * 64u, lid, vk);
+            load_tile(args.qkv, ldq, brow + k0, 2u * C + h * 64u, lid, vv);
+            store_rows(SA, lid, vk);
+            store_rows(DA, lid, vv);
+        }
+        barrier();
+        // K^T and V^T fragments of this warp's 32 key columns, all 4 k-steps: kept for the whole key tile
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fk[16];
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fv[16];
+        [[unroll]] for (uint ks = 0u; ks < 4u; ks++) {
+            [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                coopMatLoad(fk[4u * ks + jj], sm, SA + (wc + 8u * jj) * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutColumnMajor);
+                coopMatLoad(fv[4u * ks + jj], sm, DA + (wc + 8u * jj) * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutColumnMajor);
+            }
+        }
+        coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> dk[4];
+        coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> dv[4];
+        [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+            dk[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+            dv[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+        }
+        vec4 vq[4];
+        vec4 vo[4];
+        load_tile(args.qkv, ldq, brow + k0, h * 64u, lid, vq);
+        load_tile(args.dout, ldo, brow + k0, h * 64u, lid, vo);
+        for (uint qt = kt; qt < nt; qt++) {
+            uint i0 = qt * 64u;
+            barrier();   // the previous row tile's dV / dK products read Q, dO, P, dS (at the first: the K / V fragments)
+            store_rows(QW, lid, vq);
+            store_rows(OW, lid, vo);
+            barrier();
+            bool diag = qt == kt;
+            // ---- S = Q K^T, dP = dO V^T (warps wholly above the diagonal of the diagonal tile skip both: masked)
+            coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> as[4];
+            coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> ap[4];
+            [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                as[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+                ap[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+            }
+            if (!(diag && wc >= wr + 16u)) {
+                [[unroll]] for (uint ks = 0u; ks < 4u; ks++) {
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fq;
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fo;
+                    coopMatLoad(fq, sm, QW + wr * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutRowMajor);
+                    coopMatLoad(fo, sm, OW + wr * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutRowMajor);
+                    [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                        as[jj] = coopMatMulAdd(fq, fk[4u * ks + jj], as[jj]);
+                        ap[jj] = coopMatMulAdd(fo, fv[4u * ks + jj], ap[jj]);
+                    }
+                }
+            }
+            // ---- the elements of row r: S, then dP, through the f32 area; lse and D of the row
+            uint row = bh * T + i0 + r;
+            float lr = args.lse.v[row];
+            float dr = args.dsum.v[row];
+            uint lim = mix(63u, r, diag);
+            vec4 sv[4];
+            vec4 pv[4];
+            store_acc(SA, wr, wc, as);
+            barrier();
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                uint o = SA + r * SW + 4u * q + 16u * m;
+                sv[m] = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+            }
+            barrier();
+            store_acc(SA, wr, wc, ap);
+            barrier();
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                uint o = SA + r * SW + 4u * q + 16u * m;
+                pv[m] = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+            }
+            barrier();   // every dP read before P overwrites the area
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                vec4 pp;
+                vec4 dd;
+                [[unroll]] for (uint i = 0u; i < 4u; i++) {
+                    bool live = 4u * q + 16u * m + i <= lim;
+                    precise float x = sv[m][i] * scale;
+                    precise float y = x * LOG2E;
+                    precise float z = y - lr;
+                    precise float p = exp2(z);
+                    precise float u = pv[m][i] - dr;
+                    precise float g = p * u;
+                    precise float dsv = g * scale;
+                    pp[i] = mix(0.0, p, live);     // mix on a bool = a select
+                    dd[i] = mix(0.0, dsv, live);
+                }
+                uint po = r * RW + ((4u * q + 16u * m) >> 1u);
+                uvec2 ph = uvec2(packFloat2x16(f16vec2(pp.xy)), packFloat2x16(f16vec2(pp.zw)));
+                uvec2 dh = uvec2(packFloat2x16(f16vec2(dd.xy)), packFloat2x16(f16vec2(dd.zw)));
+                sm[SA + po] = ph.x;
+                sm[SA + po + 1u] = ph.y;
+                sm[DA + po] = dh.x;
+                sm[DA + po + 1u] = dh.y;
+                // half rows: word 2 q + 8 m of the 32 of row i0 + r, key tile kt (a uvec2 = 8 bytes)
+                args.ds.v[(((bh * T + i0 + r) * T + k0) >> 1u) + q + 4u * m] = dh;
+            }
+            barrier();
+            // the next row tile's Q and dO: in flight during the products
+            uint qn = min(qt + 1u, nt - 1u) * 64u;
+            load_tile(args.qkv, ldq, brow + qn, h * 64u, lid, vq);
+            load_tile(args.dout, ldo, brow + qn, h * 64u, lid, vo);
+            // ---- dV += P^T dO, dK += dS^T Q (keys wr.., columns wc..; K = the 64 rows of the row tile, in order)
+            [[unroll]] for (uint ks = 0u; ks < 4u; ks++) {
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fp;
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fs;
+                coopMatLoad(fp, sm, SA + 16u * ks * RW + (wr >> 1u), RW, gl_CooperativeMatrixLayoutColumnMajor);
+                coopMatLoad(fs, sm, DA + 16u * ks * RW + (wr >> 1u), RW, gl_CooperativeMatrixLayoutColumnMajor);
+                [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fo;
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fq;
+                    coopMatLoad(fo, sm, OW + 16u * ks * RW + ((wc + 8u * jj) >> 1u), RW, gl_CooperativeMatrixLayoutRowMajor);
+                    coopMatLoad(fq, sm, QW + 16u * ks * RW + ((wc + 8u * jj) >> 1u), RW, gl_CooperativeMatrixLayoutRowMajor);
+                    dv[jj] = coopMatMulAdd(fp, fo, dv[jj]);
+                    dk[jj] = coopMatMulAdd(fs, fq, dk[jj]);
+                }
+            }
+        }
+        // ---- dV, then dK -> dqkv through SA (f32, rows of 68)
+        barrier();   // the last products read SA / DA
+        store_acc(SA, wr, wc, dv);
+        barrier();
+        copy_out(brow + k0, 2u * C + h * 64u, lid);
+        barrier();
+        store_acc(SA, wr, wc, dk);
+        barrier();
+        copy_out(brow + k0, C + h * 64u, lid);
+    }
+}

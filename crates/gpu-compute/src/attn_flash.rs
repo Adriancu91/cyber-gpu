@@ -313,7 +313,7 @@ fn prod_into_rows(
     Some(())
 }
 
-/// D [B, H, T] = Σ_e f16(dO)·O over the head's 64 columns (`ffma` chain, e ascending; dO rounded to binary16 as the
+/// D [B, H, T] = Σ_e f16(dO)·O over the head's 64 columns (`fmul` then an `ffma` chain, e ascending; dO rounded to binary16 as the
 /// products see it, O = att in f32). `None` for a bad shape or lengths.
 pub fn dsum(s: &AttnShape, dout: &[f32], att: &[f32]) -> Option<Vec<f32>> {
     let (_, no, _) = s.sizes()?;
@@ -326,9 +326,12 @@ pub fn dsum(s: &AttnShape, dout: &[f32], att: &[f32]) -> Option<Vec<f32>> {
         for h in 0..s.heads {
             for i in 0..t {
                 let row = (b * t + i) * c + h * TILE;
-                let mut acc = 0.0f32;
-                for e in 0..TILE {
-                    acc = fma_f32_ftz(f16_to_f32(f32_to_f16(dout[row + e])), att[row + e], acc);
+                let h16v = |e: usize| f16_to_f32(f32_to_f16(dout[row + e]));
+                // the first link is a multiply (`attn_dsum`'s listing: NAK turns fma(a, b, 0) into fmul.ftz; they
+                // differ only in the sign of an exact zero), then the fma chain
+                let mut acc = mul_ftz(h16v(0), att[row]);
+                for e in 1..TILE {
+                    acc = fma_f32_ftz(h16v(e), att[row + e], acc);
                 }
                 d[(b * s.heads + h) * t + i] = acc;
             }
@@ -376,67 +379,20 @@ pub fn back_with(
             let bh = b * s.heads + h;
             // ---- attn_back_kv_fa: one block per key tile
             for kt in 0..nt {
+                let tile = back_kv_tile_with(s, qkv, dout, lse, d, scale, (b, h, kt), v)?;
                 let k0 = b * t + kt * TILE;
-                let k16 = tile16(qkv, ld, k0, c + h * TILE)?;
-                let v16 = tile16(qkv, ld, k0, 2 * c + h * TILE)?;
-                let mut dk = alloc::vec![0.0f32; TILE * TILE];
-                let mut dv = alloc::vec![0.0f32; TILE * TILE];
-                for qt in kt..nt {
-                    let q0 = b * t + qt * TILE;
-                    let q16 = tile16(qkv, ld, q0, h * TILE)?;
-                    let do16 = tile16(dout, c, q0, h * TILE)?;
-                    let mut st = alloc::vec![0.0f32; TILE * TILE];
-                    prod_into(
-                        &mut st,
-                        &|i, k| q16[i * TILE + k],
-                        &|k, j| k16[j * TILE + k],
-                        TILE,
-                    )?;
-                    let mut dp = alloc::vec![0.0f32; TILE * TILE];
-                    prod_into(
-                        &mut dp,
-                        &|i, e| do16[i * TILE + e],
-                        &|e, j| v16[j * TILE + e],
-                        TILE,
-                    )?;
-                    let mut p16 = alloc::vec![0u16; TILE * TILE];
-                    let mut dsh = alloc::vec![0u16; TILE * TILE];
-                    for i in 0..TILE {
-                        let row = bh * t + qt * TILE + i;
-                        let lim = if qt == kt && !v.no_diag_mask_back {
-                            i
-                        } else {
-                            TILE - 1
-                        };
-                        for j in 0..=lim {
-                            let x = mul_ftz(st[i * TILE + j], scale);
-                            let p = ex2_ftz(add_f32_ftz(mul_ftz(x, log2e()), -lse[row]));
-                            let dsv =
-                                mul_ftz(mul_ftz(p, add_f32_ftz(dp[i * TILE + j], -d[row])), scale);
-                            p16[i * TILE + j] = f32_to_f16(p);
-                            let hv = h16(dsv)?;
-                            dsh[i * TILE + j] = hv;
-                            ds16[row * t + kt * TILE + j] = hv;
-                        }
-                    }
-                    // dV += Pᵀ·dO, dK += dSᵀ·Q (rows = keys, K = the 64 rows of the row tile)
-                    prod_into(
-                        &mut dv,
-                        &|j, i| p16[i * TILE + j],
-                        &|i, e| do16[i * TILE + e],
-                        TILE,
-                    )?;
-                    prod_into(
-                        &mut dk,
-                        &|j, i| dsh[i * TILE + j],
-                        &|i, e| q16[i * TILE + e],
-                        TILE,
-                    )?;
-                }
                 for j in 0..TILE {
                     for e in 0..TILE {
-                        dqkv[(k0 + j) * ld + c + h * TILE + e] = dk[j * TILE + e];
-                        dqkv[(k0 + j) * ld + 2 * c + h * TILE + e] = dv[j * TILE + e];
+                        dqkv[(k0 + j) * ld + c + h * TILE + e] = tile.dk[j * TILE + e];
+                        dqkv[(k0 + j) * ld + 2 * c + h * TILE + e] = tile.dv[j * TILE + e];
+                    }
+                }
+                for (n, dsh) in tile.ds16.iter().enumerate() {
+                    let qt = kt + n;
+                    for i in 0..TILE {
+                        let row = bh * t + qt * TILE + i;
+                        ds16[row * t + kt * TILE..row * t + kt * TILE + TILE]
+                            .copy_from_slice(&dsh[i * TILE..(i + 1) * TILE]);
                     }
                 }
             }
@@ -464,6 +420,122 @@ pub fn back_with(
         }
     }
     Some(FlashBack { dqkv, ds16 })
+}
+
+/// What one key tile of one head gives (`attn_back_kv_fa`, one block's key tile): dK and dV, 64 keys × the head's 64
+/// columns, and the f16 bits of dS for every row tile qt = kt, kt + 1, … (64 × 64 each, row i, key j; 0 above the
+/// diagonal on the diagonal tile).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashBackKvTile {
+    pub dk: Vec<f32>,
+    pub dv: Vec<f32>,
+    pub ds16: Vec<Vec<u16>>,
+}
+
+/// One key tile `(b, h, kt)` of [`back`]'s first part — what `tools/nak/attn_back_kv_fa.comp` computes for it (step
+/// F-c): per row tile qt = kt … nt − 1 in order: S = Q·Kᵀ and dP = dO·Vᵀ (fresh sums), then per element (j ≤ i on the
+/// diagonal tile, 0 elsewhere above it) x = S·scale, P = ex2(x·log2e − lse), dS = (P·(dP − D))·scale, P and dS rounded
+/// to f16; dV += Pᵀ·dO and dK += dSᵀ·Q (all four 16-steps of the row tile, zeros included, as the program). The gpu-sim
+/// stand-in of `attn_back_kv_fa` calls this. `None` for a bad shape / index / length or a value the program would read
+/// that is not a finite binary16 (Q, K, V, dO, dS).
+#[allow(clippy::too_many_arguments)]
+pub fn back_kv_tile(
+    s: &AttnShape,
+    qkv: &[f32],
+    dout: &[f32],
+    lse: &[f32],
+    d: &[f32],
+    scale: f32,
+    at: (usize, usize, usize),
+) -> Option<FlashBackKvTile> {
+    back_kv_tile_with(s, qkv, dout, lse, d, scale, at, FlashVariant::PROGRAM)
+}
+
+/// [`back_kv_tile`] with a chosen variant.
+#[allow(clippy::too_many_arguments)]
+pub fn back_kv_tile_with(
+    s: &AttnShape,
+    qkv: &[f32],
+    dout: &[f32],
+    lse: &[f32],
+    d: &[f32],
+    scale: f32,
+    (b, h, kt): (usize, usize, usize),
+    v: FlashVariant,
+) -> Option<FlashBackKvTile> {
+    let (t, c) = check(s, qkv)?;
+    let (_, no, _) = s.sizes()?;
+    let nrow = s.batch * s.heads * t;
+    let nt = t / TILE;
+    if dout.len() != no || lse.len() != nrow || d.len() != nrow {
+        return None;
+    }
+    if b >= s.batch || h >= s.heads || kt >= nt {
+        return None;
+    }
+    let ld = 3 * c;
+    let bh = b * s.heads + h;
+    let k0 = b * t + kt * TILE;
+    let k16 = tile16(qkv, ld, k0, c + h * TILE)?;
+    let v16 = tile16(qkv, ld, k0, 2 * c + h * TILE)?;
+    let mut dk = alloc::vec![0.0f32; TILE * TILE];
+    let mut dv = alloc::vec![0.0f32; TILE * TILE];
+    let mut tiles = Vec::with_capacity(nt - kt);
+    for qt in kt..nt {
+        let q0 = b * t + qt * TILE;
+        let q16 = tile16(qkv, ld, q0, h * TILE)?;
+        let do16 = tile16(dout, c, q0, h * TILE)?;
+        let mut st = alloc::vec![0.0f32; TILE * TILE];
+        prod_into(
+            &mut st,
+            &|i, k| q16[i * TILE + k],
+            &|k, j| k16[j * TILE + k],
+            TILE,
+        )?;
+        let mut dp = alloc::vec![0.0f32; TILE * TILE];
+        prod_into(
+            &mut dp,
+            &|i, e| do16[i * TILE + e],
+            &|e, j| v16[j * TILE + e],
+            TILE,
+        )?;
+        let mut p16 = alloc::vec![0u16; TILE * TILE];
+        let mut dsh = alloc::vec![0u16; TILE * TILE];
+        for i in 0..TILE {
+            let row = bh * t + qt * TILE + i;
+            let lim = if qt == kt && !v.no_diag_mask_back {
+                i
+            } else {
+                TILE - 1
+            };
+            for j in 0..=lim {
+                let x = mul_ftz(st[i * TILE + j], scale);
+                let p = ex2_ftz(add_f32_ftz(mul_ftz(x, log2e()), -lse[row]));
+                let dsv = mul_ftz(mul_ftz(p, add_f32_ftz(dp[i * TILE + j], -d[row])), scale);
+                p16[i * TILE + j] = f32_to_f16(p);
+                dsh[i * TILE + j] = h16(dsv)?;
+            }
+        }
+        // dV += Pᵀ·dO, dK += dSᵀ·Q (rows = keys, K = the 64 rows of the row tile)
+        prod_into(
+            &mut dv,
+            &|j, i| p16[i * TILE + j],
+            &|i, e| do16[i * TILE + e],
+            TILE,
+        )?;
+        prod_into(
+            &mut dk,
+            &|j, i| dsh[i * TILE + j],
+            &|i, e| q16[i * TILE + e],
+            TILE,
+        )?;
+        tiles.push(dsh);
+    }
+    Some(FlashBackKvTile {
+        dk,
+        dv,
+        ds16: tiles,
+    })
 }
 
 #[cfg(test)]
