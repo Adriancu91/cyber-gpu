@@ -857,3 +857,11 @@ Sursa: `Cyber-hub/rezultate/os-automat/2026-11-22/ciclu-auto-20261122-0506.txt` 
 - Pasul: **71,428 ms = 43 008 simb/s** față de martorii 71,802 / 71,613 → −0,28 ms; programul însuși **−135 µs** (R5 RATAT); aceleași
   pierderi și 853 lansări (CONFIRMAT) → **opțiune, nu implicit**; ~1 µs câștigat pe schimbare de val din ~11 socotiți → piesa „partea
   fixă a lui `mm_s8`” se închide. Nota: `docs/C-157_OS590.md`, socoteala T408.
+
+## os-624 `--pas-atentie-f1` și `--pas-atentie-h16` (7 dec 2026, ciclurile 22:35 / 22:51 / 23:08) — sesiunea 438 (C-173 p.2, F1 / D1)
+- Martor `--pas-q8 … -pmax --pas-atentie-v5` (date reale, lot 6) **70,338 ms = 43 675 simb/s**; F1 **71,983 ms (+1,65)**, D1 **70,886 ms
+  (+0,55)**; aceleași 10 pierderi și norme pe toate trei (biții au ținut), 494 lansări.
+- F1: `attn_fwd_tc` 3,145 → 4,866 ms (prezis 2,1–2,8: F1-3 RATAT) — S scris și recitit costă cât memoria întreagă, produsul scos ~0.
+  D1: dS 5,856 → 6,357, dQKV 5,459 → 5,560 (prezis împreună 10,2–11,0: D1-3 RATAT) — bariera cu semantică de buffer + scrieri de 64 biți.
+- Ce tai: F1 și D1 renunțate (nici opțiune). Lecția pentru F7: traficul de memorie al atenției se plătește întreg (în favoarea lui
+  F7), jumătățile f16 ale lui dS costă (risc pentru F7, fără bariera lui D1). Nota: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §23, T452.

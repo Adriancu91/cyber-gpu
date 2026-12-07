@@ -1,5 +1,24 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 438 — 8 decembrie 2026, ~00:10–00:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-173: F1 și D1 pe placă (os-624) — amândouă RATATE, renunțate**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. În hub au apărut rândurile de pe placă `--pas-atentie-f1` și
+`--pas-atentie-h16` (os-624, ciclurile 7 dec 22:35 martor / 22:51 F1 / 23:08 D1, aceeași pornire, date reale, lot 6) — comparațiile
+au întâietate. Socoteala: T452 (`crates/nvidia-ga104/tests/calc_c173_f1_d1_os624.rs`), nota `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §23.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| T452a — aceleași 10 pierderi și norme, 494 lansări pe toate trei; martorul 70,338 ms = 43 675 simb/s (MĂSURAT) | da | **PASS** |
+| F1-3 — `attn_fwd_tc` 3,135 → 2,1–2,8 ms, pasul −0,3…−1,0 | 3,145 → **4,866 ms**, pasul **+1,65 ms** | **RATAT** → renunțat |
+| D1-3 — dS + dQKV 11,28 → 10,2–11,0 ms, pasul −0,3…−1,1 | 11,315 → **11,917 ms**, pasul **+0,55 ms** | **RATAT** → renunțat |
+| Lecții (DEDUS): F1 — traficul S costă cât memoria întreagă, produsul scos ~0; D1 — bariera cu semantică de buffer + scrieri de 64 biți | în §23; banda F-6 a lui F7 nemutată, doar riscul notat | — |
+| Notele pentru OS F1 / D1: „renunțat, nu mai rulați rândul” | adăugat | gata |
+| fmt; clippy `-D warnings` (Rust 1.100.1) pe testul nou; T452 a–e | toate | **PASS** |
+| F-6 / F-7 (F7 pe placă) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic. **Următorul pas:** comparațiile F-6 / F-7 când OS-ul rulează `--pas-atentie-fa`; altfel, în
+SIMULARE, F7 cu acumularea loturilor (`--pas-q8-adunare-2`), predicțiile scrise înainte.
+
 ## Sesiunea 437 — 7 decembrie 2026, ~23:10–23:55 (ora României), în cloud, FĂRĂ placă — **C-173 F: F7 pe calea `--lot-prin-ram` (L-1…L-5 CONFIRMATE în SIMULARE)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: OS-ul n-a legat încă `--pas-atentie-fa` (CI 627 în lucru),

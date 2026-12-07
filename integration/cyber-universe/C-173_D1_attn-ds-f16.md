@@ -30,3 +30,9 @@ pasul plăcii **−0,3…−1,1 ms** (D1-3, sigur 35 %). Regula: ≥ 0,3 ms cu a
 - `attn_back_tile_tc16_h16` — 17936 B, SHA-256 `958ed4fe62fa3f246fa9a51cff8fda51a34554aece1629ba76e34a2068fc4438`, 64 registre (4 citiri de 64 biți ale lui dS în locul a 4 de 128);
 - `attn_back_tile_tc16_h16_pm` — 22912 B, SHA-256 `e316d19a06d4cfc3ed9b0242054f7ac032baac4a1112323a90678cf7618ea912`, 64 registre.
 Nicio scriere în registrele plăcii, niciun firmware, nicio memorie nouă (același buffer dS). Verificat **doar în SIMULARE** (T438).
+
+## Rezultat pe placă (os-624, 7 dec 2026 23:08; sesiunea Cyber-GPU 438) — RENUNȚAT
+Aceleași 10 pierderi și norme ca martorul (22:35), dar dS **6,357 ms** (+0,50) și dQKV **5,560 ms** (+0,10), pasul **70,886 ms față de
+70,338 (+0,55 ms)**. D1-3 RATAT → după regula scrisă înainte, renunțat: **nu-l faceți implicit și nu mai rulați rândul**
+`--pas-atentie-h16`. FlashAttention F7 (`--pas-atentie-fa`) NU depinde de opțiunea D1 (are programele lui). Detalii:
+`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §23, T452.

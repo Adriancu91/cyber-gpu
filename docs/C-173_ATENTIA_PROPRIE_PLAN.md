@@ -252,7 +252,7 @@ attn_fwd_tc_f1` / `attn_fwd_tc_f1_pm`; modulul `nvidia_ga104::attn_fwd_tc_f1` (d
 |---|---|---|
 | F1-1 (SIMULARE) P și att = azi bit cu bit; între treceri fiecare fir citește doar ce a scris | din formulele GLSL: fiecare fir scrie S în trecerea 1, îl citește în trecerea 2 și scrie P în **aceleași** 4 cuvinte; niciun cuvânt cu doi scriitori, toată placa acoperită (martorul negativ q ↔ m prins); sursa folosește o singură expresie de index; prin procesorul de comenzi `_f1` = `attn_fwd_tc` și `_f1_pm` = `attn_fwd_tc_pm` bit cu bit pe P, att și maximele parțiale (4 forme, NaN-ul de deasupra plăcii diagonale rămâne NaN); p nealiniat și d ≠ 64 refuzate fără scriere | **CONFIRMAT** (SIMULARE) |
 | F1-2 listare: registre ≤ azi + 8, aceeași memorie comună, 0 locală; `hmma` 2/3 | **104 registre** (azi 120), 27 648 B, 0 memorie locală, 0 vărsări; `hmma` 48 → **32**; `fmul` / `fadd` / `mufu` aceleași (90 / 56 / 38), 0 `ffma`; scrieri de 128 biți 8 → 12; cele 4 citiri noi `strong.gpu` (nu calea constantă); bariere 13 → 9; 17 744 B de cod (azi 19 952) | **CONFIRMAT** |
-| F1-3 placa: `attn_fwd_tc` 3,135 → 2,1–2,8 ms; pasul −0,3…−1,0 ms; aceleași numere | — | **NOT TESTED** (de rulat) |
+| F1-3 placa: `attn_fwd_tc` 3,135 → 2,1–2,8 ms; pasul −0,3…−1,0 ms; aceleași numere | os-624 (7 dec 22:51): aceleași numere, dar `attn_fwd_tc` 3,145 → **4,866 ms**, pasul **+1,65 ms** (§23) | **RATAT** → renunțat |
 
 **Ce rămâne presupunere (spus cinstit):** că S scris și recitit de același bloc stă (mai ales) în L2, ca dP la A2. Dacă nu, F1 poate ieși
 mai lent (până la +0,6 ms, T436c) — atunci nu intră. Biții nu depind de asta.
@@ -284,7 +284,7 @@ interior `attn_back_tile_tc_on_cpu` și `_tc16_v4_pm_on_cpu` au primit câte un 
 |---|---|---|
 | D1-1 (SIMULARE) jumătățile = f16 al dS de azi; dQ/dK/dV = azi bit cu bit | prin procesorul de comenzi, câte două lansări: (v5 → `tc16_v4`) și (`h16` → `tc16_h16`) dau **aceiași biți dQ/dK/dV** pe 4 forme (T = 64…256, B, H = 1–2), `_pm` și aceleași maxime parțiale; fiecare jumătate = `f32_to_f16` al dS-ului de azi la j ≤ i, 0 deasupra; plăcile din dreapta diagonalei neatinse (NaN); firele: fiecare jumătate scrisă o dată, citită exact de încărcătorul dQKV; T = 68 și dS nealiniat refuzate fără scriere | **CONFIRMAT** (SIMULARE) |
 | D1-2 listare: registre ≤ azi + 8, 0 memorie locală | dS: **56** (= v5), 33 792 B, aceleași `hmma` / `ffma` (lanțul `dot`), 4 scrieri de 128 + 4 de 64 biți (v5: 12 de 128), o barieră în plus; dQKV: **64** (azi 72), 16 KiB, aceleași `hmma` și `f2fp.pack_ab`, 4 citiri de 64 biți + 16 `f2f.f32.f16` (lărgirea exactă); `_pm` la fel; 0 memorie locală, 0 vărsări | **CONFIRMAT** |
-| D1-3 placa: dS + dQKV 11,28 → 10,2–11,0 ms; pasul −0,3…−1,1 ms; aceleași numere | — | **NOT TESTED** (de rulat) |
+| D1-3 placa: dS + dQKV 11,28 → 10,2–11,0 ms; pasul −0,3…−1,1 ms; aceleași numere | os-624 (7 dec 23:08): aceleași numere, dar dS + dQKV 11,315 → **11,917 ms**, pasul **+0,55 ms** (§23) | **RATAT** → renunțat |
 
 **Ce rămâne presupunere:** că `F2FP.PACK_AB` rotunjește la fel în ambele programe (aceeași instrucțiune — așa crede și modelul de azi) și
 că bariera ordonează memoria bufferului pe placă (scrisă cu semantica cerută de Vulkan; NAK pune `membar`). Proba: rândul de pe placă.
@@ -786,3 +786,37 @@ cale), `pack_ram451`, `run45x` (= `run450` + calea prin RAM; lotul în arenă go
 **Citirea (după regula scrisă înainte):** L-1, L-2, L-5 țin → în nota F-e „neprobat: `--lot-prin-ram`” devine „probat în SIMULARE
 (T451)”; nimic nou de cerut OS-ului (același `qb` / `n_in`, cu copiile lotului numărate în `n_in`). Martorii (T450 a–e, T340,
 T417 a–e, T430a) rerulați: aceleași cifre. Ce NU arată nimic de aici: placa.
+
+## 23. Rezultatul de pe placă: F1 și D1 (os-624, 7 dec 22:35 / 22:51 / 23:08) — amândouă RATATE, renunțate (sesiunea 438)
+
+Sesiunea Cyber-GPU 438, 8 dec 2026, în cloud. Cifrele = MĂSURAT de OS pe RTX 3070 Ti (Release os-624, OS `dcf43d8`, o singură
+pornire, datele reale ale lui Kronos, lot 6, `--pas-q8 … -pmax --pas-atentie-v5`): `Cyber-hub/rezultate/os-automat/2026-12-07/
+ciclu-auto-20261207-2235.txt` (martor), `…-2251.txt` (+ `--pas-atentie-f1`), `…-2308.txt` (+ `--pas-atentie-h16`). Socoteala: testul
+**T452** (`crates/nvidia-ga104/tests/calc_c173_f1_d1_os624.rs`, CALCUL). OS-ul a verificat SHA-256 la toate programele noi; în profil
+păstrează etichetele vechi (`attn_fwd_tc`, `attn_back_tile0_tc_v4`, `attn_back_tile_tc16_v4`).
+
+| Rândul | Pasul plăcii (median, 10 pași) | simb/s | `attn_fwd` | dS | dQKV | numerele |
+|---|---|---|---|---|---|---|
+| martor | **70,338 ms** | 43 675 | 3,145 ms | 5,856 ms | 5,459 ms | — |
+| F1 | 71,983 ms (**+1,645**) | 42 677 (−2,3 %) | **4,866** (+1,721) | 5,853 | 5,462 | aceleași 10 pierderi și norme |
+| D1 | 70,886 ms (**+0,548**) | 43 338 (−0,8 %) | 3,140 | **6,357** (+0,501) | **5,560** (+0,101) | aceleași 10 pierderi și norme |
+
+**F1-3 RATAT, D1-3 RATAT** (în rău), iar biții au ținut la amândouă (aceleași 10 pierderi și norme, 494 lansări). După regula scrisă
+înainte (§10.3: câștig sub 0,1 ms → renunțat), **niciunul nu intră, nici ca opțiune**; rândurile `--pas-atentie-f1` / `-h16` nu mai
+trebuie rulate.
+
+**Ce a ieșit altfel și ce tai mai departe:**
+1. **F1:** cele +1,72 ms ≈ toată „memoria fără ajutorul L2” socotită înainte (+1,68 ms, T436c): S scris și recitit (~85 MB pe strat)
+   a costat cât la viteza memoriei, iar produsul scos n-a adus aproape nimic. Lecția A2 (os-576) fusese citită greșit: acolo nu
+   „octeții au valorat ~0”, ci produsul era ieftin. Probabil a contat și că cele 4 citiri noi sunt `strong.gpu` (ocolesc L1, F1-2).
+   **Pentru atenție: produsele pe nucleele tensoriale sunt aproape gratis, traficul cu memoria se plătește întreg.**
+2. **D1:** aproape tot în programul dS (+0,50 ms): bariera cu semantică de buffer pe fiecare placă de chei (ca să nu suprascrie dP-ul
+   altor fire) + scrieri de 64 biți în loc de 128. dQKV +0,10 ms: citirile de 64 biți și lărgirea f16 → f32 nu au compensat cei
+   −42,5 MB citiți.
+3. **Pentru F7 (`--pas-atentie-fa`, nota F-e):** lecția 1 îl susține (F7 nu mai scrie și nu mai recitește P — ~906 MB la lot 6, §10.2 —; nu scoate produse).
+   Lecția 2 e un risc: `attn_back_kv_fa` scrie dS tot în jumătăți de rând, cu scrieri de 64 biți, iar trecerea dQ le citește ca la D1;
+   F7 **nu** are bariera cu semantică de buffer (dP nu stă în memorie), deci partea lui ar trebui să fie sub +0,6 ms. Banda F-6
+   (63,5–68,0 ms) rămâne cum a fost scrisă — nu se mută după ce am văzut cifre; doar riscul se notează.
+4. „Piese rămase” cu aceiași biți în atenție: niciuna (F1 și D1 au fost ultimele). Drumul rămas e F7 (aprobat, cifre puțin diferite).
+
+**Nou pentru placă:** nimic. OS-ul nu trebuie să schimbe nimic (F1 / D1 n-au fost niciodată implicite).

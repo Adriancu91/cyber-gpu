@@ -29,3 +29,8 @@ recitit) n-au stat în L2 — tot o informație bună (plan §10.2). Regula: ≥
 Față de azi: 4 scrieri de 128 biți în plus și 4 citiri de 128 biți din bufferul P (`strong.gpu`, citesc ce a scris același fir) în locul
 celor 4 citiri ale lui K; aceleași operații f32 (fără `ffma`). Nicio scriere în registrele plăcii, niciun firmware, nicio memorie nouă
 (bufferul P e cel de azi). Verificat **doar în SIMULARE** (T437: firele, aceiași biți prin procesorul de comenzi, refuzurile).
+
+## Rezultat pe placă (os-624, 7 dec 2026 22:51; sesiunea Cyber-GPU 438) — RENUNȚAT
+Aceleași 10 pierderi și norme ca martorul (22:35), dar `attn_fwd_tc_f1` **4,866 ms** față de 3,145 (+1,72), pasul **71,983 ms față de
+70,338 (+1,65 ms)**. F1-3 RATAT → după regula scrisă înainte, renunțat: **nu-l faceți implicit și nu mai rulați rândul**
+`--pas-atentie-f1`. Opțiunea poate rămâne în OS sau poate fi scoasă — cum preferați. Detalii: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §23, T452.
