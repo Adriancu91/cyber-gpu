@@ -769,3 +769,20 @@ Planul: `plan_mini(…).resident().with_flash()` (ordinea OS-ului: `with_flash` 
 SIMULARE (T451)”, nimic nou de cerut OS-ului (același `qb` / `n_in`). L-2 ratat → caut cauza (≤ 3 încercări); până atunci nota
 cere OS-ului să refuze `--lot-prin-ram` împreună cu `--pas-atentie-fa`. L-3 ratat → pe calea prin RAM martorul fără `-pmax`.
 Ce NU arată nimic de aici: placa (biții, timpul copiilor).
+
+### 22.1 Rezultatul (sesiunea 437, ~23:35–23:50, testul T451 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`)
+
+**Codul:** nimic în biblioteci. În test: `q8x_zone_ram` (= `q8x_zone_of` + calea prin RAM; `q8x_zone_of` îl cheamă cu `None`, aceeași
+cale), `pack_ram451`, `run45x` (= `run450` + calea prin RAM; lotul în arenă golit după urcări, deci vine doar prin copii).
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| L-1 | copiile lotului primele, lista T450a, copiile rezultatelor ultimele; zona + 2 × 0x900 | **5** copii ale lotului + **99** (tipurile = ale lui T450a) + **2** copii de ieșire = 106 QMD; zona 194 560 → 199 168 B (**+4 608**); în rest octet cu octet | **CONFIRMAT** (CALCUL) |
+| L-2 | F7 prin RAM = F7 fără RAM, bit cu bit (10 pași) | aceleași pierderi (9,7322 → 7,0506), norme; 0 greutăți diferite din 2 502 144 | **CONFIRMAT** (SIMULARE) |
+| L-3 | prin RAM: `-pmax` + F7 = fără `-pmax` + F7 | bit cu bit, aceeași lungime a listei | **CONFIRMAT** (SIMULARE) |
+| L-4 | rezultatele din zona de tranzit = ale arenei, la fiecare pas | bit cu bit, 10 / 10 pași (în T451b și T451c) | **CONFIRMAT** (SIMULARE) |
+| L-5 | `n_in` = 0 pe zona prin RAM refuzat, zona neatinsă | refuzat („pas-flash: un QMD în afara zonei”), zona neatinsă; cu `n_in` corect trece | **CONFIRMAT** |
+
+**Citirea (după regula scrisă înainte):** L-1, L-2, L-5 țin → în nota F-e „neprobat: `--lot-prin-ram`” devine „probat în SIMULARE
+(T451)”; nimic nou de cerut OS-ului (același `qb` / `n_in`, cu copiile lotului numărate în `n_in`). Martorii (T450 a–e, T340,
+T417 a–e, T430a) rerulați: aceleași cifre. Ce NU arată nimic de aici: placa.

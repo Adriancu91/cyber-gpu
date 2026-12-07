@@ -71,8 +71,10 @@ Dacă rândul 2 refuză ceva, motivul pe nume ajunge (`pas-flash: …`).
   = oracolul bit cu bit pe fiecare strat; ce e înaintea atenției = pasul de azi bit cu bit; pe 10 pași F7 stă în familia pasurilor
   legitime (față de atenția F32: norma 1,56 ×, greutățile 0,88 ×, pierderea 1,9e-4 relativ).
 - Lista #513 lot 6 (T449a, CALCUL): 12 × (fa, dsum, kv, dQ), +12 lansări, zona +27 648 B.
-- **Neprobat:** `--lot-prin-ram` cu F7 (aceeași convenție `qb` / `n_in` ca rescrierile pe 8 biți, deci ar trebui să meargă — dacă
-  refuză, motivul pe nume); orice pe placă.
+- **`--lot-prin-ram` cu F7: probat în SIMULARE (T451, sesiunea 437, §22):** cu copiile lotului în față (numărate în `n_in`, ca la
+  rescrierile pe 8 biți) și cele ale rezultatelor la capăt, F7 dă **aceiași biți** ca fără RAM pe 10 pași (cu și fără `-pmax`),
+  iar rezultatele citite din RAM = ale arenei. Un `n_in` greșit (0) e refuzat, zona neatinsă. Nimic nou de cerut OS-ului.
+- **Neprobat:** orice pe placă.
 
 ## Ce e nou pentru placă
 

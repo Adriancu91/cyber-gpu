@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 437 — 7 decembrie 2026, ~23:10–23:55 (ora României), în cloud, FĂRĂ placă — **C-173 F: F7 pe calea `--lot-prin-ram` (L-1…L-5 CONFIRMATE în SIMULARE)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: OS-ul n-a legat încă `--pas-atentie-fa` (CI 627 în lucru),
+deci F-6 / F-7 nu au cifre; nicio comandă nouă pentru noi. Predicțiile L-1…L-5 urcate ÎNAINTE de cod (`4d79312`,
+`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §22); rezultatul §22.1.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Biblioteci | nimic schimbat (interfața publică neschimbată) | — |
+| Test: `q8x_zone_ram` / `pack_ram451` / `run45x` (lanțul T450 + calea prin RAM; fără RAM aceeași cale) | T450 a–e rerulat: aceleași cifre | gata |
+| T451a — L-1 (CALCUL): 5 copii ale lotului + 99 lansări (= T450a) + 2 copii de ieșire; zona +4 608 B, restul octet cu octet | da | **CONFIRMAT** |
+| T451a — L-5: `finish_flash` cu `n_in` = 0 pe zona prin RAM | refuzat, zona neatinsă | **CONFIRMAT** |
+| T451b — L-2 / L-4 (SIMULARE, 10 pași): F7 prin RAM = F7 fără RAM; rezultatele din RAM = ale arenei | bit cu bit (0 greutăți diferite din 2 502 144) | **CONFIRMAT (SIMULARE)** |
+| T451c — L-3 (SIMULARE, 10 pași): prin RAM, `-pmax` + F7 = fără `-pmax` + F7 | bit cu bit | **CONFIRMAT (SIMULARE)** |
+| Nota F-e: „neprobat `--lot-prin-ram`” → „probat în SIMULARE (T451)” | nimic nou de cerut OS-ului | gata |
+| fmt; clippy `-D warnings` (Rust 1.100.1) pe testul atins; T340, T417 a–e, T430a, T450 a–e, T451 a–c (15 teste, 1 316 s); build `x86_64-unknown-none` | toate | **PASS** |
+| F-6 / F-7 pe placă | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic (aceleași 4 programe F7 din nota F-e). **Următorul pas:** comparațiile F-6 / F-7 când OS-ul
+rulează rândurile `--pas-atentie-fa`; comparațiile F1 / D1 dacă rulează. Fără ele, în SIMULARE: F7 cu acumularea loturilor
+(`--pas-q8-adunare-2`, azi de refuzat în linie) — predicțiile scrise înainte.
+
 ## Sesiunea 436 — 7 decembrie 2026, ~22:10–23:20 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2d: F7 în pasul pe 8 biți al OS-ului (K-1…K-7 CONFIRMATE în SIMULARE) + nota F-e pentru OS**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (22:10), l-am pus `ocupat`. Din hub: nicio comandă nouă pentru noi. Planul + predicțiile

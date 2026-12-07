@@ -11198,17 +11198,63 @@ fn q8x_zone_of(
     x: &ChainX,
     flash: Option<FlashAt>,
 ) -> Q8XZone {
+    q8x_zone_ram(plan, list, base, arena_end, x, flash, None)
+}
+
+/// T451: the OS's P3p packing through RAM (as T340), the copy program at `COPY340`.
+fn pack_ram451(list: &[MixedLaunch], rv: &nvidia_ga104::batch_ram::ViaRam) -> Packed {
+    nvidia_ga104::batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled(
+        list,
+        prog_va,
+        &FAST,
+        V5,
+        V6,
+        V7,
+        Some(P8_V8N),
+        t8::LONG_K_OS503,
+        AFT,
+        Some(GF),
+        V8R,
+        Some(GFF),
+        Some(RF),
+        Some(ALL9),
+        AT,
+        FV4,
+        A0,
+        P3P,
+        COPY340,
+        ZONE,
+        rv,
+    )
+    .unwrap()
+}
+
+/// C-173 F7 through RAM (T451, §22): [`q8x_zone_of`] with the batch through RAM when `ram` is given (packed by
+/// `batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled`, the copy program at `COPY340`, as T340): the batch
+/// copies first (`n_in` of them, before the head's copies), the result copies last. `None` = [`q8x_zone_of`]'s path.
+fn q8x_zone_ram(
+    plan: &Plan,
+    list: &[MixedLaunch],
+    base: u64,
+    arena_end: u64,
+    x: &ChainX,
+    flash: Option<FlashAt>,
+    ram: Option<&nvidia_ga104::batch_ram::ViaRam>,
+) -> Q8XZone {
     let list = list.to_vec();
     let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
-    let (zone, qmds, picks) =
-        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let (zone, qmds, picks) = match ram {
+        None => pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap(),
+        Some(rv) => pack_ram451(&list, rv),
+    };
+    let n0 = ram.map_or(0, |rv| rv.copies_in.len());
     let bytes = 4 * plan.n_params as u64;
     let (w, g) = ((plan.w, bytes), (plan.g, bytes));
     let p = qt::plan(&list, w, g, base).unwrap();
     let mut z = zone.clone();
     let mut flash_out = if flash == Some(FlashAt::First) {
         Some(
-            nvidia_ga104::flash_step::finish_flash(&mut z, ZONE, &list, &qmds, 0, plan, F7Q)
+            nvidia_ga104::flash_step::finish_flash(&mut z, ZONE, &list, &qmds, n0, plan, F7Q)
                 .unwrap(),
         )
     } else {
@@ -11219,8 +11265,8 @@ fn q8x_zone_of(
     let f16 = up_mib(p.base + p.bytes);
     let (qb, n_in, after) = if x.head {
         let v = qt::plan_v10_head(&list, &p, w, f16).unwrap();
-        let (q1, _) = vs::finish(&mut z, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
-        let first = v.copies.len();
+        let (q1, _) = vs::finish(&mut z, ZONE, &list, &qmds, n0, &picks, &v, V10P).unwrap();
+        let first = n0 + v.copies.len();
         let h = vh::plan(&list, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
         let (q2, kh) = vh::finish(&mut z, ZONE, &list, &q1, first, &picks, &h, HP).unwrap();
         // C-183 G2 2c (T430): on a patch plan `eroarea` is `xent_k`, finished by `xent_ko16` (the copy leaves, as
@@ -11236,7 +11282,7 @@ fn q8x_zone_of(
         };
         (q3, first, up_mib(up_mib(f16 + v.f16_bytes) + h.f16_bytes))
     } else {
-        (qmds.clone(), 0, f16)
+        (qmds.clone(), n0, f16)
     };
     let a = p.wq_area(after, w, g).unwrap();
     let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
@@ -11323,7 +11369,7 @@ fn q8x_zone_of(
     };
     let at = qo
         .iter()
-        .position(|&q| q == qmds[cut])
+        .position(|&q| q == qmds[n0 + cut])
         .expect("QMD-ul primei lansari opt: lipseste din lant");
     let end = av[1..].iter().map(|r| r.0 + r.1).max().unwrap();
     Q8XZone {
@@ -12806,13 +12852,22 @@ fn bits450(v: &[f32]) -> Vec<u32> {
 /// The mini 8-bit model, `steps` steps of the chain `x` with the attention `a`. With F7, step 1 also checks K-2: D of
 /// layer 0 (sent up to the last `attn_dsum`) and att / lse of every layer = the oracle `attn_flash`, bit for bit.
 fn run450(a: A450, x: &ChainX, steps: u32) -> Out450 {
+    run45x(a, x, steps, false)
+}
+
+/// [`run450`]; with `ram` (T451, §22) the plan is resident, the batch reaches the arena only through the RAM staging
+/// area (its arena areas zeroed after the uploads) and every step's losses / norm are read back from the staging area,
+/// checked against the arena's bit for bit (L-4).
+fn run45x(a: A450, x: &ChainX, steps: u32, ram: bool) -> Out450 {
     use gpu_compute::attn_flash;
     use gpu_compute::layer::AttnShape;
+    use nvidia_ga104::batch_ram as br;
     use nvidia_ga104::flash_step::FlashKind;
     let (inputs, targets) = batch();
     let params = initial();
     let flash = matches!(a, A450::Flash(_));
     let plan = plan_mini(&inputs, true);
+    let plan = if ram { plan.resident().unwrap() } else { plan };
     let plan = if flash {
         plan.with_flash().unwrap()
     } else {
@@ -12826,6 +12881,19 @@ fn run450(a: A450, x: &ChainX, steps: u32) -> Out450 {
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
     }
+    let rv = if ram {
+        let rv = br::via_ram(&plan, &inputs, &targets, STAGE340).unwrap();
+        assert!(rv.staging.len() <= 0x20_0000, "zona de tranzit prea mare");
+        for (va, b) in plan.batch_uploads(&inputs, &targets).unwrap() {
+            cp.mem.write(va, &vec![0u8; b.len()]);
+        }
+        cp.register_program(transfer::COPY_B128, gpu_sim::cmdproc::copy_b128_on_cpu);
+        cp.mem.write(COPY340, transfer::COPY_B128);
+        cp.mem.write(STAGE340, &rv.staging);
+        Some(rv)
+    } else {
+        None
+    };
     for (va, b) in plan.mixed_uploads(scale()).unwrap() {
         cp.mem.write(va, &b);
     }
@@ -12869,7 +12937,7 @@ fn run450(a: A450, x: &ChainX, steps: u32) -> Out450 {
             A450::Flash(f) => Some(f),
             _ => None,
         };
-        let zq = q8x_zone_of(&plan, &list, base, arena_end, x, at);
+        let zq = q8x_zone_ram(&plan, &list, base, arena_end, x, at, rv.as_ref());
         if step == 1 {
             for (va, b) in &zq.tables {
                 cp.mem.write(*va, b);
@@ -12908,9 +12976,28 @@ fn run450(a: A450, x: &ChainX, steps: u32) -> Out450 {
             out.qkv0 = bits450(&cp.mem.read_f32s(plan.layers[0].qkv, n * 3 * cc).unwrap());
         }
         let rows = cp.mem.read_f32s(plan.loss_rows, n).unwrap();
+        let norm = cp.mem.read_f32s(plan.res, 1).unwrap()[0];
+        let (rows, norm) = match &rv {
+            None => (rows, norm),
+            Some(rv) => {
+                let mut staged = vec![0u8; rv.staging.len()];
+                cp.mem.read(STAGE340, &mut staged).unwrap();
+                let (r, nr) = br::results(&staged, rv).unwrap();
+                assert_eq!(
+                    bits450(&r),
+                    bits450(&rows),
+                    "L-4: pierderile din RAM, pasul {step}"
+                );
+                assert_eq!(
+                    nr.to_bits(),
+                    norm.to_bits(),
+                    "L-4: norma din RAM, pasul {step}"
+                );
+                (r, nr)
+            }
+        };
         out.losses.push(ts::Outcome::mean_loss(&rows) as f64);
-        out.norms
-            .push(f64::from(cp.mem.read_f32s(plan.res, 1).unwrap()[0]));
+        out.norms.push(f64::from(norm));
     }
     out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
     out
@@ -13215,4 +13302,165 @@ fn t450e_k7_refusals() {
     println!("kt t450e K-7: dupa -pmax2: {r:?}");
     assert!(r.is_err(), "K-7: finish_flash dupa -pmax2 trebuia refuzat");
     assert_eq!(z, before, "K-7: zona neatinsa la refuz");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T451 — C-173 F, F7 on the `--lot-prin-ram` path (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §22, predictions L-1…L-5 pushed
+// before this code, `4d79312`): the batch copies in front of the 8-bit chain + F7, the result copies at the end.
+// CALCUL + SIMULARE on the mini model; nothing here reached a board.
+
+/// The resident flash plan of T451, its staging and one step's list.
+fn plan451() -> (
+    Plan,
+    nvidia_ga104::batch_ram::ViaRam,
+    Vec<MixedLaunch>,
+    u64,
+    u64,
+) {
+    let (inputs, targets) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true)
+        .resident()
+        .unwrap()
+        .with_flash()
+        .unwrap();
+    let rv = nvidia_ga104::batch_ram::via_ram(&plan, &inputs, &targets, STAGE340).unwrap();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let list = plan
+        .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
+        .unwrap();
+    let arena_end = HEAP + plan.bytes();
+    (plan, rv, list, up_mib(arena_end), arena_end)
+}
+
+/// T451a — L-1 (CALCUL, step 1, the OS chain without `-pmax`, F7 last, through RAM) and L-5 (`finish_flash` with
+/// `n_in` = 0 on the RAM zone refused, the zone unchanged).
+#[test]
+fn t451a_l1_l5_ram_zone() {
+    use nvidia_ga104::flash_step::{FlashKind, finish_flash};
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (plan, rv, list, base, arena_end) = plan451();
+    let (n_in, n_out) = (rv.copies_in.len(), rv.copies_out.len());
+    assert!(n_in > 0 && n_out > 0);
+    let x = os_chain450(false);
+    let plain = q8x_zone_ram(&plan, &list, base, arena_end, &x, None, Some(&rv));
+    let fz = q8x_zone_ram(
+        &plan,
+        &list,
+        base,
+        arena_end,
+        &x,
+        Some(FlashAt::Last),
+        Some(&rv),
+    );
+    // T450a's list (no RAM, not resident) for the kinds
+    let (inputs, _) = batch();
+    let p0 = plan_mini(&inputs, true).with_flash().unwrap();
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let l0 = p0
+        .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
+        .unwrap();
+    let e0 = HEAP + p0.bytes();
+    let r0 = q8x_zone_of(&p0, &l0, up_mib(e0), e0, &x, Some(FlashAt::Last));
+    let m = fz.qmds.len();
+    assert_eq!(m, r0.qmds.len() + n_in + n_out, "L-1: lungimea listei");
+    assert_eq!(
+        &fz.qmds[..n_in],
+        &plain.qmds[..n_in],
+        "L-1: copiile lotului"
+    );
+    assert_eq!(
+        &fz.qmds[m - n_out..],
+        &plain.qmds[plain.qmds.len() - n_out..],
+        "L-1: copiile rezultatelor ultimele"
+    );
+    assert!(
+        fz.flash_kinds[..n_in]
+            .iter()
+            .chain(&fz.flash_kinds[m - n_out..])
+            .all(|k| *k == FlashKind::Same)
+    );
+    assert_eq!(
+        &fz.flash_kinds[n_in..m - n_out],
+        &r0.flash_kinds[..],
+        "L-1: tipurile = ale lui T450a"
+    );
+    let layers = MINI.layers;
+    let without: Vec<u64> = fz
+        .qmds
+        .iter()
+        .zip(&fz.flash_kinds)
+        .filter(|(_, k)| **k != FlashKind::Dsum)
+        .map(|(q, _)| *q)
+        .collect();
+    assert_eq!(without, plain.qmds, "L-1: restul listei = lantul prin RAM");
+    let c = nvidia_ga104::mm_tc::CBUF_BYTES;
+    let qs = nvidia_rm570::QMD_SIZE;
+    let mut changed = vec![false; plain.zone.len()];
+    for (q, k) in fz.qmds.iter().zip(&fz.flash_kinds) {
+        if matches!(k, FlashKind::Fwd | FlashKind::Kv | FlashKind::Dq) {
+            let o = (q - ZONE) as usize;
+            for b in &mut changed[o - c..o + qs] {
+                *b = true;
+            }
+        }
+    }
+    let grown = fz.zone.len() - plain.zone.len();
+    assert!(
+        grown >= layers * 0x900 && grown <= layers * 0x900 + 255,
+        "L-1: zona adaugata"
+    );
+    let differ = (0..plain.zone.len())
+        .filter(|&i| !changed[i] && plain.zone[i] != fz.zone[i])
+        .count();
+    assert_eq!(differ, 0, "L-1: zona in afara locurilor atentiei");
+    println!(
+        "kt t451a L-1 CALCUL: prin RAM {n_in} copii ale lotului + {} (= T450a) + {n_out} copii de iesire = {m} QMD; zona {} -> {} B (+{grown})",
+        r0.qmds.len(),
+        plain.zone.len(),
+        fz.zone.len()
+    );
+    // L-5: n_in forgotten -> refused, zone untouched; the right n_in passes
+    let (zone, qmds, _) = pack_ram451(&list, &rv);
+    let mut z = zone.clone();
+    let r = finish_flash(&mut z, ZONE, &list, &qmds, 0, &plan, F7Q);
+    println!("kt t451a L-5: n_in = 0 -> {r:?}");
+    assert!(r.is_err(), "L-5: n_in = 0 trebuia refuzat");
+    assert_eq!(z, zone, "L-5: zona neatinsa");
+    assert!(finish_flash(&mut z, ZONE, &list, &qmds, n_in, &plan, F7Q).is_ok());
+}
+
+/// T451b — L-2 / L-4 (SIMULARE, 10 steps): F7 through RAM = F7 without RAM (T450), bit for bit; the staged results =
+/// the arena's at every step (checked inside `run45x`).
+#[test]
+fn t451b_l2_l4_ram_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = os_chain450(false);
+    let ram = run45x(A450::Flash(FlashAt::Last), &x, STEPS450, true);
+    let plain = run45x(A450::Flash(FlashAt::Last), &x, STEPS450, false);
+    same450(&ram, &plain, "L-2 prin RAM = fara RAM");
+}
+
+/// T451c — L-3 (SIMULARE, 10 steps): through RAM, the chain with `-pmax` + F7 = without `-pmax` + F7, bit for bit.
+#[test]
+fn t451c_l3_ram_pmax_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let with = run45x(
+        A450::Flash(FlashAt::Last),
+        &os_chain450(true),
+        STEPS450,
+        true,
+    );
+    let without = run45x(
+        A450::Flash(FlashAt::Last),
+        &os_chain450(false),
+        STEPS450,
+        true,
+    );
+    assert_eq!(with.launches, without.launches, "L-3: aceeasi lungime");
+    same450(
+        &with,
+        &without,
+        "L-3 prin RAM: -pmax + F7 = fara -pmax + F7",
+    );
 }
