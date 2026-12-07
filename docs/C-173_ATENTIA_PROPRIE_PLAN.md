@@ -622,3 +622,40 @@ norma lui se depărtează de ~2 × mai mult decât perechea legitimă. **Nu schi
 k × perechea legitimă (F32 față de azi)”, cu k și pașii scriși înainte, pe același model și pe un al doilea (alt seed) ca să nu fie
 noroc; apoi nota pentru OS (F-e: `--pas-atentie-fa`, fără `-pmax`). Pe placă (F-6) decide regula §13.4 (1): pierderile în toleranța
 oracolului față de martor.
+
+## 20. Pasul F-d, partea 2c: F-5 judecat față de perechea legitimă — criteriul și predicțiile (scrise ÎNAINTE de cod, sesiunea 435, 7 dec 2026, ~21:20, FĂRĂ placă)
+
+**De ce:** G-4 (= F-5) a ratat benzile de 10 pași (§19.1), dar și două pasuri de azi, ambele legitime, le ratează pe același model
+mic (T449f). Benzile 1e-3 / 2e-3 vin din comparația cu PyTorch pe #513, nu din modelul mic cu lr 1e-3, unde Adam amplifică orice
+diferență de rotunjire. Criteriul nou compară F7 cu **împrăștierea pe care o au deja pasurile legitime**, nu cu o bandă fixă.
+G-4 rămâne scris RATAT; criteriul de aici e unul nou (F-5′), scris înainte de rulare.
+
+**Ce se rulează (testul T449g, SIMULARE, modelul mic din T449: d = 64, T = 128, B = 2, 2 straturi, lr 1e-3, 10 pași):** pe fiecare
+din **două seed-uri** — **A** (cel din T449: greutăți `0x00c1_7300_2026_1207`, lot `0x5eed_0000_0000_0449`) și **B** (nou, nerulat
+niciodată: greutăți `0x0b0b_7300_2026_1207`, lot `0x5eed_0000_0000_0b0b`) — trei pasuri: **azi** (atenția pe nucleele tensoriale),
+**F32** (atenția pe programele F32 `_3`, restul ca azi) și **F7**. Mărimile, toate față de „azi”, maximul pe cei 10 pași:
+- `Lf` / `Ll` = abaterea relativă a pierderii medii (F7 / F32);
+- `Nf` / `Nl` = abaterea relativă a normei gradientului (F7 / F32);
+- `Wf` / `Wl` = cea mai mare abatere relativă (‖Δ‖/‖w‖) pe un tensor după 10 pași (fără treimea K a lui `in_proj_bias`, al cărei
+  gradient exact e 0, ca în T449c / T305).
+
+**Criteriul F-5′ (k = 3, scris acum):** pe un seed F-5′ ține dacă (1) `Lf ≤ 1e-3` (banda oracolului, neschimbată), (2)
+`Nf ≤ 3 × max(Nl, 2e-3)` și (3) `Wf ≤ 3 × max(Wl, 1e-3)`. Podeaua = benzile vechi: dacă perechea legitimă iese mai strânsă decât
+ele, se aplică banda veche. k = 3: F7 are față de f64 cel mult 1,10 × eroarea de azi pe un singur pas (F-1), iar diferențele cresc
+apoi „haotic” (Adam), deci raportul pe 10 pași variază de la seed la seed; 3 lasă loc variației, dar prinde un drum de 5–10 × mai rău.
+
+**Spus cinstit:** pe seed-ul A rezultatul se știe deja (§19.1: Nf 1,2e-2 / Nl 6,3e-3 ≈ 1,9; greutățile ~1,4 ×) — A nu e o predicție,
+doar repetiția (H-1). **Predicția adevărată e seed-ul B.**
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| H-1 | CALCUL: seed-ul A dă exact cifrele din T449c / T449f (pasul e determinist) și F-5′ ține pe A | da | 95 % |
+| H-2 | seed B: `Lf ≤ 1e-3` și `Ll ≤ 1e-3` la toți cei 10 pași | da | 85 % |
+| H-3 | seed B: `Nf / max(Nl, 2e-3) ≤ 3` | da | 65 % |
+| H-4 | seed B: `Wf / max(Wl, 1e-3) ≤ 3` | da | 70 % |
+| H-5 | seed B: pierderea scade la toate trei (pasul 10 < pasul 1), nimic infinit | da | 95 % |
+
+**Regula de citire (scrisă acum):** H-2…H-4 țin pe ambele seed-uri → F-5′ CONFIRMAT („F7 e în familia pasurilor legitime”) → F-e
+(nota pentru OS: rândul `--pas-atentie-fa`, lot 6, fără `-pmax`, cu martor; apoi lot 12). Oricare ratează pe B → **nu** trec la F-e:
+întâi caut cauza (ce tensor, ce pas, ce program; cel mult 3 încercări), apoi BLOCAT + întrebare pentru Adrian. Oricum ar ieși, pe
+placă decide regula §13.4 (1): cele 10 pierderi în toleranța oracolului față de martor (F-6).
