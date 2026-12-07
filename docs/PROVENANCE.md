@@ -1030,3 +1030,7 @@ scrise de noi. Ideea (dQ = dS·K într-o trecere separată, după dK / dV) e din
 (arXiv 2307.08691) citit ca specificație. Binarul: Mesa NAK 26.3.1 (MIT), compilat pe gazdă. Nimic GPL, niciun octet de firmware NVIDIA.
 `Plan::with_flash` / `Plan::flash` / `Plan::lse_bytes` / `Plan::dsum` (`crates/nvidia-ga104/src/train_step.rs`) și testul T448
 (`crates/nvidia-ga104/tests/calc_c173_flash_arena.rs`) — scrise de noi; cifrele plăcii = cele MĂSURATE în os-620 (ca T440b).
+`Plan::step_mixed_flash` (`crates/nvidia-ga104/src/train_step.rs`), modulul `crates/nvidia-ga104/src/flash_step.rs` (`finish_flash`,
+`FlashPrograms`, `FlashKind`) și testul T449 (`crates/nvidia-ga104/tests/sim_c173_flash_step.rs`, C-173 F-d 2b, sesiunea 434) — scrise de
+noi; rescrierea zonei după împachetator urmează felul nostru din `q8_train::finish*`; ideile FlashAttention-2 (arXiv 2307.08691) doar ca
+specificație. Nimic GPL, niciun octet de firmware NVIDIA.

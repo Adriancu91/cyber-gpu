@@ -107,6 +107,7 @@ pub mod emb_fwd_k;
 pub mod f16_copy;
 pub mod fb_layout;
 pub mod firmware;
+pub mod flash_step;
 pub mod flr_reset;
 pub mod fuse;
 pub mod fw_check;

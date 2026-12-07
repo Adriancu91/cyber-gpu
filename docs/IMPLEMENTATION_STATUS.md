@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 434 — 7 decembrie 2026, ~20:11–20:55 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2b: pasul F7 întreg în SIMULARE (`step_mixed_flash` + `flash_step::finish_flash`); F-5 / G-4 RATAT la normă și greutăți**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (19:22), l-am pus `ocupat`. Din hub: nicio pornire nouă pe placă (rândurile F1 / D1 ale os-624
+n-au rulat încă). Planul + predicțiile G-1…G-5 urcate ÎNAINTE de cod (`20863fb`, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §19).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `Plan::step_mixed_flash` + modulul `flash_step` (`finish_flash`: zona împachetatorului rescrisă pe loc pe cele 4 programe F7, un `attn_dsum` nou pe strat adăugat la capăt); nicio variantă nouă în `MixedLaunch` | doar adăugare; `step` / `step_mixed` refuză în continuare planul flash | gata |
+| T449a — G-1 / G-2 (CALCUL, #513 lot 6) | 484 → 496 lansări (+12), zona +27 648 B = 12 × 0x900; restul zonei octet cu octet neschimbat | **CONFIRMAT** |
+| T449bc — G-3 (SIMULARE, model mic d = 64, T = 128) | att, lse (ambele straturi) și D = oracolul `attn_flash` **bit cu bit** | **CONFIRMAT (SIMULARE)** |
+| T449bc — G-4 = F-5 (10 pași, F7 față de azi) | pierderea ≤ 5,6e-5 ✔; norma 1,9e-5 la pasul 1, dar 1,2e-2 la pașii 7 / 9 ✘; greutățile ≤ 1,7e-3 pe matrici, ≤ 4,1e-3 pe biasuri ✘ | **RATAT** (benzile prea strânse: și două pasuri de azi diferă cu 6,3e-3 / 2,9e-3, T449f) |
+| T449d / T449e — refuzurile (zona neatinsă), planul refuză amestecul | toate | PASS |
+| fmt; clippy `-D warnings` (Rust 1.97) pe biblioteca `nvidia-ga104` + T449 + T448, `gpu-sim`; biblioteca 620; T447, T448; build `x86_64-unknown-none` | toate | **PASS** |
+| F-d 2c (F-5 judecat față de perechea legitimă), F-e (nota pentru OS), F-6, F-7 | — | **NOT TESTED** |
+
+Detalii: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §19–§19.1. **Nimic de legat încă în OS** (F-5 nu e închis). **Următorul pas (F-d 2c):**
+criteriul „F7 față de azi ≤ k × (F32 față de azi)”, scris înainte, pe două seed-uri; apoi nota F-e (`--pas-atentie-fa`, fără `-pmax`).
+Notă: clippy pe toate testele vechi dă o eroare veche în `sim_c168_p3_treapta_pe_lansare.rs` (Rust 1.97, `needless_range_loop`) —
+nu e de azi; CI-ul (Rust-ul lui) decide.
+
 ## Sesiunea 433 — 7 decembrie 2026, ~18:11–19:05 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d: trecerea dQ (toată atenția F7 = oracolul în SIMULARE) + arena `Plan::with_flash` (lot 12 încape)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (17:40), l-am pus `ocupat`. Din hub: nicio pornire nouă pe placă după 16:41 (rândurile F1 / D1

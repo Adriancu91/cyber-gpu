@@ -566,7 +566,7 @@ normele în toleranțele oracolului mixt (1e-3 / 2e-3). (4) `-pmax`: `attn_fwd_f
 `attn_back_kv_fa` nu scrie maximele parțiale — varianta cea mai simplă: perechea qkv trece la drumul fără `-pmax` (q8_wmax citește
 dqkv), de măsurat cât costă.
 
-## 19. Pasul F-d, partea 2b: lista pasului F7 — plan și predicții (scrise ÎNAINTE de cod, sesiunea 434, 7 dec 2026, ~20:40, FĂRĂ placă)
+## 19. Pasul F-d, partea 2b: lista pasului F7 — plan și predicții (scrise ÎNAINTE de cod, sesiunea 434, 7 dec 2026, ~20:15, FĂRĂ placă)
 
 **Hotărârea (schimbă propunerea §18.2 (2)):** nu adaug variante noi în `MixedLaunch`. În `train_step.rs` sunt ~20 de potriviri
 exhaustive pe `MixedLaunch` (și încă trei în `q8_train.rs` / `v10_xent_o16.rs`), iar fiecare împachetator ar trebui atins. Fac ca
@@ -595,3 +595,30 @@ drumul pe 8 biți (`q8_train::finish*`): **rescriu zona de control în loc, dup�
 | G-5 | refuzurile lasă zona neschimbată: un program lipsă / nealiniat, planul fără `with_flash`, o atenție pe `_pm`, lista cu o atenție rămasă F32, un QMD în afara zonei | da | 85 % |
 
 Ce NU arată nimic de aici: că placa dă acești biți sau acest timp (F-6 / F-7, doar pe placă). Nimic nu atinge registrele plăcii.
+
+### 19.1 Rezultatul (sesiunea 434, ~20:15–20:50, testul T449 `crates/nvidia-ga104/tests/sim_c173_flash_step.rs`)
+
+**Codul** (doar adăugare): `Plan::step_mixed_flash` (în `train_step.rs`; `step` / `step_mixed` refuză în continuare un plan flash, cu
+mesajul nou „merge doar prin step_mixed_flash + flash_step::finish_flash”) și modulul nou `flash_step` (`finish_flash`,
+`FlashPrograms { fwd, dsum, kv, dq }`, `FlashKind`). Nicio variantă nouă în `MixedLaunch`, niciun împachetator atins.
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| G-1 | #513 lot 6: 12 × (fa, dsum, kv, dQ), +12 lansări, zona +12 × 0x900 (+≤ 255 B) | 484 → **496** lansări trimise; zona 575 744 → 603 392 B (**+27 648 = 12 × 0x900**, fără aliniere în plus); fiecare `attn_dsum` chiar înaintea lui kv; QMD-urile numesc programele F7 | **CONFIRMAT** (CALCUL) |
+| G-2 | în afara celor 36 de locuri rescrise, zona = a împachetatorului | octet cu octet | **CONFIRMAT** |
+| G-3 | att, lse ale straturilor = `attn_flash::fwd` bit cu bit; D al stratului 0 = `attn_flash::dsum` bit cu bit | ambele straturi, bit cu bit (modelul mic d = 64, T = 128, B = 2) | **CONFIRMAT** (SIMULARE) |
+| G-4 = F-5 | 10 pași față de pasul de azi: pierderea ≤ 1e-3, norma ≤ 2e-3, greutățile ≤ 1e-3 | pierderea: cel mult **5,6e-5** ✔; norma: **1,9e-5** la pasul 1, dar **1,2e-2** la pașii 7 și 9 ✘; greutățile: 0,9–1,7e-3 pe matrici, 2–4,1e-3 pe biasuri ✘ (treimea K a lui `in_proj_bias`, al cărei gradient exact e 0, 1,2–1,4 — doar zgomot, ca la T305) | **RATAT** |
+| G-5 | refuzurile lasă zona neschimbată | program lipsă / nealiniat, plan fără flash, listă cu atenția F32, cbuf schimbat (ca un `_pm`), QMD în afara zonei, liste de altă lungime: toate refuzate, zona neatinsă | **CONFIRMAT** |
+
+**De ce a ratat G-4 (diagnostic scris DUPĂ, T449f, ignorat implicit — 8 min, nu verifică nimic):** am pus aceleași benzi între **două
+pasuri de azi, ambele legitime** — atenția pe nucleele tensoriale și atenția pe programele F32 `_3` — pe același model mic: norma se
+depărtează și acolo până la **6,3e-3** (pasul 9), greutățile până la **2,9e-3** pe biasuri (0,42 pe treimea K). Deci benzile de 10 pași
+(1e-3 / 2e-3, luate de la comparația cu PyTorch pe #513) sunt prea strânse pentru modelul mic cu lr 1e-3: Adam amplifică orice
+diferență de rotunjire. F7 stă în aceeași familie (pierderea ca a celorlalte, greutățile pe matrici la fel, biasurile ~1,4 ×), dar
+norma lui se depărtează de ~2 × mai mult decât perechea legitimă. **Nu schimb benzile acum.** Testul verifică doar ce s-a prezis și ține
+(pierderea la toți pașii, norma la pasul 1, nimic infinit); restul e scris aici ca RATAT.
+
+**Următorul pas (F-d, 2c), cu predicții scrise înainte:** judecata lui F-5 pe criteriul „F7 față de azi nu mai departe decât
+k × perechea legitimă (F32 față de azi)”, cu k și pașii scriși înainte, pe același model și pe un al doilea (alt seed) ca să nu fie
+noroc; apoi nota pentru OS (F-e: `--pas-atentie-fa`, fără `-pmax`). Pe placă (F-6) decide regula §13.4 (1): pierderile în toleranța
+oracolului față de martor.

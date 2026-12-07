@@ -2920,11 +2920,19 @@ impl Plan {
 
     fn forward_backward(&self, out: &mut Vec<Launch>, loss_scale: f32) -> GpuResult<()> {
         if self.flash {
-            // C-173 F-d: today's attention would write P [B, H, T, T] into a log-sum-exp buffer [B, H, T]
+            // C-173 F-d: today's attention would write P [B, H, T, T] into a log-sum-exp buffer [B, H, T]; a flash
+            // plan's list comes only from `step_mixed_flash` (its attention rewritten by `flash_step::finish_flash`)
             return Err(bad(
-                "pas-flash: planul FlashAttention nu are inca lista de lansari (F-d partea 2b)",
+                "pas-flash: planul FlashAttention merge doar prin step_mixed_flash + flash_step::finish_flash",
             ));
         }
+        self.forward_backward_any(out, loss_scale)
+    }
+
+    /// [`Plan::forward_backward`] without the flash refusal: on a flash plan the attention launches name lse where P
+    /// was — only [`Plan::step_mixed_flash`] calls it that way, and it refuses to hand out such a list unless every
+    /// attention launch is on the tensor-core programs `flash_step::finish_flash` rewrites.
+    fn forward_backward_any(&self, out: &mut Vec<Launch>, loss_scale: f32) -> GpuResult<()> {
         let ar = self.arch;
         let (bsz, tl) = (self.batch, self.len);
         let (cc, v, h) = (ar.n_emb, ar.vocab, ar.heads);
@@ -4153,7 +4161,41 @@ impl Plan {
         step: u32,
         loss_scale: f32,
     ) -> GpuResult<Vec<MixedLaunch>> {
-        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale)
+        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale, false)
+    }
+
+    /// C-173 F step F-d, part 2b (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §19, predictions G-1…G-5 pushed before this
+    /// code): the mixed list of a [`Plan::with_flash`] plan — [`Plan::step_mixed`]'s list with the attention already
+    /// moved to the tensor cores ([`attn_tc_list`], [`attn0_tc_list`], [`attn_fwd_tc_list`]). Its attention launches
+    /// still name today's tensor-core programs, with lse where P was: **pack it, then rewrite the zone with
+    /// [`crate::flash_step::finish_flash`]** (which puts the four F7 programs there and adds the D launches). Sending
+    /// the packed zone without that rewrite would write P [B, H, T, T] into lse [B, H, T]. Refused: a plan without
+    /// `with_flash`, or any attention launch left on an F32 program (a shape the tensor-core programs do not take).
+    /// SIMULARE only (T449); nothing here has run on a board.
+    pub fn step_mixed_flash(
+        &self,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        if !self.flash {
+            return Err(bad("pas-flash: step_mixed_flash cere un plan with_flash"));
+        }
+        let list = self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale, true)?;
+        let list = attn_fwd_tc_list(attn0_tc_list(attn_tc_list(list)?)?)?;
+        if list.iter().any(|l| {
+            matches!(l, MixedLaunch::Std(x) if matches!(x.prog,
+                Prog::AttnFwd | Prog::AttnBack | Prog::AttnP | Prog::AttnPTile
+                | Prog::AttnFwdTile2 | Prog::AttnFwdTile3
+                | Prog::AttnBackTile0_2 | Prog::AttnBackTile0_3
+                | Prog::AttnBackTile2 | Prog::AttnBackTile3))
+        }) {
+            return Err(bad(
+                "pas-flash: o lansare de atentie a ramas pe programele F32 (forma refuzata de nucleele tensoriale)",
+            ));
+        }
+        Ok(list)
     }
 
     /// C-170 G3 (b) step 2 (`docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6): the mixed step of one micro-batch of an
@@ -4174,7 +4216,7 @@ impl Plan {
             return Err(bad("pas-mixt: adunare: n trebuie sa fie 1, 2, 4, … 64"));
         }
         check_scale(loss_scale)?;
-        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale * n as f32)
+        self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale * n as f32, false)
     }
 
     fn step_mixed_scales(
@@ -4184,6 +4226,7 @@ impl Plan {
         step: u32,
         loss_scale: f32,
         opt_scale: f32,
+        flash_ok: bool,
     ) -> GpuResult<Vec<MixedLaunch>> {
         check_scale(loss_scale)?;
         check_scale(opt_scale)?;
@@ -4194,7 +4237,11 @@ impl Plan {
             return Err(bad("pas-aur: pasul mixt cu m, v in RAM nu e facut"));
         }
         let mut list = Vec::with_capacity(32 * self.arch.layers + 16);
-        self.forward_backward(&mut list, loss_scale)?;
+        if flash_ok {
+            self.forward_backward_any(&mut list, loss_scale)?;
+        } else {
+            self.forward_backward(&mut list, loss_scale)?;
+        }
         self.optimize(&mut list, recipe, opt, step, Some(opt_scale))?;
         let list = self.split_colsum(list)?;
         list.into_iter()
