@@ -103,3 +103,32 @@ corect: `--date-reale` există doar la lot 2 / 6 (oracolul S141). Greșeala e a 
   octet) — pentru varianta B din nota OS-ului.
 - Rândurile noi (varianta A): toate trei fără `--date-reale`, aceeași pornire. Nota:
   `integration/cyber-universe/C-173_LOT_lot-8-9.md`, secțiunea „Sesiunea 431”.
+
+## 8. Rezultatul: lotul 6 / 8 / 9 pe placă (sesiunea 432, 7 dec 2026, ~17:13, citit din cloud) — L8 și L9 CONFIRMATE, record
+
+MĂSURAT (os-620, aceeași pornire, loturi sintetice MT19937 0x164, varianta A fără `--date-reale`;
+`Cyber-hub/rezultate/os-automat/2026-12-07/ciclu-auto-20261207-1626 / 1634 / 1641.txt`), mediana a 10 pași:
+
+| Lot | Pasul întreg | Simb/s | Față de lot 6 (aceeași pornire) | Față de Windows | Predicția (scrisă înainte) | Verdict |
+|---|---|---|---|---|---|---|
+| 6 (martor) | 70,469 ms | 43 593 | — | 111,4 % | — | martor (+0,3 % față de 70,254 ms din plan: zgomot între porniri) |
+| 8 | **90,058 ms** | **45 481** | **+4,33 %** | 116,3 % | L8: 88,9–91,2 ms, +2,7…+5,3 % | **CONFIRMAT** |
+| 9 | **100,138 ms** | **46 016** | **+5,56 %** | **117,6 %** (record) | L9: 98,3–101,7 ms, +3,6…+7,2 % | **CONFIRMAT** |
+
+Și față de martorul din plan (43 727) ambele rămân în benzi (+4,0 % / +5,2 %). T444a–e (CALCUL pe cifre MĂSURATE):
+
+- **Partea fixă a pasului, potrivită pe cele trei rânduri:** **11,17 ms** (15,9 % din pasul la lot 6) + **9,88 ms pe secvență**;
+  dreapta explică toate trei rândurile la ≤ 0,15 %. E în banda din §2 (7,3–14,2 ms) — aproape la mijloc.
+- **L-M CONFIRMAT:** lot 9 urcă tot (arena 6 286 MiB, ~930 MiB rămași peste arenă + rezervă); 532 MiB pe secvență.
+- **L-N (cât se poate verifica):** pierderile finite la toți pașii, 0 greutăți care nu sunt numere la sfârșit; pierderea la
+  pasul 1 aceeași la cele trei loturi (9,871–9,873). „~1,0 pe datele reale” nu se poate verifica: loturile au fost sintetice.
+  Pe date sintetice (simboluri la întâmplare) pierderea stă lângă ln 16 384 = 9,70 — normal, nu e nimic de învățat.
+- **Regula scrisă înainte:** L9 a ieșit peste +5 % (+5,56 %) → **lotul 12 merită făcut întâi.** Cum: nu cu „P refăcut” (§5 pasul 2),
+  ci cu **FlashAttention F7** (aprobat 13:15; `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §13), care face loc lotului 12 (T440b).
+  Cu partea fixă măsurată, banda lotului 12 cu F7 se strânge: **116,2–125,2 ms, +12,6…+21,4 % față de lot 6, 125–135 % din
+  Windows** (T440c dădea +9,2…+24,5 %). „P refăcut” ar fi dat 132,6–135,5 ms — mai lent decât F7 la ambele capete, deci
+  codul pentru el nu se mai face.
+- **Rețeta (§4):** lot 8 / 9 rămân doar rânduri de măsurat (96 de rânduri pe pasul optimizatorului nu se împart la 8 sau 9).
+  Ținta antrenării rămâne lot 12 × adunare 8 — hotărârea lui Kronos și a lui Adrian, după ce F7 e pe placă.
+
+Nimic nou pentru placă în acest pas (doar citire și calcul). Ce urmează: C-173 F pasul F-c (`attn_dsum` + `attn_back_kv_fa`).
