@@ -14,7 +14,7 @@ ale os-624 n-au rulat încă).
 | T447a / d / e | sursa + listarea; greșelile puse prinse; refuzurile fără scriere | PASS |
 | `Plan::with_flash` (arena; plan + predicții A-1…A-5 urcate înainte, `0864d76`) | lse în locul lui P pe fiecare strat, D după dS, dS întreg; planurile de azi neschimbate; lista refuzată pentru planul flash | gata (CALCUL) |
 | T448 — arena pe `Plan::bytes` | pe secvență 532,1 → **388,4 MiB**; lot 6 4 688,7 → **3 826,5 MiB**; lot 12 încape cu **530 MiB**, lot 13 cu 115, lot 14 nu | A-1, A-3–A-5 CONFIRMATE; A-2 RATAT mic (prezis −865, ieșit −862 MiB) |
-| fmt; clippy `-D warnings` (Rust 1.97) pe `gpu-sim`, `nvidia-ga104` + testele noi; bibliotecile 19 / 96 / 620; toate testele `nvidia-ga104`; T438, T441, T445, T446; build `x86_64-unknown-none` | toate | **PASS** |
+| fmt; clippy `-D warnings` (Rust 1.97) pe `gpu-sim`, `nvidia-ga104` + testele noi; bibliotecile 19 / 96 / 620; T438, T441, T445, T446; `cargo test --release -p nvidia-ga104`: **191 din 266 fișiere** PASS până la limita de 40 min (0 FAIL), plus `sim_c183_g2_resident`, `sim_c170_g3_accum`, `sim_c183_g2_patch_step`, `sim_k513`; restul: CI; build `x86_64-unknown-none` | toate cele rulate | **PASS** |
 | F-d partea 2b (lista pasului F7), F-5, F-6, F-7 | — | **NOT TESTED** |
 
 Detalii: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §17–§18. Nimic de legat încă în OS (lipsește lista pasului). **Nou pentru placă (la F-e):**
