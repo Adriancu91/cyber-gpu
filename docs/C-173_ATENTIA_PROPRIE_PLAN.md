@@ -683,3 +683,41 @@ față de martor (F-6).
 (1) ordinea `finish_flash` față de `q8_train::finish*` (ambele rescriu zona pe loc și adaugă la capătul ei) și dovada în SIMULARE că
 F7 + pasul pe 8 biți fără `-pmax` = pasul pe 8 biți de azi fără `-pmax` în afara atenției, iar atenția = oracolul F7; (2) rândul de
 martor fără `-pmax` (altfel comparăm două lucruri deodată). Predicțiile se scriu înainte, în sesiunea următoare. Apoi F-e (nota).
+
+## 21. Pasul F-d, partea 2d: F7 în pasul pe 8 biți al OS-ului — plan și predicții (scrise ÎNAINTE de cod, sesiunea 436, 7 dec 2026, ~22:25, FĂRĂ placă)
+
+**De ce:** martorul OS-ului (os-620) nu e pasul mixt simplu probat în §19–§20, ci pasul pe 8 biți: `--pas-q8 --pas-q8-v3
+--pas-q8-v10 --pas-q8-cap --pas-q8-wq --pas-q8-wqa --pas-q8-cst --pas-q8-pmax --pas-atentie-v5` (= `os_chain(true)` din T430:
+capul v10 + f16, `finish_wq_dyx` (v3), `finish_cst`, `finish_pmax`). Și `finish_flash`, și `q8_train::finish*` rescriu zona pe loc
+și adaugă la capătul ei; `finish_flash` mai și **bagă** câte un QMD `attn_dsum` în lista de trimis, pe care rescrierile pe 8 biți
+n-o cunosc.
+
+**Ce citesc în cod (înainte):** rescrierile pe 8 biți ating doar produsele Linear, rotunjirile, LayerNorm-ul și sumele; atenția o
+ating doar `-pmax2` (`finish_pmax_attn`, producătorii `_pm`) și, în OS, `-v5` / `-f1` / `-h16` (doar programul din QMD). `-pmax`
+(`finish_pmax`) ia doar producătorii GELU; maximele perechii qkv le face tot `q8_wmax` peste tabel, citind dqkv după ce e scris —
+nu contează cine l-a scris. Deci §19 (3) („fără `-pmax`”) a fost prea prudent: e adevărat pentru `-pmax2`, nu neapărat pentru `-pmax`.
+
+**Ce adaug (doar adăugare, interfața publică neschimbată):** `flash_step::splice_dsum(chain, &flash)` — ia lista de trimis a
+lanțului pe 8 biți (`chain`) și rezultatul lui `finish_flash` și pune fiecare `attn_dsum` chiar înaintea lui `attn_back_kv_fa`-ului
+lui; refuz dacă un kv lipsește sau apare de două ori în `chain`, dacă un `attn_dsum` e deja acolo, dacă rezultatul flash e stricat.
+**Ordinea recomandată: `finish_flash` ULTIMA** (după cap, după toate rescrierile pe 8 biți), pe lista `qb` / `n_in` pe care o folosesc
+și ele; așa o rescriere care schimbă programul atenției (`-v5`) e acoperită, iar una care schimbă cbuf-ul (`-pmax2`) e refuzată de
+verificările lui `finish_flash`, zona neatinsă.
+
+**Testul (T450, în `sim_c168_p3_treapta_pe_lansare.rs`, lângă lanțul T417 / T430; modelul mic pe 8 biți: d = 128, 2 capete de 64,
+T = 64, B = 2, 2 straturi, lr 1e-3; planul de azi + `with_flash`):**
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| K-1 | CALCUL, modelul mic, lanțul OS fără `-pmax` (cap + wqa + cst): `finish_flash` ultima + `splice_dsum` → lista = a lanțului + 1 `attn_dsum` pe strat (+2), fiecare chiar înaintea kv-ului lui; zona = a lanțului octet cu octet în afara celor 3 locuri de atenție pe strat și a zonei adăugate (+2 × 0x900 B, ≤ 255 B aliniere) | da | 80 % |
+| K-2 | SIMULARE, pasul 1: att și lse ale fiecărui strat = `attn_flash::fwd` pe qkv-ul stratului **bit cu bit**; D al stratului 0 = `attn_flash::dsum` bit cu bit (ca G-3, acum cu produsele pe 8 biți în jur) | da | 80 % |
+| K-3 | SIMULARE, pasul 1: qkv al stratului 0 (nimic de atenție înaintea lui) = al pasului pe 8 biți de azi **bit cu bit** | da | 90 % |
+| K-4 | SIMULARE, ordinea: `finish_flash` ÎNTÂI (înaintea capului și a rescrierilor pe 8 biți) + `splice_dsum` dă **aceiași biți** ca `finish_flash` ultima (pierderi, norme, greutăți după 10 pași) | da | 70 % |
+| K-5 | SIMULARE, **`-pmax`**: lanțul OS întreg (cu `-pmax`) + F7 = lanțul fără `-pmax` + F7 **bit cu bit** (10 pași) — deci F7 merge peste martorul de azi, fără martor nou | da | 65 % |
+| K-6 = F-5′ pe 8 biți | SIMULARE, 10 pași, față de „azi” (lanțul pe 8 biți, atenția pe nucleele tensoriale): perechea legitimă = același lanț cu atenția pe programele F32; criteriul §20 neschimbat (k = 3): `Lf ≤ 1e-3`, `Nf ≤ 3 × max(Nl, 2e-3)`, `Wf ≤ 3 × max(Wl, 1e-3)` (fără treimea K a lui `in_proj_bias`) | da | 65 % |
+| K-7 | refuzuri: `splice_dsum` cu un kv lipsă / dublat / un dsum deja în listă; `finish_flash` după `-pmax2` (cbuf-ul atenției schimbat) refuzat, zona neatinsă | da | 85 % |
+
+**Regula de citire (scrisă acum):** K-1…K-3 și K-6 țin → F-e (nota pentru OS) cu `finish_flash` ultima; dacă și K-5 ține, rândul
+F7 = martorul de azi (os-620, cu `-pmax`) + `--pas-atentie-fa`, fără martor nou; dacă K-5 ratează, rândul și martorul fără `-pmax`
+(cum spunea §20.1). K-4 ratat nu oprește nimic (doar ordinea devine obligatorie). K-6 ratat → nu trec la F-e, caut cauza (≤ 3
+încercări). Pe placă decide tot §13.4 (1). Ce NU arată nimic de aici: biții sau timpul de pe placă (F-6 / F-7).
