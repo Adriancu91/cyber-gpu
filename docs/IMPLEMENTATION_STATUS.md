@@ -1,5 +1,30 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 436 — 7 decembrie 2026, ~22:10–23:20 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2d: F7 în pasul pe 8 biți al OS-ului (K-1…K-7 CONFIRMATE în SIMULARE) + nota F-e pentru OS**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (22:10), l-am pus `ocupat`. Din hub: nicio comandă nouă pentru noi. Planul + predicțiile
+K-1…K-7 urcate ÎNAINTE de cod (`f04322a`, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §21); rezultatul §21.1.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `flash_step::splice_dsum` (doar adăugare): pune `attn_dsum`-urile lui `finish_flash` în lista lanțului pe 8 biți, fiecare chiar înaintea kv-ului lui | interfața publică neschimbată | gata |
+| T450a — K-1 (CALCUL, modelul mic pe 8 biți, lanțul OS fără `-pmax`) | 97 → 99 lansări, zona +4 608 B = 2 × 0x900, restul octet cu octet | **CONFIRMAT** |
+| T450b — K-2 / K-3 / K-6 (SIMULARE, 10 pași, azi / F32 / F7) | att, lse, D = oracolul bit cu bit; qkv₀ = azi bit cu bit; F-5′ pe 8 biți: Lf 1,9e-4, norma **1,56 ×** perechea, greutățile **0,88 ×** | **CONFIRMAT (SIMULARE)** |
+| T450c — K-4: `finish_flash` întâi = ultima | aceiași biți (10 pași) | **CONFIRMAT (SIMULARE)** |
+| T450d — K-5: lanțul cu `-pmax` + F7 = fără `-pmax` + F7 | aceiași biți (10 pași) → **martorul de azi (os-620) rămâne martor** | **CONFIRMAT (SIMULARE)** |
+| T450e — K-7: refuzurile (`splice_dsum`; `finish_flash` după `-pmax2`, zona neatinsă) | toate | **CONFIRMAT** |
+| Nota F-e `integration/cyber-universe/C-173_Fe_pas-atentie-fa.md` | 3 rânduri: martor os-620, + `--pas-atentie-fa`, lot 12 | gata |
+| fmt; clippy `-D warnings` (Rust 1.100.1) pe biblioteca `nvidia-ga104` + T449 + testul atins; biblioteca 620; T417a, T430a (constructorul lanțului desfăcut), T449a / d / e; build `x86_64-unknown-none` | toate | **PASS** |
+| `--lot-prin-ram` cu F7; F-6 / F-7 pe placă | — | **NOT TESTED** |
+
+Notă: clippy Rust 1.97 local dă eroarea veche din `sim_c168_p3_treapta_pe_lansare.rs:12088` (`needless_range_loop`, nu e de azi);
+1.100.1 trece. CI-ul de la `53fd940` a dat `startup_failure` (0 joburi, de partea GitHub), iar `12f0aa3` n-a primit rulare; push-ul de
+acum pornește CI-ul pe tot.
+
+**Ce e nou pentru placă (la rândul F-e):** 4 programe F7 — `attn_fwd_fa`, `attn_dsum`, `attn_back_kv_fa`, `attn_back_tile_tc16_h16_dq`
+(nerulate pe placă), arena lot 6 3 826,5 MiB, +12 lansări pe pas. **Următorul pas:** sesiunea OS leagă `--pas-atentie-fa` (nota F-e);
+apoi comparațiile F-6 / F-7 când rulează. Între timp: `--lot-prin-ram` + F7 în SIMULARE; comparațiile F1 / D1 dacă rulează.
+
 ## Sesiunea 435 — 7 decembrie 2026, ~21:10–22:10 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2c: F-5′ CONFIRMAT (F7 față de perechea legitimă, două seed-uri); CI roșu reparat**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (20:48), l-am pus `ocupat`. Din hub: nicio comandă nouă pentru noi. Criteriul nou și

@@ -351,3 +351,61 @@ pub fn finish_flash(
     zone.extend_from_slice(&extra);
     Ok((send, kinds))
 }
+
+/// C-173 F step F-d, part 2d (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §21): puts the `attn_dsum` QMDs of a finished F7
+/// step (`flash` = [`finish_flash`]'s result) into `chain`, the QMD list another rewrite of the same zone made (e.g. the
+/// 8-bit step's `q8_train::finish*`, run on the same `qmds` / `n_in`): each `attn_dsum` right before its
+/// `attn_back_kv_fa`. Returns the list to send and what each QMD runs (`Fwd` / `Kv` / `Dq` found by address, the rest
+/// `Same`). Refused: `flash` malformed (lengths differ, an `attn_dsum` not followed by its kv, no `attn_dsum`), a kv
+/// QMD missing from `chain` or there twice, an `attn_dsum` QMD already in `chain`.
+pub fn splice_dsum(
+    chain: &[u64],
+    flash: &(Vec<u64>, Vec<FlashKind>),
+) -> GpuResult<(Vec<u64>, Vec<FlashKind>)> {
+    let (send, kinds) = flash;
+    if send.len() != kinds.len() {
+        return Err(bad("pas-flash: rezultatul flash stricat"));
+    }
+    // (kv QMD, its dsum QMD); and every F7 QMD with its kind
+    let mut pairs: Vec<(u64, u64)> = Vec::new();
+    let mut known: Vec<(u64, FlashKind)> = Vec::new();
+    for (i, (&q, &k)) in send.iter().zip(kinds).enumerate() {
+        match k {
+            FlashKind::Dsum => {
+                if kinds.get(i + 1) != Some(&FlashKind::Kv) {
+                    return Err(bad("pas-flash: un attn_dsum fara kv-ul lui"));
+                }
+                pairs.push((send[i + 1], q));
+            }
+            FlashKind::Fwd | FlashKind::Kv | FlashKind::Dq => known.push((q, k)),
+            FlashKind::Same => {}
+        }
+    }
+    if pairs.is_empty() {
+        return Err(bad("pas-flash: rezultatul flash fara attn_dsum"));
+    }
+    for &(kvq, dq) in &pairs {
+        if chain.iter().filter(|&&q| q == kvq).count() != 1 {
+            return Err(bad("pas-flash: un kv lipsa sau dublat in lant"));
+        }
+        if chain.contains(&dq) {
+            return Err(bad("pas-flash: un attn_dsum deja in lant"));
+        }
+    }
+    let mut out = Vec::with_capacity(chain.len() + pairs.len());
+    let mut out_k = Vec::with_capacity(chain.len() + pairs.len());
+    for &q in chain {
+        if let Some(&(_, d)) = pairs.iter().find(|(kvq, _)| *kvq == q) {
+            out.push(d);
+            out_k.push(FlashKind::Dsum);
+        }
+        out.push(q);
+        out_k.push(
+            known
+                .iter()
+                .find(|(a, _)| *a == q)
+                .map_or(FlashKind::Same, |(_, k)| *k),
+        );
+    }
+    Ok((out, out_k))
+}

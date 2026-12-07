@@ -721,3 +721,26 @@ T = 64, B = 2, 2 straturi, lr 1e-3; planul de azi + `with_flash`):**
 F7 = martorul de azi (os-620, cu `-pmax`) + `--pas-atentie-fa`, fără martor nou; dacă K-5 ratează, rândul și martorul fără `-pmax`
 (cum spunea §20.1). K-4 ratat nu oprește nimic (doar ordinea devine obligatorie). K-6 ratat → nu trec la F-e, caut cauza (≤ 3
 încercări). Pe placă decide tot §13.4 (1). Ce NU arată nimic de aici: biții sau timpul de pe placă (F-6 / F-7).
+
+### 21.1 Rezultatul (sesiunea 436, ~22:35–23:05, testul T450 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`)
+
+**Codul:** `flash_step::splice_dsum` (doar adăugare); în test, constructorul lanțului T417 (`q8x_accum_zone`) desfăcut în
+`q8x_zone_of(…, flash: Option<FlashAt>)` (T417 / T419 / T430 neschimbate, aceeași cale când `flash` = `None`).
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| K-1 | lista = lanțul + 1 `attn_dsum` pe strat, fiecare chiar înaintea kv-ului; zona = a lanțului în afara locurilor atenției (+2 × 0x900) | 97 → **99** lansări; zona 190 976 → 195 584 B (**+4 608 = 2 × 0x900**); restul listei = lanțul; zona octet cu octet | **CONFIRMAT** (CALCUL) |
+| K-2 | pasul 1: att, lse (ambele straturi), D (stratul 0) = oracolul `attn_flash` bit cu bit | bit cu bit | **CONFIRMAT** (SIMULARE) |
+| K-3 | qkv al stratului 0 = al pasului de azi bit cu bit | bit cu bit | **CONFIRMAT** (SIMULARE) |
+| K-4 | `finish_flash` întâi = ultima, bit cu bit (10 pași) | aceleași pierderi, norme, greutăți | **CONFIRMAT** (SIMULARE) |
+| K-5 | lanțul cu `-pmax` + F7 = fără `-pmax` + F7, bit cu bit (10 pași), aceeași listă | da (99 lansări în ambele) | **CONFIRMAT** (SIMULARE) |
+| K-6 = F-5′ pe 8 biți | Lf ≤ 1e-3; Nf ≤ 3 × max(Nl, 2e-3); Wf ≤ 3 × max(Wl, 1e-3) | Lf **1,86e-4** (Ll 3,04e-4); Nf **1,45e-2** / Nl 9,34e-3 = **1,56 ×**; Wf **9,9e-2** (`straturi.1.ln1.bias`) / Wl 1,12e-1 (`straturi.1.ln2.bias`) = **0,88 ×**; pierderea 9,732 → 7,051 la toate trei | **CONFIRMAT** (SIMULARE) |
+| K-7 | refuzurile | `splice_dsum`: kv lipsă / dublat / dsum deja în listă / rezultat stricat / dsum fără kv — toate refuzate; `finish_flash` după `-pmax2`: „cbuf-ul atenției înainte nu e cel de azi”, zona neatinsă | **CONFIRMAT** |
+
+Observație: pe pasul pe 8 biți greutățile mici (biasurile LayerNorm) se depărtează mult (~0,1) și între cele două pasuri legitime —
+zgomotul rotunjirilor pe 8 biți, amplificat de Adam; F7 stă în aceeași familie (0,88 × perechea).
+
+**Citirea (după regula scrisă înainte):** K-1…K-3 și K-6 țin → **F-e**; K-5 ține → rândul F7 = **martorul de azi (os-620, cu
+`-pmax`) + `--pas-atentie-fa`**, fără martor nou. Ordinea recomandată: `finish_flash` ultima (K-4: oricum aceiași biți). Nota pentru
+OS: `integration/cyber-universe/C-173_Fe_pas-atentie-fa.md`. Ce NU arată nimic de aici: biții și timpul de pe placă (F-6 / F-7);
+calea `--lot-prin-ram` n-am probat-o cu F7 în SIMULARE (aceeași convenție `qb` / `n_in` ca rescrierile pe 8 biți — de urmărit).

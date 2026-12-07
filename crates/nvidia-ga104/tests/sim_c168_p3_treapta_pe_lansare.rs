@@ -11159,6 +11159,8 @@ struct Q8XZone {
     wsf_counter: Option<(u64, Vec<u8>)>,
     /// End (exclusive) of the chain's areas.
     end: u64,
+    /// C-173 F-d 2d (T450): what each QMD runs, when F7 is in (else empty).
+    flash_kinds: Vec<nvidia_ga104::flash_step::FlashKind>,
 }
 
 fn q8x_accum_zone(
@@ -11175,6 +11177,28 @@ fn q8x_accum_zone(
         .unwrap();
     let list =
         ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    q8x_zone_of(plan, &list, base, arena_end, x, None)
+}
+
+/// C-173 F-d 2d (T450): where `finish_flash` goes in the 8-bit chain (§21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlashAt {
+    /// Right after the packer, before the head and the 8-bit rewrites.
+    First,
+    /// After everything (the recommended order).
+    Last,
+}
+
+/// The chain `x` over an already built list (`flash`: F7 rewritten in, at that place, then `splice_dsum`).
+fn q8x_zone_of(
+    plan: &Plan,
+    list: &[MixedLaunch],
+    base: u64,
+    arena_end: u64,
+    x: &ChainX,
+    flash: Option<FlashAt>,
+) -> Q8XZone {
+    let list = list.to_vec();
     let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
     let (zone, qmds, picks) =
         pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
@@ -11182,6 +11206,14 @@ fn q8x_accum_zone(
     let (w, g) = ((plan.w, bytes), (plan.g, bytes));
     let p = qt::plan(&list, w, g, base).unwrap();
     let mut z = zone.clone();
+    let mut flash_out = if flash == Some(FlashAt::First) {
+        Some(
+            nvidia_ga104::flash_step::finish_flash(&mut z, ZONE, &list, &qmds, 0, plan, F7Q)
+                .unwrap(),
+        )
+    } else {
+        None
+    };
     // the head (OS order, T353 / T388): v10 first, then the f16 head, `xent_h16`, `xent_o16`; the 8-bit rewrites then
     // take v10's QMD list with the head's copies counted among the batch copies
     let f16 = up_mib(p.base + p.bytes);
@@ -11276,6 +11308,19 @@ fn q8x_accum_zone(
             qt::finish_rows_w(&mut z, ZONE, out, [Q8P.ln_fwd_q8, PLNW, Q8P.rows, PROWSW]).unwrap()
         }
     };
+    if flash == Some(FlashAt::Last) {
+        flash_out = Some(
+            nvidia_ga104::flash_step::finish_flash(&mut z, ZONE, &list, &qb, n_in, plan, F7Q)
+                .unwrap(),
+        );
+    }
+    let (qo, flash_kinds) = match &flash_out {
+        Some(f) => {
+            let (q, k) = nvidia_ga104::flash_step::splice_dsum(&qo, f).unwrap();
+            (q, k)
+        }
+        None => (qo, Vec::new()),
+    };
     let at = qo
         .iter()
         .position(|&q| q == qmds[cut])
@@ -11288,6 +11333,7 @@ fn q8x_accum_zone(
         tables,
         wsf_counter,
         end,
+        flash_kinds,
     }
 }
 
@@ -12680,4 +12726,493 @@ fn t431c_f32_switch_against_oracle() {
         mm_restart >= 10.0 * mm,
         "W4 martorul: {mm_restart:e} / {mm:e}"
     );
+}
+
+// ------------------------------------------------------------------ T450: C-173 F-d 2d — F7 in the OS's 8-bit step
+// (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §21, predictions K-1…K-7 pushed before this code, `f04322a`). SIMULARE / CALCUL.
+
+/// Where the four F7 programs are loaded (C-173 F).
+const F7Q: nvidia_ga104::flash_step::FlashPrograms = nvidia_ga104::flash_step::FlashPrograms {
+    fwd: PROGS + 0x1_0000 * 174,
+    dsum: PROGS + 0x1_0000 * 175,
+    kv: PROGS + 0x1_0000 * 176,
+    dq: PROGS + 0x1_0000 * 177,
+};
+const _: () = assert!(PROGS + 0x1_0000 * 178 <= HEAP);
+/// T450 runs 10 steps (§21, as §20).
+const STEPS450: u32 = 10;
+
+/// The four F7 programs registered and loaded on `cp`.
+fn add_f7_programs(cp: &mut CommandProcessor) {
+    use gpu_sim::cmdproc as sc;
+    use nvidia_ga104::attn_fwd_fa as fa;
+    use nvidia_ga104::{attn_back_h16 as h16, attn_back_kv_fa as kv, attn_dsum as dsm};
+    for (code, _) in [
+        (fa::ATTN_FWD_FA, 0),
+        (dsm::ATTN_DSUM, 1),
+        (kv::ATTN_BACK_KV_FA, 2),
+        (h16::ATTN_BACK_TILE_TC16_H16_DQ, 3),
+    ] {
+        assert!(code.len() <= 0x1_0000, "un program F7 trece de 64 KiB");
+    }
+    cp.register_program_with_needs(
+        fa::ATTN_FWD_FA,
+        sc::attn_fwd_fa_on_cpu,
+        sc::ATTN_FWD_FA_NEEDS,
+    );
+    cp.mem.write(F7Q.fwd, fa::ATTN_FWD_FA);
+    cp.register_program_with_needs(dsm::ATTN_DSUM, sc::attn_dsum_on_cpu, sc::ATTN_DSUM_NEEDS);
+    cp.mem.write(F7Q.dsum, dsm::ATTN_DSUM);
+    cp.register_program_with_needs(
+        kv::ATTN_BACK_KV_FA,
+        sc::attn_back_kv_fa_on_cpu,
+        sc::ATTN_BACK_KV_FA_NEEDS,
+    );
+    cp.mem.write(F7Q.kv, kv::ATTN_BACK_KV_FA);
+    cp.register_program_with_needs(
+        h16::ATTN_BACK_TILE_TC16_H16_DQ,
+        sc::attn_back_tile_tc16_h16_dq_on_cpu,
+        sc::ATTN_BACK_TILE_TC16_H16_DQ_NEEDS,
+    );
+    cp.mem.write(F7Q.dq, h16::ATTN_BACK_TILE_TC16_H16_DQ);
+}
+
+/// The attention of a T450 run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum A450 {
+    /// Today: tensor cores (`attn_fwd_tc` + dS + `tc16_v4`).
+    Today,
+    /// The legitimate pair: the F32 programs (`_3`), the rest as today.
+    F32,
+    /// F7, `finish_flash` at that place.
+    Flash(FlashAt),
+}
+
+struct Out450 {
+    losses: Vec<f64>,
+    norms: Vec<f64>,
+    weights: Vec<f32>,
+    /// Layer 0's qkv after step 1 (K-3).
+    qkv0: Vec<u32>,
+    /// The QMDs sent per step and, with F7, what each runs.
+    launches: usize,
+    kinds: Vec<nvidia_ga104::flash_step::FlashKind>,
+}
+
+fn bits450(v: &[f32]) -> Vec<u32> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+/// The mini 8-bit model, `steps` steps of the chain `x` with the attention `a`. With F7, step 1 also checks K-2: D of
+/// layer 0 (sent up to the last `attn_dsum`) and att / lse of every layer = the oracle `attn_flash`, bit for bit.
+fn run450(a: A450, x: &ChainX, steps: u32) -> Out450 {
+    use gpu_compute::attn_flash;
+    use gpu_compute::layer::AttnShape;
+    use nvidia_ga104::flash_step::FlashKind;
+    let (inputs, targets) = batch();
+    let params = initial();
+    let flash = matches!(a, A450::Flash(_));
+    let plan = plan_mini(&inputs, true);
+    let plan = if flash {
+        plan.with_flash().unwrap()
+    } else {
+        plan
+    };
+    let mut cp = board_q8_full();
+    if x.head {
+        add_cap_programs(&mut cp);
+    }
+    add_f7_programs(&mut cp);
+    for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in plan.mixed_uploads(scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let arena_end = HEAP + plan.bytes();
+    let base = up_mib(arena_end);
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut out = Out450 {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        qkv0: Vec::new(),
+        launches: 0,
+        kinds: Vec::new(),
+    };
+    let n = B * T;
+    let cc = MINI.n_emb;
+    let s = AttnShape {
+        batch: B,
+        t: T,
+        c: cc,
+        heads: MINI.heads,
+    };
+    for step in 1..=steps {
+        let list = match a {
+            A450::Flash(_) => plan
+                .step_mixed_flash(Recipe::AdamW513, &opt, step, scale())
+                .unwrap(),
+            A450::Today => {
+                let l = plan
+                    .step_mixed(Recipe::AdamW513, &opt, step, scale())
+                    .unwrap();
+                ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap())
+                    .unwrap()
+            }
+            A450::F32 => plan
+                .step_mixed(Recipe::AdamW513, &opt, step, scale())
+                .unwrap(),
+        };
+        let at = match a {
+            A450::Flash(f) => Some(f),
+            _ => None,
+        };
+        let zq = q8x_zone_of(&plan, &list, base, arena_end, x, at);
+        if step == 1 {
+            for (va, b) in &zq.tables {
+                cp.mem.write(*va, b);
+            }
+            out.launches = zq.qmds.len();
+            out.kinds = zq.flash_kinds.clone();
+        }
+        if step == 1 && flash {
+            let cut = zq
+                .flash_kinds
+                .iter()
+                .rposition(|k| *k == FlashKind::Dsum)
+                .unwrap()
+                + 1;
+            submit(&mut cp, &mut first, &zq.zone, &zq.qmds[..cut]).unwrap();
+            let dout = cp.mem.read_f32s(plan.dtmp, n * cc).unwrap();
+            let att0 = cp.mem.read_f32s(plan.layers[0].att, n * cc).unwrap();
+            let d = cp.mem.read_f32s(plan.dsum, B * MINI.heads * T).unwrap();
+            let want = attn_flash::dsum(&s, &dout, &att0).unwrap();
+            assert_eq!(bits450(&d), bits450(&want), "K-2: D al stratului 0");
+            submit(&mut cp, &mut first, &zq.zone, &zq.qmds[cut..]).unwrap();
+            for (l, ly) in plan.layers.iter().enumerate() {
+                let qkv = cp.mem.read_f32s(ly.qkv, n * 3 * cc).unwrap();
+                let f = attn_flash::fwd(&s, &qkv, nvidia_ga104::attn_back::Args::scale_for(64))
+                    .unwrap();
+                let att = cp.mem.read_f32s(ly.att, n * cc).unwrap();
+                let lse = cp.mem.read_f32s(ly.p, B * MINI.heads * T).unwrap();
+                assert_eq!(bits450(&att), bits450(&f.att), "K-2: att al stratului {l}");
+                assert_eq!(bits450(&lse), bits450(&f.lse), "K-2: lse al stratului {l}");
+            }
+        } else {
+            submit(&mut cp, &mut first, &zq.zone, &zq.qmds)
+                .unwrap_or_else(|e| panic!("{a:?} pasul {step}: {e}"));
+        }
+        if step == 1 {
+            out.qkv0 = bits450(&cp.mem.read_f32s(plan.layers[0].qkv, n * 3 * cc).unwrap());
+        }
+        let rows = cp.mem.read_f32s(plan.loss_rows, n).unwrap();
+        out.losses.push(ts::Outcome::mean_loss(&rows) as f64);
+        out.norms
+            .push(f64::from(cp.mem.read_f32s(plan.res, 1).unwrap()[0]));
+    }
+    out.weights = cp.mem.read_f32s(plan.w, plan.n_params).unwrap();
+    out
+}
+
+fn rel450(a: &[f32], b: &[f32]) -> f64 {
+    let (mut d, mut n) = (0f64, 0f64);
+    for (x, y) in a.iter().zip(b) {
+        d += (*x as f64 - *y as f64).powi(2);
+        n += (*y as f64).powi(2);
+    }
+    (d / n.max(f64::MIN_POSITIVE)).sqrt()
+}
+
+/// The worst per-tensor ‖Δ‖/‖w‖ (the K third of every `in_proj_bias` apart, as T449c / T305).
+fn worst450(x: &[f32], y: &[f32]) -> (f64, String) {
+    let mut at = 0usize;
+    let mut worst = (0f64, String::new());
+    for t in MINI.tensors() {
+        let n = t.elements();
+        let (a, b) = (&x[at..at + n], &y[at..at + n]);
+        let r = if t.name.ends_with("in_proj_bias") {
+            let th = n / 3;
+            let aa: Vec<f32> = a[..th].iter().chain(&a[2 * th..]).copied().collect();
+            let bb: Vec<f32> = b[..th].iter().chain(&b[2 * th..]).copied().collect();
+            rel450(&aa, &bb)
+        } else {
+            rel450(a, b)
+        };
+        if r > worst.0 {
+            worst = (r, t.name.to_string());
+        }
+        at += n;
+    }
+    worst
+}
+
+/// (loss, norm): the worst step of `x` against `y`, relative.
+fn steps450(x: &Out450, y: &Out450) -> (f64, f64) {
+    let (mut l, mut n) = (0f64, 0f64);
+    for k in 0..x.losses.len() {
+        l = l.max((x.losses[k] - y.losses[k]).abs() / y.losses[k].abs());
+        n = n.max((x.norms[k] - y.norms[k]).abs() / y.norms[k].abs());
+    }
+    (l, n)
+}
+
+fn same450(a: &Out450, b: &Out450, what: &str) {
+    let lb = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let differ = a
+        .weights
+        .iter()
+        .zip(&b.weights)
+        .filter(|(p, q)| p.to_bits() != q.to_bits())
+        .count();
+    println!(
+        "kt t450 {what}: pierderi {:?} / {:?}; greutati diferite {differ} din {} (SIMULARE)",
+        a.losses,
+        b.losses,
+        a.weights.len()
+    );
+    assert_eq!(lb(&a.losses), lb(&b.losses), "{what}: pierderile");
+    assert_eq!(lb(&a.norms), lb(&b.norms), "{what}: normele");
+    assert_eq!(differ, 0, "{what}: greutatile");
+}
+
+/// The OS's chain without `-pmax` (`--pas-q8 -v3 -v10 -cap -wq -wqa -cst`) and with it (os-620's witness).
+fn os_chain450(pmax: bool) -> ChainX {
+    let mut x = os_chain(true);
+    x.pmax = pmax;
+    x
+}
+
+/// T450a — K-1 (CALCUL, the mini model, step 1): the OS chain without `-pmax`, `finish_flash` last + `splice_dsum`: the
+/// list = the chain's + one `attn_dsum` per layer, each right before its kv; outside the 3 attention slots per layer and
+/// the appended area the zone = the chain's (on the same flash plan, without `finish_flash`) byte for byte.
+#[test]
+fn t450a_k1_chain_plus_flash_zone() {
+    use nvidia_ga104::flash_step::FlashKind;
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (inputs, _) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true).with_flash().unwrap();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let arena_end = HEAP + plan.bytes();
+    let base = up_mib(arena_end);
+    let list = plan
+        .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
+        .unwrap();
+    let x = os_chain450(false);
+    let plain = q8x_zone_of(&plan, &list, base, arena_end, &x, None);
+    let fz = q8x_zone_of(&plan, &list, base, arena_end, &x, Some(FlashAt::Last));
+    let layers = MINI.layers;
+    // the list: the chain's with one dsum before each kv
+    assert_eq!(
+        fz.qmds.len(),
+        plain.qmds.len() + layers,
+        "K-1: +1 lansare pe strat"
+    );
+    let without: Vec<u64> = fz
+        .qmds
+        .iter()
+        .zip(&fz.flash_kinds)
+        .filter(|(_, k)| **k != FlashKind::Dsum)
+        .map(|(q, _)| *q)
+        .collect();
+    assert_eq!(without, plain.qmds, "K-1: restul listei = lantul");
+    let count = |k: FlashKind| fz.flash_kinds.iter().filter(|x| **x == k).count();
+    assert_eq!(
+        [
+            FlashKind::Fwd,
+            FlashKind::Dsum,
+            FlashKind::Kv,
+            FlashKind::Dq
+        ]
+        .map(count),
+        [layers; 4],
+        "K-1: cate un fwd / dsum / kv / dQ pe strat"
+    );
+    for (i, k) in fz.flash_kinds.iter().enumerate() {
+        if *k == FlashKind::Dsum {
+            assert_eq!(
+                fz.flash_kinds[i + 1],
+                FlashKind::Kv,
+                "K-1: dsum chiar inaintea kv-ului"
+            );
+        }
+    }
+    // the zone: equal outside the rewritten slots and the appended area
+    let c = nvidia_ga104::mm_tc::CBUF_BYTES;
+    let qs = nvidia_rm570::QMD_SIZE;
+    let mut changed = vec![false; plain.zone.len()];
+    for (q, k) in fz.qmds.iter().zip(&fz.flash_kinds) {
+        if matches!(k, FlashKind::Fwd | FlashKind::Kv | FlashKind::Dq) {
+            let o = (q - ZONE) as usize;
+            for b in &mut changed[o - c..o + qs] {
+                *b = true;
+            }
+        }
+    }
+    let grown = fz.zone.len() - plain.zone.len();
+    println!(
+        "kt t450a K-1: lansari {} -> {}; zona {} -> {} B (+{grown}, {} x 0x900 = {})",
+        plain.qmds.len(),
+        fz.qmds.len(),
+        plain.zone.len(),
+        fz.zone.len(),
+        layers,
+        layers * 0x900
+    );
+    assert!(
+        grown >= layers * 0x900 && grown <= layers * 0x900 + 255,
+        "K-1: zona adaugata"
+    );
+    let differ = (0..plain.zone.len())
+        .filter(|&i| !changed[i] && plain.zone[i] != fz.zone[i])
+        .count();
+    assert_eq!(
+        differ, 0,
+        "K-1: zona in afara locurilor atentiei = a lantului"
+    );
+}
+
+/// T450b — K-2 (inside `run450`), K-3, K-6 (F-5′ on the 8-bit step), SIMULARE, 10 steps: today, the F32 pair, F7 last.
+#[test]
+fn t450b_k2_k3_k6_f5_prime_on_q8() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = os_chain450(false);
+    let today = run450(A450::Today, &x, STEPS450);
+    let pair = run450(A450::F32, &x, STEPS450);
+    let f7 = run450(A450::Flash(FlashAt::Last), &x, STEPS450);
+    assert_eq!(f7.qkv0, today.qkv0, "K-3: qkv al stratului 0 la pasul 1");
+    let (lf, nf) = steps450(&f7, &today);
+    let (ll, nl) = steps450(&pair, &today);
+    let (wf, wf_at) = worst450(&f7.weights, &today.weights);
+    let (wl, wl_at) = worst450(&pair.weights, &today.weights);
+    println!("kt t450b pierderi azi {:?}", today.losses);
+    println!("kt t450b pierderi F7  {:?}", f7.losses);
+    println!("kt t450b norme azi {:?}", today.norms);
+    println!("kt t450b norme F7  {:?}", f7.norms);
+    println!(
+        "kt t450b K-6: Lf {lf:.3e} Ll {ll:.3e}; Nf {nf:.3e} Nl {nl:.3e} (raport {:.2}); Wf {wf:.3e} ({wf_at}) Wl {wl:.3e} ({wl_at}) (raport {:.2}); lansari azi {} F7 {} (SIMULARE)",
+        nf / nl.max(2e-3),
+        wf / wl.max(1e-3),
+        today.launches,
+        f7.launches
+    );
+    for o in [&today, &pair, &f7] {
+        assert!(o.losses.iter().chain(&o.norms).all(|v| v.is_finite()));
+        assert!(o.weights.iter().all(|v| v.is_finite()));
+        assert!(
+            o.losses[o.losses.len() - 1] < o.losses[0],
+            "pierderea scade"
+        );
+    }
+    assert!(lf <= 1e-3 && ll <= 1e-3, "K-6: pierderile");
+    assert!(nf <= 3.0 * nl.max(2e-3), "K-6: norma");
+    assert!(wf <= 3.0 * wl.max(1e-3), "K-6: greutatile");
+}
+
+/// T450c — K-4, SIMULARE, 10 steps: `finish_flash` first = last, bit for bit.
+#[test]
+fn t450c_k4_order_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = os_chain450(false);
+    let last = run450(A450::Flash(FlashAt::Last), &x, STEPS450);
+    let first = run450(A450::Flash(FlashAt::First), &x, STEPS450);
+    same450(&first, &last, "K-4 intai / ultima");
+}
+
+/// T450d — K-5, SIMULARE, 10 steps: the OS's whole chain (with `-pmax`, os-620's witness) + F7 = without `-pmax` + F7.
+#[test]
+fn t450d_k5_pmax_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let without = run450(A450::Flash(FlashAt::Last), &os_chain450(false), STEPS450);
+    let with = run450(A450::Flash(FlashAt::Last), &os_chain450(true), STEPS450);
+    assert_eq!(
+        with.launches, without.launches,
+        "K-5: -pmax nu schimba lista"
+    );
+    same450(&with, &without, "K-5 cu / fara -pmax");
+}
+
+/// T450e — K-7 (CALCUL): `splice_dsum` refuses a kv missing from the chain or there twice, an `attn_dsum` already in it,
+/// a malformed F7 result; `finish_flash` after `-pmax2` (the attention's cbuf / program changed) is refused, the zone
+/// left as it was.
+#[test]
+fn t450e_k7_refusals() {
+    use nvidia_ga104::flash_step::{FlashKind, finish_flash, splice_dsum};
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (inputs, _) = batch();
+    let params = initial();
+    let plan = plan_mini(&inputs, true).with_flash().unwrap();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let list = plan
+        .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
+        .unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    // splice_dsum on the packer's own list
+    let mut z = zone.clone();
+    let f = finish_flash(&mut z, ZONE, &list, &qmds, 0, &plan, F7Q).unwrap();
+    let ok = splice_dsum(&qmds, &f).unwrap();
+    assert_eq!(
+        ok.0, f.0,
+        "splice pe lista impachetatorului = lista lui finish_flash"
+    );
+    assert_eq!(ok.1, f.1);
+    let kv0 = f.0[f.1.iter().position(|k| *k == FlashKind::Kv).unwrap()];
+    let d0 = f.0[f.1.iter().position(|k| *k == FlashKind::Dsum).unwrap()];
+    let missing: Vec<u64> = qmds.iter().copied().filter(|&q| q != kv0).collect();
+    let mut twice = qmds.clone();
+    twice.push(kv0);
+    let mut has_d = qmds.clone();
+    has_d.insert(0, d0);
+    let mut broken = f.clone();
+    broken.1.pop();
+    let mut no_kv = f.clone();
+    let i = no_kv.1.iter().position(|k| *k == FlashKind::Dsum).unwrap();
+    no_kv.1[i + 1] = FlashKind::Same;
+    for (what, chain, fr) in [
+        ("kv lipsa", &missing, &f),
+        ("kv dublat", &twice, &f),
+        ("dsum deja in lant", &has_d, &f),
+        ("rezultat stricat", &qmds, &broken),
+        ("dsum fara kv", &qmds, &no_kv),
+    ] {
+        assert!(
+            splice_dsum(chain, fr).is_err(),
+            "K-7: {what} trebuia refuzat"
+        );
+    }
+    // -pmax2 first (as sim_run_q8_y's), then finish_flash: refused, zone unchanged
+    let bytes = 4 * plan.n_params as u64;
+    let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+    let base = up_mib(HEAP + plan.bytes());
+    let p = qt::plan(&list, w, g, base).unwrap();
+    let mut z = zone.clone();
+    let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+    let mut av = vec![
+        (HEAP, plan.bytes()),
+        (p.base, p.bytes),
+        (a.table, a.bytes),
+        (d.base, d.bytes),
+    ];
+    let c = qt::cst_area(&list, up_mib(d.base + d.bytes), &av).unwrap();
+    av.push((c.base, c.bytes));
+    let out = qt::finish_wq_dyx(
+        &mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3,
+    )
+    .unwrap();
+    let out = qt::finish_cst(&mut z, ZONE, &list, &qmds, 0, out, &c, PCST).unwrap();
+    let end = av.iter().map(|r| r.0 + r.1).max().unwrap();
+    let m = p.pmax_area_attn(&list, &d, up_mib(end), w, g, &av).unwrap();
+    let _ = qt::finish_pmax_attn(
+        &mut z, ZONE, &list, &qmds, 0, out, &p, Q8P, PWQ, &d, &m, PMAXP, PATTN,
+    )
+    .unwrap();
+    let before = z.clone();
+    let r = finish_flash(&mut z, ZONE, &list, &qmds, 0, &plan, F7Q);
+    println!("kt t450e K-7: dupa -pmax2: {r:?}");
+    assert!(r.is_err(), "K-7: finish_flash dupa -pmax2 trebuia refuzat");
+    assert_eq!(z, before, "K-7: zona neatinsa la refuz");
 }
