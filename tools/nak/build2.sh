@@ -76,6 +76,8 @@
 #   sh tools/nak/build2.sh attn_back_tile0_tc_v6 # C-173 (2) A2: attn_back_tile0_tc_v4.comp with -DV6, dP never written, recomputed in pass 2 (session 354)
 #   sh tools/nak/build2.sh attn_fwd_tc  # C-168 p.4: causal attention forward on the tensor cores, two passes, P written once (session 282)
 #   sh tools/nak/build2.sh attn_fwd_tc_pm # C-169 §81: attn_fwd_tc.comp with -DPMAX: + the partial maxima of att (session 376)
+#   sh tools/nak/build2.sh attn_fwd_tc_f1    # C-173 p.3 F1: attn_fwd_tc.comp with -DF1: S kept from pass 1, one product less (session 427)
+#   sh tools/nak/build2.sh attn_fwd_tc_f1_pm # C-173 p.3 F1: attn_fwd_tc.comp with -DF1 -DPMAX (session 427)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_v4_pm # C-169 §81: attn_back_tile_tc16_v4.comp with -DPMAX: + the partial maxima of dqkv (session 376)
 #   sh tools/nak/build2.sh kernel <name> <push-constant bytes>
 #
@@ -448,6 +450,14 @@ attn_fwd_tc)
 attn_fwd_tc_pm)
     GLSL_DEFS=-DPMAX; KSRC=attn_fwd_tc; export GLSL_DEFS KSRC
     exec sh "$0" kernel attn_fwd_tc_pm 60
+    ;;
+attn_fwd_tc_f1)
+    GLSL_DEFS=-DF1; KSRC=attn_fwd_tc; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_fwd_tc_f1 44
+    ;;
+attn_fwd_tc_f1_pm)
+    GLSL_DEFS="-DF1 -DPMAX"; KSRC=attn_fwd_tc; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_fwd_tc_f1_pm 60
     ;;
 attn_back_tile_tc16_v4_pm)
     GLSL_DEFS=-DPMAX; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC

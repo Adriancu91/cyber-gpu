@@ -234,3 +234,29 @@ la punctul 2 (lotul mai mare). Sursele ideilor (citite ca specificație, nimic c
 **Ordinea:** F1 (cod în sesiunea următoare: unealta NAK 26.3.1 refăcută în cloud, `attn_fwd_tc.comp -DF1`, modelul firelor în `gpu-sim`,
 proba, nota pentru OS, rândul `--pas-atentie-f1`), apoi D1, apoi punctul 2 al centrului (lotul mai mare pe 8 biți, plan + predicții).
 Nou pentru placă în acest pas: **nimic** (doar plan și socoteli).
+
+## 11. Treapta F1 făcută în cloud (sesiunea 427, 7 dec 2026, ~12:20–12:35, FĂRĂ placă)
+
+Planul și predicțiile §10 au fost urcate înainte de cod (`a2479cc`). Unealta NAK a doua (Mesa 26.3.1) refăcută în cloud;
+**`attn_fwd_tc` și `attn_fwd_tc_pm` recompilate = aceiași octeți** (SHA-256 `ce2b2f22…7e929257`, `8794e57b…66acd3fe`), deci sursa fără
+`-DF1` e neatinsă.
+
+**Codul:** `tools/nak/attn_fwd_tc.comp` cu `-DF1`: în trecerea 1, după citirea lui S din memoria comună, fiecare fir scrie acel `vec4`
+în `p` la cuvântul unde trecerea 2 scrie P; trecerea 2 (sub `#ifdef F1`) încarcă V, citește S înapoi (`Rw4`, o vedere citire-scriere a
+lui `p`), o barieră, aritmetica P a zilei de azi, P în `p` și în memoria comună, Vᵀ, o barieră, O += P·V. `sh tools/nak/build2.sh
+attn_fwd_tc_f1` / `attn_fwd_tc_f1_pm`; modulul `nvidia_ga104::attn_fwd_tc_f1` (doar adăugare). Modelul pe procesor rămâne
+`attn_fwd_tc_on_cpu`: el păstra deja S din trecerea 1 (`fwd_tile_with`), deci descrie exact F1. Testul **T437**
+(`crates/nvidia-ga104/tests/sim_c173_attn_fwd_f1.rs`) + 3 teste în modul.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| F1-1 (SIMULARE) P și att = azi bit cu bit; între treceri fiecare fir citește doar ce a scris | din formulele GLSL: fiecare fir scrie S în trecerea 1, îl citește în trecerea 2 și scrie P în **aceleași** 4 cuvinte; niciun cuvânt cu doi scriitori, toată placa acoperită (martorul negativ q ↔ m prins); sursa folosește o singură expresie de index; prin procesorul de comenzi `_f1` = `attn_fwd_tc` și `_f1_pm` = `attn_fwd_tc_pm` bit cu bit pe P, att și maximele parțiale (4 forme, NaN-ul de deasupra plăcii diagonale rămâne NaN); p nealiniat și d ≠ 64 refuzate fără scriere | **CONFIRMAT** (SIMULARE) |
+| F1-2 listare: registre ≤ azi + 8, aceeași memorie comună, 0 locală; `hmma` 2/3 | **104 registre** (azi 120), 27 648 B, 0 memorie locală, 0 vărsări; `hmma` 48 → **32**; `fmul` / `fadd` / `mufu` aceleași (90 / 56 / 38), 0 `ffma`; scrieri de 128 biți 8 → 12; cele 4 citiri noi `strong.gpu` (nu calea constantă); bariere 13 → 9; 17 744 B de cod (azi 19 952) | **CONFIRMAT** |
+| F1-3 placa: `attn_fwd_tc` 3,135 → 2,1–2,8 ms; pasul −0,3…−1,0 ms; aceleași numere | — | **NOT TESTED** (de rulat) |
+
+**Ce rămâne presupunere (spus cinstit):** că S scris și recitit de același bloc stă (mai ales) în L2, ca dP la A2. Dacă nu, F1 poate ieși
+mai lent (până la +0,6 ms, T436c) — atunci nu intră. Biții nu depind de asta.
+
+**Nou pentru placă:** două programe (`attn_fwd_tc_f1` 17 744 B, SHA-256 `7d7122f4…ae557876`; `attn_fwd_tc_f1_pm` 19 904 B),
+aceleași intrări ca azi, un produs mai puțin pe placă de chei. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a
+rulat pe placă. Nota pentru OS: `integration/cyber-universe/C-173_F1_attn-fwd-f1.md` (rândul `--pas-atentie-f1`).

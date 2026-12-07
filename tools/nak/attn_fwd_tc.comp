@@ -38,6 +38,15 @@
 //   block of that row tile and head). pm (any 4-byte aligned address, 0 never) and m = pm_rows after today's 44 bytes:
 //   pm at +0x30, pm_rows at +0x38 (60 bytes). att, p: the same bits as without -DPMAX (the ending only reads sm).
 //   Without -DPMAX the source compiles to the same bytes as before.
+// C-173 point 3, step F1 (docs/C-173_ATENTIA_PROPRIE_PLAN.md §10, plan and predictions F1-1..F1-3 pushed before this
+//   code, a2479cc; session 427): -DF1 keeps S from pass 1 instead of computing it again in pass 2. In pass 1 every
+//   thread also stores the f32 S values it reads from shared memory (row r, columns 4 q + 16 m .. +3 of key tile kt)
+//   to p, at exactly the words where pass 2 later writes P; pass 2 loads them back (the same thread, the same words,
+//   program order: no barrier needed) instead of loading K and doing the product again. The S values are the same
+//   f32 the product of pass 2 gives today (the same code, the same bits), the f32 store / load is exact, and every
+//   operation after it is today's, so p and att keep the same bits. One product less per key tile; 85 MB per layer
+//   more written and read back by the same block at #513 lot 6 (the A2 lesson: such bytes mostly stay in L2).
+//   Without -DF1 the source compiles to the same bytes as before.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -50,6 +59,10 @@
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { vec4 v[]; };
+#ifdef F1
+// p read back in pass 2 (S kept from pass 1): the same address as args.p, a read-write view.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Rw4 { vec4 v[]; };
+#endif
 #ifdef PMAX
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
 #endif
@@ -146,6 +159,9 @@ void main() {
     uint q = lid & 3u;
     uint lbase = gl_SubgroupInvocationID & ~3u;
     uint prow = (b * args.heads + h) * T;   // first row of this head in p
+#ifdef F1
+    Rw4 pw = Rw4(uint64_t(args.p));
+#endif
 
     [[dont_unroll]] for (uint pr = 0u; pr < 2u; pr++) {
         uint rt = (pr == 0u) ? bx : nt - 1u - bx;
@@ -201,6 +217,10 @@ void main() {
             [[unroll]] for (uint m = 0u; m < 4u; m++) {
                 uint o = r * SW + 4u * q + 16u * m;
                 vec4 sv = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+#ifdef F1
+                // S kept for pass 2: the words pass 2 overwrites with P (the same thread)
+                pw.v[((prow + i0 + r) * T + kt * 64u + 4u * q + 16u * m) >> 2u] = sv;
+#endif
                 [[unroll]] for (uint i = 0u; i < 4u; i++) {
                     bool live = 4u * q + 16u * m + i <= lim;
                     float x = sv[i] * scale;
@@ -237,6 +257,35 @@ void main() {
             acco[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
         }
         vec4 vv[4];
+#ifdef F1
+        // ---- pass 2 with S from pass 1: no K, no product; P from the S this thread stored, then O += P V
+        for (uint kt = 0u; kt <= rt; kt++) {
+            bool diag = kt == rt;
+            load_v(brow + kt * 64u, lid, vv);
+            vec4 svk[4];
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                svk[m] = pw.v[((prow + i0 + r) * T + kt * 64u + 4u * q + 16u * m) >> 2u];
+            }
+            barrier();   // the previous tile's O += P V (and, at kt = 0, pass 1's S in Z + X) read Y and Z
+            uint lim = mix(63u, r, diag);
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                uint col = 4u * q + 16u * m;
+                vec4 sv = svk[m];
+                vec4 pv;
+                [[unroll]] for (uint i = 0u; i < 4u; i++) {
+                    bool live = col + i <= lim;
+                    float x = sv[i] * scale;
+                    float pe = exp2((x - M) * LOG2E) * inv;
+                    pv[i] = mix(0.0, pe, live);
+                }
+                pw.v[((prow + i0 + r) * T + kt * 64u + col) >> 2u] = pv;
+                uint po = YW + r * RW + (col >> 1u);
+                sm[po] = packFloat2x16(f16vec2(pv.xy));
+                sm[po + 1u] = packFloat2x16(f16vec2(pv.zw));
+            }
+            store_vt(lid, vv);
+            barrier();
+#else
         load_rows(brow, C + h * 64u, lid, vk);
         barrier();   // the last S of pass 1 (over Z + X) has been read
         for (uint kt = 0u; kt <= rt; kt++) {
@@ -285,6 +334,7 @@ void main() {
             // K of the next tile: in flight during O += P V
             load_rows(brow + min(kt + 1u, rt) * 64u, C + h * 64u, lid, vk);
             barrier();
+#endif
             // the 16-steps of P with a non-zero column for this warp (on the diagonal tile: up to its last row), in order
             uint k1 = diag ? wr + 16u : 64u;
             [[unroll]] for (uint kk = 0u; kk < 64u; kk += 16u) {
