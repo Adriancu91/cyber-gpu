@@ -19,7 +19,7 @@ Nicio linie de driver schimbată; nimic nou pentru placă. Nota: `docs/C-170_G3_
 `integration/cyber-universe/C-170_G3_OS611_rezultat.md` (cererea: bucățile pe fiecare pas, nu doar mediana, și unde se
 duc cele 157 s ale pasului 1). Commit `a762cbc`. CI: `739a324` verde; `a762cbc` pornit.
 
-**Următorul pas:** al treilea rând os-611 când apare (doar o privire: martorul trebuie să rămână ~70,0–70,3 ms); bucățile
+**Următorul pas:** al treilea rând os-611 citit după (martorul de la final 70,31 ms — stabil, concluzia neschimbată). Rămân bucățile
 pe pas de la OS, când le trimite. Altfel coada C-157 nu are nimic fără placă → oprire scurtă.
 
 ## Sesiunea 403 — 6 decembrie 2026, ~12:10–12:20 (ora României), în cloud, FĂRĂ placă — **predicțiile pentru os-611 (`--pas-q8-adunare-2`) scrise ÎNAINTE de rulare**
