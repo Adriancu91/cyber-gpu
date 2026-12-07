@@ -565,3 +565,33 @@ dq }` pentru împachetare. (3) testul F-5: pasul #513 mic în SIMULARE, 10 pași
 normele în toleranțele oracolului mixt (1e-3 / 2e-3). (4) `-pmax`: `attn_fwd_fa_pm` există pentru att; pentru dqkv (perechea qkv)
 `attn_back_kv_fa` nu scrie maximele parțiale — varianta cea mai simplă: perechea qkv trece la drumul fără `-pmax` (q8_wmax citește
 dqkv), de măsurat cât costă.
+
+## 19. Pasul F-d, partea 2b: lista pasului F7 — plan și predicții (scrise ÎNAINTE de cod, sesiunea 434, 7 dec 2026, ~20:40, FĂRĂ placă)
+
+**Hotărârea (schimbă propunerea §18.2 (2)):** nu adaug variante noi în `MixedLaunch`. În `train_step.rs` sunt ~20 de potriviri
+exhaustive pe `MixedLaunch` (și încă trei în `q8_train.rs` / `v10_xent_o16.rs`), iar fiecare împachetator ar trebui atins. Fac ca
+drumul pe 8 biți (`q8_train::finish*`): **rescriu zona de control în loc, după împachetator**. Doar adăugări:
+1. `Plan::step_mixed_flash` — lista mixtă a unui plan flash (doar planurile `with_flash`; refuz altfel), cu atenția deja mutată pe
+   nucleele tensoriale (`attn_tc_list` → `attn0_tc_list` → `attn_fwd_tc_list`) și **refuzată** dacă vreo lansare de atenție a rămas
+   pe programele F32 (acelea ar scrie P în bufferul lse). `step` / `step_mixed` rămân cu refuzul de azi.
+2. Modulul nou `flash_step` cu `finish_flash(zone, zone_va, list, qmds, n_in, plan, FlashPrograms { fwd, dsum, kv, dq })`:
+   - fiecare `AttnFwdTc` (și relansarea „inapoi:atentia-P” a planurilor cu P comun) → `attn_fwd_fa` pe loc: cbuf-ul e chiar al lui
+     `attn_fwd_tc` (lse stă unde era P), QMD-ul refăcut (128 registre, 29 696 B);
+   - fiecare `Attn0Tc` (dS) → `attn_back_kv_fa` pe loc (qkv, dO, lse = `p` al stratului, D = `Plan::dsum`, dS = `Plan::ds`, dqkv);
+     **înaintea lui** o lansare `attn_dsum` nouă (dO, O = `att` al stratului, D), cu cbuf + QMD într-o zonă adăugată la capătul zonei
+     (aliniată la 256, `SLOT_TC` fiecare) și adresa QMD-ului ei pusă în lista de trimis chiar înaintea lui kv;
+   - fiecare `AttnTc` (dqkv) → trecerea dQ (`attn_back_tile_tc16_h16_dq`) pe loc, același cbuf `tc16_v4`.
+   Pasul de memorie comună al QMD-ului vechi (17 = 64 KiB sau 100 KiB) se păstrează; alt pas → refuz. Totul se verifică înainte să
+   se atingă zona; la refuz zona rămâne cum era.
+3. `-pmax` (întrebarea §17/§18): **nu acum**. `finish_flash` refuză o atenție deja pe programele `_pm`; drumul flash merge, deocamdată,
+   doar fără `-pmax` (perechile qkv / out rămân pe calea fără maxime parțiale). Costul se măsoară după F-6.
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| G-1 | CALCUL, lista #513 lot 6 (`new_tiles3` + `with_mm_tile` + `with_colsum_split` + `with_flash`, împachetată cu `pack_mixed_fast_attn9`): pe fiecare din cele 12 straturi 1 `attn_fwd_fa`, 1 `attn_dsum`, 1 `attn_back_kv_fa`, 1 dQ; **+12 lansări** față de lista împachetată; zona crește cu 12 × 0x900 B (+ cel mult 255 B de aliniere) | da | 85 % |
+| G-2 | în afara celor 36 de locuri de atenție rescrise și a zonei adăugate, zona = octet cu octet cea a împachetatorului | da | 90 % |
+| G-3 | SIMULARE, pasul 1 al modelului mic aliniat (d = 64, T = 128, 2 straturi): `att` și `lse` ale ultimului strat = oracolul `attn_flash::fwd` pe `qkv`-ul acelui strat **bit cu bit**; D din `Plan::dsum` = `attn_flash::dsum` al primului strat (ultimul scris) bit cu bit | da | 75 % |
+| G-4 = **F-5** | SIMULARE, 10 pași, planul flash față de pasul de azi (`attn_fwd_tc` + dS + `tc16_v4`): la fiecare pas pierderea medie ≤ **1e-3** relativ, norma ≤ **2e-3** relativ; greutățile după 10 pași ≤ **1e-3** (‖Δ‖/‖w‖) | da | 70 % |
+| G-5 | refuzurile lasă zona neschimbată: un program lipsă / nealiniat, planul fără `with_flash`, o atenție pe `_pm`, lista cu o atenție rămasă F32, un QMD în afara zonei | da | 85 % |
+
+Ce NU arată nimic de aici: că placa dă acești biți sau acest timp (F-6 / F-7, doar pe placă). Nimic nu atinge registrele plăcii.
