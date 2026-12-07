@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 404 — 7 decembrie 2026, ~11:11–11:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-170 G3: os-611 (`--pas-q8-adunare-2`) comparat cu predicțiile AD1–AD5**
+## Sesiunea 404 — 7 decembrie 2026, ~11:11–11:35 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-170 G3: os-611 (`--pas-q8-adunare-2`) comparat cu predicțiile AD1–AD5**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:11), l-am pus `ocupat`. Din hub: centrul a pus la 11:10 primele două
 rânduri os-611 pe os-620 (martor 10:45, adunare 11:05); al treilea rând (martorul de la final) încă lipsea.
