@@ -744,3 +744,28 @@ zgomotul rotunjirilor pe 8 biți, amplificat de Adam; F7 stă în aceeași famil
 `-pmax`) + `--pas-atentie-fa`**, fără martor nou. Ordinea recomandată: `finish_flash` ultima (K-4: oricum aceiași biți). Nota pentru
 OS: `integration/cyber-universe/C-173_Fe_pas-atentie-fa.md`. Ce NU arată nimic de aici: biții și timpul de pe placă (F-6 / F-7);
 calea `--lot-prin-ram` n-am probat-o cu F7 în SIMULARE (aceeași convenție `qb` / `n_in` ca rescrierile pe 8 biți — de urmărit).
+
+## 22. F7 pe calea `--lot-prin-ram` — plan și predicții (scrise ÎNAINTE de cod, sesiunea 437, 7 dec 2026, ~23:30, FĂRĂ placă)
+
+**De ce:** nota F-e spune „neprobat: `--lot-prin-ram` cu F7”. Pe calea prin RAM zona are în față copiile lotului (RAM → arenă,
+`n_in` > 0) și la capăt copiile rezultatelor (arenă → RAM); `finish_flash` și rescrierile pe 8 biți primesc aceeași listă `qb` /
+`n_in`. Până acum F7 a văzut doar `n_in` = 0 (fără cap) sau `n_in` = copiile capului (T450).
+
+**Ce adaug:** nimic în biblioteci. În test, constructorul lanțului T450 (`q8x_zone_of`) primește opțional calea prin RAM
+(împachetarea `batch_ram::pack_mixed_fast_via_ram_attn14_tiered_nt_filled`, ca T340); fără ea, aceeași cale octet cu octet.
+Planul: `plan_mini(…).resident().with_flash()` (ordinea OS-ului: `with_flash` ultima).
+
+**Testul T451** (în `sim_c168_p3_treapta_pe_lansare.rs`, lângă T450; modelul mic pe 8 biți al lui T450, lanțul OS cu capul):
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| L-1 | CALCUL, pasul 1, lanțul fără `-pmax`, F7 ultima, prin RAM: lista trimisă = cele `n_in` copii ale lotului **primele și neatinse**, apoi lista T450a (aceleași tipuri `Fwd` / `Dsum` / `Kv` / `Dq` / `Same` în aceeași ordine, 99 de lansări), apoi cele `n_out` copii ale rezultatelor **ultimele**; zona = a lanțului prin RAM fără F7 + 2 × 0x900 B (≤ 255 aliniere), în rest octet cu octet în afara locurilor atenției | da | 75 % |
+| L-2 | SIMULARE, 10 pași: F7 prin RAM (pierderile și norma citite din zona de tranzit cu `batch_ram::results`) = F7 fără RAM (T450, plan nerezident) **bit cu bit**: pierderi, norme, greutăți | da | 70 % |
+| L-3 | SIMULARE, 10 pași: prin RAM, lanțul cu `-pmax` + F7 = fără `-pmax` + F7, bit cu bit (K-5 pe calea prin RAM) | da | 70 % |
+| L-4 | la fiecare pas, pierderile pe rânduri și norma din zona de tranzit = cele din arenă (`loss_rows`, `res`), bit cu bit | da | 90 % |
+| L-5 | refuz: `finish_flash` pe zona prin RAM cu `n_in` = 0 (OS-ul uită copiile din față) → refuzat, zona neatinsă | da | 85 % |
+
+**Regula de citire (scrisă acum):** L-1, L-2, L-5 țin → în nota F-e rândul „neprobat: `--lot-prin-ram`” devine „probat în
+SIMULARE (T451)”, nimic nou de cerut OS-ului (același `qb` / `n_in`). L-2 ratat → caut cauza (≤ 3 încercări); până atunci nota
+cere OS-ului să refuze `--lot-prin-ram` împreună cu `--pas-atentie-fa`. L-3 ratat → pe calea prin RAM martorul fără `-pmax`.
+Ce NU arată nimic de aici: placa (biții, timpul copiilor).
