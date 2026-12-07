@@ -971,3 +971,11 @@ apelând scriitorul Kronos `exporta_greutati.scrie` dintr-o copie `cyberspace` d
 `tools/c183_a0/reteta_fixtura.py` apelând acest cod neschimbat dintr-o copie dată ca argument (nimic copiat în repo);
 comanda S160_A_t38 e cea publicată în raportul Kronos `docs/rapoarte/2026-12-05_1959_S160_date_d4.md`. Nicio sursă
 externă nouă, nicio dependență nouă.
+
+**C-173 p.3, sesiunea 427 (7 dec 2026) — F1 (`attn_fwd_tc_f1`, `_f1_pm`) și D1 (`attn_back_tile0_tc_h16`, `attn_back_tile_tc16_h16`,
+`_h16_pm`):** aceleași surse ale noastre (`tools/nak/attn_fwd_tc.comp` cu `-DF1`, `attn_back_tile0_tc_v4.comp` și
+`attn_back_tile_tc16_v4.comp` cu `-DH16`); `crates/nvidia-ga104/src/attn_fwd_tc_f1.rs`, `attn_back_h16.rs`, modelele
+`attn_back_tile0_tc_h16_on_cpu` / `attn_back_tile_tc16_h16_on_cpu` / `_h16_pm_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`, testele
+T436–T438 — scrise de noi. Ideile (păstrarea lui S între treceri, rotunjirea la f16 făcută o dată, mai devreme) sunt ale noastre, din
+socotelile T436 și lecția os-576; FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) citite doar ca idee pentru varianta F
+(nefăcută). Compilat cu Mesa NAK 26.3.1 (MIT). Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
