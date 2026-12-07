@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 439 — 8 decembrie 2026, ~01:10–01:35 (ora României), în cloud, FĂRĂ placă — **C-173 F: F7 cu acumularea loturilor (`--pas-q8-adunare-2`) — M-1…M-6 CONFIRMATE în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: niciun rezultat nou de pe placă pentru noi (OS-ul leagă
+F7 pe `wip/P6-405`, os-629 = GATA DE TEST F7 după CI). Predicțiile M-1…M-6 urcate ÎNAINTE de cod (`cb5949d`,
+`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §24); rezultatul §24.1.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `Plan::step_mixed_flash_accum` (doar adăugare): lista F7 a unui micro-lot, optimizatorul pe S·n | interfața publică neschimbată | gata |
+| T453a — M-1 (CALCUL): n = 1 = `step_mixed_flash`; n = 2 diferă doar de la `opt_start` (2 din 4 lansări) | da | **CONFIRMAT** |
+| T453a — M-5: ambele `attn_dsum` înainte de tăietură (99 QMD, tăietura la 95); M-6: refuzurile | da | **CONFIRMAT** |
+| T453b / c — M-2 / M-3 (SIMULARE, 3 pași, cu / fără `-pmax`): adunare-2 pe același lot = pasul F7 obișnuit | bit cu bit, norma exact 2 ×, 0 greutăți diferite din 2 502 144 | **CONFIRMAT (SIMULARE)** |
+| T453d — M-4 (SIMULARE): drumul adunării cu n = 1 = `run450` (T450) | bit cu bit | **CONFIRMAT (SIMULARE)** |
+| Nota F-e: `--pas-q8-adunare-2` scos din „de refuzat în linie”, pasul 7 (cum se leagă) | nimic nou ca program | gata |
+| fmt; clippy `-D warnings` (Rust 1.100.1) pe biblioteca `nvidia-ga104` + testul atins; biblioteca 620; T417a, T419a, T430a, T450a, T451a, T453 a–d; build `x86_64-unknown-none` | toate | **PASS** |
+| F-6 / F-7 (F7 pe placă) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic. **Următorul pas:** comparațiile F-6 / F-7 când OS-ul rulează `--pas-atentie-fa` (os-629);
+altfel, următorul punct nefăcut din C-157 / C-173.
+
 ## Sesiunea 438 — 8 decembrie 2026, ~00:10–00:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-173: F1 și D1 pe placă (os-624) — amândouă RATATE, renunțate**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. În hub au apărut rândurile de pe placă `--pas-atentie-f1` și

@@ -36,9 +36,18 @@ plăcii, fără firmware nou, fără operații atomice: doar programe de calcul 
      F7, ar pune v5 peste kv — greșit.
    - Refuzat de `finish_flash` cu zona neatinsă (verificat, T450e / T449d): `-pmax2` (cbuf-ul atenției schimbat), un plan fără
      `with_flash`, o atenție rămasă pe programele F32. De refuzat în linie (nu le-am probat cu F7): `--pas-atentie-f1`,
-     `--pas-atentie-h16`, `--pas-atentie-v6`, `--pas-q8-adunare-2` (acumularea), `--pas-v10` fără `--pas-q8`.
+     `--pas-atentie-h16`, `--pas-atentie-v6`, `--pas-v10` fără `--pas-q8`. (`--pas-q8-adunare-2` nu mai e pe
+     listă: probat în SIMULARE, T453 — pasul 7.)
 6. **Probele care folosesc `forward_backward` / `step` pe același plan** (ex. proba atenției) refuză planul flash — nu le porniți
    cu `--pas-atentie-fa`.
+7. **Cu acumularea (`--pas-q8-adunare-2`), opțional (sesiunea 439, T453, §24):** pe ambele planuri (cel normal și copia cu
+   `g = acc.acc`) lista vine din `plan.step_mixed_flash_accum(Recipe::AdamW513, &adam, step, scale, N)` (în locul lui
+   `step_mixed_accum` + `attn_*_list`), iar fiecare lanț primește `finish_flash` ultima + `splice_dsum`, ca la pasul 5.
+   Tăietura se caută la fel (QMD-ul lansării `grad_accum::opt_start(&list)` în lista finală `send`): ambele `attn_dsum` stau
+   înaintea ei, după ea doar optimizatorul. Zona flash adăugată (`+12 × 0x900`) e a fiecărei zone, deci la lanțul `acc` la adresele
+   lui proprii. Restul ca în notele C-170 G3 2c / 2d (micro-lotul 0 pe lanțul `acc`, `vadd`, optimizatorul după ultimul).
+   În SIMULARE (3 pași, cu și fără `-pmax`): adunare-2 pe același lot = pasul F7 obișnuit **bit cu bit**, norma exact 2 ×.
+   Nu e un rând nou cerut: adunarea a costat pe placă (os-611); se leagă doar dacă vreți combinația.
 
 ## Rândurile (în aceeași pornire)
 
@@ -74,6 +83,7 @@ Dacă rândul 2 refuză ceva, motivul pe nume ajunge (`pas-flash: …`).
 - **`--lot-prin-ram` cu F7: probat în SIMULARE (T451, sesiunea 437, §22):** cu copiile lotului în față (numărate în `n_in`, ca la
   rescrierile pe 8 biți) și cele ale rezultatelor la capăt, F7 dă **aceiași biți** ca fără RAM pe 10 pași (cu și fără `-pmax`),
   iar rezultatele citite din RAM = ale arenei. Un `n_in` greșit (0) e refuzat, zona neatinsă. Nimic nou de cerut OS-ului.
+- **Acumularea loturilor cu F7: probată în SIMULARE (T453, sesiunea 439, §24)** — vezi pasul 7.
 - **Neprobat:** orice pe placă.
 
 ## Ce e nou pentru placă

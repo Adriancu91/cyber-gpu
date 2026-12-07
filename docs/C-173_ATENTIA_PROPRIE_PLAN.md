@@ -850,3 +850,21 @@ primește pașii de legare (lista nouă pe ambele planuri, `finish_flash` ultima
 adrese proprii); nimic nou ca program pentru placă. M-2 ratat → caut cauza (≤ 3 încercări); până atunci refuzul rămâne. M-3 ratat
 cu M-2 ținut → adunarea + F7 doar cu `-pmax`. Ce NU arată nimic de aici: placa (biții, timpul; adunarea a ieșit pe placă 166 ms la
 os-611, nu e rândul implicit).
+
+### 24.1 Rezultatul (sesiunea 439, ~01:15–01:30, testul T453 în `crates/nvidia-ga104/tests/sim_c168_p3_treapta_pe_lansare.rs`)
+
+**Codul:** `Plan::step_mixed_flash_accum` (doar adăugare). În test: `q8x_accum_zone` alege lista flash + `finish_flash` ultima când
+planul e flash (pe planul de azi aceeași cale; T417a, T419a, T430a rerulate: aceleași cifre); `sim_run_q8x_accum_flash`.
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| M-1 | n = 1 = `step_mixed_flash`; n = 2 diferă doar de la `opt_start` | pașii 1 și 2: 82 lansări, identice la n = 1; la n = 2 tăietura la 78, aceleași până la ea, după ea 2 din 4 diferite (`gnorm` / descalarea pe S·2) | **CONFIRMAT** (CALCUL) |
+| M-2 | cu `-pmax` + F7: adunare-2 = fără adunare, bit cu bit; norma 2 × | pierderi 9,732242 → 9,124684 → 8,677199 la amândouă; norme 9 997,848 = 2 × 4 998,924 (toți 3 pașii exact 2 ×); 0 greutăți diferite din 2 502 144; după tăietură `gnorm`, `gnorm`, `mm_train`, `opt_step`; g neatins; zone separate | **CONFIRMAT** (SIMULARE) |
+| M-3 | la fel fără `-pmax` | aceleași cifre ca M-2 | **CONFIRMAT** (SIMULARE) |
+| M-4 | drumul adunării cu n = 1 = `run450` F7 ultima, bit cu bit (3 pași) | aceleași pierderi, norme; 0 greutăți diferite | **CONFIRMAT** (SIMULARE) |
+| M-5 | ambele `attn_dsum` înainte de tăietură; după ea doar `Same` | 99 QMD, tăietura la 95, `attn_dsum` la 50 și 81 | **CONFIRMAT** (CALCUL) |
+| M-6 | refuzuri | plan fără flash: „pas-flash: step_mixed_flash_accum cere un plan with_flash”; n = 0 / 3 / 128 refuzate | **CONFIRMAT** |
+
+**Citirea (după regula scrisă înainte):** M-1, M-2, M-4 țin → în nota F-e `--pas-q8-adunare-2` iese din lista „de refuzat în linie”
+și primește pașii de legare; M-3 ține → merge și fără `-pmax`. Nimic nou ca program pentru placă. Ce NU arată nimic de aici: placa
+(adunarea a costat pe placă 166 ms la os-611 — nu e rândul implicit; F7 + adunare se probează pe placă doar dacă OS-ul o cere).

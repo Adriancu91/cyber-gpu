@@ -4198,6 +4198,46 @@ impl Plan {
         Ok(list)
     }
 
+    /// C-173 F with accumulation (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §24, predictions M-1…M-6 pushed before this
+    /// code): one micro-batch of an `n`-fold accumulation on a [`Plan::with_flash`] plan — [`Plan::step_mixed_flash`]'s
+    /// list with the optimizer on S·`n`, exactly as [`Plan::step_mixed_accum`] is [`Plan::step_mixed`] with the
+    /// optimizer on S·`n`. Everything before the first `opt:` launch is `step_mixed_flash`'s; at `n = 1` this is
+    /// `step_mixed_flash`. The same rewrite rule holds: pack it, then [`crate::flash_step::finish_flash`] last.
+    /// Refused: a plan without `with_flash`, `n` not in 1, 2, 4 … 64. SIMULARE only (T453).
+    pub fn step_mixed_flash_accum(
+        &self,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+        n: usize,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        if !self.flash {
+            return Err(bad(
+                "pas-flash: step_mixed_flash_accum cere un plan with_flash",
+            ));
+        }
+        if n == 0 || n > 64 || !n.is_power_of_two() {
+            return Err(bad("pas-mixt: adunare: n trebuie sa fie 1, 2, 4, … 64"));
+        }
+        check_scale(loss_scale)?;
+        let list =
+            self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale * n as f32, true)?;
+        let list = attn_fwd_tc_list(attn0_tc_list(attn_tc_list(list)?)?)?;
+        if list.iter().any(|l| {
+            matches!(l, MixedLaunch::Std(x) if matches!(x.prog,
+                Prog::AttnFwd | Prog::AttnBack | Prog::AttnP | Prog::AttnPTile
+                | Prog::AttnFwdTile2 | Prog::AttnFwdTile3
+                | Prog::AttnBackTile0_2 | Prog::AttnBackTile0_3
+                | Prog::AttnBackTile2 | Prog::AttnBackTile3))
+        }) {
+            return Err(bad(
+                "pas-flash: o lansare de atentie a ramas pe programele F32 (forma refuzata de nucleele tensoriale)",
+            ));
+        }
+        Ok(list)
+    }
+
     /// C-170 G3 (b) step 2 (`docs/C-170_G3_ADUNAREA_LOTURILOR.md` §6): the mixed step of one micro-batch of an
     /// accumulation over `n` micro-batches — exactly [`Plan::step_mixed`]'s list with the backward pass on
     /// `loss_scale` (S, unchanged) and the optimizer on S·`n`: the norm compared with S·n·[`MAX_NORM`] and the

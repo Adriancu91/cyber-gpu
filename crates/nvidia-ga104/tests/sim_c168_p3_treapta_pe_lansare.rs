@@ -11172,6 +11172,13 @@ fn q8x_accum_zone(
     arena_end: u64,
     x: &ChainX,
 ) -> Q8XZone {
+    // C-173 F with accumulation (T453, §24): on a flash plan the flash list, `finish_flash` last + `splice_dsum`
+    if plan.flash() {
+        let list = plan
+            .step_mixed_flash_accum(Recipe::AdamW513, opt, step, scale(), n)
+            .unwrap();
+        return q8x_zone_of(plan, &list, base, arena_end, x, Some(FlashAt::Last));
+    }
     let list = plan
         .step_mixed_accum(Recipe::AdamW513, opt, step, scale(), n)
         .unwrap();
@@ -13463,4 +13470,160 @@ fn t451c_l3_ram_pmax_same_bits() {
         &without,
         "L-3 prin RAM: -pmax + F7 = fara -pmax + F7",
     );
+}
+
+/// C-173 F with accumulation (T453, §24): [`sim_run_q8x_accum`] on the mini plan `with_flash` (the four F7 programs
+/// loaded); every micro-batch's chain gets the flash list, `finish_flash` last and `splice_dsum`.
+fn sim_run_q8x_accum_flash(n: usize, steps: u32, x: &ChainX) -> Run8X {
+    let (inputs, targets) = batch();
+    let plan = plan_mini(&inputs, true).with_flash().unwrap();
+    let ups = plan.uploads(&initial(), &inputs, &targets).unwrap();
+    let mut cp = board_q8_full();
+    if x.head {
+        add_cap_programs(&mut cp);
+    }
+    add_f7_programs(&mut cp);
+    sim_run_q8x_accum_on(&plan, ups, cp, n, steps, x)
+}
+
+/// T453a — M-1 / M-5 / M-6 (CALCUL): `step_mixed_flash_accum(n = 1)` = `step_mixed_flash`; at n = 2 only the launches
+/// from `opt_start` on differ; on the OS chain (with `-pmax`) both `attn_dsum` sit before the cut, only `Same` after it;
+/// the refusals.
+#[test]
+fn t453a_m1_m5_m6_flash_accum_list() {
+    use nvidia_ga104::flash_step::FlashKind;
+    use nvidia_ga104::grad_accum::{Accum, opt_start};
+    let (inputs, _) = batch();
+    let params = initial();
+    let today = plan_mini(&inputs, true);
+    let plan = today.clone().with_flash().unwrap();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    for step in [1u32, 2] {
+        let one = plan
+            .step_mixed_flash_accum(Recipe::AdamW513, &opt, step, scale(), 1)
+            .unwrap();
+        let plain = plan
+            .step_mixed_flash(Recipe::AdamW513, &opt, step, scale())
+            .unwrap();
+        assert_eq!(one, plain, "M-1: n = 1 = step_mixed_flash (pasul {step})");
+        let two = plan
+            .step_mixed_flash_accum(Recipe::AdamW513, &opt, step, scale(), 2)
+            .unwrap();
+        let cut = opt_start(&plain).unwrap();
+        assert_eq!(opt_start(&two), Some(cut), "M-1: aceeasi taietura");
+        assert_eq!(two.len(), plain.len(), "M-1: aceeasi lungime");
+        assert_eq!(
+            two[..cut],
+            plain[..cut],
+            "M-1: inainte de taietura identice"
+        );
+        let differ = two[cut..]
+            .iter()
+            .zip(&plain[cut..])
+            .filter(|(a, b)| a != b)
+            .count();
+        println!(
+            "kt t453a pasul {step}: {} lansari, taietura la {cut}, dupa taietura {differ} din {} diferite (S*2)",
+            plain.len(),
+            plain.len() - cut
+        );
+        assert!(differ > 0, "M-1: optimizatorul pe S*2 difera");
+    }
+    // M-5: the OS chain with -pmax, step 1, n = 2 (the chain on g)
+    let acc = Accum::new(&plan, 2).unwrap();
+    let arena_end = acc.end.max(HEAP + plan.bytes());
+    let z = q8x_accum_zone(
+        &plan,
+        &opt,
+        1,
+        2,
+        up_mib(arena_end),
+        arena_end,
+        &os_chain450(true),
+    );
+    let dsums: Vec<usize> = z
+        .flash_kinds
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| **k == FlashKind::Dsum)
+        .map(|(i, _)| i)
+        .collect();
+    println!(
+        "kt t453a M-5: {} QMD, taietura la {}, attn_dsum la {dsums:?}",
+        z.qmds.len(),
+        z.cut
+    );
+    assert_eq!(z.flash_kinds.len(), z.qmds.len(), "M-5: un fel pe QMD");
+    assert_eq!(dsums.len(), MINI.layers, "M-5: un attn_dsum pe strat");
+    assert!(
+        dsums.iter().all(|&i| i < z.cut),
+        "M-5: dsum inainte de taietura"
+    );
+    assert!(
+        z.flash_kinds[z.cut..].iter().all(|k| *k == FlashKind::Same),
+        "M-5: dupa taietura doar Same"
+    );
+    // M-6: the refusals
+    let e = today
+        .step_mixed_flash_accum(Recipe::AdamW513, &opt, 1, scale(), 2)
+        .unwrap_err();
+    println!("kt t453a M-6 plan fara flash: {e}");
+    for n in [0usize, 3, 128] {
+        assert!(
+            plan.step_mixed_flash_accum(Recipe::AdamW513, &opt, 1, scale(), n)
+                .is_err(),
+            "M-6: n = {n} refuzat"
+        );
+    }
+}
+
+/// T453b — M-2 (SIMULARE, 3 steps): the OS chain with `-pmax` (os-620's witness) + F7, 2-fold accumulation on the same
+/// batch = the same chain + F7 without accumulation, bit for bit (losses, weights, the norm exactly 2 ×); after the
+/// cut only the optimizer; micro-batch 0 leaves g alone; the chains' areas apart.
+#[test]
+fn t453b_m2_flash_accum_pmax() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case_with(
+        "T453b F7 + -pmax",
+        os_chain450(true),
+        &sim_run_q8x_accum_flash,
+    );
+}
+
+/// T453c — M-3 (SIMULARE, 3 steps): as T453b without `-pmax`.
+#[test]
+fn t453c_m3_flash_accum_no_pmax() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    t417_case_with(
+        "T453c F7 fara -pmax",
+        os_chain450(false),
+        &sim_run_q8x_accum_flash,
+    );
+}
+
+/// T453d — M-4 (SIMULARE, 3 steps): the accumulation's path at n = 1 (the new list) = T450's F7 step (`run450`, F7
+/// last), bit for bit.
+#[test]
+fn t453d_m4_n1_same_as_t450() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let x = os_chain450(true);
+    let acc = sim_run_q8x_accum_flash(1, 3, &x);
+    let t450 = run450(A450::Flash(FlashAt::Last), &x, 3);
+    let lf = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let ld = |v: &[f64]| v.iter().map(|x| (*x as f32).to_bits()).collect::<Vec<_>>();
+    let differ = acc
+        .weights
+        .iter()
+        .zip(&t450.weights)
+        .filter(|(a, b)| **a != b.to_bits())
+        .count();
+    println!(
+        "kt t453d: pierderi {:?} / {:?}; greutati diferite {differ} din {} (SIMULARE)",
+        acc.losses,
+        t450.losses,
+        acc.weights.len()
+    );
+    assert_eq!(lf(&acc.losses), ld(&t450.losses), "M-4: pierderile");
+    assert_eq!(lf(&acc.norms), ld(&t450.norms), "M-4: normele");
+    assert_eq!(differ, 0, "M-4: greutatile");
 }
