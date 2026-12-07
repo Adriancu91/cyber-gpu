@@ -820,3 +820,33 @@ trebuie rulate.
 4. „Piese rămase” cu aceiași biți în atenție: niciuna (F1 și D1 au fost ultimele). Drumul rămas e F7 (aprobat, cifre puțin diferite).
 
 **Nou pentru placă:** nimic. OS-ul nu trebuie să schimbe nimic (F1 / D1 n-au fost niciodată implicite).
+
+## 24. F7 cu acumularea loturilor (`--pas-q8-adunare-2`) — plan și predicții (scrise ÎNAINTE de cod, sesiunea 439, 8 dec 2026, ~01:15, FĂRĂ placă)
+
+**De ce:** nota F-e cere OS-ului să refuze în linie `--pas-q8-adunare-2` împreună cu `--pas-atentie-fa` (neprobat). Adunarea (C-170
+G3, T417 / T419 / T430b) rulează lanțul pe 8 biți de N ori pe micro-loturi (micro-lotul 0 pe planul cu `g = acc`), adună cu `vadd`
+și pune optimizatorul doar după ultimul. Pe un plan flash lista de azi a adunării (`step_mixed_accum`) nu se poate face: trece prin
+`forward_backward`, care refuză planul flash.
+
+**Ce adaug (doar adăugare, interfața publică neschimbată):** `Plan::step_mixed_flash_accum(recipe, opt, step, S, n)` = lista lui
+`step_mixed_flash` cu optimizatorul pe S·n (exact cum `step_mixed_accum` e `step_mixed` cu optimizatorul pe S·n); refuzuri: plan
+fără `with_flash`, n ∉ {1, 2, 4 … 64}. În test: constructorul lanțului adunării (`q8x_accum_zone`) alege lista flash + `finish_flash`
+ultima + `splice_dsum` când planul e flash (planul de azi: aceeași cale octet cu octet).
+
+**Testul T453** (în `sim_c168_p3_treapta_pe_lansare.rs`, lângă T417 / T450; modelul mic pe 8 biți al lui T450, lanțul OS cu capul,
+3 pași ca T417):
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| M-1 | CALCUL: `step_mixed_flash_accum(n = 1)` = `step_mixed_flash`, lansare cu lansare; la n = 2 diferă **doar** lansările de după `opt_start` (coeficientul / norma pe S·2); înainte, identice | da | 90 % |
+| M-2 | SIMULARE, lanțul OS **cu `-pmax`** (martorul os-620) + F7, adunare-2 pe același lot = același lanț + F7 fără adunare, **bit cu bit** (pierderi, toate greutățile, norma exact 2 ×); după tăietură doar `gnorm`, `gnorm`, `mm_train`, `opt_step`; micro-lotul 0 nu atinge g; zonele celor două lanțuri separate | da | 75 % |
+| M-3 | același lucru fără `-pmax` | da | 75 % |
+| M-4 | SIMULARE: drumul adunării cu n = 1 (lanțul + F7 prin noua listă) = `run450` cu F7 ultima (T450), bit cu bit (3 pași) — adică noua listă nu schimbă pasul obișnuit | da | 85 % |
+| M-5 | toate cele 2 `attn_dsum` (câte unul pe strat) stau **înainte** de tăietură, iar după tăietură toate QMD-urile sunt `Same` | da | 90 % |
+| M-6 | refuzuri: `step_mixed_flash_accum` pe un plan fără `with_flash`; n = 3 / 0 / 128 | da | 95 % |
+
+**Regula de citire (scrisă acum):** M-1, M-2, M-4 țin → în nota F-e `--pas-q8-adunare-2` iese din lista „de refuzat în linie” și
+primește pașii de legare (lista nouă pe ambele planuri, `finish_flash` ultima pe fiecare lanț, zonele flash ale lanțului `acc` la
+adrese proprii); nimic nou ca program pentru placă. M-2 ratat → caut cauza (≤ 3 încercări); până atunci refuzul rămâne. M-3 ratat
+cu M-2 ținut → adunarea + F7 doar cu `-pmax`. Ce NU arată nimic de aici: placa (biții, timpul; adunarea a ieșit pe placă 166 ms la
+os-611, nu e rândul implicit).
