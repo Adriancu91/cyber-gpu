@@ -177,3 +177,60 @@ socoteala T380). Aceleași 10 pierderi și norme pe toate trei rândurile.
 ieșit cât l-a socotit §8 (+0,95…1,9 ms; măsurat +1,14); octeții nemutați n-au adus aproape nimic — probabil (DEDUS) placa dP scrisă și
 recitită imediat de același bloc stătea deja în L2. Lecția pentru planurile următoare: octeții care se întorc în același bloc la scurt
 timp nu se socotesc ca trafic de memorie.
+
+## 10. Partea a doua (centrul, 7 dec 11:35: „Adrian găsește 112 % puțin — întâi programul propriu pentru atenție”) — plan și predicții scrise ÎNAINTE de cod
+
+Sesiunea Cyber-GPU 427, 7 dec 2026, în cloud, FĂRĂ placă. Socotelile: testul **T436**
+(`crates/nvidia-ga104/tests/calc_c173_3_atentia_partea2.rs`). Cifrele plăcii = MĂSURAT (os-620, rândul martor
+`ciclu-auto-20261207-1045.txt`, `--pas-q8`, lot 6; și os-576 pentru lecția A2); octeții = CALCUL din surse; timpii = DEDUS.
+
+### 10.1 Ce spun cifrele de azi
+
+| Programul (12 straturi, pe pas) | µs (os-620) | produse |
+|---|---|---|
+| `attn_fwd_tc` (înainte) | 3 135 | 3 (S, S din nou, P·V) |
+| `attn_back_tile0_tc_v5` (dS; în profil apare `_v4`) | 5 856 | 1 |
+| `attn_back_tile_tc16_v4` (dQ, dK, dV) | 5 428 | 3 |
+| atenția întreagă | **14 419 = 20,5 %** din pasul plăcii de 70,25 ms (pe 3 dec era 19,2 %: restul s-a grăbit, atenția nu) | 7 |
+
+- Programul înainte ajunge la **15,6 TFLOP/s** cu cele 3 produse: e limitat de calcul, un produs al lui costă ~1,05 ms pe pas (T436a).
+- **Lecția A2** (os-576, T436b): A2 a scos 85 MB pe strat (dP scris în trecerea 1 și recitit în trecerea 2 **de același bloc**) și a pus un
+  produs: +1,14 ms. Dacă produsul costă cât în programul înainte (1,05 ms), octeții scoși au valorat ~0 ms — au stat (în mare parte) în L2.
+  Asta deschide oglinda lui A2, mai jos (F1).
+
+### 10.2 Variantele, socotite
+
+| Varianta | Ce | Biții | Socoteala (DEDUS) | Hotărârea |
+|---|---|---|---|---|
+| **F1** | `attn_fwd_tc` scrie S (f32, cum îl dă acumulatorul) în trecerea 1 exact unde trecerea 2 scrie P; trecerea 2 îl citește înapoi (același fir, aceeași adresă) în loc să încarce K și să refacă produsul | **aceiași** (S recalculat azi cu același cod = aceleași valori f32; scrierea / citirea f32 e exactă) | −1 produs (−1,05 ms), +85 MB pe strat scriși și reciți de același bloc (ca dP la A2): după lecția A2 +0…0,3 ms; fără ajutorul L2 +1,68 ms → între **−1,05 și +0,63 ms**; banda prezisă −0,3…−1,0 | **se face întâi** (un singur program, o opțiune `-DF1`) |
+| **D1** | programul dS scrie dS deja rotunjit în f16 (aceeași rotunjire `float16_t` pe care `tc16_v4` o face azi la citire); `tc16` citește 8 numere pe citire de 128 biți în trecerile 0 și 1 | **aceiași** (o singură rotunjire, făcută mai devreme) | −21 MB scriși + −42,5 MB citiți pe strat = 0,76 GB pe pas (1,26 ms la viteza întreagă; `tc16` așteaptă mai mult latența decât banda, os-457) → **−0,3…−1,1 ms**; bufferul dS 75,5 → 37,7 MB | **a doua** (două programe: dS `-DH16`, `tc16_v5`) |
+| **F** | FlashAttention-2 întreg: înainte cu maximul „din mers” (2 produse) + două programe înapoi fără adunări atomice (dK dV: 4 produse; dQ: 3) = 9 produse; termenul D = suma pe rând a lui dO∘O în locul lanțului `dot` de azi; P și dS nu mai există în memorie | **ALȚII** (alt drum al rotunjirilor: pierderile nu mai sunt aceleași cifre, doar apropiate) | 9 × 16,3 GFLOP la 11…15,6 TFLOP/s = 9,4–13,4 ms față de 14,4 → **−1,1…−5,0 ms** pe pas; eliberează **~0,98 GB** de VRAM la lot 6 (P al fiecărui strat 906 MB + dS 75,5 MB), dublu la lot 12 — se leagă cu punctul 2 al centrului (lotul mai mare) | **cere „da”-ul lui Adrian** (regula C-173 p.4: „aceleași numere sau nu intră”); 3 programe noi, ~4–6 sesiuni |
+| F-exact | FlashAttention cu **aceiași** biți: înainte în două treceri (3), o trecere pentru `dot` în ordinea de azi (S, dP: 2), dK dV (4), dQ (3) = 12 produse | aceiași | 12,5–17,8 ms față de 14,4: cel mult −1,9 ms, probabil mai lent | **nu se face** |
+
+### 10.3 Predicțiile (scrise ÎNAINTE de cod)
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| F1-1 | SIMULARE: P scris = cel de azi bit cu bit pe toate formele aliniate (inclusiv placa diagonală); `att` = azi bit cu bit; între treceri bufferul P ține S exact (modelul firelor: fiecare fir citește în trecerea 2 doar cuvintele scrise de el în trecerea 1) | da | 85 % |
+| F1-2 | listare NAK: registre ≤ cele de azi + 8, memoria comună ≤ cea de azi (27 648 B), 0 memorie locală; `hmma` pe placă de cheie: 2/3 din azi | da | 70 % |
+| F1-3 | placa: `attn_fwd_tc` 3,135 → **2,1–2,8 ms**; pasul **−0,3…−1,0 ms**; aceleași 10 pierderi și norme ca martorul | da | 40 % |
+| D1-1 | SIMULARE: cuvintele f16 ale lui dS = `float16_t` al dS-ului f32 de azi bit cu bit; `tc16_v5` dă dQ / dK / dV = `tc16_v4` bit cu bit pe toate formele aliniate (T multiplu de 8) | da | 85 % |
+| D1-2 | listare: `tc16_v5` ≤ registrele lui `tc16_v4` + 8, programul dS `-DH16` ≤ 56 + 8 registre, 0 memorie locală | da | 65 % |
+| D1-3 | placa: dS + dQKV 11,28 → **10,2–11,0 ms**; pasul **−0,3…−1,1 ms**; aceleași numere | da | 35 % |
+| Σ | F1 + D1: atenția 14,42 → **12,3–13,8 ms**; pasul plăcii 70,25 → **~68,2–69,7 ms** (+0,9…+3,0 % simb/s) | da | 30 % |
+
+**Regula de citire (scrisă acum, ca la celelalte):** aceleași numere (cele 10 pierderi și norme ale pasului) — altfel nu intră; câștig
+≥ 0,3 ms → implicit sub `--pas-q8` și `--pas-v10`; 0,1–0,3 ms → opțiune; sub 0,1 → renunțat. F1 și D1 sunt independente (programe
+diferite): pot sta în aceeași pornire pe rânduri separate, fiecare cu martorul lui.
+
+### 10.4 Spus cinstit, pentru Adrian
+
+Cu regula „aceleași numere” mai sunt în atenție **~1–3 ms** (F1 + D1). Câștigul mare (FlashAttention întreg, F) schimbă puțin
+cifrele antrenării (ca la stările lui Adam în bf16): fără „da”-ul lui nu-l încep. Dacă spune „da”, comparația lui F se face față de
+PyTorch pe Windows cu toleranțele oracolului mixt (1e-3 / 2e-3), nu bit cu bit, iar memoria eliberată (~1 GB la lot 6) se folosește
+la punctul 2 (lotul mai mare). Sursele ideilor (citite ca specificație, nimic copiat): FlashAttention / FlashAttention-2 (arXiv
+2205.14135, 2307.08691).
+
+**Ordinea:** F1 (cod în sesiunea următoare: unealta NAK 26.3.1 refăcută în cloud, `attn_fwd_tc.comp -DF1`, modelul firelor în `gpu-sim`,
+proba, nota pentru OS, rândul `--pas-atentie-f1`), apoi D1, apoi punctul 2 al centrului (lotul mai mare pe 8 biți, plan + predicții).
+Nou pentru placă în acest pas: **nimic** (doar plan și socoteli).
