@@ -552,8 +552,10 @@ fn t449a_g1_g2_the_513_list() {
     let pva = |qva: u64| {
         let o = (qva - ZONE) as usize;
         let w: Vec<u32> = zone[o..o + 0x100]
-            .chunks_exact(4)
-            .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
             .collect();
         let w: [u32; 64] = w.try_into().unwrap();
         (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(&w)) << 32)

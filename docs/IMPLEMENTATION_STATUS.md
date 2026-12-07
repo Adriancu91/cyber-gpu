@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 435 — 7 decembrie 2026, ~21:10–22:10 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2c: F-5′ CONFIRMAT (F7 față de perechea legitimă, două seed-uri); CI roșu reparat**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (20:48), l-am pus `ocupat`. Din hub: nicio comandă nouă pentru noi. Criteriul nou și
+predicțiile H-1…H-5 urcate ÎNAINTE de cod (`438e058`, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §20); rezultatul §20.1.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Criteriul F-5′ (scris înainte): F7 față de „azi” nu mai departe de **3 ×** perechea legitimă (F32 față de „azi”), cu podeaua = benzile vechi; pierderea tot ≤ 1e-3; două seed-uri (A = T449, B nou) | — | scris |
+| T449g — H-1 (seed A, repetiția) | normă 1,20e-2 / 6,25e-3 = **1,92 ×**, greutăți 4,14e-3 / 2,93e-3 = **1,41 ×**, pierdere 5,6e-5 — aceleași cifre ca în sesiunea 434 | **CONFIRMAT (SIMULARE)** |
+| T449g — H-2…H-5 (seed B, predicția adevărată) | pierdere 1,3e-5; normă 2,36e-3 / 2,52e-3 = **0,94 ×**; greutăți 3,50e-3 / 2,73e-3 = **1,28 ×**; pierderea scade la toate trei | **CONFIRMAT (SIMULARE)** |
+| F-5 cu benzile fixe (G-4, sesiunea 434) | rămâne scris RATAT; cauza = banda (și perechea legitimă o ratează) | RATAT (istoric) |
+| CI roșu la `68e4e16` (clippy 1.100: `chunks_exact(4)` în T449a) | `as_chunks::<4>()`, aceleași valori; clippy 1.100.1 instalat local, trece | **reparat** (de confirmat în CI) |
+| Pe placă | nimic rulat; F-6 / F-7 NOT TESTED | NOT TESTED |
+
+Teste: T449g (SIMULARE, 472 s), T449a / d / e PASS; fmt; clippy `-D warnings` (1.97 și 1.100.1) pe testul atins. Nicio schimbare în
+biblioteci (interfața publică neschimbată). **Ce e nou pentru placă:** nimic.
+
+**Următorul pas (F-d, 2d):** martorul OS-ului e pasul pe 8 biți (`--pas-q8 … -pmax`); înainte de nota F-e trebuie dovedit în SIMULARE
+că `finish_flash` merge împreună cu `q8_train::finish*` fără `-pmax` (ordinea rescrierilor, zona adăugată) — predicțiile scrise
+înainte, în sesiunea următoare. Apoi F-e (nota `--pas-atentie-fa`, lot 6, martor fără `-pmax`; apoi lot 12).
+
 ## Sesiunea 434 — 7 decembrie 2026, ~20:11–20:55 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d, partea 2b: pasul F7 întreg în SIMULARE (`step_mixed_flash` + `flash_step::finish_flash`); F-5 / G-4 RATAT la normă și greutăți**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (19:22), l-am pus `ocupat`. Din hub: nicio pornire nouă pe placă (rândurile F1 / D1 ale os-624
