@@ -978,6 +978,9 @@ pub struct Plan {
     pub dwide2: u64,
     pub dqkv: u64,
     pub ds: u64,
+    /// C-173 F step F-d ([`Plan::with_flash`]): D = Σ dO∘O of the attention backward, B·H·T f32 shared by the layers;
+    /// 0 in a plan without `with_flash`.
+    pub dsum: u64,
     pub part: u64,
     /// `res[0]` = the gradient norm, `res[1]` = the clipping factor (`sgd`: 1, written once by the CPU).
     pub res: u64,
@@ -1026,6 +1029,8 @@ pub struct Plan {
     slots: Option<[BatchVas; 2]>,
     /// C-183 G2 step (b) ([`Plan::new_patches`]): K, the tokens per patch; 0 = a token plan (every plan before).
     patch_k: usize,
+    /// C-173 F step F-d ([`Plan::with_flash`]): `layers[l].p` holds the row log-sum-exp (B·H·T f32), not P.
+    flash: bool,
     /// End of the arena (exclusive).
     pub end: u64,
 }
@@ -1167,7 +1172,9 @@ impl Plan {
             .map(|r| windows[((r / n) * (n + 1) + r % n) * k])
             .collect();
         // A resident token part has no address that depends on `firsts`.
-        let mut p = Self::build_cap(arch, batch, n, &firsts, base, false, false, resident, false)?;
+        let mut p = Self::build_cap(
+            arch, batch, n, &firsts, base, false, false, resident, false, false,
+        )?;
         // The patch lists: room for this batch, or (resident) for the worst batch of the shape.
         let cap = if resident {
             (batch * n * k).min(arch.vocab)
@@ -1538,6 +1545,7 @@ impl Plan {
             self.mv_ram,
             self.tok_cap > 0,
             true,
+            self.flash,
         )?;
         p.p_prog = self.p_prog;
         p.tiles = self.tiles;
@@ -1555,6 +1563,69 @@ impl Plan {
             p = p.with_batch_slots()?;
         }
         Ok(p)
+    }
+
+    /// C-173 F step F-d, part 2a (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §18, predictions A-1…A-5 pushed before this
+    /// code, `0864d76`): the same plan (programs, tiles, fusions, m/v placement, resident or not, recompute, the two
+    /// batch slots, base) laid out for **FlashAttention F7**: every layer keeps the row log-sum-exp (`layers[l].p`,
+    /// B·H·T f32) instead of P (B·H·T² f32), and one buffer [`Plan::dsum`] (D, B·H·T f32) follows dS. dS stays whole
+    /// (B·H·T² f32: the f16 half rows of `attn_back_kv_fa` live in it, as D1's). Needs d = C / H = 64 and T a multiple
+    /// of 64 (the F7 programs' rule). **No launch list yet** (part 2b): [`Plan::step`] and the mixed list refuse a
+    /// flash plan. Only the arena: CALCUL (T448); nothing here has run on a board. A flash plan comes back unchanged.
+    pub fn with_flash(self) -> GpuResult<Self> {
+        self.token_plan_only("pas-bucati: FlashAttention nu e inca pe bucati")?;
+        if self.flash {
+            return Ok(self);
+        }
+        let (cc, h) = (self.arch.n_emb, self.arch.heads);
+        if h == 0 || cc != 64 * h || !self.len.is_multiple_of(64) {
+            return Err(bad(
+                "pas-flash: FlashAttention cere d = C/H = 64 si T multiplu de 64",
+            ));
+        }
+        let shared_p = self.layers.len() > 1 && self.layers[1].p == self.layers[0].p;
+        let inputs = self.batch_tokens()?;
+        let mut p = Self::build_cap(
+            self.arch,
+            self.batch,
+            self.len,
+            &inputs,
+            self.base,
+            shared_p,
+            self.mv_ram,
+            self.tok_cap > 0,
+            self.recompute,
+            true,
+        )?;
+        p.p_prog = self.p_prog;
+        p.tiles = self.tiles;
+        p.tiles3 = self.tiles3;
+        p.fused_back = self.fused_back;
+        p.fused_gelu = self.fused_gelu;
+        p.fused_gelu_fwd = self.fused_gelu_fwd;
+        p.fused_res_fwd = self.fused_res_fwd;
+        p.mm_tile = self.mm_tile;
+        p.mm_choice = self.mm_choice;
+        p.mm_tile_gelu = self.mm_tile_gelu;
+        p.colsum_split = self.colsum_split;
+        if self.slots.is_some() {
+            p = p.with_batch_slots()?;
+        }
+        Ok(p)
+    }
+
+    /// True after [`Plan::with_flash`].
+    pub fn flash(&self) -> bool {
+        self.flash
+    }
+
+    /// Bytes of the row log-sum-exp buffer of one layer in a [`Plan::with_flash`] plan (B·H·T·4); 0 otherwise.
+    pub fn lse_bytes(&self) -> u64 {
+        if self.flash {
+            4 * (self.batch * self.arch.heads * self.len) as u64
+        } else {
+            0
+        }
     }
 
     /// True after [`Plan::with_recompute`].
@@ -1602,7 +1673,7 @@ impl Plan {
         mv_ram: bool,
     ) -> GpuResult<Self> {
         Self::build_cap(
-            arch, batch, len, inputs, base, shared_p, mv_ram, false, false,
+            arch, batch, len, inputs, base, shared_p, mv_ram, false, false, false,
         )
     }
 
@@ -1619,6 +1690,7 @@ impl Plan {
         mv_ram: bool,
         resident: bool,
         recompute: bool,
+        flash: bool,
     ) -> GpuResult<Self> {
         let (cc, v, h) = (arch.n_emb, arch.vocab, arch.heads);
         let n = batch * len;
@@ -1703,6 +1775,8 @@ impl Plan {
                 qkv: b.alloc(n * 3 * cc),
                 p: match layers.first() {
                     Some(first) if shared_p => first.p,
+                    // C-173 F-d: a flash plan keeps only the row log-sum-exp of each layer
+                    _ if flash => b.alloc(batch * h * len),
                     _ => b.alloc(batch * h * len * len),
                 },
                 att: b.alloc(n * cc),
@@ -1729,6 +1803,8 @@ impl Plan {
         let dwide2 = b.alloc(n * f);
         let dqkv = b.alloc(n * 3 * cc);
         let ds = b.alloc(batch * h * len * len);
+        // C-173 F-d: D after dS, only in a flash plan (every other plan keeps its addresses)
+        let dsum = if flash { b.alloc(batch * h * len) } else { 0 };
         let blocks = (at as u32).div_ceil(GNORM_CHUNK) as usize;
         let part = b.alloc(blocks.max(4096));
         let res = b.alloc(64);
@@ -1760,6 +1836,7 @@ impl Plan {
             dwide2,
             dqkv,
             ds,
+            dsum,
             part,
             res,
             segs: [st, sp],
@@ -1779,6 +1856,7 @@ impl Plan {
             tok_cap: if resident { tok_cap } else { 0 },
             recompute,
             slots: None,
+            flash,
             end: b.0,
         })
     }
@@ -2135,6 +2213,7 @@ impl Plan {
             self.mv_ram,
             true,
             self.recompute,
+            self.flash,
         )?;
         p.p_prog = self.p_prog;
         p.tiles = self.tiles;
@@ -2840,6 +2919,12 @@ impl Plan {
     }
 
     fn forward_backward(&self, out: &mut Vec<Launch>, loss_scale: f32) -> GpuResult<()> {
+        if self.flash {
+            // C-173 F-d: today's attention would write P [B, H, T, T] into a log-sum-exp buffer [B, H, T]
+            return Err(bad(
+                "pas-flash: planul FlashAttention nu are inca lista de lansari (F-d partea 2b)",
+            ));
+        }
         let ar = self.arch;
         let (bsz, tl) = (self.batch, self.len);
         let (cc, v, h) = (ar.n_emb, ar.vocab, ar.heads);

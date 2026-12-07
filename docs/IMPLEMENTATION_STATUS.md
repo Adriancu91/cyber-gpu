@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 433 — 7 decembrie 2026, ~18:11–19:05 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-d: trecerea dQ (toată atenția F7 = oracolul în SIMULARE) + arena `Plan::with_flash` (lot 12 încape)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (17:40), l-am pus `ocupat`. Din hub: nicio pornire nouă pe placă după 16:41 (rândurile F1 / D1
+ale os-624 n-au rulat încă).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK 26.3.1 refăcută în cloud | 5 programe recompilate **identic** (`tc16_h16`, `_h16_pm`, `tc16_v4`, `_v4_pm`, `attn_fwd_fa`) | PASS |
+| `attn_back_tile_tc16_h16_dq` (`tc16_v4.comp -DH16 -DDQ_ONLY`) | doar trecerea 0 (dQ = dS·K din jumătățile f16); 64 registre, 0 vărsări, 16 KiB; 17 344 B, SHA-256 `5351d850…5ca44c` | COMPILAT, NU RULAT |
+| T447b — `attn_back_kv_fa` + dQ prin QMD + pushbuffer | tot dqkv = oracolul `attn_flash::back` **bit cu bit**, 5 forme; P / dO necitite | **PASS (SIMULARE)** |
+| T447c — **toată atenția F7 în 4 lansări** | att, lse, D, dqkv = lanțul oracolului bit cu bit, 5 forme | **PASS (SIMULARE)** |
+| T447a / d / e | sursa + listarea; greșelile puse prinse; refuzurile fără scriere | PASS |
+| `Plan::with_flash` (arena; plan + predicții A-1…A-5 urcate înainte, `0864d76`) | lse în locul lui P pe fiecare strat, D după dS, dS întreg; planurile de azi neschimbate; lista refuzată pentru planul flash | gata (CALCUL) |
+| T448 — arena pe `Plan::bytes` | pe secvență 532,1 → **388,4 MiB**; lot 6 4 688,7 → **3 826,5 MiB**; lot 12 încape cu **530 MiB**, lot 13 cu 115, lot 14 nu | A-1, A-3–A-5 CONFIRMATE; A-2 RATAT mic (prezis −865, ieșit −862 MiB) |
+| fmt; clippy `-D warnings` (Rust 1.97) pe `gpu-sim`, `nvidia-ga104` + testele noi; bibliotecile 19 / 96 / 620; toate testele `nvidia-ga104`; T438, T441, T445, T446; build `x86_64-unknown-none` | toate | **PASS** |
+| F-d partea 2b (lista pasului F7), F-5, F-6, F-7 | — | **NOT TESTED** |
+
+Detalii: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §17–§18. Nimic de legat încă în OS (lipsește lista pasului). **Nou pentru placă (la F-e):**
+4 programe F7 — `attn_fwd_fa` (+ `_pm`), `attn_dsum`, `attn_back_kv_fa`, `attn_back_tile_tc16_h16_dq`. **Următorul pas (F-d, 2b):**
+lista de lansări a pasului cu cele 4 programe pe planul flash, apoi pasul întreg în SIMULARE pe 10 pași (F-5); de hotărât `-pmax` pe dqkv.
+
 ## Sesiunea 432 — 7 decembrie 2026, ~17:11–17:50 (ora României), în cloud, FĂRĂ placă — **lotul 6 / 8 / 9 pe placă: L8 și L9 CONFIRMATE (record 117,6 %); C-173 F pasul F-c: `attn_dsum` + `attn_back_kv_fa` în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (16:40), l-am pus `ocupat`. Din hub: rândurile reparate (varianta A, fără

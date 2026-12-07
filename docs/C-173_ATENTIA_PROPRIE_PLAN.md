@@ -474,7 +474,7 @@ loc de ~600), fie strâng așezarea (cere o schimbare în trecerea dQ). Hotără
 `attn_back_kv_fa` 17 856 B (`88de7a4c…5d1ff2cf`); niciun registru al plăcii. **Nimic de legat încă:** fără dQ și fără `Plan::with_flash` drumul nu e întreg. **Următorul pas (F-d):**
 dQ (`tc16_v4 -DH16 -DDQ_ONLY`), `Plan::with_flash` (fără P pe strat, lse, D, dS), pasul întreg în SIMULARE (F-5), arena.
 
-## 17. Pasul F-d, partea 1 făcută: trecerea dQ (`attn_back_tile_tc16_h16_dq`) și toată atenția F7 în SIMULARE (sesiunea 433, 7 dec 2026, ~18:15–19:00, FĂRĂ placă)
+## 17. Pasul F-d, partea 1 făcută: trecerea dQ (`attn_back_tile_tc16_h16_dq`) și toată atenția F7 în SIMULARE (sesiunea 433, 7 dec 2026, ~18:11–18:30, FĂRĂ placă)
 
 **Unealta:** Mesa 26.3.1 refăcută în cloud (`sh tools/nak/build2.sh mesa`, pachetele din capul scriptului, ~10 min); cinci programe
 existente recompilate (`attn_back_tile_tc16_h16`, `_h16_pm`, `tc16_v4`, `tc16_v4_pm`, `attn_fwd_fa`) au ieșit **identice** (git nu vede
@@ -527,3 +527,41 @@ flash, cu mesaj — nimic nu poate scrie P de azi într-un buffer de mărimea lu
 | A-3 | în cei 7 474 MiB MĂSURAȚI liberi (aceleași zone și rezervă ca T440b): lot 12 încape cu **~520–535 MiB**, lot 13 cu **~100–125 MiB**, lot 14 **nu** încape | da |
 | A-4 | planurile fără `with_flash` (lot 2 / 6 / 9, cu și fără recalculare / rezident): `bytes()` și adresele neschimbate | da |
 | A-5 | un plan flash cere lista: refuzat cu mesaj (nicio listă parțială) | da |
+
+### 18.1 Rezultatul (sesiunea 433, ~18:40–19:00, CALCUL pe `Plan::bytes`, testul T448 `crates/nvidia-ga104/tests/calc_c173_flash_arena.rs`)
+
+**Codul** (`train_step.rs`, doar adăugare): `Plan::with_flash`, `Plan::flash`, `Plan::lse_bytes`, câmpul public `Plan::dsum` (0 în
+planurile fără flash); `build_cap` are un parametru nou `flash` (fals la toți apelanții de azi; `with_recompute` / `resident` îl
+păstrează). Un plan flash e **refuzat** de `forward_backward` (deci de `step`, `step_mixed` și lista mixtă) cu mesajul „planul
+FlashAttention nu are inca lista de lansari (F-d partea 2b)”.
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| A-1 | pe secvență 388,3–388,4 MiB | **388,42 MiB** (azi 532,11); diferența = exact P − lse − D | CONFIRMAT la limită (+0,02 MiB peste bandă) |
+| A-2 | lot 6 ~3 824 MiB, −864,6…−865 | **3 826,5 MiB, −862,2 MiB** | **RATAT** (mic: am socotit greșit de mână; diferența exactă de mai sus e corectă) |
+| A-3 | lot 12 520–535 MiB liberi, lot 13 100–125, lot 14 nu | **530,3 / 114,6 / −301** MiB | CONFIRMAT |
+| A-4 | planurile de azi neschimbate | lot 2 / 6 / 9: `dsum` = 0, adresele până la primul P identice; toate testele bibliotecii și cele vechi de arenă (T440, T443) trec neschimbate | CONFIRMAT |
+| A-5 | lista refuzată | `step` pe planul flash → eroare; pe planul de azi → merge | CONFIRMAT |
+
+**Pentru Adrian:** cu FlashAttention, lotul 12 încape pe placă cu ~0,5 GB liberi (azi nu încape deloc), lotul 13 la limită. Nimic
+din asta n-a rulat pe placă: e socoteala adreselor. **Următorul pas (F-d, partea 2b):** lista de lansări a pasului cu cele 4 programe
+F7 (înainte: `attn_fwd_fa` cu lse; înapoi: `attn_dsum`, `attn_back_kv_fa`, trecerea dQ), apoi pasul întreg în SIMULARE pe 10 pași
+(F-5). De hotărât acolo: `-pmax` pe dqkv (perechea qkv) — `attn_back_kv_fa` nu scrie maximele parțiale.
+
+### 18.2 Schița părții 2b (lista pasului F7) — de urmat în sesiunea următoare (predicțiile se scriu acolo, înainte de cod)
+
+Ce am găsit în cod (sesiunea 433): lista rapidă de azi se face în trepte — `Plan::step_mixed` (lista F32), apoi `attn_fwd_tc_list` /
+`attn0_tc_list` / `attn_tc_list` mută atenția pe `MixedLaunch::AttnFwdTc` / `Attn0Tc` / `AttnTc`, apoi `pack_mixed_fast_attnN` alege
+adresele programelor. Pe un plan flash lista F32 nu se poate rula (programul F32 al atenției scrie P în bufferul lse) — de aceea
+`forward_backward` refuză acum planul flash.
+
+Propunerea (doar adăugare): (1) o intrare nouă `Plan::step_mixed_flash` care construiește intern lista ca azi (fără refuz) și o
+**convertește imediat**: fiecare `AttnFwdTc` → `MixedLaunch::AttnFwdFa` (aceleași argumente: adresa „p” a planului flash e deja lse,
+fiindcă `with_flash` pune lse acolo unde era P); fiecare `Attn0Tc` → **două** lansări, `AttnDsum` (dO = dtmp, O = att al stratului,
+D = `Plan::dsum`) și `AttnKvFa` (qkv, dO, lse, D, dS = `Plan::ds`, dqkv); fiecare `AttnTc` → `AttnDq` (cbuf-ul lui `tc16_v4`, modul 1).
+`step` / `step_mixed` rămân cu refuzul. (2) variante noi în `MixedLaunch` (OS-ul folosește doar `matches!`, nu `match` exhaustiv —
+verificat în `cyber-universe/kernel/src/drivers/gpu_i14.rs`, deci adăugarea nu-l strică) și un `FlashPrograms { fwd, fwd_pm, dsum, kv,
+dq }` pentru împachetare. (3) testul F-5: pasul #513 mic în SIMULARE, 10 pași, planul flash față de planul de azi, pierderile și
+normele în toleranțele oracolului mixt (1e-3 / 2e-3). (4) `-pmax`: `attn_fwd_fa_pm` există pentru att; pentru dqkv (perechea qkv)
+`attn_back_kv_fa` nu scrie maximele parțiale — varianta cea mai simplă: perechea qkv trece la drumul fără `-pmax` (q8_wmax citește
+dqkv), de măsurat cât costă.

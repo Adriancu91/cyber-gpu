@@ -1028,3 +1028,5 @@ Opțiunea `-DDQ_ONLY` din `tools/nak/attn_back_tile_tc16_v4.comp` (programul nos
 `gpu_sim::cmdproc::attn_back_tile_tc16_h16_dq_on_cpu` și testul T447 (`crates/nvidia-ga104/tests/sim_c173_attn_flash_dq.rs`) —
 scrise de noi. Ideea (dQ = dS·K într-o trecere separată, după dK / dV) e din planul nostru F7 (§13.2), pornind de la FlashAttention-2
 (arXiv 2307.08691) citit ca specificație. Binarul: Mesa NAK 26.3.1 (MIT), compilat pe gazdă. Nimic GPL, niciun octet de firmware NVIDIA.
+`Plan::with_flash` / `Plan::flash` / `Plan::lse_bytes` / `Plan::dsum` (`crates/nvidia-ga104/src/train_step.rs`) și testul T448
+(`crates/nvidia-ga104/tests/calc_c173_flash_arena.rs`) — scrise de noi; cifrele plăcii = cele MĂSURATE în os-620 (ca T440b).
