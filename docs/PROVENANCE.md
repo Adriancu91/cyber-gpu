@@ -992,3 +992,12 @@ T441 `crates/gpu-compute/tests/c173_f_flash_oracle.rs`): scrise de noi. Ideile (
 FlashAttention-2 (Dao et al., arXiv 2205.14135, 2307.08691), citite ca specificație; nimic copiat din codul lor. Varianta F7 (dS
 scris o dată în f16 și citit de dQ, fără adunări atomice) și rotunjirea lui dO în D sunt alegerile noastre. Referința f64 din test e
 scrisă de noi din formulele atenției.
+
+**C-173 F pasul F-b, sesiunea 430 (7 dec 2026) — `attn_fwd_fa` (+ `_pm`)** (`tools/nak/attn_fwd_fa.comp`,
+`crates/nvidia-ga104/src/attn_fwd_fa.rs`, modelele `attn_fwd_fa_on_cpu` / `attn_fwd_fa_pm_on_cpu` în `crates/gpu-sim/src/cmdproc.rs`,
+`gpu_compute::attn_flash::fwd_tile`, testul T442 `crates/nvidia-ga104/tests/sim_c173_attn_fwd_fa.rs`): scrise de noi, pornind de la
+`attn_fwd_tc.comp` (al nostru; funcțiile de citire / scriere a plăcilor și finalul `-DPMAX` refolosite neschimbate). Ideea trecerii
+unice cu maximul „din mers” și lse vine din FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691), citite ca specificație;
+tabelul de factori pe rând încărcat ca acumulator (ca să nu depindem de așezarea elementelor în acumulator) e soluția noastră.
+Compilat cu Mesa NAK 26.3.1 (MIT), refăcut în cloud din arhiva oficială verificată cu SHA-256. Nimic copiat, nimic GPL, niciun octet
+de firmware NVIDIA.

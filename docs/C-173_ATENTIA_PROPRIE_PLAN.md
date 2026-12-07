@@ -397,3 +397,34 @@ plan (`attn_dsum` rotunjește dO). Ce contează pentru Adrian (F-1) ține: gradi
 
 **Nou pentru placă:** nimic (doar oracolul pe procesor). **Următorul pas (F-b):** unealta NAK 26.3.1 refăcută în cloud (~20 min +
 pachetele), `attn_fwd_fa.comp` (+ `_pm`), modelul firelor în `gpu-sim` = oracolul `attn_flash::fwd` bit cu bit (F-3), listarea (F-4).
+
+## 15. Pasul F-b făcut: `attn_fwd_fa` (+ `_pm`) în SIMULARE (sesiunea 430, 7 dec 2026, ~15:11–15:35, FĂRĂ placă)
+
+**Unealta:** Mesa 26.3.1 (NVK + NAK) refăcută în cloud cu `sh tools/nak/build2.sh mesa` (~17 min); `attn_fwd_tc` recompilat a ieșit
+**identic** (aceeași sumă `ce2b2f22…`), deci unealta e aceeași. **Programul** `tools/nak/attn_fwd_fa.comp` (scris de noi, pornind
+de la `attn_fwd_tc.comp`): o singură trecere peste plăcile de chei; pe fiecare placă S = Q·Kᵀ, maximul rândului (4 fire, `shuffle`),
+corecția corr = ex2((m − mn)·log2e), sumele pe sferturi de rând, P în f16 în memoria partajată, **O·corr** și O += P·V. Problema
+cunoscută (rândul unui element de acumulator nu e definit în `GL_KHR_cooperative_matrix`) e ocolită așa: corecția fiecărui rând se
+scrie într-un tabel mic (64 de rânduri × 8 cuvinte), iar acumulatorii se înmulțesc element cu element cu un acumulator **încărcat** din
+acel tabel — încărcarea pune factorul fiecărui rând exact unde sunt elementele acelui rând, oricum le-ar așeza placa. La sfârșit
+att = O·(1/L) (același tabel) și lse = m·log2e + log2(L), scris de firul q = 0. **Argumentele** = cele 44 de octeți ai lui
+`attn_fwd_tc`, a doua adresă e **lse** (în locul lui p); P nu se scrie nicăieri.
+
+**Oracolul** (`gpu_compute::attn_flash`) a primit forma programului: suma rândului ținută ca **4 sume pe sferturi** (firul q adună
+coloanele 4q + 16m + i), unite o dată la sfârșit, și pașii de zerouri de după diagonală săriți la P·V (`fwd_tile`, pe care îl
+cheamă și modelul din `gpu-sim`). T441 rerulat: aceleași verdicte (F-1 confirmat, aceleași cifre la a treia zecimală).
+
+| # | Rezultat | Stare |
+|---|---|---|
+| F-3 (pentru `attn_fwd_fa`) | prin QMD + pushbuffer, modelul `attn_fwd_fa_on_cpu` = oracolul **bit cu bit** pe att și lse, 5 forme (T = 64…256, B 1–2, H 1–2, două cu cheile crescând, ca O să fie reîntins); nimic scris în afara lui att și lse; `_pm` = aceleași + maximele parțiale; greșeala pusă (fără reîntinderea lui O) dă > 1e-2 și e prinsă; lse nealiniat / peste att / d ≠ 64 refuzate fără scriere (T442a–e) | **CONFIRMAT (SIMULARE)** |
+| F-4 (pentru `attn_fwd_fa`) | prima compilare: **144 de registre** (un singur bloc pe SM) — ratat; mutând citirea lui V după S și citirea lui K următor în timpul lui P·V: **128 registre** (2 blocuri pe SM, exact la limită), 0 memorie locală, 0 vărsări, 29 696 B partajată; 32 `hmma` pe placă de chei (2 produse; `attn_fwd_tc` 48), 17 `mufu.exp2` + `log2` + `rcp`, 0 `ffma`, 4 scrieri globale de 128 biți (doar att) | **CONFIRMAT** (după o schimbare) |
+
+**Spus cinstit:** „modelul = oracolul bit cu bit” e adevărat prin construcție (modelul cheamă aceeași funcție); testul dovedește drumul
+lansării (argumentele, perechile de plăci, ce se scrie și unde), iar potrivirea program ↔ model e verificată pe sursă și pe listare
+(ordinea sumelor pe sferturi, tabelul, numărul de produse și de `mufu`), nu rulând programul. Ce face placa se vede doar pe placă.
+Varianta fără citiri înainte (104 registre) rămâne de rezervă dacă 128 se dovedește prea strâns.
+
+**Nou pentru placă (când se va lega, la F-e):** 2 programe (`attn_fwd_fa` 14 720 B, SHA-256 `5dffa543…2769616c`; `attn_fwd_fa_pm`
+17 008 B, `0a9edd50…f39d20d6`), memorie partajată 29 696 B (+2 KiB față de azi), niciun registru al plăcii. **Nimic de legat încă:**
+singur, programul înainte nu ajută (întoarcerea de azi citește P). **Următorul pas (F-c):** `attn_dsum` + `attn_back_kv_fa`, modelul,
+F-3 / F-4 pentru ele.

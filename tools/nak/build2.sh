@@ -78,6 +78,8 @@
 #   sh tools/nak/build2.sh attn_fwd_tc_pm # C-169 §81: attn_fwd_tc.comp with -DPMAX: + the partial maxima of att (session 376)
 #   sh tools/nak/build2.sh attn_fwd_tc_f1    # C-173 p.3 F1: attn_fwd_tc.comp with -DF1: S kept from pass 1, one product less (session 427)
 #   sh tools/nak/build2.sh attn_fwd_tc_f1_pm # C-173 p.3 F1: attn_fwd_tc.comp with -DF1 -DPMAX (session 427)
+#   sh tools/nak/build2.sh attn_fwd_fa       # C-173 F step F-b: FlashAttention forward, one pass, lse instead of P (session 430)
+#   sh tools/nak/build2.sh attn_fwd_fa_pm    # C-173 F step F-b: attn_fwd_fa.comp with -DPMAX (session 430)
 #   sh tools/nak/build2.sh attn_back_tile0_tc_h16     # C-173 p.3 D1: attn_back_tile0_tc_v4.comp with -DH16: dS stored as f16 half rows (session 427)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_h16    # C-173 p.3 D1: attn_back_tile_tc16_v4.comp with -DH16: reads those half rows (session 427)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_h16_pm # C-173 p.3 D1: the same with -DPMAX (session 427)
@@ -477,6 +479,13 @@ attn_fwd_tc_f1_pm)
 attn_back_tile_tc16_v4_pm)
     GLSL_DEFS=-DPMAX; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC
     exec sh "$0" kernel attn_back_tile_tc16_v4_pm 76
+    ;;
+attn_fwd_fa)
+    exec sh "$0" kernel attn_fwd_fa 44
+    ;;
+attn_fwd_fa_pm)
+    GLSL_DEFS=-DPMAX; KSRC=attn_fwd_fa; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_fwd_fa_pm 60
     ;;
 kernel)
     NAME=${2:?nume}; PUSH=${3:?octeti push constants}

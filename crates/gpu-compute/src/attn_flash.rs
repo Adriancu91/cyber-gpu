@@ -152,79 +152,165 @@ pub fn fwd(s: &AttnShape, qkv: &[f32], scale: f32) -> Option<FlashFwd> {
 /// [`fwd`] with a chosen variant.
 pub fn fwd_with(s: &AttnShape, qkv: &[f32], scale: f32, v: FlashVariant) -> Option<FlashFwd> {
     let (t, c) = check(s, qkv)?;
-    let ld = 3 * c;
     let nt = t / TILE;
     let mut att = alloc::vec![0.0f32; s.batch * t * c];
     let mut lse = alloc::vec![0.0f32; s.batch * s.heads * t];
     for b in 0..s.batch {
         for h in 0..s.heads {
             for rt in 0..nt {
-                let r0 = b * t + rt * TILE;
-                let q16 = tile16(qkv, ld, r0, h * TILE)?;
-                let mut m = [NEG; TILE];
-                let mut l = [0.0f32; TILE];
-                let mut o = alloc::vec![0.0f32; TILE * TILE];
-                for kt in 0..=rt {
-                    let k0 = b * t + kt * TILE;
-                    let k16 = tile16(qkv, ld, k0, c + h * TILE)?;
-                    let v16 = tile16(qkv, ld, k0, 2 * c + h * TILE)?;
-                    let mut st = alloc::vec![0.0f32; TILE * TILE];
-                    prod_into(
-                        &mut st,
-                        &|r, k| q16[r * TILE + k],
-                        &|k, j| k16[j * TILE + k],
-                        TILE,
-                    )?;
-                    let mut p16 = alloc::vec![0u16; TILE * TILE];
-                    for r in 0..TILE {
-                        let lim = if kt == rt { r } else { TILE - 1 };
-                        let mut xs = [NEG; TILE];
-                        let mut tmax = NEG;
-                        for (j, x) in xs.iter_mut().enumerate().take(lim + 1) {
-                            *x = mul_ftz(st[r * TILE + j], scale);
-                            tmax = ftz(tmax).max(ftz(*x));
-                        }
-                        let mn = ftz(m[r]).max(tmax);
-                        let corr = if v.no_rescale {
-                            1.0
-                        } else {
-                            ex2_ftz(mul_ftz(add_f32_ftz(m[r], -mn), log2e()))
-                        };
-                        let mut lr = mul_ftz(l[r], corr);
-                        for (j, &x) in xs.iter().enumerate() {
-                            let p = if j <= lim {
-                                ex2_ftz(mul_ftz(add_f32_ftz(x, -mn), log2e()))
-                            } else {
-                                0.0
-                            };
-                            lr = add_f32_ftz(lr, p);
-                            p16[r * TILE + j] = f32_to_f16(p);
-                        }
-                        for e in 0..TILE {
-                            o[r * TILE + e] = mul_ftz(o[r * TILE + e], corr);
-                        }
-                        l[r] = lr;
-                        m[r] = mn;
-                    }
-                    prod_into(
-                        &mut o,
-                        &|r, j| p16[r * TILE + j],
-                        &|j, e| v16[j * TILE + e],
-                        TILE,
-                    )?;
-                }
+                let tile = fwd_tile_with(s, qkv, scale, (b, h, rt), v)?;
                 for r in 0..TILE {
-                    let inv = ftz(1.0 / l[r]);
-                    for e in 0..TILE {
-                        att[(r0 + r) * c + h * TILE + e] = mul_ftz(o[r * TILE + e], inv);
-                    }
-                    lse[(b * s.heads + h) * t + rt * TILE + r] =
-                        add_f32_ftz(mul_ftz(m[r], log2e()), lg2(l[r]));
+                    let row = (b * t + rt * TILE + r) * c + h * TILE;
+                    att[row..row + TILE].copy_from_slice(&tile.att[r * TILE..(r + 1) * TILE]);
+                    lse[(b * s.heads + h) * t + rt * TILE + r] = tile.lse[r];
                 }
             }
         }
     }
     Some(FlashFwd { att, lse })
+}
+
+/// What one row tile of one head gives (`attn_fwd_fa`, one block's row tile): `att` 64 rows × the head's 64 columns,
+/// `lse` its 64 rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashFwdTile {
+    pub att: Vec<f32>,
+    pub lse: Vec<f32>,
+}
+
+/// One row tile `(b, h, rt)` of [`fwd`] — exactly what `tools/nak/attn_fwd_fa.comp` computes for it (session 430,
+/// step F-b): per key tile kt ≤ rt, S = Q·Kᵀ; per row the tile maximum, mn = max(m, tile max),
+/// corr = ex2((m − mn)·log2e); the row sum kept as **4 quarter sums** (quarter q = the columns 4q + 16m + i, the
+/// program's thread q of the row), each l_q = l_q·corr then + p for its columns in ascending order (p = 0 where
+/// masked); P rounded to f16; O·corr element by element, then O += P·V **skipping the 16-steps of zeros past the
+/// diagonal** (on the diagonal tile the rows r0 … r0 + 15 take only the steps k0 < r0 + 16, as the program's warps).
+/// At the end L = ((0 + l_0) + l_1) + l_2) + l_3, att = O·(1/L), lse = m·log2e + log2(L). The gpu-sim stand-in of
+/// `attn_fwd_fa` calls this. `None` for a bad shape / index or a value that is not a finite binary16.
+pub fn fwd_tile(
+    s: &AttnShape,
+    qkv: &[f32],
+    scale: f32,
+    (b, h, rt): (usize, usize, usize),
+) -> Option<FlashFwdTile> {
+    fwd_tile_with(s, qkv, scale, (b, h, rt), FlashVariant::PROGRAM)
+}
+
+/// [`fwd_tile`] with a chosen variant.
+pub fn fwd_tile_with(
+    s: &AttnShape,
+    qkv: &[f32],
+    scale: f32,
+    (b, h, rt): (usize, usize, usize),
+    v: FlashVariant,
+) -> Option<FlashFwdTile> {
+    let (t, c) = check(s, qkv)?;
+    if b >= s.batch || h >= s.heads || rt >= t / TILE {
+        return None;
+    }
+    let ld = 3 * c;
+    let r0 = b * t + rt * TILE;
+    let q16 = tile16(qkv, ld, r0, h * TILE)?;
+    let mut m = [NEG; TILE];
+    let mut l = [[0.0f32; 4]; TILE];
+    let mut o = alloc::vec![0.0f32; TILE * TILE];
+    for kt in 0..=rt {
+        let k0 = b * t + kt * TILE;
+        let k16 = tile16(qkv, ld, k0, c + h * TILE)?;
+        let v16 = tile16(qkv, ld, k0, 2 * c + h * TILE)?;
+        let mut st = alloc::vec![0.0f32; TILE * TILE];
+        prod_into(
+            &mut st,
+            &|r, k| q16[r * TILE + k],
+            &|k, j| k16[j * TILE + k],
+            TILE,
+        )?;
+        let mut p16 = alloc::vec![0u16; TILE * TILE];
+        for r in 0..TILE {
+            let lim = if kt == rt { r } else { TILE - 1 };
+            let mut xs = [NEG; TILE];
+            let mut tmax = NEG;
+            for (j, x) in xs.iter_mut().enumerate().take(lim + 1) {
+                *x = mul_ftz(st[r * TILE + j], scale);
+                tmax = ftz(tmax).max(ftz(*x));
+            }
+            let mn = ftz(m[r]).max(tmax);
+            let corr = if v.no_rescale {
+                1.0
+            } else {
+                ex2_ftz(mul_ftz(add_f32_ftz(m[r], -mn), log2e()))
+            };
+            for lq in l[r].iter_mut() {
+                *lq = mul_ftz(*lq, corr);
+            }
+            for (j, &x) in xs.iter().enumerate() {
+                let p = if j <= lim {
+                    ex2_ftz(mul_ftz(add_f32_ftz(x, -mn), log2e()))
+                } else {
+                    0.0
+                };
+                let q = (j >> 2) & 3;
+                l[r][q] = add_f32_ftz(l[r][q], p);
+                p16[r * TILE + j] = f32_to_f16(p);
+            }
+            for e in 0..TILE {
+                o[r * TILE + e] = mul_ftz(o[r * TILE + e], corr);
+            }
+            m[r] = mn;
+        }
+        let diag = kt == rt;
+        prod_into_rows(
+            &mut o,
+            &|r, j| p16[r * TILE + j],
+            &|j, e| v16[j * TILE + e],
+            &|rb| if diag { rb + STEP } else { TILE },
+        )?;
+    }
+    let mut att = alloc::vec![0.0f32; TILE * TILE];
+    let mut lse = alloc::vec![0.0f32; TILE];
+    for r in 0..TILE {
+        let big_l = l[r].iter().fold(0.0f32, |acc, &x| add_f32_ftz(acc, x));
+        let inv = ftz(1.0 / big_l);
+        for e in 0..TILE {
+            att[r * TILE + e] = mul_ftz(o[r * TILE + e], inv);
+        }
+        lse[r] = add_f32_ftz(mul_ftz(m[r], log2e()), lg2(big_l));
+    }
+    Some(FlashFwdTile { att, lse })
+}
+
+/// [`prod_into`] with K per 16-row block: the rows r0 … r0 + 15 take the 16-steps k0 < `klen(r0)` (the program's
+/// diagonal-tile skip of P·V: steps holding only zeros are not issued).
+fn prod_into_rows(
+    acc: &mut [f32],
+    a: &dyn Fn(usize, usize) -> u16,
+    b: &dyn Fn(usize, usize) -> u16,
+    klen: &dyn Fn(usize) -> usize,
+) -> Option<()> {
+    let mut ha = [0u16; STEP * STEP];
+    let mut hb = [0u16; STEP * STEP];
+    for r0 in (0..TILE).step_by(STEP) {
+        for c0 in (0..TILE).step_by(STEP) {
+            let mut c = [0.0f32; STEP * STEP];
+            for i in 0..STEP {
+                c[i * STEP..(i + 1) * STEP]
+                    .copy_from_slice(&acc[(r0 + i) * TILE + c0..(r0 + i) * TILE + c0 + STEP]);
+            }
+            for k0 in (0..klen(r0).min(TILE)).step_by(STEP) {
+                for i in 0..STEP {
+                    for q in 0..STEP {
+                        ha[i * STEP + q] = a(r0 + i, k0 + q);
+                        hb[q * STEP + i] = b(k0 + q, c0 + i);
+                    }
+                }
+                c = mma::mma16_hw(&ha, &hb, &c, GA104_OS335)?;
+            }
+            for i in 0..STEP {
+                acc[(r0 + i) * TILE + c0..(r0 + i) * TILE + c0 + STEP]
+                    .copy_from_slice(&c[i * STEP..(i + 1) * STEP]);
+            }
+        }
+    }
+    Some(())
 }
 
 /// D [B, H, T] = Σ_e f16(dO)·O over the head's 64 columns (`ffma` chain, e ascending; dO rounded to binary16 as the

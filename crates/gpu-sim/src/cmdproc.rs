@@ -8128,6 +8128,155 @@ pub fn attn_back_tile_tc16_h16_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     attn_back_tile_tc16_pm_body(l, attn_back_tile_tc16_h16_on_cpu)
 }
 
+/// C-173 F step F-b (session 430; `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §13, §15): what
+/// `tools/nak/out2/attn_fwd_fa.sm86.sass` needs — `attn_fwd_tc`'s three areas (27 648 bytes) plus the row-factor
+/// table (64 rows × 8 words = 2 048 bytes), one barrier.
+pub const ATTN_FWD_FA_NEEDS: Needs = Needs {
+    shared_bytes: 27_648 + 2_048,
+    barriers: 1,
+};
+
+/// C-173 F step F-b (session 430): the CPU stand-in for `tools/nak/out2/attn_fwd_fa.sm86.sass` — the causal attention
+/// forward in ONE pass (FlashAttention: running maximum, O rescaled, P never stored), blocks of 256. cbuf0 =
+/// `attn_fwd_tc`'s (arguments at 0x700), except that the second address (0x708) is **lse** [B, H, T] f32, not p.
+/// Grid in pairs as `attn_fwd_tc`; every row tile is `gpu_compute::attn_flash::fwd_tile` (the oracle F7, quarter sums;
+/// a HYPOTHESIS for the board: the tensor-core adder fitted on os-335, `MUFU` correctly rounded). Written: per row
+/// tile the head's 64 columns of att and the 64 lse floats; nothing else. The same refusals as `attn_fwd_tc` (shape,
+/// 16-byte alignment, grid, a non-finite binary16 input), nothing written.
+pub fn attn_fwd_fa_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::attn_flash::{TILE, fwd_tile};
+    use gpu_compute::layer::AttnShape;
+    if l.block != [256, 1, 1] {
+        return Err(bad("SIM: attn_fwd_fa cere blocuri de 256x1x1"));
+    }
+    if l.mem.read_u64(l.cbuf0)? != 0 || l.mem.read_u32(l.cbuf0 + 0x8)? != 0 {
+        return Err(bad(
+            "SIM: baza grupurilor (cbuf0 0x0..0x8) diferita de 0, nemodelata",
+        ));
+    }
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let r64 = |l: &Launch<'_>, o: u64| l.mem.read_u64(base + o);
+    let r32 = |l: &Launch<'_>, o: u64| l.mem.read_u32(base + o);
+    let (qkv, lse, att) = (r64(l, 0x00)?, r64(l, 0x08)?, r64(l, 0x10)?);
+    let (t, c, heads, d) = (
+        r32(l, 0x18)? as usize,
+        r32(l, 0x1c)? as usize,
+        r32(l, 0x20)? as usize,
+        r32(l, 0x24)? as usize,
+    );
+    let scale = f32::from_bits(r32(l, 0x28)?);
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if d != TILE || heads == 0 || c != TILE * heads || t == 0 || !t.is_multiple_of(TILE) {
+        return Err(bad(
+            "SIM: attn_fwd_fa: doar d = 64 = C/H si T multiplu de 64",
+        ));
+    }
+    if [qkv, lse, att]
+        .iter()
+        .any(|&a| a == 0 || !a.is_multiple_of(16))
+    {
+        return Err(bad("SIM: attn_fwd_fa: adresa nealiniata la 16 octeti"));
+    }
+    let nt = t / TILE;
+    if gy > heads || gx > nt.div_ceil(2) {
+        return Err(bad(
+            "SIM: attn_fwd_fa: grila trece de perechi / H, nemodelata",
+        ));
+    }
+    if gz == 0 || gy == 0 || gx == 0 {
+        return Ok(());
+    }
+    let s = AttnShape {
+        batch: gz,
+        t,
+        c,
+        heads,
+    };
+    let (nq, _, _) = s
+        .sizes()
+        .ok_or_else(|| bad("SIM: attn_fwd_fa: forma prea mare"))?;
+    let qkv_v = l.mem.read_f32s(qkv, nq)?;
+    // Every tile first (a refusal writes nothing), then the writes.
+    let mut tiles = alloc::vec::Vec::new();
+    for b in 0..gz {
+        for h in 0..gy {
+            for bx in 0..gx {
+                let second = nt - 1 - bx;
+                let rts: &[usize] = if second > bx { &[bx, second] } else { &[bx] };
+                for &rt in rts {
+                    let tile = fwd_tile(&s, &qkv_v, scale, (b, h, rt)).ok_or_else(|| {
+                        bad("SIM: attn_fwd_fa: o intrare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
+                    })?;
+                    tiles.push(((b, h, rt), tile));
+                }
+            }
+        }
+    }
+    for ((b, h, rt), tile) in tiles {
+        for r in 0..TILE {
+            let i = rt * TILE + r;
+            let o = ((b * t + i) * c + h * TILE) as u64;
+            l.mem
+                .write_f32s(att + 4 * o, &tile.att[r * TILE..(r + 1) * TILE]);
+        }
+        let at = ((b * heads + h) * t + rt * TILE) as u64;
+        l.mem.write_f32s(lse + 4 * at, &tile.lse);
+    }
+    Ok(())
+}
+
+/// C-173 F step F-b (session 430): what `attn_fwd_fa_pm` needs — [`ATTN_FWD_FA_NEEDS`] (the column maxima live in
+/// the Y area, free at the end of a row tile, as in `attn_fwd_tc_pm`).
+pub const ATTN_FWD_FA_PM_NEEDS: Needs = ATTN_FWD_FA_NEEDS;
+
+/// C-173 F step F-b (session 430): the CPU stand-in for `attn_fwd_fa_pm` (`attn_fwd_fa.comp -DPMAX`) —
+/// [`attn_fwd_fa_on_cpu`] plus the partial maxima [`q8_pm_partials`] of att at `pm` (cbuf0 0x730, `pm_rows` = B·T at
+/// 0x738), with `attn_fwd_tc_pm`'s rules (whole grid; `pm` at 0, misaligned, overlapping qkv / lse / att, or
+/// `pm_rows` ≠ B·T REFUSED, nothing written).
+pub fn attn_fwd_fa_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    const WHAT: &str =
+        "SIM: attn_fwd_fa_pm: pm lipsa / nealiniat / suprapus, pm_rows != B*T sau grila partiala";
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let (qkv, lse, att) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 0x08)?,
+        l.mem.read_u64(base + 0x10)?,
+    );
+    let (t, c, heads) = (
+        l.mem.read_u32(base + 0x18)? as usize,
+        l.mem.read_u32(base + 0x1c)? as usize,
+        l.mem.read_u32(base + 0x20)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    if t == 0
+        || !t.is_multiple_of(64)
+        || c != 64 * heads
+        || gx != (t / 64).div_ceil(2)
+        || gy != heads
+        || gz == 0
+    {
+        return Err(bad(WHAT));
+    }
+    let rows = gz * t;
+    let pm = attn_pm_area(
+        l,
+        0x30,
+        rows,
+        c,
+        &[
+            (qkv, 4 * (rows * 3 * c) as u64),
+            (lse, 4 * (gz * heads * t) as u64),
+            (att, 4 * (rows * c) as u64),
+        ],
+        WHAT,
+    )?;
+    attn_fwd_fa_on_cpu(l)?;
+    let a = q8_f32s(l, att, rows * c)?;
+    let parts = q8_pm_partials(&a, rows, c);
+    q8_write_f32s(l, pm, &parts);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,331 @@
+// C-173 F, step F-b (docs/C-173_ATENTIA_PROPRIE_PLAN.md §13, plan and predictions F-1..F-7 pushed before any code,
+// 2ffebeb; Adrian's "Da flash", hub DECIZII.md 7 Dec 2026 13:15; the CPU oracle gpu_compute::attn_flash::fwd, 1f604a0):
+// causal attention FORWARD, FlashAttention style — ONE pass over the key tiles kt <= rt, P never stored in memory.
+// Per key tile:
+//   S = Q K^T (f16 products, f32 sums, attn_fwd_tc's product) -> shared (f32, rows of 68);
+//   thread lid (row r = lid / 4, quarter q = lid % 4, columns 4 q + 16 m + i) : x = s * scale (masked above the
+//   diagonal), the tile maximum of the row (4 lanes, max by shuffles: exact in any order), mn = max(m, tile max),
+//   corr = 2^((m - mn) log2 e), its quarter sum l_q = l_q * corr + sum_k (live ? 2^((x_k - mn) log2 e) : 0) (k = 4 m + i
+//   in order), P = the same terms rounded to f16 -> shared; corr -> a small table (64 rows x 8 copies);
+//   O *= corr, row by row: the accumulators are multiplied component-wise by an accumulator LOADED from that table
+//   (rows wr .. wr + 15, every column the row's corr) — the row of an accumulator element is not defined in
+//   GL_KHR_cooperative_matrix, the load from a row-major table puts every row's factor where that row's elements are;
+//   O += P V (attn_fwd_tc's product, the 16-steps of zeros past the diagonal skipped).
+// At the end: L = ((l_0 + l_1) + l_2) + l_3 (every quarter already at the row's final maximum, no correction),
+// att = O * (1 / L) (the same table trick) and lse = m log2 e + log2(L) (base 2, one f32 per row, written by q = 0).
+// Arguments: attn_fwd_tc's 44 bytes in the same order, the second address is `lse` [B, H, T] f32 (where p was; P is
+// not written anywhere), so the constant buffer is attn_fwd_tc's; the same alignment rule (16 bytes). -DPMAX: the
+// partial maxima of att exactly as attn_fwd_tc_pm (pm at +0x30, pm_rows at +0x38; the ending copied unchanged).
+// Registers: 128 (2 blocks per SM). V is loaded after S is in shared memory and K of the next tile during
+// O += P V; with both loads issued before the product NAK used 144 (1 block per SM), with no load ahead 104.
+// Shared memory: attn_fwd_tc's three areas (27 648 bytes) + the factor table (64 x 8 words = 2 048 bytes) = 29 696;
+// 2 blocks per SM still fit the 64 KiB step (2 x (29 696 + 1 024) = 61 440).
+// Arithmetic: every f32 operation in the written order, no contraction (`precise`), exp2 / log2 / 1/x = MUFU on the
+// board (approximate; the model rounds them correctly). Not attn_fwd_tc's bits (one pass: the running rescale), the
+// oracle's (gpu_compute::attn_flash::fwd, quarter sums). Ideas: FlashAttention / FlashAttention-2 (arXiv 2205.14135,
+// 2307.08691: the online softmax, log-sum-exp kept for the backward pass) read as a specification; the code starts
+// from our attn_fwd_tc.comp. No line copied. Compiled with the SECOND NAK tool (tools/nak/build2.sh, Mesa 26.3.1).
+// Nothing here has run on a board.
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Out4 { vec4 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out1 { float v[]; };
+#ifdef PMAX
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
+#endif
+// attn_fwd_tc's 44 bytes (the same order); the second address is lse instead of p.
+layout(push_constant) uniform Args {
+    In4 qkv; Out1 lse; Out4 att;
+    uint t; uint c; uint heads; uint d; float scale;
+#ifdef PMAX
+    PmOut1 pm;      // C-169 §81: the partial maxima of att (row partials [m, C/64], then column partials [m/64, C])
+    uint pm_rows;   // m = B T, the rows of att
+#endif
+} args;
+
+#define ZW 0u        // word offsets of the three areas
+#define XW 2304u
+#define YW 4608u
+#define FW 6912u     // the factor table: 64 rows x 8 words (every word of row r = the factor of row r)
+#define RW 36u       // f16 tile row: 72 halves = 36 words (coopMat stride, in words)
+#define SW 68u       // f32 tile row: 68 words
+#define NEG -3.402823466e38
+#define LOG2E 1.4426950408889634
+
+shared uint sm[7424];
+
+// The 4 vec4 of a 64x64 f32 tile this thread loads (rows r = e / 16, columns 4 (e % 16) .. +3, e = lid + 256 s) from
+// rows row0.. of qkv at column off (Q: h d, K: C + h d).
+void load_rows(uint row0, uint off, uint lid, out vec4 v[4]) {
+    uint ld4 = (3u * args.c) >> 2u;
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        v[s] = args.qkv.v[(row0 + (e >> 4u)) * ld4 + ((off + ((e & 15u) << 2u)) >> 2u)];
+    }
+}
+
+// ... and writes them as f16 by rows ([r][x], 36 words per row) at word `base`.
+void store_rows(uint base, uint lid, vec4 v[4]) {
+    [[unroll]] for (uint s = 0u; s < 4u; s++) {
+        uint e = lid + 256u * s;
+        uint o = base + (e >> 4u) * RW + ((e & 15u) << 1u);
+        sm[o] = packFloat2x16(f16vec2(v[s].xy));
+        sm[o + 1u] = packFloat2x16(f16vec2(v[s].zw));
+    }
+}
+
+// V of a key tile, two units per thread: unit u -> rows j, j+1 and columns x .. x+3 (a lane group of 4 reads 64
+// contiguous bytes of a row), written turned: Vt[x + i][j / 2] = (V[j][x + i], V[j + 1][x + i]).
+void v_unit(uint u, out uint x, out uint j) {
+    uint l = u & 31u;
+    uint wv = u >> 5u;
+    x = 4u * ((l & 3u) + 4u * (wv & 3u));
+    j = 2u * ((l >> 2u) + 8u * (wv >> 2u));
+}
+
+void load_v(uint row0, uint lid, out vec4 v[4]) {
+    uint ld4 = (3u * args.c) >> 2u;
+    uint off = 2u * args.c + gl_WorkGroupID.y * 64u;
+    [[unroll]] for (uint s = 0u; s < 2u; s++) {
+        uint x;
+        uint j;
+        v_unit(lid + 256u * s, x, j);
+        v[2u * s] = args.qkv.v[(row0 + j) * ld4 + ((off + x) >> 2u)];
+        v[2u * s + 1u] = args.qkv.v[(row0 + j + 1u) * ld4 + ((off + x) >> 2u)];
+    }
+}
+
+void store_vt(uint lid, vec4 v[4]) {
+    [[unroll]] for (uint s = 0u; s < 2u; s++) {
+        uint x;
+        uint j;
+        v_unit(lid + 256u * s, x, j);
+        vec4 a = v[2u * s];
+        vec4 b = v[2u * s + 1u];
+        uint o = ZW + x * RW + (j >> 1u);
+        sm[o] = packFloat2x16(f16vec2(a.x, b.x));
+        sm[o + RW] = packFloat2x16(f16vec2(a.y, b.y));
+        sm[o + 2u * RW] = packFloat2x16(f16vec2(a.z, b.z));
+        sm[o + 3u * RW] = packFloat2x16(f16vec2(a.w, b.w));
+    }
+}
+
+// O (four 16x8 accumulators of this warp, rows wr .. wr + 15) times the factor of each row, from the table.
+void scale_rows(uint wr, inout coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acco[4]) {
+    coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> f;
+    coopMatLoad(f, sm, FW + wr * 8u, 8u, gl_CooperativeMatrixLayoutRowMajor);
+    [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+        acco[jj] = acco[jj] * f;
+    }
+}
+
+void main() {
+    uint T = args.t;
+    uint b = gl_WorkGroupID.z;
+    uint h = gl_WorkGroupID.y;
+    uint bx = gl_WorkGroupID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint w = lid >> 5u;
+    uint wr = (w >> 1u) * 16u;
+    uint wc = (w & 1u) * 32u;
+    uint nt = T >> 6u;
+    uint C = args.c;
+    float scale = args.scale;
+    // the statistics: thread lid owns row r = lid / 4 and the columns 4 q + 16 m + i (q = lid % 4, m, i = 0..3)
+    uint r = lid >> 2u;
+    uint q = lid & 3u;
+    uint lbase = gl_SubgroupInvocationID & ~3u;
+    uint lrow = (b * args.heads + h) * T;   // first row of this head in lse
+
+    [[dont_unroll]] for (uint pr = 0u; pr < 2u; pr++) {
+        uint rt = (pr == 0u) ? bx : nt - 1u - bx;
+        if (pr == 1u && rt <= bx) {
+            break;
+        }
+        uint i0 = rt * 64u;
+        uint brow = b * T;
+        barrier();   // the previous row tile's O copy-out read Z + X
+        {
+            vec4 vq[4];
+            load_rows(brow + i0, h * 64u, lid, vq);
+            store_rows(ZW, lid, vq);
+        }
+        barrier();
+        coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> qa[4];
+        [[unroll]] for (uint ks = 0u; ks < 4u; ks++) {
+            coopMatLoad(qa[ks], sm, ZW + wr * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutRowMajor);
+        }
+
+        coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acco[4];
+        [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+            acco[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+        }
+        float mrun = NEG;
+        precise float lrun = 0.0;
+        vec4 vk[4];
+        vec4 vv[4];
+        load_rows(brow, C + h * 64u, lid, vk);
+        for (uint kt = 0u; kt <= rt; kt++) {
+            barrier();   // the previous tile's O += P V read Y (P) and Z (Vt); at kt = 0 the Q loads read Z
+            store_rows(YW, lid, vk);
+            barrier();
+            bool diag = kt == rt;
+            coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator> acc[4];
+            [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                acc[jj] = coopmat<float, gl_ScopeSubgroup, 16, 8, gl_MatrixUseAccumulator>(0.0);
+            }
+            if (!(diag && wc >= wr + 16u)) {
+                [[unroll]] for (uint ks = 0u; ks < 4u; ks++) {
+                    [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                        coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fk;
+                        coopMatLoad(fk, sm, YW + (wc + 8u * jj) * RW + 8u * ks, RW, gl_CooperativeMatrixLayoutColumnMajor);
+                        acc[jj] = coopMatMulAdd(qa[ks], fk, acc[jj]);
+                    }
+                }
+            }
+            // S over Z + X: nobody reads them now (Vt of the previous tile was read before the first barrier)
+            [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                coopMatStore(acc[jj], sm, wr * SW + wc + 8u * jj, SW, gl_CooperativeMatrixLayoutRowMajor);
+            }
+            barrier();
+            load_v(brow + kt * 64u, lid, vv);   // V of this tile: in flight during the statistics
+            // the last live column of row r in this tile (a select, not `!diag || ...`: that became branches)
+            uint lim = mix(63u, r, diag);
+            float xs[16];
+            float tmax = NEG;
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                uint o = r * SW + 4u * q + 16u * m;
+                vec4 sv = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+                [[unroll]] for (uint i = 0u; i < 4u; i++) {
+                    bool live = 4u * q + 16u * m + i <= lim;
+                    float x = sv[i] * scale;
+                    xs[4u * m + i] = mix(NEG, x, live);   // mix on a bool = a select (a ?: became a branch)
+                    tmax = max(tmax, xs[4u * m + i]);
+                }
+            }
+            // the row's tile maximum: the 4 lanes of row r (max is exact, any order)
+            tmax = max(tmax, subgroupShuffleXor(tmax, 1u));
+            tmax = max(tmax, subgroupShuffleXor(tmax, 2u));
+            float mn = max(mrun, tmax);
+            precise float corr = exp2((mrun - mn) * LOG2E);
+            lrun = lrun * corr;
+            [[unroll]] for (uint m = 0u; m < 4u; m++) {
+                vec4 pv;
+                [[unroll]] for (uint i = 0u; i < 4u; i++) {
+                    uint k = 4u * m + i;
+                    bool live = 4u * q + 16u * m + i <= lim;
+                    precise float ek = exp2((xs[k] - mn) * LOG2E);
+                    pv[i] = mix(0.0, ek, live);
+                    lrun = lrun + pv[i];
+                }
+                uint po = YW + r * RW + ((4u * q + 16u * m) >> 1u);
+                sm[po] = packFloat2x16(f16vec2(pv.xy));
+                sm[po + 1u] = packFloat2x16(f16vec2(pv.zw));
+            }
+            mrun = mn;
+            sm[FW + r * 8u + 2u * q] = floatBitsToUint(corr);
+            sm[FW + r * 8u + 2u * q + 1u] = floatBitsToUint(corr);
+            barrier();
+            scale_rows(wr, acco);
+            store_vt(lid, vv);   // over Z: S was read before the barrier
+            barrier();
+            // K of the next tile: in flight during O += P V (issued here, not before S: 144 -> 128 registers)
+            load_rows(brow + min(kt + 1u, rt) * 64u, C + h * 64u, lid, vk);
+            // the 16-steps of P with a non-zero column for this warp (on the diagonal tile: up to its last row), in order
+            uint k1 = diag ? wr + 16u : 64u;
+            [[unroll]] for (uint kk = 0u; kk < 64u; kk += 16u) {
+                if (kk >= k1) {
+                    break;
+                }
+                coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> fp;
+                coopMatLoad(fp, sm, YW + wr * RW + (kk >> 1u), RW, gl_CooperativeMatrixLayoutRowMajor);
+                [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+                    coopmat<float16_t, gl_ScopeSubgroup, 16, 8, gl_MatrixUseB> fv;
+                    coopMatLoad(fv, sm, ZW + (wc + 8u * jj) * RW + (kk >> 1u), RW, gl_CooperativeMatrixLayoutColumnMajor);
+                    acco[jj] = coopMatMulAdd(fp, fv, acco[jj]);
+                }
+            }
+        }
+        // ---- the end of the row: L (the 4 quarter sums, q = 0, 1, 2, 3), 1 / L into the table, lse
+        float lq[4];
+        [[unroll]] for (uint k = 0u; k < 4u; k++) {
+            lq[k] = subgroupShuffle(lrun, lbase + k);
+        }
+        precise float L = 0.0;
+        [[unroll]] for (uint k = 0u; k < 4u; k++) {
+            L = L + lq[k];
+        }
+        float inv = 1.0 / L;
+        sm[FW + r * 8u + 2u * q] = floatBitsToUint(inv);
+        sm[FW + r * 8u + 2u * q + 1u] = floatBitsToUint(inv);
+        if (q == 0u) {
+            precise float lse = mrun * LOG2E + log2(L);
+            args.lse.v[lrow + i0 + r] = lse;
+        }
+        barrier();   // the table written; the last O += P V read Z
+        scale_rows(wr, acco);
+        // ---- O -> shared (f32, rows of 68) -> att (128-bit stores)
+        [[unroll]] for (uint jj = 0u; jj < 4u; jj++) {
+            coopMatStore(acco[jj], sm, wr * SW + wc + 8u * jj, SW, gl_CooperativeMatrixLayoutRowMajor);
+        }
+        barrier();
+#ifdef PMAX
+        float pmr[4];
+        vec4 pmc = vec4(0.0);
+#endif
+        [[unroll]] for (uint s = 0u; s < 4u; s++) {
+            uint e = lid + 256u * s;
+            uint rr = e >> 4u;
+            uint x = (e & 15u) << 2u;
+            uint o = rr * SW + x;
+            vec4 ov = uintBitsToFloat(uvec4(sm[o], sm[o + 1u], sm[o + 2u], sm[o + 3u]));
+            args.att.v[((brow + i0 + rr) * C + h * 64u + x) >> 2u] = ov;
+#ifdef PMAX
+            vec4 av = abs(ov);
+            pmc = max(pmc, av);
+            pmr[s] = max(0.0, max(max(av.x, av.y), max(av.z, av.w)));
+#endif
+        }
+#ifdef PMAX
+        // C-169 §81: the partials of this row tile (see the head comment). The lane's place is the copy-out's for s = 0
+        // (row rr0 = lid / 16, columns x0 = 4 (lid % 16)), the same expressions, so nothing new is kept from the loops.
+        uint rr0 = lid >> 4u;
+        uint x0 = (lid & 15u) << 2u;
+        [[unroll]] for (uint s = 0u; s < 4u; s++) {
+            [[unroll]] for (uint x = 1u; x < 16u; x *= 2u) {
+                pmr[s] = max(pmr[s], subgroupShuffleXor(pmr[s], x));
+            }
+        }
+        pmc = max(pmc, subgroupShuffleXor(pmc, 16u));
+        if (x0 == 0u) {
+            [[unroll]] for (uint s = 0u; s < 4u; s++) {
+                args.pm.v[(brow + i0 + rr0 + 16u * s) * args.heads + h] = pmr[s];
+            }
+        }
+        if ((rr0 & 1u) == 0u) {
+            uint so = YW + (rr0 >> 1u) * 64u + x0;
+            sm[so] = floatBitsToUint(pmc.x);
+            sm[so + 1u] = floatBitsToUint(pmc.y);
+            sm[so + 2u] = floatBitsToUint(pmc.z);
+            sm[so + 3u] = floatBitsToUint(pmc.w);
+        }
+        barrier();
+        if (lid < 64u) {
+            float cm = 0.0;
+            [[unroll]] for (uint k = 0u; k < 8u; k++) {
+                cm = max(cm, uintBitsToFloat(sm[YW + 64u * k + lid]));
+            }
+            args.pm.v[args.pm_rows * args.heads + ((brow + i0) >> 6u) * C + h * 64u + lid] = cm;
+        }
+#endif
+    }
+}

@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 430 — 7 decembrie 2026, ~15:11–15:40 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-b: programul înainte al FlashAttention (`attn_fwd_fa` + `_pm`) în SIMULARE**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (14:30), l-am pus `ocupat`. Nicio pornire nouă pe placă pentru noi de la 14:30.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Unealta NAK (Mesa 26.3.1) refăcută în cloud | ~17 min; `attn_fwd_tc` recompilat **identic** (`ce2b2f22…`) | PASS |
+| `tools/nak/attn_fwd_fa.comp` (+ `-DPMAX`) | o trecere peste plăcile de chei, maximul „din mers”, O reîntins prin tabelul de factori încărcat ca acumulator, P nescris nicăieri, lse scris; aceleași argumente ca `attn_fwd_tc`, a doua adresă = lse | COMPILAT, NU RULAT |
+| F-4 (listarea) | prima formă 144 registre (ratat); după mutarea citirilor înainte **128** (2 blocuri pe SM), 0 memorie locală, 0 vărsări, 29 696 B partajată, 32 `hmma` (azi 48), 0 `ffma`; două compilări identice | **CONFIRMAT** după o schimbare |
+| Oracolul `attn_flash` cu sumele pe sferturi ale programului (`fwd_tile`) | T441 rerulat, aceleași verdicte | **PASS (PROCESOR)** |
+| F-3 pentru `attn_fwd_fa` / `_pm` (T442a–e) | modelul = oracolul bit cu bit pe att / lse / maximele parțiale, 5 forme; nimic scris în afara lor; greșeala pusă prinsă; refuzurile fără scriere | **PASS (SIMULARE)** |
+| fmt; clippy `-D warnings` (Rust 1.100.1) pe `gpu-compute`, `gpu-sim`, `nvidia-ga104` (toate țintele); build `x86_64-unknown-none`; bibliotecile 96 / 19 / 613; T437, T441, T442, `sim_c169_s81_attn_pm`, `lint_c157_os467` | toate | **PASS** |
+| F-5…F-7 (pasul întreg, placa) | — | **NOT TESTED** |
+
+Detalii: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §15. Nimic de legat încă în OS (programul înainte singur nu ajută: întoarcerea de azi
+citește P). **Următorul pas (F-c):** `attn_dsum` + `attn_back_kv_fa`, modelul, F-3 / F-4 pentru ele; sau comparațiile, dacă rulează
+rândurile `--pas-atentie-f1` / `-h16` / `--lot-513 8` / `9`.
+
 ## Sesiunea 429 — 7 decembrie 2026, ~14:11–14:30 (ora României), în cloud, FĂRĂ placă — **C-173 F: FlashAttention întreg (da-ul lui Adrian 13:15) — planul F7 + predicțiile ÎNAINTE de cod, apoi oracolul pe procesor**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (14:00), l-am pus `ocupat`. Din hub: centrul 13:15 — Adrian „Da flash” (F aprobat: cifre
