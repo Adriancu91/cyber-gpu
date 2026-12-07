@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 431 — 7 decembrie 2026, ~16:11–16:40 (ora României), în cloud, FĂRĂ placă — **lotul mare: rândurile `--lot-513 8` / `9` de la 15:42 / 15:49 n-au rulat pasul (greșeala notei noastre); arena confirmată pe placă, rândurile reparate**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (15:42), l-am pus `ocupat`. Din hub: ciclul automat a rulat 15:35 (martor lot 6),
+15:42 (lot 8), 15:49 (lot 9).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Martorul lot 6 (15:35, date reale) | 70,304 ms pe pas, 43 695 simb/s | MĂSURAT |
+| Lot 8 / lot 9 | OS-ul a verificat arena, apoi `NU A RULAT: --date-reale: oracolul S141 are doar lot 2 sau 6` — corect; rândurile din nota noastră (sesiunea 428) purtau `--date-reale` | **BLOCKED (greșeala noastră, reparată în notă)** |
+| Arena pe placă față de `Plan::bytes` (T443a) | 4 689 / 5 754 / 6 286 MiB față de 4 688,7 / 5 752,9 / 6 285,0 (≤ 1,12 MiB); 532 MiB pe secvență; lot 9 încape cu ~930 MiB peste arenă + rezervă | **CONFIRMAT (CALCUL pe cifre MĂSURATE)** |
+| Pozițiile S141 la lot 8 / 9 trase de PyTorch 2.15 (T443b, `tools/loturi-s141/loturi.py`) | același script dă `loturi.i64` de la lot 2 / 6 octet cu octet (SHA-256 din hub) | PASS (PROCESOR) |
+| Nota pentru OS, secțiunea „Sesiunea 431” | varianta A: cele trei rânduri fără `--date-reale` (nicio schimbare în OS); varianta B opțională: pozițiile lot 8 / 9 | gata |
+| T443a–c, T439a–e; fmt; clippy `-D warnings` (Rust 1.97 local) pe testul nou | toate | **PASS** |
+| L8 / L9 viteza pe placă | — | **NOT TESTED** (rândurile noi) |
+
+Nicio linie de driver schimbată; nimic nou pentru placă. **Următorul pas:** C-173 F pasul F-c (`attn_dsum` + `attn_back_kv_fa` în
+SIMULARE); sau comparația lot 6 / 8 / 9, dacă rulează rândurile reparate.
+
 ## Sesiunea 430 — 7 decembrie 2026, ~15:11–15:40 (ora României), în cloud, FĂRĂ placă — **C-173 F pasul F-b: programul înainte al FlashAttention (`attn_fwd_fa` + `_pm`) în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (14:30), l-am pus `ocupat`. Nicio pornire nouă pe placă pentru noi de la 14:30.

@@ -1001,3 +1001,11 @@ unice cu maximul „din mers” și lse vine din FlashAttention / FlashAttention
 tabelul de factori pe rând încărcat ca acumulator (ca să nu depindem de așezarea elementelor în acumulator) e soluția noastră.
 Compilat cu Mesa NAK 26.3.1 (MIT), refăcut în cloud din arhiva oficială verificată cu SHA-256. Nimic copiat, nimic GPL, niciun octet
 de firmware NVIDIA.
+
+## Sesiunea 431 (7 dec 2026) — T443 + `tools/loturi-s141/loturi.py`
+
+`crates/nvidia-ga104/tests/calc_c173_lot_89_os.rs` (T443) — scris de noi; cifrele = rândurile MĂSURATE ale OS-ului din hub
+(`rezultate/os-automat/2026-12-07/ciclu-auto-20261207-1535 / 1542 / 1549.txt`). Pozițiile de la lot 8 / 9 = ieșirea lui
+PyTorch 2.15.0+cpu (BSD) cu regula S141 scrisă de Kronos în `integrare/kronos/ORACOL_DATE_REALE/ORACOL_DATE_REALE.md`;
+scriptul `tools/loturi-s141/loturi.py` e scris de noi (5 rânduri), verificat pe `loturi.i64` de la lot 2 / 6 (SHA-256).
+Niciun cod străin copiat.

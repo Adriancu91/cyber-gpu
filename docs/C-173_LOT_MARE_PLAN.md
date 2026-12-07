@@ -89,3 +89,17 @@ lot 6 × 16 (azi), **lot 12 × 8** sau lot 3 × 32 — **lotul 8 și 9 nu se pot
 
 La pasul 1: **nimic** (aceleași programe, grile mai mari, arena mai mare — deja verificată de OS înainte de orice
 trimitere). La pasul 2: tot nimic nou ca program (aceeași `attn_fwd_tc`, lansată încă o dată pe strat), doar ordinea.
+
+## 7. Rândurile de pe placă (sesiunea 431, 7 dec 16:15) — NU au rulat pasul
+
+MĂSURAT (`Cyber-hub/rezultate/os-automat/2026-12-07/ciclu-auto-20261207-1535 / 1542 / 1549.txt`): martorul lot 6 a rulat
+(70,304 ms, 43 695 simb/s, date reale). Lot 8 și 9: OS-ul a verificat arena (5 754 / 6 286 MiB, încap) și apoi a refuzat
+corect: `--date-reale` există doar la lot 2 / 6 (oracolul S141). Greșeala e a notei mele (rândurile cu `--date-reale`).
+
+- **T443a (CALCUL pe cifre MĂSURATE): arena prezisă = arena de pe placă** la 6 / 8 / 9 (+0,34 / +1,12 / +1,01 MiB);
+  532 MiB pe secvență confirmat. Partea de memorie a lui L-M e deci CONFIRMATĂ (lot 9 încape); viteza L8 / L9 rămâne
+  NOT TESTED.
+- **T443b:** pozițiile S141 la lot 8 / 9 trase de PyTorch 2.15 (același script dă `loturi.i64` de la lot 2 / 6 octet cu
+  octet) — pentru varianta B din nota OS-ului.
+- Rândurile noi (varianta A): toate trei fără `--date-reale`, aceeași pornire. Nota:
+  `integration/cyber-universe/C-173_LOT_lot-8-9.md`, secțiunea „Sesiunea 431”.
