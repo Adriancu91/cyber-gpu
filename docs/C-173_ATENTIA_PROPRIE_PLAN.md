@@ -292,3 +292,82 @@ că bariera ordonează memoria bufferului pe placă (scrisă cu semantica cerut�
 **Nou pentru placă:** trei programe (dS 16416 B `67af1636…`, dQKV 17936 B `958ed4fe…`, dQKV `_pm` 22912 B `e316d19a…`), aceleași intrări,
 fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă. Nota pentru OS:
 `integration/cyber-universe/C-173_D1_attn-ds-f16.md` (rândul `--pas-atentie-h16`, **amândouă programele deodată**).
+
+## 13. FlashAttention întreg (F) — aprobat de Adrian: planul și predicțiile (scrise ÎNAINTE de cod)
+
+**Sesiunea 429, 7 dec 2026, ~14:15 (ora României), în cloud, FĂRĂ placă.** Comanda: hub `COMENZI.md`, centrul 13:15 — Adrian „Da
+flash” (și `DECIZII.md` 13:15): F se face; cifrele atenției pot ieși puțin diferite, dar **în toleranțele oracolului** (comparat cu
+PyTorch pe Windows), ca la bf16 pentru Adam; F1 + D1 se leagă întâi, F după, cu predicția scrisă înainte și rândul de test pentru OS;
+lotul mai mare folosește memoria eliberată. Socotelile: testul **T440** (`crates/nvidia-ga104/tests/calc_c173_f_flash.rs`, CALCUL;
+timpii = profilul MĂSURAT os-620 și costul unui produs din T436a; mărimile arenei din `Plan::bytes`; efectele = DEDUS).
+
+### 13.1 Ce se schimbă față de azi
+
+Azi atenția ține în memoria plăcii, pe fiecare strat, matricea P [B, H, T, T] în f32 (de la dus până la întoarcere) și dS f32 (un
+buffer comun). FlashAttention (FA-2) nu mai păstrează P: la dus ține pe fiecare rând doar **log-sum-exp** (un număr pe rând), iar la
+întoarcere refăcea P din Q, K și acel număr. Pentru „suma pe rând” a întoarcerii folosește **D = Σ dO∘O** (egal matematic cu lanțul
+`dot` de azi, alți biți). De aici „alte cifre”: P refăcut la întoarcere nu are exact biții de la dus (maximul „din mers” la dus,
+log-sum-exp-ul final la întoarcere), iar D adună alți termeni. Diferențele sunt de ordinul rotunjirilor f32 (≪ rotunjirea f16 a
+produselor), deci mult sub toleranța oracolului — asta e predicția F-1 de mai jos.
+
+### 13.2 Varianta aleasă: F7 (7 produse), nu FA-2 „ca în carte” (F9)
+
+| Varianta | Programele | Produse | Memorie [B,H,T,T] | Atenția pe pas (lot 6, T440a) |
+|---|---|---|---|---|
+| azi (os-620) | `attn_fwd_tc` (3) + dS v5 (1) + dQKV `tc16_v4` (3) | 7 | P f32 pe strat (906 MB) + dS f32 (75,5 MB) | **14,42 ms** (MĂSURAT) |
+| F9 (FA-2 din articol) | înainte (2) + dK dV pe placă de chei (4) + dQ pe placă de rânduri (3: S, dP, dS·K refăcute) | 9 | nimic | 9,4–13,3 ms |
+| **F7 (aleasă)** | înainte (2) + dK dV pe placă de chei (4, scrie și dS în f16) + dQ = dS·K (1, citește dS f16) + D (mic) | **7** | doar dS f16, buffer comun (37,7 MB la lot 6) | **7,7–12,2 ms** |
+
+F7 bate F9 la ambele capete: cele două produse în plus ale lui F9 (~2,1–3,0 ms) costă mai mult decât dus-întorsul lui dS f16 (doar
+plăcile sub diagonală: 21 MB scriși + 21 MB citiți pe strat = **0,84 ms** pe pas la viteza întreagă a memoriei). Fără adunări atomice
+(ordinea sumelor nu depinde de placă de la o rulare la alta): fiecare bloc își scrie rândurile lui, ca azi.
+
+**Programele (toate noi, scrise de noi; ideile din FA-2 citite ca specificație):**
+1. `attn_fwd_fa` (+ `_pm` pentru `-pmax`) — un bloc pe placă de 64 de rânduri, o singură trecere peste plăcile de chei kt ≤ rt:
+   S = Q·Kᵀ, maximul și suma „din mers” (O se reîntinde când crește maximul), O += P·V; la sfârșit `att` = O / l și
+   **lse** (log-sum-exp în baza 2, un f32 pe rând). P nu se scrie. Aceleași argumente ca `attn_fwd_tc` + adresa lui lse.
+2. `attn_dsum` — D[b, h, t] = Σ_e dO·O pe cele 64 de coloane ale capului (un fir pe rând, ordinea coloanelor 0…63).
+3. `attn_back_kv_fa` — un bloc pe placă de 64 de **chei**, peste plăcile de rânduri qt ≥ kt: S din nou, P = ex2(S·scale·log2e − lse),
+   dV += Pᵀ·dO, dP = dO·Vᵀ, dS = P·(dP − D)·scale, dK += dSᵀ·Q; dS scris în f16 („jumătățile de rând” ale lui D1, aceeași așezare).
+4. dQ = dS·K — trecerea 0 a lui `attn_back_tile_tc16_v4.comp -DH16` (D1), sub o opțiune nouă `-DDQ_ONLY` (fără trecerile dK, dV).
+   Codul de citire a jumătăților f16 există deja și e probat (T438).
+
+### 13.3 Memoria (T440b) — lotul 12 fără „P refăcut”
+
+Pe secvență arena scade de la **532,05 MiB la ~382,3 MiB** (−144 MiB P, −6 MiB jumătatea lui dS, +0,3 MiB lse și D). La lot 6 se
+eliberează **~0,88 GiB** (arena 4 689 → 3 790 MiB). În cei 7 474 MiB liberi ai plăcii: **lot 12 încape cu ~600 MiB liberi, lot 13 cu
+~190 MiB, lot 14 nu** (lipsesc ~220 MiB). Deci F **înlocuiește** pasul 2 din `C-173_LOT_MARE_PLAN.md` §5 („P refăcut”): nu-l mai fac.
+
+### 13.4 Predicțiile (scrise ÎNAINTE de cod)
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| F-1 | PROCESOR (oracolul F7 în `gpu_compute`, aceleași rotunjiri f16 ale produselor ca programele): față de atenția în f64, eroarea lui F7 pe `att`, dQ, dK, dV **nu e mai mare de 1,5 ×** decât eroarea modelului de azi (`attn_fwd_tc` + dS + `tc16`) pe aceleași date; F7 față de azi: abatere relativă (normă) ≤ **2e-3** pe `att` și pe dqkv | da | 80 % |
+| F-2 | PROCESOR: lse = log2(Σ ex2(…)) al rândului cu ≤ 4 ulp față de f64; D = lanțul `dot` de azi cu abatere relativă ≤ 1e-5 | da | 80 % |
+| F-3 | SIMULARE: fiecare program pe modelul firelor = oracolul F7 **bit cu bit** (aceeași ordine a sumelor); forme nealiniate refuzate fără scriere; martorul negativ (o greșeală pusă intenționat) prins | da | 75 % |
+| F-4 | listare NAK: `attn_fwd_fa` ≤ 128 registre, `attn_back_kv_fa` ≤ **168** (2 blocuri pe SM nu sunt garantate: 4 acumulatori 16 × 64 pe warp), 0 memorie locală, 0 vărsări | da | 50 % |
+| F-5 | SIMULARE, pasul întreg #513 (modelul mic și M513 scurt): cu F7 pierderile și normele **în toleranțele oracolului mixt** (1e-3 relativ pe pierdere, 2e-3 pe normă) față de pasul de azi, pe 10 pași | da | 70 % |
+| F-6 | placa: atenția 14,42 → **7,7–12,2 ms** (−2,2…−6,7 ms); pasul lot 6 70,25 → **63,5–68,0 ms** (+3,3…+10,6 % simb/s, 115–124 % din Windows); cele 10 pierderi în toleranța oracolului față de martor | da | 35 % |
+| F-7 | placa: arena la lot 6 = 3 790 MiB (±2); **lot 12** urcă, pasul **112,9–128,7 ms**, **+9,2…+24,5 %** simb/s față de martorul lot 6 (122–139 % din Windows) | da | 35 % |
+
+Benzile de timp sunt largi cu bună știință (lecțiile os-566 / os-568 / os-576): cel mai incert e programul dK dV (4 produse, mulți
+acumulatori — poate merge cu un singur bloc pe SM, capătul lent al benzii).
+
+**Regula de citire (scrisă acum):** (1) numerele: dacă F-5 sau pierderile de pe placă ies **în afara toleranțelor oracolului**, F nu
+intră, oricât de rapid ar fi. (2) timpul: câștig ≥ 1,0 ms pe pas la lot 6 → F devine implicit sub `--pas-q8` / `--pas-v10` (după „da”-ul
+lui Adrian, care e dat); 0,3–1,0 ms → intră doar pentru lotul mare (memoria); sub 0,3 ms → doar memoria contează: lot 12 față de
+adunarea lot 6 × 2 decide. (3) F1 și D1 rămân valabile pentru drumul „aceleași numere” (probe, martori).
+
+### 13.5 Pașii (≈ 4–6 sesiuni) și ce e nou pentru placă
+
+| Pas | Ce | Unde | Nou pentru placă |
+|---|---|---|---|
+| **F-a** | oracolul F7 pe procesor (`gpu_compute::attn_flash`): înainte (lse), D, dK dV + dS f16, dQ — în ordinea programelor; proba F-1, F-2 | sesiunea 429 | nimic |
+| F-b | unealta NAK 26.3.1 refăcută în cloud; `attn_fwd_fa` (+ `_pm`), modelul firelor în `gpu-sim`, F-3 / F-4 pentru el | următoarea | 1–2 programe |
+| F-c | `attn_dsum` + `attn_back_kv_fa`, modelul firelor, F-3 / F-4 | | 2 programe |
+| F-d | dQ (`tc16_v4 -DH16 -DDQ_ONLY`), `Plan::with_flash` (fără P pe strat, dS f16, zonele lse și D), pasul întreg în SIMULARE (F-5), arena (T440b pe `Plan::bytes`) | | 1 program |
+| F-e | nota pentru OS: rândurile `--pas-atentie-fa` (lot 6, cu martor) și `--lot-513 12 --pas-atentie-fa` | | — |
+
+Nimic din F nu atinge registrele plăcii sau firmware-ul; doar programe noi de calcul și altă împărțire a arenei. Sursele ideilor
+(citite ca specificație, nimic copiat): FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) — recalcularea lui P din
+log-sum-exp, D = rowsum(dO∘O), bucla peste plăcile de chei la dK dV. Codul nostru pornește de la programele noastre de azi.
