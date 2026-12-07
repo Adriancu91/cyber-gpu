@@ -1,5 +1,27 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 404 — 7 decembrie 2026, ~11:11–11:45 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-170 G3: os-611 (`--pas-q8-adunare-2`) comparat cu predicțiile AD1–AD5**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (10:11), l-am pus `ocupat`. Din hub: centrul a pus la 11:10 primele două
+rânduri os-611 pe os-620 (martor 10:45, adunare 11:05); al treilea rând (martorul de la final) încă lipsea.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| AD2 / AD3: pierderile și normele celor 10 pași = martorul | identice, cifră cu cifră | **CONFIRMATE** (pe placă) |
+| AD4: placa = 2 × martorul − 3,4 ms ± 0,7 | 137,193 ms = 2 × 70,254 − **3,315** ms | **CONFIRMAT** (pe placă) |
+| AD5: +2,3…+2,6 % simb/s | **+2,42 %** placă față de placă (centrul avea +2,1 % amestecând ceasurile) | **CONFIRMAT** (pe placă) |
+| AD1: 985 lansări | 983 (copiile rezultatelor sunt după optimizator, o dată) | **RATAT cu 2** (greșeala predicției) |
+| „29 ms în afara plăcii” | NU e cost fix: 4 din 9 pași mai scurți decât placa, doi de 0,97 / 0,48 s, pasul 1 = 157,7 s; 1,07 s de pauze în pașii 2–10 | pauze pe procesor, doar la adunare (DEDUS) |
+| T435a–f (CALCUL pe cifrele MĂSURATE) | verdictele + șirul pașilor | **PASS (CALCUL)** |
+| fmt + clippy `-D warnings` pe testul nou; `cargo test --workspace --release` | trec (testele complete opresc la 580 s: 1 342 PASS, 0 FAIL până acolo; restul îl face CI) | **PASS** |
+
+Nicio linie de driver schimbată; nimic nou pentru placă. Nota: `docs/C-170_G3_OS611.md` §4; pentru OS:
+`integration/cyber-universe/C-170_G3_OS611_rezultat.md` (cererea: bucățile pe fiecare pas, nu doar mediana, și unde se
+duc cele 157 s ale pasului 1). Commit `a762cbc`. CI: `739a324` verde; `a762cbc` pornit.
+
+**Următorul pas:** al treilea rând os-611 când apare (doar o privire: martorul trebuie să rămână ~70,0–70,3 ms); bucățile
+pe pas de la OS, când le trimite. Altfel coada C-157 nu are nimic fără placă → oprire scurtă.
+
 ## Sesiunea 403 — 6 decembrie 2026, ~12:10–12:20 (ora României), în cloud, FĂRĂ placă — **predicțiile pentru os-611 (`--pas-q8-adunare-2`) scrise ÎNAINTE de rulare**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:25), l-am pus `ocupat`. CI: `c93dc14` verde, `9b09997` încă rula (niciun roșu).
