@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 427 — 7 decembrie 2026, ~12:11–12:50 (ora României), în cloud, FĂRĂ placă — **C-173 p.3 (centrul 11:35): planul atenției, partea a doua — predicțiile ÎNAINTE de cod**
+
+Semnul  era  (11:28), l-am pus . Din hub: centrul (11:35) cere, înaintea altor lucrări de placă,
+(1) programul propriu pentru atenție, (2) lotul mai mare pe 8 biți, (3) lipirea comenzilor mici + greutățile gata aranjate, fiecare cu
+predicția scrisă înainte; adunare-2 oprită până se lămuresc pauzele de pe procesor (OS: P6-396).
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Cifrele de azi (os-620, martorul 10:45) | atenția 14,42 ms = **20,5 %** din pasul plăcii (fwd 3,135 / dS 5,856 / dQKV 5,428); fwd la 15,6 TFLOP/s | MĂSURAT (citit) |
+| Variantele cu **aceiași biți** | **F1** (S păstrat din trecerea 1 a lui , −1 produs; oglinda lecției A2) prezis −0,3…−1,0 ms; **D1** (dS scris direct în f16, citit de ) prezis −0,3…−1,1 ms; Σ pasul 70,25 → ~68,2–69,7 ms | plan + predicții (DEDUS) |
+| FlashAttention întreg (F, **alți biți**) | −1,1…−5,0 ms, ~0,98 GB VRAM eliberat la lot 6; cere „da”-ul lui Adrian (regula „aceleași numere”) | socotit, **așteaptă Adrian** |
+| FlashAttention cu aceiași biți | 12 produse → 12,5–17,8 ms, nu mai bun decât azi | socotit, **nu se face** |
+| T436a–e (CALCUL) | toate 5 | **PASS (CALCUL)** |
+| fmt + clippy pe testul nou | curate (cele 2 avertismente clippy sunt vechi, în alte teste) | **PASS** |
+
+Nicio linie de driver schimbată; nimic nou pentru placă. Planul:  §10. Commit .
+
+**Următorul pas:** F1 în cod (unealta NAK 26.3.1 refăcută în cloud, , modelul firelor în , proba, nota
+pentru OS, rândul ), apoi D1, apoi lotul mai mare (plan + predicții). F doar după „da”-ul lui Adrian.
+
 ## Sesiunea 426 — 7 decembrie 2026, ~11:11–11:35 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-170 G3: os-611 (`--pas-q8-adunare-2`) comparat cu predicțiile AD1–AD5**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (10:11), l-am pus `ocupat`. Din hub: centrul a pus la 11:10 primele două
