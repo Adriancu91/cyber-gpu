@@ -260,3 +260,35 @@ mai lent (până la +0,6 ms, T436c) — atunci nu intră. Biții nu depind de as
 **Nou pentru placă:** două programe (`attn_fwd_tc_f1` 17 744 B, SHA-256 `7d7122f4…ae557876`; `attn_fwd_tc_f1_pm` 19 904 B),
 aceleași intrări ca azi, un produs mai puțin pe placă de chei. Fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a
 rulat pe placă. Nota pentru OS: `integration/cyber-universe/C-173_F1_attn-fwd-f1.md` (rândul `--pas-atentie-f1`).
+
+## 12. Treapta D1 făcută în cloud (sesiunea 427, 7 dec 2026, ~12:35–12:45, FĂRĂ placă)
+
+Predicțiile D1-1…D1-3 erau scrise înainte de cod (§10.3, `a2479cc`). **v4, v5, v6, `tc16_v4`, `tc16_v4_pm` recompilate = aceiași octeți**
+(sursele fără `-DH16` neatinse).
+
+**Așezarea aleasă („jumătăți de rând”, fără memorie nouă):** cele 64 de numere f16 ale rândului i din placa jt stau la octeții
+`4 (base + i·T + 64·jt) + 2·c` — primii 128 de octeți ai locului f32 al aceluiași rând de placă. Un fir scrie peste cuvinte f32 încărcate de
+alte fire (T438a: 60 din 64 de jumătăți ale fiecărui rând, ~94 %), deci trecerea 2 a programului dS are o barieră pe placă de chei care ordonează și memoria
+bufferului (`controlBarrier` cu `gl_StorageSemanticsBuffer`; în listare `membar` lângă fiecare `bar.sync`): toate firele își încarcă dP
+înainte ca cineva să suprascrie. Ceilalți 128 de octeți păstrează dP; nimeni nu-i citește (T438c: NaN pus acolo → aceiași dQ/dK/dV).
+Varianta cu buffer separat (37,7 MB) ar fi cerut OS-ului o zonă nouă și un argument nou — evitată.
+
+**Codul:** `attn_back_tile0_tc_v4.comp -DH16` (aduce V5; trecerea 2 într-o buclă peste jt ≤ bx — în stânga selecțiile diagonalei sunt
+toate adevărate, deci aceleași valori), `attn_back_tile_tc16_v4.comp -DH16` (trecerile 0 și 1 citesc 4 numere f16 pe citire de 64 biți și
+le lărgesc exact la f32; rotunjirea de azi le dă înapoi aceleași), `_h16_pm` cu `-DPMAX`. Modulul `nvidia_ga104::attn_back_h16` (doar
+adăugare); modelele `gpu_sim::cmdproc::attn_back_tile0_tc_h16_on_cpu`, `attn_back_tile_tc16_h16_on_cpu`, `_h16_pm_on_cpu` (adăugări; în
+interior `attn_back_tile_tc_on_cpu` și `_tc16_v4_pm_on_cpu` au primit câte un ajutor comun, comportament neschimbat). Testul **T438**
+(`crates/nvidia-ga104/tests/sim_c173_attn_h16.rs`) + 3 teste în modul.
+
+| # | Rezultat | Stare |
+|---|---|---|
+| D1-1 (SIMULARE) jumătățile = f16 al dS de azi; dQ/dK/dV = azi bit cu bit | prin procesorul de comenzi, câte două lansări: (v5 → `tc16_v4`) și (`h16` → `tc16_h16`) dau **aceiași biți dQ/dK/dV** pe 4 forme (T = 64…256, B, H = 1–2), `_pm` și aceleași maxime parțiale; fiecare jumătate = `f32_to_f16` al dS-ului de azi la j ≤ i, 0 deasupra; plăcile din dreapta diagonalei neatinse (NaN); firele: fiecare jumătate scrisă o dată, citită exact de încărcătorul dQKV; T = 68 și dS nealiniat refuzate fără scriere | **CONFIRMAT** (SIMULARE) |
+| D1-2 listare: registre ≤ azi + 8, 0 memorie locală | dS: **56** (= v5), 33 792 B, aceleași `hmma` / `ffma` (lanțul `dot`), 4 scrieri de 128 + 4 de 64 biți (v5: 12 de 128), o barieră în plus; dQKV: **64** (azi 72), 16 KiB, aceleași `hmma` și `f2fp.pack_ab`, 4 citiri de 64 biți + 16 `f2f.f32.f16` (lărgirea exactă); `_pm` la fel; 0 memorie locală, 0 vărsări | **CONFIRMAT** |
+| D1-3 placa: dS + dQKV 11,28 → 10,2–11,0 ms; pasul −0,3…−1,1 ms; aceleași numere | — | **NOT TESTED** (de rulat) |
+
+**Ce rămâne presupunere:** că `F2FP.PACK_AB` rotunjește la fel în ambele programe (aceeași instrucțiune — așa crede și modelul de azi) și
+că bariera ordonează memoria bufferului pe placă (scrisă cu semantica cerută de Vulkan; NAK pune `membar`). Proba: rândul de pe placă.
+
+**Nou pentru placă:** trei programe (dS 16416 B `67af1636…`, dQKV 17936 B `958ed4fe…`, dQKV `_pm` 22912 B `e316d19a…`), aceleași intrări,
+fără registre ale plăcii, fără firmware, fără memorie nouă. Nimic nu a rulat pe placă. Nota pentru OS:
+`integration/cyber-universe/C-173_D1_attn-ds-f16.md` (rândul `--pas-atentie-h16`, **amândouă programele deodată**).

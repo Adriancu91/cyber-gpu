@@ -58,6 +58,7 @@ pub mod adam_ram;
 pub mod argmax;
 pub mod attn_back;
 pub mod attn_back128;
+pub mod attn_back_h16;
 pub mod attn_back_tile;
 pub mod attn_back_tile0;
 pub mod attn_back_tile0_2;

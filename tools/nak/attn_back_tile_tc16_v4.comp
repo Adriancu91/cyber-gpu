@@ -23,6 +23,12 @@
 //   exactly one writer. Only for d = 64 and T a multiple of 64 (every element stored). pm (4-byte aligned, 0 never)
 //   and m = pm_rows after today's 64 bytes: pm at +0x40, pm_rows at +0x48 (76 bytes). dqkv: the same bits as without
 //   -DPMAX (the ending only reads sm). Without -DPMAX the source compiles to the same bytes as before.
+// C-173 point 3, step D1 (docs/C-173_ATENTIA_PROPRIE_PLAN.md §10 and §12; plan and predictions pushed before this code,
+//   a2479cc; session 427): with -DH16 dS comes ALREADY ROUNDED TO F16 from attn_back_tile0_tc_h16, in its "half rows"
+//   (the 64 halves of row i of key tile kt at bytes 4 (base + i T + 64 kt) + 2 c). Passes 0 and 1 load 4 halves per
+//   vector (one 64-bit load instead of a 128-bit one: half the bytes of dS) and widen them to f32 (exact); the f16
+//   rounding below then gives back the same halves, so the same words of sm, the same products, the same dqkv bits as
+//   tc16_v4 reading today's f32 dS. Pass 2 (P) is unchanged. Only T a multiple of 64. Without -DH16 nothing changes.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -36,6 +42,9 @@
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#ifdef H16
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer In2 { uvec2 v[]; };
+#endif
 #ifdef PMAX
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer PmOut1 { float v[]; };
 #endif
@@ -75,6 +84,28 @@ void load_tile(uint pass, uint kt, uint t0, uint lid, uint base, uint b, uint h,
     uint row0 = (pass == 0u) ? t0 : kt * 64u;
     uint col0 = (pass == 0u) ? kt * 64u : t0;
     keep = 0u;
+#ifdef H16
+    // dS (passes 0, 1) as half rows: 4 halves per vector, widened to f32 (exact); P (pass 2) as today
+    In2 ds16 = In2(uint64_t(args.ds));
+    if (pass != 2u) {
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint e = lid + 256u * s;
+            uint row = row0 + (e >> 4u);
+            uint col = col0 + (e & 15u) * 4u;
+            uint ina = uint(row < T) & uint(col <= row);
+            uvec2 u = ds16.v[(((base + row * T + col0) >> 1u) + ((e & 15u) * 4u >> 2u)) * ina];
+            ra[s] = vec4(unpackHalf2x16(u.x), unpackHalf2x16(u.y));
+        }
+    } else {
+        [[unroll]] for (uint s = 0u; s < NV; s++) {
+            uint e = lid + 256u * s;
+            uint row = row0 + (e >> 4u);
+            uint col = col0 + (e & 15u) * 4u;
+            uint ina = uint(row < T) & uint(col <= row);
+            ra[s] = srcs.v[((base + row * T + col) >> 2u) * ina];
+        }
+    }
+#endif
     [[unroll]] for (uint s = 0u; s < NV; s++) {
         uint e = lid + 256u * s;
         uint r = e >> 4u;
@@ -83,7 +114,9 @@ void load_tile(uint pass, uint kt, uint t0, uint lid, uint base, uint b, uint h,
         uint row = row0 + r;
         uint col = col0 + x;
         uint ina = uint(row < T) & uint(col <= row);
+#ifndef H16
         ra[s] = srcs.v[((base + row * T + col) >> 2u) * ina];
+#endif
         // sb: row kt*64 + r, columns x < d of head h
         uint kr = kt * 64u + r;
         uint inb = uint(kr < T) & uint(x < d);

@@ -25,6 +25,15 @@
 // order, coopMatStore into cs), the dO tile loaded once (the same words pass 1 loaded at every jt), then the same
 // per-element arithmetic as v4's pass 2 with dP taken from cs instead of from global memory. dS is never read. One
 // product per tile more, ~85 MB per layer less moved at #513 lot 6. Without -DV6 nothing below changes.
+// C-173 point 3, step D1 (docs/C-173_ATENTIA_PROPRIE_PLAN.md §10 and §12; plan and predictions D1-1..D1-3 pushed before
+// this code, a2479cc; session 427): with -DH16 (it brings V5) dS is stored ALREADY ROUNDED TO F16, the rounding
+// attn_back_tile_tc16_v4 does today at its load (float16_t of the same f32, RNE). Layout ("half rows"): the 64 halves
+// of row i of key tile jt sit at bytes 4 (base + i T + 64 jt) + 2 c, c = 0..63, i.e. in the first 128 bytes of that
+// tile row's f32 span; the other 128 bytes keep pass 1's dP (nobody reads them). Pass 2 does every tile jt <= bx in
+// one loop (left tiles: the diagonal selects are all true there, so the same values), computes the 16 numbers of the
+// thread as today, then a block barrier that also orders buffer memory (every thread has loaded dP of tile jt before
+// anyone overwrites its first half), then one 64-bit store of 4 halves per row. Only T a multiple of 64
+// (nvidia_ga104::attn_back_tile0_tc_h16::fits). The f32 dS of today is never written. Without -DH16 nothing changes.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
@@ -52,6 +61,10 @@ const uint SB = 2048u;
 #define NV 4u  // vec4 per thread per 64 x 64 tile: 64 * 64 / (4 * 256)
 #ifdef V6
 #define V5
+#endif
+#ifdef H16
+#define V5
+layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Out2 { uvec2 v[]; };
 #endif
 
 // Skewed tile address of (row, column) (as attn_back_tile0_3 / attn_back_tile0_tc).
@@ -279,6 +292,38 @@ void main() {
         }
     }
 #else
+#ifdef H16
+    // Pass 2 (H16): every tile jt <= bx; dS rounded to f16, written as half rows after a barrier (see the header).
+    Out2 ds16 = Out2(uint64_t(args.ds));
+    for (uint jt = 0u; jt <= bx; jt++) {
+        uint j = jt * 64u + x4;
+        vec4 lds_[4];
+        vec4 lps[4];
+        [[unroll]] for (uint a = 0u; a < 4u; a++) {
+            uint ic = min(i0 + ty + 16u * a, T - 1u);
+            uint o = (base + ic * T + j) >> 2u;
+            lds_[a] = args.ds.v[o];
+            lps[a] = args.p.v[o];
+        }
+        uvec2 hv[4];
+        [[unroll]] for (uint a = 0u; a < 4u; a++) {
+            uint i = i0 + ty + 16u * a;
+            vec4 x = lds_[a] - vec4(dr[a]);
+            vec4 v = (lps[a] * x) * args.scale;
+            vec4 y = vec4((j <= i) ? v.x : 0.0, (j + 1u <= i) ? v.y : 0.0, (j + 2u <= i) ? v.z : 0.0,
+                          (j + 3u <= i) ? v.w : 0.0);
+            hv[a] = uvec2(packFloat2x16(f16vec2(y.xy)), packFloat2x16(f16vec2(y.zw)));
+        }
+        controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup,
+                       gl_StorageSemanticsBuffer | gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+        [[unroll]] for (uint a = 0u; a < 4u; a++) {
+            uint i = i0 + ty + 16u * a;
+            if (i < T) {
+                ds16.v[((base + i * T + jt * 64u) >> 1u) + (x4 >> 2u)] = hv[a];
+            }
+        }
+    }
+#else  // H16
     // Pass 2: attn_back_tile0_tc's arithmetic per element, on vectors. Tiles left of the diagonal: every vector is in.
     for (uint jt = 0u; jt < bx; jt++) {
         vec4 lds_[4];
@@ -320,6 +365,7 @@ void main() {
             }
         }
     }
+#endif  // H16
 #endif  // V6
 #ifndef V5
     for (uint jt = bx + 1u; jt < ntiles; jt++) {

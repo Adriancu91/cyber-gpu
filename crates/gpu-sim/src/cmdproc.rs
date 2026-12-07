@@ -2676,6 +2676,12 @@ const ATTN_TC_PUSH_BASE: u64 = 0x700;
 /// HYPOTHESIS, not a fact). d > 64, a grid past H or past ⌈T/64⌉, d ≠ C / H, or an input the program would read that is
 /// not a finite binary16 (on the board it would become ±inf / NaN) are refused (no write) instead of guessed.
 pub fn attn_back_tile_tc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_tile_tc_core(l, false)
+}
+
+/// [`attn_back_tile_tc_on_cpu`]'s body; `h16` = dS read as the f16 half rows of `attn_back_tile0_tc_h16`
+/// ([`ds_half_rows_to_f32`]) instead of f32.
+fn attn_back_tile_tc_core(l: &mut Launch<'_>, h16: bool) -> GpuResult<()> {
     use gpu_compute::layer::{ATTN_TILE_MAX_D, AttnShape};
     if l.block != [256, 1, 1] {
         return Err(bad("SIM: attn_back_tile_tc cere blocuri de 256x1x1"));
@@ -2735,7 +2741,11 @@ pub fn attn_back_tile_tc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     let qkv_v = l.mem.read_f32s(qkv, nq)?;
     let p_v = l.mem.read_f32s(p, np)?;
     let dout_v = l.mem.read_f32s(dout, no)?;
-    let ds_v = l.mem.read_f32s(ds, np)?;
+    let ds_v = if h16 {
+        ds_half_rows_to_f32(l, ds, &s)?
+    } else {
+        l.mem.read_f32s(ds, np)?
+    };
     let out = gpu_compute::attn_tc::model(&s, &qkv_v, &p_v, &dout_v, &ds_v).ok_or_else(|| {
         bad("SIM: attn_back_tile_tc: o intrare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
     })?;
@@ -6784,6 +6794,14 @@ pub const ATTN_BACK_TILE_TC16_V4_PM_NEEDS: Needs = Needs {
 /// (T/64 × H × B: every element of dqkv stored, every partial has its writer); anything else, `pm` at 0, misaligned,
 /// overlapping qkv / p / dout / dS / dqkv, or `pm_rows` ≠ B·T is REFUSED, nothing written.
 pub fn attn_back_tile_tc16_v4_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_tile_tc16_pm_body(l, attn_back_tile_tc16_v4_on_cpu)
+}
+
+/// [`attn_back_tile_tc16_v4_pm_on_cpu`]'s checks, then `inner` (the dqkv program), then the partials of dqkv.
+fn attn_back_tile_tc16_pm_body(
+    l: &mut Launch<'_>,
+    inner: fn(&mut Launch<'_>) -> GpuResult<()>,
+) -> GpuResult<()> {
     const WHAT: &str = "SIM: attn_back_tile_tc16_v4_pm: d != 64, T nu e multiplu de 64, grila partiala, pm lipsa / nealiniat / suprapus sau pm_rows != B*T";
     let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
     if l.mem.read_u32(base + 0x38)? != 1 {
@@ -6830,7 +6848,7 @@ pub fn attn_back_tile_tc16_v4_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         ],
         WHAT,
     )?;
-    attn_back_tile_tc16_v4_on_cpu(l)?;
+    inner(l)?;
     let g = q8_f32s(l, dqkv, rows * 3 * c)?;
     let parts = q8_pm_partials(&g, rows, 3 * c);
     q8_write_f32s(l, pm, &parts);
@@ -7951,6 +7969,163 @@ pub fn grid_barrier_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         l.mem.write_u32(out + 4 * w as u64, n);
     }
     Ok(())
+}
+
+// ---- C-173 point 3, step D1 (session 427, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §12): dS stored as f16 half rows
+
+/// Reads dS `[B, H, T, T]` as `attn_back_tile_tc16_h16` sees it: for every row i and key tile kt ≤ i / 64, the 64
+/// halves at bytes `ds + 4 (base + i T + 64 kt) + 2 c` widened to f32 (exact); every other element 0 (the program never
+/// reads it: its per-element selects keep only j ≤ i). T must be a multiple of 64.
+fn ds_half_rows_to_f32(
+    l: &Launch<'_>,
+    ds: u64,
+    s: &gpu_compute::layer::AttnShape,
+) -> GpuResult<Vec<f32>> {
+    let t = s.t;
+    let mut out = alloc::vec![0.0f32; s.batch * s.heads * t * t];
+    for bh in 0..s.batch * s.heads {
+        for i in 0..t {
+            for kt in 0..=i / 64 {
+                let at = (bh * t + i) * t + 64 * kt;
+                let words = l.mem.read_f32s(ds + 4 * at as u64, 32)?;
+                for (k, w) in words.iter().enumerate() {
+                    let u = w.to_bits();
+                    out[at + 2 * k] = gpu_compute::mma::f16_to_f32((u & 0xffff) as u16);
+                    out[at + 2 * k + 1] = gpu_compute::mma::f16_to_f32((u >> 16) as u16);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// C-173 p.3 D1 (session 427): what `tools/nak/out2/attn_back_tile0_tc_h16.sm86.sass` needs — v4's 33 792 bytes and
+/// one barrier (the dump's `Shared size`).
+pub const ATTN_BACK_TILE0_TC_H16_NEEDS: Needs = ATTN_BACK_TILE0_TC_V4_NEEDS;
+
+/// C-173 p.3 D1 (session 427): the CPU stand-in for `attn_back_tile0_tc_h16` (`attn_back_tile0_tc_v4.comp -DH16`) —
+/// v5's dS rounded to f16 (`f32_to_f16`, RNE with subnormals: `F2FP.PACK_AB` as in `attn_back_tile_tc16_v4`) and
+/// written as **half rows**: for block x, every row i of its row tile and every key tile jt ≤ x, the 32 words at
+/// `ds + 4 (base + i T + 64 jt)` = the 64 halves of dS (low half first; 0 above the diagonal), and the next 32 words =
+/// pass 1's dP (f32, `back0_dp_with`: the program stores dP whole and pass 2 overwrites only the first half). Tiles
+/// jt > x are left as they were. Only aligned shapes with **T a multiple of 64**, d = C / H ≤ 64, a mode of 0
+/// (another mode: nothing written); anything else is REFUSED (no write).
+pub fn attn_back_tile0_tc_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::layer::{ATTN_TILE_MAX_D, AttnShape};
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? != 0 {
+        return Ok(());
+    }
+    if l.block != [256, 1, 1]
+        || l.mem.read_u64(l.cbuf0)? != 0
+        || l.mem.read_u32(l.cbuf0 + 0x8)? != 0
+    {
+        return Err(bad(
+            "SIM: attn_back_tile0_tc_h16: bloc / baza grupurilor nemodelate",
+        ));
+    }
+    let r64 = |l: &Launch<'_>, o: u64| l.mem.read_u64(base + o);
+    let r32 = |l: &Launch<'_>, o: u64| l.mem.read_u32(base + o);
+    let (qkv, p, dout, ds) = (r64(l, 0x00)?, r64(l, 0x08)?, r64(l, 0x10)?, r64(l, 0x18)?);
+    let (t, c, heads, d) = (
+        r32(l, 0x28)? as usize,
+        r32(l, 0x2c)? as usize,
+        r32(l, 0x30)? as usize,
+        r32(l, 0x34)? as usize,
+    );
+    let scale = f32::from_bits(r32(l, 0x3c)?);
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    let aligned = [qkv, p, dout, ds].iter().all(|a| a.is_multiple_of(16));
+    if !aligned
+        || heads == 0
+        || d == 0
+        || d * heads != c
+        || d > ATTN_TILE_MAX_D
+        || !d.is_multiple_of(4)
+        || t == 0
+        || !t.is_multiple_of(64)
+        || gy > heads
+        || gx > t / 64
+    {
+        return Err(bad(
+            "SIM: attn_back_tile0_tc_h16: forma nealiniata, T nu e multiplu de 64, d != C/H sau grila prea mare",
+        ));
+    }
+    if gz == 0 || gy == 0 || gx == 0 {
+        return Ok(());
+    }
+    let s = AttnShape {
+        batch: gz,
+        t,
+        c,
+        heads,
+    };
+    let (nq, no, np) = s
+        .sizes()
+        .ok_or_else(|| bad("SIM: attn_back_tile0_tc_h16: forma prea mare"))?;
+    let qkv_v = l.mem.read_f32s(qkv, nq)?;
+    let p_v = l.mem.read_f32s(p, np)?;
+    let dout_v = l.mem.read_f32s(dout, no)?;
+    let v = gpu_compute::attn_tc::Back0Variant::PROGRAM;
+    let dp = gpu_compute::attn_tc::back0_dp_with(&s, &qkv_v, &dout_v, gpu_compute::mma::GA104_OS335, v)
+        .ok_or_else(|| {
+            bad("SIM: attn_back_tile0_tc_h16: o intrare nu e f16 finit (pe placa ar iesi inf / NaN), nemodelat")
+        })?;
+    let dsv = gpu_compute::attn_tc::back0_tail(&s, &p_v, &dp, scale, v);
+    for b in 0..gz {
+        for h in 0..gy {
+            for i in 0..(64 * gx).min(t) {
+                for jt in 0..=i / 64 {
+                    let at = ((b * heads + h) * t + i) * t + 64 * jt;
+                    let mut words = [0.0f32; 64];
+                    for k in 0..32 {
+                        let lo = u32::from(gpu_compute::mma::f32_to_f16(dsv[at + 2 * k]));
+                        let hi = u32::from(gpu_compute::mma::f32_to_f16(dsv[at + 2 * k + 1]));
+                        words[k] = f32::from_bits(lo | hi << 16);
+                    }
+                    words[32..].copy_from_slice(&dp[at + 32..at + 64]);
+                    l.mem.write_f32s(ds + 4 * at as u64, &words);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// C-173 p.3 D1 (session 427): what `tools/nak/out2/attn_back_tile_tc16_h16.sm86.sass` needs — tc16's 16 KiB, one barrier.
+pub const ATTN_BACK_TILE_TC16_H16_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_NEEDS;
+
+/// C-173 p.3 D1 (session 427): the CPU stand-in for `attn_back_tile_tc16_h16` (`attn_back_tile_tc16_v4.comp -DH16`) —
+/// [`attn_back_tile_tc16_v4_on_cpu`] with dS read as the f16 half rows of `attn_back_tile0_tc_h16`
+/// ([`ds_half_rows_to_f32`]; widened to f32 and rounded back to the same halves at the load, so the values in shared
+/// memory are tc16_v4's for the dS that was rounded). Only aligned shapes with T a multiple of 64; anything else is
+/// REFUSED (no write); a mode other than 1 exits at once.
+pub fn attn_back_tile_tc16_h16_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? != 1 {
+        return Ok(());
+    }
+    let mut aligned = true;
+    for o in [0x00, 0x08, 0x10, 0x18] {
+        aligned &= l.mem.read_u64(base + o)?.is_multiple_of(16);
+    }
+    let t = l.mem.read_u32(base + 0x28)?;
+    let d = l.mem.read_u32(base + 0x34)?;
+    if !aligned || t == 0 || !t.is_multiple_of(64) || !d.is_multiple_of(4) {
+        return Err(bad(
+            "SIM: attn_back_tile_tc16_h16: forma nealiniata (T multiplu de 64, d de 4, adrese de 16)",
+        ));
+    }
+    attn_back_tile_tc_core(l, true)
+}
+
+/// C-173 p.3 D1 (session 427): what `tools/nak/out2/attn_back_tile_tc16_h16_pm.sm86.sass` needs — `_v4_pm`'s.
+pub const ATTN_BACK_TILE_TC16_H16_PM_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_PM_NEEDS;
+
+/// C-173 p.3 D1 (session 427): the CPU stand-in for `attn_back_tile_tc16_h16_pm` (`-DH16 -DPMAX`) —
+/// [`attn_back_tile_tc16_v4_pm_on_cpu`]'s checks and partials around [`attn_back_tile_tc16_h16_on_cpu`].
+pub fn attn_back_tile_tc16_h16_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_tile_tc16_pm_body(l, attn_back_tile_tc16_h16_on_cpu)
 }
 
 #[cfg(test)]
