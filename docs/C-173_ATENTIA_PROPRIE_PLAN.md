@@ -508,3 +508,22 @@ Niciun registru al plăcii. **Nimic de legat încă:** lipsește punerea în pas
 (fără P pe strat; zonele lse și D; bufferul dS — hotărârea §16 (3): întreg, de mărime f32, sau strâns), pasul întreg #513 în
 SIMULARE pe 10 pași (F-5) și arena pe `Plan::bytes` (T440b refăcut). Notă: `attn_back_kv_fa` nu are formă `_pm`; sub `-pmax`
 maximele parțiale ale lui dqkv (perechea qkv) trebuie făcute altfel sau `-pmax` rămâne doar pe partea înainte — de hotărât la F-d 2.
+
+## 18. Pasul F-d, partea 2a: arena `Plan::with_flash` — plan și predicții (scrise ÎNAINTE de cod, sesiunea 433, ~18:35)
+
+**Hotărârea §16 (3):** bufferul dS rămâne **întreg, de mărimea f32** (B·H·T²·4, comun tuturor straturilor), cu jumătățile de rând ale
+lui D1 în el — fără nicio schimbare în trecerea dQ (deja probată în T438 / T447). Costul: +6 MiB pe secvență față de T440b.
+
+**Ce face `Plan::with_flash`** (doar adăugare; planurile fără ea au aceleași adrese, octet cu octet): același plan (programe, plăci,
+lipiri, m / v, rezident sau nu, recalculare, cele două locuri ale lotului) refăcut cu `layers[l].p` = **lse** al stratului
+(B·H·T f32 în loc de B·H·T² f32) și o zonă nouă **`dsum`** (D, B·H·T f32, comună), așezată după dS. Cere d = C / H = 64 și T multiplu
+de 64 (regula programelor F7). **Lista de lansări încă nu există** (partea 2b): până atunci `step` / lista mixtă **refuză** un plan
+flash, cu mesaj — nimic nu poate scrie P de azi într-un buffer de mărimea lui lse.
+
+| # | Ce (CALCUL pe `Plan::bytes`, M513, T = 512, testul T448) | Prezis |
+|---|---|---|
+| A-1 | pe secvență: 532,05 → **388,3–388,4 MiB** (−144 P, +0,28 lse, +0,02 D) | da |
+| A-2 | lot 6: arena 4 688,7 → **~3 824 MiB** (−864,6…−865 MiB) | da |
+| A-3 | în cei 7 474 MiB MĂSURAȚI liberi (aceleași zone și rezervă ca T440b): lot 12 încape cu **~520–535 MiB**, lot 13 cu **~100–125 MiB**, lot 14 **nu** încape | da |
+| A-4 | planurile fără `with_flash` (lot 2 / 6 / 9, cu și fără recalculare / rezident): `bytes()` și adresele neschimbate | da |
+| A-5 | un plan flash cere lista: refuzat cu mesaj (nicio listă parțială) | da |
