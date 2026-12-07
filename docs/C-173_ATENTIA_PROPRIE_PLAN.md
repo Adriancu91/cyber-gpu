@@ -659,3 +659,27 @@ doar repetiția (H-1). **Predicția adevărată e seed-ul B.**
 (nota pentru OS: rândul `--pas-atentie-fa`, lot 6, fără `-pmax`, cu martor; apoi lot 12). Oricare ratează pe B → **nu** trec la F-e:
 întâi caut cauza (ce tensor, ce pas, ce program; cel mult 3 încercări), apoi BLOCAT + întrebare pentru Adrian. Oricum ar ieși, pe
 placă decide regula §13.4 (1): cele 10 pierderi în toleranța oracolului față de martor (F-6).
+
+### 20.1 Rezultatul (sesiunea 435, ~21:30–21:55, testul T449g `crates/nvidia-ga104/tests/sim_c173_flash_step.rs`, SIMULARE, 472 s)
+
+**Codul:** doar testul (seed-ul ca parametru al lui `initial` / `batch` / `plan_mini` / `run_seeded`; T449a–f neschimbate, pe seed-ul
+A). Nicio schimbare în biblioteci.
+
+| # | Prezis | Ieșit | Stare |
+|---|---|---|---|
+| H-1 | seed A = cifrele din T449c / T449f; F-5′ ține pe A | Nf **1,20e-2**, Nl **6,25e-3** (raport **1,92**), Wf 4,14e-3 (`straturi.0.atentie.out_proj.bias`), Wl 2,93e-3 (raport **1,41**); pierderea Lf 5,62e-5 — aceleași cifre ca în §19.1 | **CONFIRMAT** |
+| H-2 | seed B: Lf, Ll ≤ 1e-3 | Lf **1,28e-5**, Ll 1,99e-5 | **CONFIRMAT** |
+| H-3 | seed B: Nf / max(Nl, 2e-3) ≤ 3 | Nf **2,36e-3**, Nl 2,52e-3 → raport **0,94** (F7 mai aproape de „azi” decât F32) | **CONFIRMAT** |
+| H-4 | seed B: Wf / max(Wl, 1e-3) ≤ 3 | Wf **3,50e-3** (`straturi.1.atentie.in_proj_bias`), Wl 2,73e-3 → raport **1,28** | **CONFIRMAT** |
+| H-5 | seed B: pierderea scade la toate trei, nimic infinit | 9,718 → 7,267 la toate trei | **CONFIRMAT** |
+
+**Citirea (după regula scrisă înainte):** **F-5′ CONFIRMAT pe ambele seed-uri** — F7 stă în familia pasurilor legitime de azi: pe A
+de ~1,9 × perechea la normă (pasurile 7–9), pe B chiar mai aproape decât perechea. F-5 cu benzile fixe rămâne scris RATAT (§19.1);
+cauza era banda, nu F7 (pe A și perechea legitimă o ratează). Pe placă decide tot §13.4 (1): cele 10 pierderi în toleranța oracolului
+față de martor (F-6).
+
+**Următorul pas (F-d, 2d), găsit citind codul înainte de nota pentru OS:** martorul OS-ului (os-620) e pasul pe 8 biți
+(`--pas-q8 … -pmax`, cu `q8_train::finish*`), nu pasul mixt simplu pe care l-am probat. Rândul `--pas-atentie-fa` cere deci întâi:
+(1) ordinea `finish_flash` față de `q8_train::finish*` (ambele rescriu zona pe loc și adaugă la capătul ei) și dovada în SIMULARE că
+F7 + pasul pe 8 biți fără `-pmax` = pasul pe 8 biți de azi fără `-pmax` în afara atenției, iar atenția = oracolul F7; (2) rândul de
+martor fără `-pmax` (altfel comparăm două lucruri deodată). Predicțiile se scriu înainte, în sesiunea următoare. Apoi F-e (nota).

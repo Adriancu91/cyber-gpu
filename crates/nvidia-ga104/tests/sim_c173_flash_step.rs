@@ -144,8 +144,23 @@ impl Rng {
     }
 }
 
-fn initial() -> Vec<Vec<f32>> {
-    let mut g = Rng(0x00c1_7300_2026_1207);
+/// The two seeds of T449g (§20): A = T449's, B = new.
+#[derive(Clone, Copy, Debug)]
+struct Seed {
+    init: u64,
+    batch: u64,
+}
+const SEED_A: Seed = Seed {
+    init: 0x00c1_7300_2026_1207,
+    batch: 0x5eed_0000_0000_0449,
+};
+const SEED_B: Seed = Seed {
+    init: 0x0b0b_7300_2026_1207,
+    batch: 0x5eed_0000_0000_0b0b,
+};
+
+fn initial(seed: Seed) -> Vec<Vec<f32>> {
+    let mut g = Rng(seed.init);
     MINI.tensors()
         .iter()
         .map(|t| {
@@ -164,8 +179,8 @@ fn initial() -> Vec<Vec<f32>> {
         .collect()
 }
 
-fn batch() -> (Vec<u32>, Vec<u32>) {
-    let mut g = Rng(0x5eed_0000_0000_0449);
+fn batch(seed: Seed) -> (Vec<u32>, Vec<u32>) {
+    let mut g = Rng(seed.batch);
     let (mut inp, mut tgt) = (Vec::new(), Vec::new());
     for _ in 0..B {
         let row: Vec<u32> = (0..=T)
@@ -295,8 +310,8 @@ fn scale() -> f32 {
     ts::loss_scale_for(MINI.vocab, B * T)
 }
 
-fn plan_mini(flash: bool) -> Plan {
-    let (inputs, _) = batch();
+fn plan_mini(flash: bool, seed: Seed) -> Plan {
+    let (inputs, _) = batch(seed);
     let p = Plan::new_tiles3(MINI, B, T, &inputs, HEAP).unwrap();
     if flash { p.with_flash().unwrap() } else { p }
 }
@@ -398,10 +413,15 @@ enum Mode {
 
 /// `STEPS` steps on the simulated board.
 fn run(mode: Mode) -> Out {
+    run_seeded(mode, SEED_A)
+}
+
+/// [`run`] on a given seed (§20).
+fn run_seeded(mode: Mode, seed: Seed) -> Out {
     let flash = mode == Mode::Flash;
-    let (inputs, targets) = batch();
-    let params = initial();
-    let plan = plan_mini(flash);
+    let (inputs, targets) = batch(seed);
+    let params = initial(seed);
+    let plan = plan_mini(flash, seed);
     let mut cp = board();
     for (va, b) in plan.uploads(&params, &inputs, &targets).unwrap() {
         cp.mem.write(va, &b);
@@ -628,8 +648,8 @@ fn t449bc_g3_g4_the_flash_step_against_today() {
 
 #[test]
 fn t449d_g5_refusals_leave_the_zone() {
-    let plan = plan_mini(true);
-    let params = initial();
+    let plan = plan_mini(true, SEED_A);
+    let params = initial(SEED_A);
     let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
     let list = plan
         .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
@@ -652,9 +672,9 @@ fn t449d_g5_refusals_leave_the_zone() {
         },
     );
     // a plan without with_flash
-    refused(&mut z, &list, &qmds, &plan_mini(false), F7);
+    refused(&mut z, &list, &qmds, &plan_mini(false, SEED_A), F7);
     // a list left on today's F32 attention
-    let f32_list = plan_mini(false)
+    let f32_list = plan_mini(false, SEED_A)
         .step_mixed(Recipe::AdamW513, &opt, 1, scale())
         .unwrap();
     let (zf, qf, _) = pack(&f32_list, ZONE);
@@ -685,13 +705,13 @@ fn t449d_g5_refusals_leave_the_zone() {
 
 #[test]
 fn t449e_the_plan_refuses_mixing() {
-    let params = initial();
+    let params = initial(SEED_A);
     let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
-    let fl = plan_mini(true);
+    let fl = plan_mini(true, SEED_A);
     assert!(fl.step(Recipe::AdamW513, &opt, 1).is_err());
     assert!(fl.step_mixed(Recipe::AdamW513, &opt, 1, scale()).is_err());
     assert!(
-        plan_mini(false)
+        plan_mini(false, SEED_A)
             .step_mixed_flash(Recipe::AdamW513, &opt, 1, scale())
             .is_err()
     );
@@ -713,7 +733,7 @@ fn t449e_the_plan_refuses_mixing() {
     // the flash plan's list has today's length (the D launches come only from finish_flash)
     assert_eq!(
         list.len(),
-        today_list(&plan_mini(false), &opt, 1, scale()).len()
+        today_list(&plan_mini(false, SEED_A), &opt, 1, scale()).len()
     );
 }
 
@@ -745,5 +765,109 @@ fn t449f_spread_today_against_f32_attention() {
         let r = rel_norm(&f32a.weights[at..at + n], &today.weights[at..at + n]);
         eprintln!("T449f greutati {}: {r:.2e}", t.name);
         at += n;
+    }
+}
+
+// ------------------------------------------------------------------ (g) F-5′: F7 judged against the legitimate pair
+
+/// The worst per-tensor ‖Δ‖/‖w‖ of `x` against `y` (the K third of every `in_proj_bias` apart, as (c)).
+fn worst_weights(x: &[f32], y: &[f32]) -> (f64, String) {
+    let mut at = 0usize;
+    let mut worst = (0f64, String::new());
+    for t in MINI.tensors() {
+        let n = t.elements();
+        let (a, b) = (&x[at..at + n], &y[at..at + n]);
+        let r = if t.name.ends_with("in_proj_bias") {
+            let th = n / 3;
+            let aa: Vec<f32> = a[..th].iter().chain(&a[2 * th..]).copied().collect();
+            let bb: Vec<f32> = b[..th].iter().chain(&b[2 * th..]).copied().collect();
+            rel_norm(&aa, &bb)
+        } else {
+            rel_norm(a, b)
+        };
+        if r > worst.0 {
+            worst = (r, t.name.to_string());
+        }
+        at += n;
+    }
+    worst
+}
+
+/// The worst step of `x` against `y`: (loss, norm) relative.
+fn worst_steps(x: &Out, y: &Out) -> (f64, f64) {
+    let (mut l, mut n) = (0f64, 0f64);
+    for k in 0..STEPS as usize {
+        l = l.max((x.losses[k] - y.losses[k]).abs() / y.losses[k].abs());
+        n = n.max((x.norms[k] - y.norms[k]).abs() / y.norms[k].abs());
+    }
+    (l, n)
+}
+
+/// T449g — §20, criterion and predictions H-1…H-5 pushed before this code (`438e058`): on seeds A (T449's) and B (new),
+/// today's step, the F32-attention step and the F7 step, 10 steps each. F-5′ holds on a seed iff Lf ≤ 1e-3,
+/// Nf ≤ 3 · max(Nl, 2e-3) and Wf ≤ 3 · max(Wl, 1e-3). SIMULARE; ~6 runs of ~4 min (one thread per seed).
+#[test]
+fn t449g_f5_prime_flash_against_the_legitimate_pair() {
+    let go = |seed: Seed| {
+        std::thread::spawn(move || {
+            let today = run_seeded(Mode::Today, seed);
+            let f32a = run_seeded(Mode::F32Attn, seed);
+            let flash = run_seeded(Mode::Flash, seed);
+            (seed, today, f32a, flash)
+        })
+    };
+    let hs = [go(SEED_A), go(SEED_B)];
+    for h in hs {
+        let (seed, today, f32a, flash) = h.join().unwrap();
+        let tag = if seed.init == SEED_A.init { "A" } else { "B" };
+        for k in 0..STEPS as usize {
+            eprintln!(
+                "T449g {tag} pas {}: pierdere azi {:.7} / F32 {:.7} / F7 {:.7}; norma*S azi {:.6} / F32 {:.6} / F7 {:.6}",
+                k + 1,
+                today.losses[k],
+                f32a.losses[k],
+                flash.losses[k],
+                today.norms[k],
+                f32a.norms[k],
+                flash.norms[k]
+            );
+        }
+        let (lf, nf) = worst_steps(&flash, &today);
+        let (ll, nl) = worst_steps(&f32a, &today);
+        let (_, nff) = worst_steps(&flash, &f32a);
+        let (wf, wft) = worst_weights(&flash.weights, &today.weights);
+        let (wl, wlt) = worst_weights(&f32a.weights, &today.weights);
+        let rn = nf / nl.max(MIX_TOL_NORM_REL);
+        let rw = wf / wl.max(1e-3);
+        eprintln!(
+            "T449g {tag}: Lf {lf:.2e} Ll {ll:.2e} | Nf {nf:.2e} Nl {nl:.2e} (F7 fata de F32 {nff:.2e}) raport {rn:.2} | \
+             Wf {wf:.2e} ({wft}) Wl {wl:.2e} ({wlt}) raport {rw:.2}"
+        );
+        // H-5: nothing infinite, the loss falls in all three
+        for o in [&today, &f32a, &flash] {
+            assert!(
+                o.losses.iter().chain(&o.norms).all(|x| x.is_finite()),
+                "H-5 {tag}"
+            );
+            assert!(o.weights.iter().all(|w| w.is_finite()), "H-5 {tag}");
+            assert!(
+                o.losses[STEPS as usize - 1] < o.losses[0],
+                "H-5 {tag}: pierderea nu scade"
+            );
+        }
+        // H-2: the loss band of the oracle, F7 and F32 against today
+        assert!(
+            lf <= MIX_TOL_LOSS_REL && ll <= MIX_TOL_LOSS_REL,
+            "H-2 {tag}: Lf {lf:e} Ll {ll:e}"
+        );
+        // H-3 / H-4: F-5′, k = 3
+        assert!(
+            rn <= 3.0,
+            "H-3 {tag}: Nf {nf:e} / max(Nl {nl:e}, 2e-3) = {rn}"
+        );
+        assert!(
+            rw <= 3.0,
+            "H-4 {tag}: Wf {wf:e} / max(Wl {wl:e}, 1e-3) = {rw}"
+        );
     }
 }
