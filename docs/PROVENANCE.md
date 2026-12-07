@@ -979,3 +979,8 @@ externă nouă, nicio dependență nouă.
 T436–T438 — scrise de noi. Ideile (păstrarea lui S între treceri, rotunjirea la f16 făcută o dată, mai devreme) sunt ale noastre, din
 socotelile T436 și lecția os-576; FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) citite doar ca idee pentru varianta F
 (nefăcută). Compilat cu Mesa NAK 26.3.1 (MIT). Nimic copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+**C-173, centrul 7 dec 11:35 p.2, sesiunea 428 (7 dec 2026) — planul lotului mare** (`docs/C-173_LOT_MARE_PLAN.md`, T439
+`crates/nvidia-ga104/tests/calc_c173_lot_mare.rs`, nota `integration/cyber-universe/C-173_LOT_lot-8-9.md`): scrise de noi;
+mărimile arenei din `Plan::bytes` (codul nostru), timpii și memoria din rândurile plăcii (os-620; 2 dec, lot 2 / lot 6).
+Ideea „P refăcut” e a noastră (C-160 p.7). Nicio sursă externă.
