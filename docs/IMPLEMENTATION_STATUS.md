@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 427 — 7 decembrie 2026, ~12:11–12:20 (ora României), în cloud, FĂRĂ placă — **C-173 p.3 (centrul 11:35): planul atenției, partea a doua — predicțiile ÎNAINTE de cod**
+## Sesiunea 427 — 7 decembrie 2026, ~12:11–13:05 (ora României), în cloud, FĂRĂ placă — **C-173 p.3 (centrul 11:35): planul atenției, partea a doua (predicțiile ÎNAINTE de cod), apoi F1 și D1 în cod, gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:28), l-am pus `ocupat`. Din hub: centrul (11:35) cere, înaintea altor lucrări de placă,
 (1) programul propriu pentru atenție, (2) lotul mai mare pe 8 biți, (3) lipirea comenzilor mici + greutățile gata aranjate, fiecare cu
@@ -14,11 +14,19 @@ predicția scrisă înainte; adunare-2 oprită până se lămuresc pauzele de pe
 | FlashAttention cu aceiași biți | 12 produse → 12,5–17,8 ms, nu mai bun decât azi | socotit, **nu se face** |
 | T436a–e (CALCUL) | toate 5 | **PASS (CALCUL)** |
 | fmt + clippy pe testul nou | curate (cele 2 avertismente clippy sunt vechi, în alte teste) | **PASS** |
+| **F1** `attn_fwd_tc_f1` / `_f1_pm` (S păstrat din trecerea 1) | P și att = azi bit cu bit; firele citesc doar ce au scris; 104 registre, `hmma` 48 → 32, aceleași `fmul`/`fadd`/`mufu`, 0 `ffma` (F1-1, F1-2) | **PASS (SIMULARE)** — T437, `cc77361` |
+| **D1** `attn_back_tile0_tc_h16` + `attn_back_tile_tc16_h16` / `_h16_pm` (dS în f16) | dQ/dK/dV și maximele = azi bit cu bit prin două lansări; jumătățile = f16 al dS-ului de azi; 56 / 64 registre (D1-1, D1-2) | **PASS (SIMULARE)** — T438, `ff742c6` |
+| F1-3, D1-3 (timpii pe placă) | — | **NOT TESTED** (rândurile `--pas-atentie-f1`, `--pas-atentie-h16`) |
+| Programele de azi recompilate (Mesa NAK 26.3.1 refăcut în cloud) | `attn_fwd_tc`, `_pm`, `attn_back_tile0_tc_v4/v5/v6`, `tc16_v4`, `tc16_v4_pm` = aceiași octeți | **PASS** |
+| `cargo test --workspace --release` | 177 de fișiere de test PASS, 0 FAIL până la oprire (restul îl face CI); clippy `-D warnings` pe fișierele noi; build no_std | **PASS** |
 
 Nicio linie de driver schimbată; nimic nou pentru placă. Planul: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §10. Commit `a2479cc`.
 
-**Următorul pas:** F1 în cod (unealta NAK 26.3.1 refăcută în cloud, `attn_fwd_tc.comp -DF1`, modelul firelor în `gpu-sim`, proba, nota
-pentru OS, rândul `--pas-atentie-f1`), apoi D1, apoi lotul mai mare (plan + predicții). F doar după „da”-ul lui Adrian.
+Notele pentru OS: `integration/cyber-universe/C-173_F1_attn-fwd-f1.md`, `C-173_D1_attn-ds-f16.md` (D1: **două programe deodată**, doar T
+multiplu de 64). Planul și rezultatele în cloud: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §10–§12.
+
+**Următorul pas:** rândurile `--pas-atentie-f1` / `--pas-atentie-h16` pe placă (comparația cu F1-3 / D1-3) când rulează; altfel punctul 2
+al centrului (lotul mai mare pe 8 biți: plan + predicții întâi). F (FlashAttention întreg, alte cifre) doar după „da”-ul lui Adrian.
 
 ## Sesiunea 426 — 7 decembrie 2026, ~11:11–11:35 (ora României), în cloud, FĂRĂ placă — **C-157 p.2 / C-170 G3: os-611 (`--pas-q8-adunare-2`) comparat cu predicțiile AD1–AD5**
 
