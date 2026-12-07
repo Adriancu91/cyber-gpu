@@ -32,6 +32,7 @@
 
 extern crate alloc;
 
+pub mod attn_flash;
 pub mod attn_fwd_tc;
 pub mod attn_tc;
 pub mod card;

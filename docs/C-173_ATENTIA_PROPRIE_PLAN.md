@@ -371,3 +371,29 @@ adunarea lot 6 × 2 decide. (3) F1 și D1 rămân valabile pentru drumul „acel
 Nimic din F nu atinge registrele plăcii sau firmware-ul; doar programe noi de calcul și altă împărțire a arenei. Sursele ideilor
 (citite ca specificație, nimic copiat): FlashAttention / FlashAttention-2 (arXiv 2205.14135, 2307.08691) — recalcularea lui P din
 log-sum-exp, D = rowsum(dO∘O), bucla peste plăcile de chei la dK dV. Codul nostru pornește de la programele noastre de azi.
+
+## 14. Pasul F-a făcut: oracolul F7 pe procesor (sesiunea 429, 7 dec 2026, ~14:15–14:25, FĂRĂ placă)
+
+Planul și predicțiile §13 au fost urcate înainte de cod (`2ffebeb`). **Codul:** modulul `gpu_compute::attn_flash` (doar adăugare):
+`fwd` (o trecere, maximul și suma „din mers”, O reîntins, `att` și **lse** în baza 2), `dsum` (D = Σ f16(dO)·O, lanț `ffma` pe
+e = 0…63), `back` (pe placă de chei: S din nou, P = ex2(x·log2e − lse), dV += Pᵀ·dO, dP = dO·Vᵀ, dS = (P·(dP − D))·scale, dK += dSᵀ·Q,
+dS scris în f16; apoi dQ = Σ dS·K din dS-ul f16). Produsele: operanzii rotunjiți la f16, sumele f32 pe pași de 16 cu sumatorul
+potrivit în os-335 (ca modelele de azi). Variante cu greșeli puse intenționat (`no_rescale`, `no_diag_mask_back`). Testul **T441**
+(`crates/gpu-compute/tests/c173_f_flash_oracle.rs`), comparat cu atenția în f64 pe aceleași intrări rotunjite la f16 și cu lanțul
+modelelor de azi (`attn_fwd_tc` → dS → `tc16`), 4 forme (T = 64…256, B = 1–2, H = 1–2; două cu cheile crescând de-a lungul rândului,
+ca maximul să crească și reîntinderea lui O să lucreze).
+
+| # | Rezultat (PROCESOR) | Stare |
+|---|---|---|
+| F-1 | eroarea față de f64 (normă relativă), azi → F7: `att` 1,8–2,0e-4 → **1,35–1,47e-4** (mai bun: P nu mai trece prin f32 → f16 de două ori), dQ 2,05–2,25e-4 → 2,06–2,47e-4, dK 1,97–2,14e-4 → 2,02–2,30e-4, dV la fel (aceleași P f16 · dO); cel mai rău raport F7 / azi **1,10** (≤ 1,5 prezis); F7 față de azi ≤ **2,5e-4** (≤ 2e-3 prezis) | **CONFIRMAT** |
+| F-2 | lse față de f64: cel mult **7 ulp** (prezis ≤ 4); D față de lanțul `dot` de azi **1,4e-4** (prezis ≤ 1e-5) | **RATAT** (benzi prea strânse) |
+| greșelile puse | fără reîntinderea lui O sau fără masca diagonalei la întoarcere: eroarea > 1e-2 (prinse); dS f16 = 0 deasupra diagonalei; valori în afara f16 refuzate | PASS |
+
+**De ce F-2 a ratat (spus cinstit):** lse urmează erorile sumelor f32 ale lui S (câteva ulp, amplificate de log). D folosește O, în
+care P a trecut prin f16 — asta e schimbul cunoscut al lui FlashAttention; `dot`-ul de azi folosește P în f32. Față de valoarea exactă
+D e la 1,4e-4, `dot`-ul de azi la 4e-7. Am încercat o singură schimbare, înainte de orice program: D cu dO rotunjit la f16 (cum îl văd
+produsele) — a coborât abaterea lui D de la 2,5e-4 la 1,4e-4 și a adus dQ / dK de la 1,17 × la 1,10 × eroarea de azi; rămâne așa în
+plan (`attn_dsum` rotunjește dO). Ce contează pentru Adrian (F-1) ține: gradientele ies la fel de aproape de f64 ca azi.
+
+**Nou pentru placă:** nimic (doar oracolul pe procesor). **Următorul pas (F-b):** unealta NAK 26.3.1 refăcută în cloud (~20 min +
+pachetele), `attn_fwd_fa.comp` (+ `_pm`), modelul firelor în `gpu-sim` = oracolul `attn_flash::fwd` bit cu bit (F-3), listarea (F-4).

@@ -1,5 +1,22 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 429 — 7 decembrie 2026, ~14:11–14:30 (ora României), în cloud, FĂRĂ placă — **C-173 F: FlashAttention întreg (da-ul lui Adrian 13:15) — planul F7 + predicțiile ÎNAINTE de cod, apoi oracolul pe procesor**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (14:00), l-am pus `ocupat`. Din hub: centrul 13:15 — Adrian „Da flash” (F aprobat: cifre
+în toleranța oracolului, F1 + D1 se leagă întâi, F după, lotul mare folosește memoria eliberată). Nicio pornire nouă pe placă de la 11:22.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Planul F (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §13, commit `2ffebeb`, ÎNAINTE de cod) | varianta **F7**: înainte (2 produse, lse) + D + dK dV pe placă de chei (4, scrie dS f16) + dQ (1) = 7 produse, fără P în memorie; F9 (FA-2 din carte, 9 produse) mai lent la ambele capete | CALCUL (T440a) |
+| Memoria cu F7 | pe secvență 532 → **382 MiB**; la lot 6 se eliberează ~0,88 GiB; **lot 12 încape (~600 MiB liberi), lot 13 da, lot 14 nu** → „P refăcut” din planul lotului mare nu mai e nevoie | CALCUL (T440b) |
+| Predicții de timp | atenția 14,42 → 7,7–12,2 ms; pasul lot 6 → 63,5–68,0 ms (+3,3…+10,6 %); lot 12 +9,2…+24,5 % (122–139 % din Windows) | scrise înainte (T440c) |
+| F-a: oracolul F7 `gpu_compute::attn_flash` (§14) | F-1 **CONFIRMAT** (gradientele la ≤ 1,10 × eroarea de azi față de f64, `att` mai bun; F7 față de azi ≤ 2,5e-4); F-2 **RATAT** (lse 7 ulp, nu ≤ 4; D față de `dot` 1,4e-4, nu ≤ 1e-5 — schimbul cunoscut al FA); greșelile puse prinse | **PASS (PROCESOR)**, T441a–d |
+| fmt; clippy `-D warnings` pe `gpu-compute` (toate țintele) și testul T440; build `x86_64-unknown-none`; biblioteca `gpu-compute` 96 | toate | **PASS** |
+| F-3…F-7 (programele, listarea, pasul întreg, placa) | — | **NOT TESTED** |
+
+Nimic nou pentru placă. **Următorul pas (F-b):** unealta NAK 26.3.1 refăcută în cloud, `attn_fwd_fa.comp` (+ `_pm`), modelul firelor
+= oracolul bit cu bit; sau comparațiile, dacă rulează rândurile `--pas-atentie-f1` / `-h16` / `--lot-513 8` / `9`.
+
 ## Sesiunea 428 — 7 decembrie 2026, ~13:10–14:00 (ora României), în cloud, FĂRĂ placă — **centrul 11:35 punctul 2: lotul mai mare pe 8 biți, planul + predicțiile ÎNAINTE de rânduri**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (13:03), l-am pus `ocupat`. Rândurile F1 / D1 n-au rulat încă pe placă.

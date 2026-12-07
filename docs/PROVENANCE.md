@@ -984,3 +984,11 @@ socotelile T436 și lecția os-576; FlashAttention / FlashAttention-2 (arXiv 220
 `crates/nvidia-ga104/tests/calc_c173_lot_mare.rs`, nota `integration/cyber-universe/C-173_LOT_lot-8-9.md`): scrise de noi;
 mărimile arenei din `Plan::bytes` (codul nostru), timpii și memoria din rândurile plăcii (os-620; 2 dec, lot 2 / lot 6).
 Ideea „P refăcut” e a noastră (C-160 p.7). Nicio sursă externă.
+
+**C-173 F (FlashAttention, „Da flash” al lui Adrian 7 dec 13:15), sesiunea 429 (7 dec 2026) — planul F7 și oracolul pe procesor**
+(`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §13–§14, T440 `crates/nvidia-ga104/tests/calc_c173_f_flash.rs`, `gpu_compute::attn_flash`,
+T441 `crates/gpu-compute/tests/c173_f_flash_oracle.rs`): scrise de noi. Ideile (o trecere cu maximul „din mers”, log-sum-exp păstrat
+în locul lui P, D = rowsum(dO∘O), bucla peste plăcile de rânduri pentru dK / dV) vin din articolele FlashAttention /
+FlashAttention-2 (Dao et al., arXiv 2205.14135, 2307.08691), citite ca specificație; nimic copiat din codul lor. Varianta F7 (dS
+scris o dată în f16 și citit de dQ, fără adunări atomice) și rotunjirea lui dO în D sunt alegerile noastre. Referința f64 din test e
+scrisă de noi din formulele atenției.

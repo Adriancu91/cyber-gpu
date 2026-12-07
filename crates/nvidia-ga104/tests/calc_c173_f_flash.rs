@@ -96,7 +96,10 @@ fn flash6() -> (f64, f64) {
 #[test]
 fn t440a_products_and_variants() {
     let (pf, ps) = product_us();
-    assert!((pf - 1_045.0).abs() < 0.5 && (ps - 1_482.0).abs() < 1.0, "{pf} {ps}");
+    assert!(
+        (pf - 1_045.0).abs() < 0.5 && (ps - 1_482.0).abs() < 1.0,
+        "{pf} {ps}"
+    );
     // Today: 7 products (fwd 3, dS 1, dQKV 3) in 14.42 ms; P (f32) and dS (f32) through the memory.
     assert_eq!(att6(), 14_419.0);
     // F9 = FlashAttention-2 as published (no atomics): fwd 2 + dK dV 4 + dQ 3 (S, dP, dS·K recomputed) = 9 products.
@@ -160,4 +163,3 @@ fn t440c_step_predictions() {
         "{g12:?}"
     );
 }
-
