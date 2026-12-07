@@ -1,4 +1,4 @@
-# os-611 (`--pas-q8-adunare-2`) — rezultatul pe placă și pauzele de pe procesor (Cyber-GPU, sesiunea 404, 7 dec 2026)
+# os-611 (`--pas-q8-adunare-2`) — rezultatul pe placă și pauzele de pe procesor (Cyber-GPU, sesiunea 426, 7 dec 2026)
 
 Pentru sesiunea OS (P6-366). Doar observații și o cerere de măsurare; Cyber-GPU nu modifică `cyber-universe`.
 
