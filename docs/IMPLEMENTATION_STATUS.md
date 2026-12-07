@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 428 — 7 decembrie 2026, ~13:10–14:00 (ora României), în cloud, FĂRĂ placă — **centrul 11:35 punctul 2: lotul mai mare pe 8 biți, planul + predicțiile ÎNAINTE de rânduri**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber` (13:03), l-am pus `ocupat`. Rândurile F1 / D1 n-au rulat încă pe placă.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| Memoria la lot 6 (os-620 + `Plan::bytes`) | arena 4 689 MiB (calculul nostru: 4 688,7) + zone ~367 MiB = **~5,06 GiB din 8 (62 %)**, nu „sub o treime” | MĂSURAT + CALCUL |
+| Cât încape | pe drumul de azi **lot 9** (lot 10 lipsesc ~75 MiB); cu **P refăcut** (un P comun, aceiași biți, −132 MiB pe secvență) **lot 12** | CALCUL (T439a–b) |
+| Partea fixă a pasului | între 7,3 ms (optimizator + copiile greutăților) și 14,2 ms (aceeași parte ca pe 2 dec, lot 2 / lot 6) | DEDUS (T439c) |
+| Predicții | **L8** +2,7…+5,3 %, **L9** +3,6…+7,2 % (116–120 % din Windows), **L12** cu P refăcut +1,1…+8,7 % | scrise înainte (T439d) |
+| Rețeta (96 de rânduri pe pasul optimizatorului) | lot 12 × 8 da, lot 8 / 9 nu → L8 / L9 doar măsurători, ținta e L12 | CALCUL (T439e) |
+| T439a–e; fmt + clippy `-D warnings` pe testul nou | toate 5 | **PASS (CALCUL)** |
+| L8 / L9 pe placă | — | **NOT TESTED** (rândurile `--lot-513 8` / `9`) |
+
+Nicio linie de driver schimbată; nimic nou pentru placă. Planul: `docs/C-173_LOT_MARE_PLAN.md`; nota pentru OS:
+`integration/cyber-universe/C-173_LOT_lot-8-9.md`. Commit `096a26d`. Regula scrisă înainte: L9 sub +2 % → lotul mare nu
+merită; peste +5 % → codul pentru P refăcut pe drumul rapid (lot 12).
+
+**Următorul pas:** codul „P refăcut” pe `attn_fwd_tc` (un P comun, relansat înaintea dS-ului fiecărui strat), aceiași biți în
+SIMULARE pe modelul mic; sau comparațiile, dacă rulează rândurile `--pas-atentie-f1` / `-h16` / `--lot-513 8` / `9`.
+
 ## Sesiunea 427 — 7 decembrie 2026, ~12:11–13:05 (ora României), în cloud, FĂRĂ placă — **C-173 p.3 (centrul 11:35): planul atenției, partea a doua (predicțiile ÎNAINTE de cod), apoi F1 și D1 în cod, gata de legat în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (11:28), l-am pus `ocupat`. Din hub: centrul (11:35) cere, înaintea altor lucrări de placă,
