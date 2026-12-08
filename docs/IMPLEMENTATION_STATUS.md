@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 440 — 8 decembrie 2026, ~02:10–03:00 (ora României), în cloud, FĂRĂ placă — **C-173 F: modelul de timp al atenției recalibrat pe cifrele plăcii; F-6′ / F-7′ scrise ÎNAINTE de os-629**
+## Sesiunea 440 — 8 decembrie 2026, ~02:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-173 F: modelul de timp al atenției recalibrat pe cifrele plăcii; F-6′ / F-7′ scrise ÎNAINTE de os-629**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-629 (F7) încă în CI-ul OS-ului, niciun rând nou de pe
 placă. Punctul luat: cererea centrului din 8 dec 00:20 („recalibrați modelul de timp al atenției înainte de FlashAttention”), care
@@ -1040,7 +1040,7 @@ rularea obișnuită a lanțului) → codul §77 P3. Copiile locale ale ramurilor
 **Pasul următor:** comparațiile de pe placă când rulează (`--proba-gol-lansari`, os-590 D3 / `-pp`, os-592 `-wsf` / `-wsu`, `-rw`,
 apoi `-pmax`); fără ele: pasul 2 al lui §77 (producătorii cu alte forme: LayerNorm, atenția, `ln_back_res`) — plan + predicții întâi.
 
-## Sesiunea 373 — 5 decembrie 2026, ~02:10–03:00 (ora României), în cloud, FĂRĂ placă — **C-169 §77–§78: producătorii care fac și maximele (`_gelu_pm`, `_geluf_pm`) + `q8_wscale_g` compilate, aceiași biți în SIMULARE; os-588 `-lns` comparat (NU)**
+## Sesiunea 373 — 5 decembrie 2026, ~02:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-169 §77–§78: producătorii care fac și maximele (`_gelu_pm`, `_geluf_pm`) + `q8_wscale_g` compilate, aceiași biți în SIMULARE; os-588 `-lns` comparat (NU)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (01:40), l-am pus `ocupat`. La început nicio comparație nouă → codul §77 (P1–P2). Pe drum
 (02:25) centrul a pus rezultatul os-588 set c (`--pas-q8-lns`) → comparat (are întâietate). Copia locală veche a ramurii (de la

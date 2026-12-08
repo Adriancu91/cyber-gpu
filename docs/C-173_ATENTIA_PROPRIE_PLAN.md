@@ -869,7 +869,7 @@ planul e flash (pe planul de azi aceeași cale; T417a, T419a, T430a rerulate: ac
 și primește pașii de legare; M-3 ține → merge și fără `-pmax`. Nimic nou ca program pentru placă. Ce NU arată nimic de aici: placa
 (adunarea a costat pe placă 166 ms la os-611 — nu e rândul implicit; F7 + adunare se probează pe placă doar dacă OS-ul o cere).
 
-## 25. Modelul de timp al atenției recalibrat pe cifrele plăcii, ÎNAINTE de F7 pe placă (sesiunea 440, 8 dec 2026, ~02:20–03:00, FĂRĂ placă)
+## 25. Modelul de timp al atenției recalibrat pe cifrele plăcii, ÎNAINTE de F7 pe placă (sesiunea 440, 8 dec 2026, ~02:12–02:20, FĂRĂ placă)
 
 Cererea centrului (hub `COMENZI.md`, 8 dec 00:20): „două predicții de atenție greșite în aceeași direcție, deci modelul de timp al
 atenției trebuie recalibrat pe aceste cifre înainte de FlashAttention”. Scris **înainte** ca os-629 (`--pas-atentie-fa`) să ruleze
