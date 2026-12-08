@@ -341,3 +341,118 @@ pub fn report_f6(p: &FaProfile, v: &F6Verdict) -> Vec<String> {
     ));
     out
 }
+
+/// §13.4 (1) / F-6: the oracle's relative tolerance on each of the 10 losses, row against the witness of the same start
+/// (the band of the mixed step against PyTorch on #513; written before, unchanged).
+pub const LOSS_TOL: f64 = 1e-3;
+
+/// One `banc antrenare` line of the OS report (P6 bench line): the step time (`ms pe pas`, µs) and the losses / norms.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BenchRow {
+    pub step_us: u32,
+    pub losses: Vec<f64>,
+    pub norms: Vec<f64>,
+}
+
+fn numbers_after(s: &str, name: &str) -> Vec<f64> {
+    let Some(i) = s.find(name) else {
+        return Vec::new();
+    };
+    let rest = &s[i + name.len()..];
+    let end = rest.find('|').unwrap_or(rest.len());
+    rest[..end]
+        .split_whitespace()
+        .map_while(|w| w.parse::<f64>().ok())
+        .collect()
+}
+
+/// Reads the `banc antrenare:` line (`| ms pe pas 63.907 | … | pierderea a b … | norma a b …`); the last one wins.
+/// `None` if no line has the step time and as many norms as losses (at least one).
+pub fn parse_bench_row(text: &str) -> Option<BenchRow> {
+    let mut last = None;
+    for line in text.lines() {
+        let Some(rest) = line.split("banc antrenare: ").nth(1) else {
+            continue;
+        };
+        let Some(step_us) = value_after(rest, "| ms pe pas").and_then(ms3_to_us) else {
+            continue;
+        };
+        let losses = numbers_after(rest, "| pierderea ");
+        let norms = numbers_after(rest, "| norma ");
+        if losses.is_empty() || losses.len() != norms.len() {
+            continue;
+        }
+        last = Some(BenchRow {
+            step_us,
+            losses,
+            norms,
+        });
+    }
+    last
+}
+
+/// The relative deviation of each of `row` against `witness` (same length, witness values non-zero), or `None`.
+pub fn rel_devs(witness: &[f64], row: &[f64]) -> Option<Vec<f64>> {
+    if witness.is_empty() || witness.len() != row.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(row.len());
+    for (w, r) in witness.iter().zip(row) {
+        if *w == 0.0 || !w.is_finite() || !r.is_finite() {
+            return None;
+        }
+        let d = (r - w) / w;
+        out.push(if d < 0.0 { -d } else { d });
+    }
+    Some(out)
+}
+
+/// §13.4 (1): every loss of the row within [`LOSS_TOL`] of the witness. `None` if the rows cannot be compared.
+///
+/// The OS prints 4 decimals: a deviation is counted as within the tolerance only if it is, whatever the 5th decimal
+/// (the printed difference minus 1e-4 absolute, the rounding of both numbers, must still be within) — and as outside
+/// only if it is outside even with that allowance; in between is `Unsure`.
+pub fn losses_verdict(witness: &[f64], row: &[f64]) -> Option<LossVerdict> {
+    let devs = rel_devs(witness, row)?;
+    let mut worst = 0usize;
+    let mut out_steps = Vec::new();
+    let mut unsure_steps = Vec::new();
+    for (i, (w, r)) in witness.iter().zip(row).enumerate() {
+        if devs[i] > devs[worst] {
+            worst = i;
+        }
+        let d = if r > w { r - w } else { w - r };
+        let wa = if *w < 0.0 { -*w } else { *w };
+        let lo = (d - 1e-4).max(0.0) / wa;
+        let hi = (d + 1e-4) / wa;
+        if lo > LOSS_TOL {
+            out_steps.push(i + 1);
+        } else if hi > LOSS_TOL {
+            unsure_steps.push(i + 1);
+        }
+    }
+    Some(LossVerdict {
+        max_rel: devs[worst],
+        worst_step: worst + 1,
+        out_steps,
+        unsure_steps,
+    })
+}
+
+/// The losses against the witness (steps counted from 1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LossVerdict {
+    pub max_rel: f64,
+    pub worst_step: usize,
+    /// Steps outside [`LOSS_TOL`] even with the print rounding in their favour.
+    pub out_steps: Vec<usize>,
+    /// Steps that could be on either side because of the 4 printed decimals.
+    pub unsure_steps: Vec<usize>,
+}
+
+impl LossVerdict {
+    /// §13.4 (1) holds: no step outside and none unsure.
+    pub fn ok(&self) -> bool {
+        self.out_steps.is_empty() && self.unsure_steps.is_empty()
+    }
+}

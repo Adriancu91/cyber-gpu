@@ -1,5 +1,26 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 443 — 8 decembrie 2026, ~08:11–08:55 (ora României), în cloud, FĂRĂ placă — **C-173 F: primul rând F7 de pe placă citit — 6,4 ms mai rapid, dar pierderile ies la limită din toleranță → F7 NU devine implicit (regula scrisă înainte); întrebare pentru Adrian**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-630 a rulat pe placă martorul (07:40) și rândul
+`--pas-atentie-fa` (07:56), apoi martorul din nou (08:13); rândul lot 12 încă nevenit. Punctul luat: C-157 p.2 (comparația după
+fiecare test pe placă), cu `f7_verdict` (T456) — judecată mecanică, benzile neschimbate. Doar adăugare în bibliotecă.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `f7_verdict`: `parse_bench_row` (rândul „banc antrenare”), `rel_devs`, `losses_verdict` + `LOSS_TOL` = 1e-3 (§13.4 (1), rotunjirea la 4 zecimale în favoarea rândului) | gata | gata |
+| T457a: timpul F7 pe placă (MĂSURAT): pasul 70,334 → **63,907 ms** (48 069 simb/s, 122 % din Windows), atenția 14,46 → **8,04 ms**; F-6 ÎN bandă, F-6′ SUB (mai bine); fwd și kv SUB, dsum și dQ ÎN; arena 3 827 MiB ÎN (F-7a) | da | **PASS** |
+| T457b: pierderile față de martor: pasul 8 **1,31e-3** (afară), pasul 7 1,04e-3 (nesigur), restul ≤ 6,3e-4 → regula §13.4 (1): **F NU intră** | verdict RATAT, testul îl fixează | **PASS** (testul) / F-6 pierderi **FAIL** |
+| T457c: normele afișate (fără bandă): max 9,9e-2 la pasul 4 | da | **PASS** |
+| T457d: refuzurile cititorului | da | **PASS** |
+| biblioteca `nvidia-ga104` 620, T456 8; fmt; clippy `-D warnings` (Rust 1.100.1) pe bibliotecă + T456 + T457; build `x86_64-unknown-none` (gpu-core, gpu-pci, nvidia-ga104, gpu-compute) | toate | **PASS** |
+| F-7 / F-7′ (lot 12 pe placă) | rândul nevenit | **NOT TESTED** |
+
+Martorul de la 08:13 = martorul de la 07:40 la toate zecimalele (determinist) → diferențele F7 sunt ale lui F7, nu zgomot.
+Detalii și context: `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §27. **Ce e nou pentru placă:** nimic. **Următorul pas:** răspunsul lui
+Adrian (A: F7 rămâne oprit; B: criteriul perechii legitime pe pasul pe 8 biți, k = 3, scris în §27); rândul lot 12 judecat la
+F-7 / F-7′ când vine (`judge_f7`), doar ca informație.
+
 ## Sesiunea 442 — 8 decembrie 2026, ~04:15–04:45 (ora României), în cloud, FĂRĂ placă — **C-173 F: citirea rândurilor F7 fixată în cod înainte de cifre (`f7_verdict`, T456)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-629 (F7) publicat la 03:50, **nerulat încă** pe placă;

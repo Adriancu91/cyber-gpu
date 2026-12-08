@@ -935,3 +935,46 @@ T456 (CALCUL): rândurile de probă sunt făcute cu exact șirurile de format di
 din repo-ul public), cu valori **inventate**; capetele F-7′ dau exact +17,6 % / +10,0 %; suma benzilor pe program = 9,41–13,54 ms
 (§25: 9,4–13,5). Pierderile (F-6a) și timpul pasului le dă tot raportul OS-ului (verdictul față de S141 și pașii martorului / ai
 rândului), citite de mână, ca până acum. **Nou pentru placă:** nimic. Ce NU arată nimic de aici: cifrele F7 de pe placă.
+
+## 27. Primul rând F7 de pe placă, citit mecanic (sesiunea 443, 8 dec 2026 ~08:15–08:50; T457 CALCUL pe cifre MĂSURATE)
+
+**Sursa (MĂSURAT, os-630, aceeași pornire, lot 6, date reale, hub `rezultate/os-automat/2026-12-08/`):** martorul
+`ciclu-auto-20261208-0740.txt` și rândul `--pas-atentie-fa` `ciclu-auto-20261208-0756.txt`; în plus, ciclul 08:13 = martorul din nou
+(70,212 ms, **aceleași 10 pierderi și norme** ca la 07:40, la toate zecimalele tipărite → martorul e determinist, diferențele F7 nu
+sunt zgomot de la o rulare la alta). Citirea = `f7_verdict` (benzile §13.4 / §25, neschimbate) + `losses_verdict` (nou, doar
+adăugare: toleranța 1e-3 a regulii §13.4 (1), cu rotunjirea la 4 zecimale a raportului socotită în favoarea rândului).
+
+| Ce | MĂSURAT | Banda scrisă înainte | Stare |
+|---|---|---|---|
+| pasul lot 6 | martor **70,334** → F7 **63,907 ms** (−6,43 ms, **48 069 simb/s = 122 % din Windows**, record) | F-6 63,5–68,0 / F-6′ 65,3–69,4 | F-6 **ÎN bandă**; F-6′ **SUB** (mai bine) |
+| atenția (4 programe) | 14,46 → **8,043 ms** | F-6 7,7–12,2 / F-6′ 9,4–13,5 | F-6 ÎN; F-6′ SUB |
+| `attn_fwd_fa` | 1,539 ms | 1,99–2,94 | SUB |
+| `attn_dsum` | 0,480 ms | 0,35–0,51 | ÎN |
+| `attn_back_kv_fa` | 4,148 ms | 5,22–8,09 | SUB (F-6′a nu; pragul 8,1 ms departe → nicio variantă ≤ 128 registre) |
+| dQ | 1,876 ms | 1,85–2,00 | ÎN |
+| arena lot 6 (F-7a) | 3 827 MiB | 3 824–3 828 | ÎN |
+| **pierderile față de martor (§13.4 (1))** | max **1,31e-3** la pasul 8 (0,9952 → 0,9965, afară și cu rotunjirea); pasul 7 **1,04e-3** (nesigur, după a 5-a zecimală); ceilalți 8 pași ≤ 6,3e-4 | ≤ 1e-3 la fiecare pas | **RATAT** (la limită) |
+| normele (doar afișate, fără bandă la placă) | max **9,9e-2** la pasul 4 (2,6540 → 2,9156); față de S141 F32: martor 2,9e-2, F7 **1,3e-1** | — | de semnalat |
+| pasul lot 12 (F-7 / F-7′) | rândul 3 încă nevenit la ~08:50 | 112,9–128,7 / 119,6–127,9 | NOT TESTED |
+
+**Citirea după regula scrisă înainte (§13.4 (1)):** pierderile ies din toleranța oracolului față de martor la pasul 8 (și poate la 7)
+→ **F7 NU devine implicit**, oricât de rapid e. Timpul (−6,43 ms, peste pragul de 1,0 ms) ar fi dus la „implicit” dacă pierderile
+treceau. Benzile de timp: modelul recalibrat (§25) a fost **pesimist** de data asta (−1,4 … −5,5 ms sub F-6′), banda veche F-6 a
+nimerit; programul kv a ieșit mult sub bandă (4,15 față de 5,22–8,09).
+
+**Context, NU criteriu (adunat după cifre, deci nu schimbă verdictul):** (a) pe placă, cele două pasuri f16 legitime măsurate în
+noiembrie (`dc04bfd` / `81bd97e`) se depărtează între ele cu ≤ 1e-4 la pierdere și ≤ 2,3e-4 la normă — dar pe pasul **pe 8 biți**
+nu există încă pe placă o pereche legitimă cu altă rotunjire (toate variantele de azi au dat aceiași biți), deci nu știm cât de
+larg e zgomotul legitim acolo; (b) pasul pe 8 biți de azi față de oracolul independent Q3 al lui Kronos (lot 2, o singură rulare,
+2 dec) a ieșit **DIFERĂ**: Q1 1,4e-3, Q2 6,9e-3 — adică pasul pe 8 biți însuși trăiește mai departe de 1e-3 de un alt pas pe 8 biți
+corect; (c) în SIMULARE (§21.1, K-6) F7 pe 8 biți stătea în familia legitimă (norma 1,56 × perechea, pierderea 1,9e-4).
+Ce rămâne de lămurit cinstit: abaterea normei de la S141 (1,3e-1 față de 2,9e-2 la martor) — de ce pasul 4.
+
+**Ce poate decide Adrian (nimic nu se schimbă fără „da”):** **A.** regula rămâne: F7 oprit, martorul rămâne implicit (se pierd cele
+6,4 ms). **B.** un criteriu nou pentru pasul pe 8 biți, ca F-5′ la SIMULARE: pe placă, aceeași pornire, martor + o variantă
+**legitimă** a pasului pe 8 biți care schimbă rotunjirea atenției (de ales cu sesiunea OS, de ex. atenția înainte pe programul F32
+în loc de nucleele tensoriale) + F7; F7 trece dacă pierderea ≤ 3 × max(abaterea perechii, 1e-3) și norma ≤ 3 × max(abaterea perechii,
+2e-3) la fiecare pas (k = 3, scris acum, înainte de orice cifră nouă). Până la un răspuns: F7 rămâne opțiune oprită implicit (cum e),
+rândul lot 12 se judecă la F-7 / F-7′ când vine, doar ca informație.
+
+**Nou pentru placă:** nimic (doar citire). Teste: T457a–d.
