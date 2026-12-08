@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 441 — 8 decembrie 2026, ~03:10–03:40 (ora României), în cloud, FĂRĂ placă — **C-173 F-e: numele F7 în profilul pasului (`StepProfile::with_flash`, cererea OS-ului)**
+## Sesiunea 441 — 8 decembrie 2026, ~03:10–03:15 (ora României), în cloud, FĂRĂ placă — **C-173 F-e: numele F7 în profilul pasului (`StepProfile::with_flash`, cererea OS-ului)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: CI 629 (F7) tot în coadă la OS, niciun rând nou de pe placă.
 Punctul luat: propunerea OS-ului din `stare/cyber-universe.md` (P6-405: „biblioteca n-are încă nume pentru F7 —
