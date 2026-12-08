@@ -978,3 +978,64 @@ Ce rămâne de lămurit cinstit: abaterea normei de la S141 (1,3e-1 față de 2,
 rândul lot 12 se judecă la F-7 / F-7′ când vine, doar ca informație.
 
 **Nou pentru placă:** nimic (doar citire). Teste: T457a–d.
+
+## 28. De ce norma pasului 4 sare ~10 % la F7 — pe hârtie, din cifrele plăcii, apoi o probă în SIMULARE (sesiunea 444, 8 dec 2026 ~09:15–, FĂRĂ placă)
+
+**28.1 Ce spun cifrele plăcii (MĂSURAT, os-630, lot 6, date reale; doar aritmetică, socotită la 09:20, înainte de orice probă).**
+Normele (înainte de tăierea la 1,0) și pierderile martorului (M), ale rândului F7, ale oracolului S141 F32 și S141 bf16:
+
+| pas | F7 / M | M / S141 F32 | F7 / S141 F32 | S141 bf16 / F32 | pierderea F7 / M |
+|---|---|---|---|---|---|
+| 1 | −0,18 % | +1,39 % | +1,21 % | −0,01 % | −3,9e-4 |
+| 2 | +0,03 % | +0,82 % | +0,85 % | +0,16 % | −1,9e-4 |
+| 3 | −0,77 % | −0,60 % | −1,37 % | +0,02 % | +2,9e-4 |
+| **4** | **+9,86 %** | **+2,86 %** (cel mai mare al martorului) | **+13,0 %** | −0,19 % | **−4,5e-4** |
+| 5 | −0,46 % | +2,72 % | +2,25 % | +0,01 % | +3,0e-4 |
+| 6 | −0,58 % | −1,15 % | −1,72 % | −0,45 % | −6,3e-4 |
+| 7 | −0,19 % | +2,20 % | +2,00 % | −0,18 % | +1,0e-3 |
+| 8 | +0,09 % | +2,19 % | +2,29 % | −0,17 % | +1,3e-3 |
+| 9 | −0,28 % | +2,17 % | +1,88 % | −0,17 % | −6,1e-4 |
+| 10 | −0,69 % | +2,00 % | +1,29 % | −0,11 % | −6,1e-4 |
+
+Ce se poate spune cinstit doar din ele:
+1. **E o abatere a gradientului unui singur pas, nu o deriva a drumului.** La pasul 4 greutățile sunt (aproape) aceleași în cele
+   două rânduri: pierderea pasului 4 diferă cu 4,5e-4, iar pașii 1–3 cu ≤ 3,9e-4. Normele pașilor 5–10 revin la ≤ 0,7 % de martor.
+   Deci la pasul 4 F7 a calculat **alt gradient pe același lot**, nu un gradient pe alte greutăți.
+2. **Mărimea:** ‖g_F7 − g_M‖ ≥ |‖g_F7‖ − ‖g_M‖| = **0,262** (9,9 % din ‖g_M‖); dacă abaterea ar fi perpendiculară pe g_M, ar fi
+   √(2,9156² − 2,6540²) = **1,21** (45 % din ‖g_M‖). Următoarea cea mai mare abatere a normei (pasul 3) e 0,77 % → pasul 4 e de
+   **12,8 ×** peste. Pe placă, perechea f16 legitimă din noiembrie se depărta cu ≤ 2,3e-4 la normă → pasul 4 e de ~430 × peste ea.
+   **Nu arată a rotunjire obișnuită** (care ar fi la fel de mică la toți pașii), ci a unui eveniment localizat pe lotul pasului 4.
+3. **Lotul pasului 4 e „sensibil” și la martor:** martorul se depărtează de S141 cel mai mult tot la pasul 4 (+2,86 %), în timp ce
+   bf16 al PyTorch față de F32 e acolo doar −0,19 %. Deci lotul 4 amplifică orice diferență a pasului pe 8 biți, iar F7 o amplifică
+   mult mai tare.
+4. **Pierderile pașilor 7–8 (cele care au oprit F7)** vin, foarte probabil, din același pas 4: tăierea la norma 1,0 și AdamW
+   (β₂ = 0,999 ține minte pătratele) duc abaterea gradientului din pasul 4 în pașii următori. Asta e o deducție, nu o măsurătoare.
+
+**28.2 Ipoteze (nedovedite; ce ar deosebi una de alta):**
+- **I1 — atenția F7 însăși** greșește mult mai mult decât azi pe un tip de date pe care probele noastre nu l-au acoperit (T441 a
+  folosit T ≤ 256, valori ~uniforme, softmax neascuțit; lotul real are T = 512, capete cu softmax foarte ascuțit / „scurgeri” spre
+  primul simbol, dO mic la lot 6 cu S = 16 384). Se poate proba în SIMULARE (28.3).
+- **I2 — întâlnirea cu pasul pe 8 biți:** o valoare mare (dar corectă în f16) a lui dQKV din F7 pe lotul 4 schimbă maximul după
+  care se rotunjește perechea qkv pe 8 biți → zgomot mare pe toată perechea. Nu se poate proba fără lotul real (datele sunt pe
+  stickul lui Adrian, 2,7 GB; în hub sunt doar pozițiile loturilor).
+- **I3 — programul de pe placă ≠ modelul** într-un caz pe care SIMULAREA nu-l atinge. Doar placa poate arăta.
+
+**28.3 Proba în SIMULARE (T458, PROCESOR, scrisă după predicții) și predicțiile (scrise ÎNAINTE de a rula, 09:25):**
+oracolul F7 (`attn_flash`) și lanțul de azi (`attn_fwd_tc` → `back0_model` → `attn_tc::model`) față de atenția în f64, pe
+**T = 512**, un cap, în 4 regimuri: **R0** ca T441 (valori uniforme); **R1** softmax ascuțit (Q, K de 4 ori mai mari → logit-uri
+×16) + o cheie 0 foarte mare („scurgerea” spre primul simbol); **R2** dO mic (amplitudine 2e-4: lângă cel mai mic număr normal f16,
+6,1e-5); **R3** = R1 + R2.
+
+| # | Predicția | Prag |
+|---|---|---|
+| P28-1 | în toate cele 4 regimuri, eroarea F7 față de f64 ≤ 1,5 × eroarea lanțului de azi, la dQ, dK, dV (ca F-1) | da, 70 % |
+| P28-2 | în toate, F7 față de azi ≤ 2e-3 la dQ / dK / dV (norma relativă) | R0 da; R1–R3 50 % |
+| P28-3 | nicio abatere ≥ 1e-2 nicăieri (adică atenția singură, în model, NU poate da 10 % la norma gradientului) | da, 80 % |
+
+Dacă P28-3 ține: **I1 slăbește** (în model), rămân I2 / I3 → doar o probă pe placă le deosebește (28.4). Dacă P28-3 cade: am găsit
+regimul, iar F7 rămâne oprit până la o reparație (plan nou, predicții întâi).
+
+**28.4 Ce s-ar cere pe placă (doar propunere, NIMIC fără „da”-ul lui Adrian; F7 rămâne oprit):** același martor + rândul F7, dar cu
+norma gradientului **pe fiecare grup de greutăți** la pasul 4 (12 straturi × {qkv, proiecția atenției, MLP}, încorporări, cap). Dacă
+diferența stă doar în qkv-ul unui strat → I2 / I3 în atenție; dacă e răspândită → altceva. Asta cere cod în OS (citirea normelor pe
+bucăți din gradient), deci e o decizie a lui Adrian și a sesiunii OS, nu a mea.
