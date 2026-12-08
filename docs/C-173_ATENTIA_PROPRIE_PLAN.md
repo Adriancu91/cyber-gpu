@@ -868,3 +868,53 @@ planul e flash (pe planul de azi aceeași cale; T417a, T419a, T430a rerulate: ac
 **Citirea (după regula scrisă înainte):** M-1, M-2, M-4 țin → în nota F-e `--pas-q8-adunare-2` iese din lista „de refuzat în linie”
 și primește pașii de legare; M-3 ține → merge și fără `-pmax`. Nimic nou ca program pentru placă. Ce NU arată nimic de aici: placa
 (adunarea a costat pe placă 166 ms la os-611 — nu e rândul implicit; F7 + adunare se probează pe placă doar dacă OS-ul o cere).
+
+## 25. Modelul de timp al atenției recalibrat pe cifrele plăcii, ÎNAINTE de F7 pe placă (sesiunea 440, 8 dec 2026, ~02:20–03:00, FĂRĂ placă)
+
+Cererea centrului (hub `COMENZI.md`, 8 dec 00:20): „două predicții de atenție greșite în aceeași direcție, deci modelul de timp al
+atenției trebuie recalibrat pe aceste cifre înainte de FlashAttention”. Scris **înainte** ca os-629 (`--pas-atentie-fa`) să ruleze
+pe placă: nicio cifră F7 de pe placă nu era văzută. Banda veche F-6 / F-7 (§13.4) **rămâne cum a fost scrisă** și se judecă; aici se
+adaugă F-6′ / F-7′, judecate și ele. Socoteala: testul **T454** (`crates/nvidia-ga104/tests/calc_c173_f6_recalibrare.rs`, CALCUL pe
+cifre MĂSURATE: os-576 v4 / v5 / v6, os-624 martor / F1 / D1, os-620 dreapta lotului; octeții din forme; efectele = DEDUS).
+
+### 25.1 Ce spun cele patru schimbări măsurate (T454a, T454b)
+
+| Schimbarea | Octeți scoși din memorie (pe pas) | Produse | Prezis (mijloc) | MĂSURAT | Ratarea |
+|---|---|---|---|---|---|
+| A1 (dS fără zerouri) | 0,40 GB | 0 | −0,60 ms | −0,51 ms | +0,09 |
+| A2 (dP nescris, recalculat) | 1,02 GB | +1 | −0,80 ms | **+1,14 ms** | **+1,94** |
+| F1 (S păstrat, un produs mai puțin) | −1,02 GB (adăugați) | −1 | −0,65 ms | **+1,72 ms** | **+2,37** |
+| D1 (dS în f16) | 0,76 GB | 0 | −0,70 ms | **+0,60 ms** (dS + dQKV) | **+1,30** |
+
+1. **A1, singura scoatere „curată” (doar scrieri lipsă), a ieșit cât s-a socotit:** ~1,29 ms pe GB scos = ~78 % din viteza memoriei.
+2. **A2 și F1 sunt exact opuse** (octeți și produse cu semn schimbat), dar **amândouă au încetinit**: niciun model „timp = a·octeți +
+   b·produse” nu le potrivește pe amândouă. Ce costă la atenție nu sunt nici octeții singuri, nici produsele: e **schimbarea felului în
+   care lucrează blocul** (o trecere în plus, bariere, lățimea scrierilor, operanzi aduși din nou).
+3. **Modelul vechi a fost optimist la fiecare restructurare cu +1,25…+2,37 ms**, mereu în aceeași direcție. Asta e corecția aplicată
+   mai jos, pe capătul lent.
+
+### 25.2 F7 socotit din nou, program cu program (prin analogie cu programele măsurate; T454c)
+
+| Programul F7 | Față de ce program de azi | Banda nouă (12 straturi, lot 6) |
+|---|---|---|
+| `attn_fwd_fa` | `attn_fwd_tc` 3,145 ms fără scrierea lui P (0,51 GB, la rata A1: −0,66 ms) și fără S-ul trecerii 2 (după F1: ~0); +0…+0,45 ms reîntinderea lui O și 128 de registre; −0,5 ms dacă o singură trecere aduce K o singură dată | **1,99–2,94 ms** |
+| `attn_dsum` | nou: citește O și dO (0,23 GB) + 12 lansări | **0,35–0,51 ms** |
+| `attn_back_kv_fa` | dS v5 (5,856) + trecerile dK, dV ale lui `tc16_v4` (2/3 din 5,459) = 9,50 ms; scoate 3,31 GB (P citit de 3 ori, dP scris și recitit, dS f32 scris și recitit de dK; în loc: dS f16 scris) la rata A1 = −4,27 ms; capătul lent: + ratarea maximă a unei restructurări (+2,37) + scrierile f16 pe 64 biți ale lui D1 fără bariera lui (+0,5) | **5,22–8,09 ms** |
+| trecerea dQ (`-DDQ_ONLY`) | trecerea 0 a dQKV-ului D1 (care citea deja f16): 5,560 / 3; +0…+0,15 ms singură | **1,85–2,00 ms** |
+| **atenția** | azi 14,46 ms (os-624) | **9,42–13,55 ms** |
+
+### 25.3 Predicțiile recalibrate (scrise ÎNAINTE de os-629)
+
+| # | Ce | Prezis | Încredere |
+|---|---|---|---|
+| F-6′ | placa, lot 6: atenția 14,46 → **9,4–13,5 ms**; pasul 70,34 → **65,3–69,4 ms** (câștig −0,9…−5,0 ms; banda veche F-6: 63,5–68,0); fiecare program în banda lui din §25.2 | da | 50 % |
+| F-6′a | dacă un singur program iese din bandă, acela e `attn_back_kv_fa` (un singur bloc pe SM, 255 de registre), pe partea lentă | da | 60 % |
+| F-7′ | placa, lot 12 (dreapta os-620: 11,17 + 9,88 ms pe secvență, minus câștigul atenției): **119,6–127,9 ms**, **+10,0…+17,6 %** simb/s față de martorul lot 6 (banda veche F-7: 112,9–128,7 ms, +9,2…+24,5 %) | da | 45 % |
+
+**Ce înseamnă pentru hotărâre (regula §13.4, neschimbată):** pragul „câștig ≥ 1,0 ms → implicit” stă **înăuntrul** benzii noi, aproape
+de capătul ei lent: e probabil (DEDUS ~75 %), nu sigur, ca F7 să intre implicit la lot 6; la lot 12 câștigul vine mai ales din memoria
+eliberată, deci F-7′ e mai sigur decât F-6′. **Dacă `attn_back_kv_fa` iese peste 8,1 ms** (F-6′a), varianta următoare e scrisă de
+acum: K / V nu se mai țin în registre (citite din memoria comună la fiecare placă de rânduri) → ~190 de registre, 2 blocuri pe SM —
+plan + predicții întâi, doar după cifrele plăcii.
+
+**Nou pentru placă:** nimic (doar socoteli). Ce NU arată nimic de aici: timpul real al lui F7 — doar os-629.
