@@ -55,6 +55,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   biți a perechii qkv pe lotul real) și **I3** (placa ≠ modelul). Doar o probă pe placă le deosebește (§28.4).
 - Decizia lui Adrian (SG-1, 8 dec): F7 devine implicit doar dacă trec **(a) proba de cauză** și **(b) proba lungă** (1 000 de pași
   martor + 1 000 F7, lot 6, date reale), judecată după regula **LL-1…LL-3** (§29.3, scrisă înainte). Apoi lot 12.
+- Partea noastră din pachet e gata în cod (sesiunea 446, §30): `nvidia_ga104::f7_long` — `judge_long` (LL-1…LL-3),
+  `grad_groups` + `judge_cause` (normele pe 75 de grupuri la pașii 1–10, unde pornește abaterea pe drumul înapoi),
+  `f16_small_share` („dO lângă subnormale”). Nota OS: `integration/cyber-universe/C-192_F7_pachet.md`. Așteaptă rândurile OS-ului.
 
 ## 5. Direcții închise — nu se reiau
 
@@ -92,10 +95,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - **445** (8 dec 10:12–10:40): regula probei lungi LL-1…LL-3 scrisă înainte (§29); nota pentru OS
   `integration/cyber-universe/C-173_F7_proba-lunga.md`; predarea pentru ședința C-190. Fără cod. NOT TESTED (nimic de testat).
-- **446** (8 dec 15:08–, curățenia C-192): istoria întreagă în `docs/arhiva/2026-12-08/` (verificată la octet), acest rezumat,
-  `docs/COADA.md` nou; în hub starea scurtă și jurnalul pe luni. Fără cod.
+- **446** (8 dec 15:08–, C-192): (1) curățenia — istoria întreagă în `docs/arhiva/2026-12-08/` (verificată la octet), acest
+  rezumat, `docs/COADA.md` nou; în hub starea scurtă și jurnalul pe luni. (2) Pachetul F7, partea fără placă: regulile și
+  predicțiile §30 scrise întâi (`92ee02a`), apoi `f7_long` + T459 (`ab1478c`). Teste: T459 10/10, biblioteca `nvidia-ga104`
+  620, T456 / T457 PASS; fmt; clippy `-D warnings` (lib + T459); build `x86_64-unknown-none` PASS. Cifrele: NOT TESTED (așteaptă placa).
 
 ## 9. Următorul pas
 
-Nr. 2 din `docs/COADA.md`: pachetul F7 — proba de cauză (§28.4), verdictul probei lungi după regula LL, dacă se poate și
-„dO lângă subnormale”, în același pachet.
+Nr. 2 din `docs/COADA.md` așteaptă cifrele: când OS-ul publică rândurile probei lungi și normele pe grupuri, se citesc cu
+`f7_long` (fără nicio schimbare a regulilor) și se scrie verdictul (a) + (b). Până atunci nicio sarcină liberă în coadă.
