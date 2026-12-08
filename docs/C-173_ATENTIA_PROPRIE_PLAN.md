@@ -1067,3 +1067,40 @@ târziu (o scară mai mare la lot 6 ar fi o schimbare a pasului, cu plan și pre
 
 **Nou pentru placă:** nimic. Teste: T458 (PROCESOR) PASS; `gpu-compute` 129 PASS; fmt; clippy `-D warnings` (Rust 1.100.1);
 build `x86_64-unknown-none`.
+
+## 29. Răspunsul lui Adrian („1”, 8 dec 09:12) și regula probei lungi, scrisă ÎNAINTE de orice cifră (sesiunea 445, 8 dec 2026 ~10:20, FĂRĂ placă, fără cod)
+
+**Ce a cerut (hub, centrul 09:13):** F7 devine implicit doar dacă (a) Cyber-GPU lămurește abaterea (pasul 4 +9,9 % la normă;
+pierderea pasului 8 1,31e-3) și (b) o antrenare mai lungă martor / F7, pe aceleași date reale, arată că învață la fel, cu regula
+scrisă înainte. Sesiunea OS (09:55): azi rândul `--date-reale` are fix 10 pași; cu o opțiune nouă `--pasi-513 N` se pot 500–2 000
+de pași pe variantă (~70 s la 1 000 de pași). Din cauza pauzei C-190 (8 dec 12:00), nu s-a scris încă.
+
+**29.1 Suspecții centrului față de dovezile pe care le avem deja (nimic rulat nou):**
+
+| Suspect | Unde e acoperit | Ce arată |
+|---|---|---|
+| dS rotunjit în f16 | oracolul F7 (`attn_flash::back`) îl rotunjește exact ca programul; T458 R0–R3 (T = 512, softmax ascuțit + „scurgere”, dO mic) | F7 față de azi ≤ 9,1e-4 la dQ / dK / dV |
+| lse (păstrat în loc de P) | `attn_flash::fwd` + refacerea P în `back`; T441 / T442 / T458 | idem; programele de pe placă = oracolul bit cu bit în SIMULARE (T442, T445, T447) |
+| D = Σ f16(dO)·O | `attn_flash::dsum` (dO în f16, suma în f32); T445 / T458 | idem |
+
+Cei trei **împreună**, în model, rămân la ≤ 1e-3 de lanțul de azi, deci nu pot da 10 % la norma gradientului (§28.5). Separat nu
+i-am probat (oracolul nu are comutatoare pentru ei; ar fi cod nou, amânat de pauză). Rămân I2 (rotunjirea pe 8 biți a perechii qkv
+pe lotul real) și I3 (placa ≠ model) — **amândouă cer placa**. Deci „varianta reparată” nu se poate aduce cinstit acum: nu știm ce
+să reparăm. Ce se poate face e să pregătim proba care lămurește (29.2–29.3).
+
+**29.2 Rândul cerut OS-ului (după repornire, doar cu „da”-ul lui Adrian):** aceeași pornire, lot 6, `--date-reale` (datele de pe
+stick după pasul 10), **N = 1 000 de pași**: martorul, apoi `--pas-atentie-fa`, aceleași poziții ale loturilor în ambele. Pe fiecare
+pas: pierderea și norma (înainte de tăiere). Opțional (pentru I2 / I3): la orice pas unde norma F7 / martor iese din ±5 %, normele pe
+grupuri de greutăți (§28.4) pentru acel pas, în ambele rânduri.
+
+**29.3 Regula (scrisă acum; nu se schimbă după cifre).** F7 „învață la fel” doar dacă trec toate trei:
+- **LL-1** media pierderii pe pașii 751–1 000: |F7 − martor| / martor **≤ 1 %**;
+- **LL-2** media mobilă pe 50 de pași a pierderii: F7 nu stă peste martor cu mai mult de **+2 %** la niciun pas după pasul 50;
+- **LL-3** fără NaN / Inf / pași săriți; mediana raportului normelor F7 / martor în **[0,95; 1,05]**; pași cu raportul în afara
+  ±5 %: **≤ 20 din 1 000** (dacă sunt mai mulți, „pasul 4” e un fenomen repetat, nu o întâmplare).
+Oricare picată → F7 rămâne oprit. Toate trecute + (a) lămurită → propunerea către Adrian să devină implicit.
+
+**Predicțiile mele (scrise înainte):** LL-1 trece (70 %); LL-2 trece (65 %); LL-3 trece (55 % — pasul 4 poate să se repete pe
+loturi asemănătoare). Dacă LL-3 cade cu mulți pași ieșiți: I2 / I3 devin principalii suspecți și normele pe grupuri le deosebesc.
+
+**Nou pentru placă:** nimic. Nicio linie de cod schimbată.
