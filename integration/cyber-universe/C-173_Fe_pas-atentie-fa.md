@@ -68,6 +68,12 @@ azi rămâne martor.
 | F-7a | arena lot 6 = **3 826,5 MiB** (± 2) | da |
 | F-7b | rândul 3 (lot 12): pasul **116–125 ms**, **+12,6…+21,4 %** simb/s față de martor (125–135 % din Windows) | 35 % |
 
+**Recalibrat înainte de os-629 (sesiunea 440, `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §25, T454; benzile de mai sus rămân și se
+judecă și ele):** F-6′ atenția **9,4–13,5 ms**, pasul lot 6 **65,3–69,4 ms**; pe program `attn_fwd_fa` 1,99–2,94, `attn_dsum`
+0,35–0,51, `attn_back_kv_fa` 5,22–8,09, trecerea dQ 1,85–2,00 ms; F-7′ lot 12 **119,6–127,9 ms** (+10,0…+17,6 %). **Pentru OS, o
+rugăminte mică:** în profilul rândului 2 să apară numele noi ale celor 4 programe (nu etichetele vechi), ca să se poată judeca pe
+program; dacă nu se poate fără muncă, ajunge ordinea lansărilor.
+
 **Regula de citire (scrisă înainte, §13.4):** pierderile în afara toleranței → F nu intră, oricât de repede ar fi. Câștig ≥ 1,0 ms la
 lot 6 → F devine implicit sub `--pas-q8`; 0,3–1,0 ms → doar pentru lotul mare; sub 0,3 → contează doar lot 12 față de lot 6.
 Dacă rândul 2 refuză ceva, motivul pe nume ajunge (`pas-flash: …`).

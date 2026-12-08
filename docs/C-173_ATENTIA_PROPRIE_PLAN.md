@@ -914,7 +914,7 @@ cifre MĂSURATE: os-576 v4 / v5 / v6, os-624 martor / F1 / D1, os-620 dreapta lo
 **Ce înseamnă pentru hotărâre (regula §13.4, neschimbată):** pragul „câștig ≥ 1,0 ms → implicit” stă **înăuntrul** benzii noi, aproape
 de capătul ei lent: e probabil (DEDUS ~75 %), nu sigur, ca F7 să intre implicit la lot 6; la lot 12 câștigul vine mai ales din memoria
 eliberată, deci F-7′ e mai sigur decât F-6′. **Dacă `attn_back_kv_fa` iese peste 8,1 ms** (F-6′a), varianta următoare e scrisă de
-acum: K / V nu se mai țin în registre (citite din memoria comună la fiecare placă de rânduri) → ~190 de registre, 2 blocuri pe SM —
+acum: K / V nu se mai țin în registre (citite din memoria comună la fiecare placă de rânduri), țintă ≤ 128 de registre ca să încapă 2 blocuri de 256 de fire pe SM (65 536 de registre pe SM), altfel 128 de fire pe bloc —
 plan + predicții întâi, doar după cifrele plăcii.
 
 **Nou pentru placă:** nimic (doar socoteli). Ce NU arată nimic de aici: timpul real al lui F7 — doar os-629.

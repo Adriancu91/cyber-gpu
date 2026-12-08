@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 440 — 8 decembrie 2026, ~02:10–03:00 (ora României), în cloud, FĂRĂ placă — **C-173 F: modelul de timp al atenției recalibrat pe cifrele plăcii; F-6′ / F-7′ scrise ÎNAINTE de os-629**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-629 (F7) încă în CI-ul OS-ului, niciun rând nou de pe
+placă. Punctul luat: cererea centrului din 8 dec 00:20 („recalibrați modelul de timp al atenției înainte de FlashAttention”), care
+nu fusese făcută (sesiunea 438 lăsase banda F-6 neschimbată, doar riscul notat). Socoteala: §25 din
+`docs/C-173_ATENTIA_PROPRIE_PLAN.md`, testul T454.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| T454a (CALCUL pe MĂSURAT): A1 = singura scoatere curată, ~1,29 ms pe GB; A2 și F1 opuse în octeți și produse, dar amândouă mai lente → niciun model liniar | da | **PASS** |
+| T454b: modelul vechi optimist la fiecare restructurare cu +1,25…+2,37 ms (A2, F1, D1), A1 în +0,09 | da | **PASS** |
+| T454c: F-6′ pe program (fwd_fa 1,99–2,94; dsum 0,35–0,51; kv_fa 5,22–8,09; dQ 1,85–2,00 ms), atenția 9,4–13,5, pasul lot 6 65,3–69,4 ms | prezis | **PASS (CALCUL)** |
+| T454d: F-7′ lot 12 119,6–127,9 ms (+10,0…+17,6 %) | prezis | **PASS (CALCUL)** |
+| Nota F-e: benzile F-6′ adăugate (cele vechi rămân), rugămintea pentru numele programelor în profil | — | gata |
+| fmt (tot); clippy `-D warnings` (Rust 1.100.1) pe testul nou | — | **PASS** |
+| F-6 / F-6′ / F-7 / F-7′ (F7 pe placă) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic. **Următorul pas:** comparațiile F-6 / F-6′ / F-7 / F-7′ când OS-ul rulează `--pas-atentie-fa`
+(os-629); dacă `attn_back_kv_fa` iese peste 8,1 ms, varianta cu ≤ 128 registre (plan întâi).
+
 ## Sesiunea 439 — 8 decembrie 2026, ~01:10–01:35 (ora României), în cloud, FĂRĂ placă — **C-173 F: F7 cu acumularea loturilor (`--pas-q8-adunare-2`) — M-1…M-6 CONFIRMATE în SIMULARE**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: niciun rezultat nou de pe placă pentru noi (OS-ul leagă
