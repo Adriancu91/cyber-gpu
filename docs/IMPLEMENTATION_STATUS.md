@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 442 — 8 decembrie 2026, ~04:15–04:45 (ora României), în cloud, FĂRĂ placă — **C-173 F: citirea rândurilor F7 fixată în cod înainte de cifre (`f7_verdict`, T456)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-629 (F7) publicat la 03:50, **nerulat încă** pe placă;
+os-630 aduce rândul P6-407 (timpul pe program). Nicio cerere nouă pentru Cyber-GPU. Punctul luat: pregătirea comparației F-6 / F-7
+(C-157 p.2 „după fiecare test pe placă”), ca benzile scrise înainte să fie judecate mecanic, nu potrivite după cifre. Doar adăugare.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `nvidia_ga104::f7_verdict` (modul nou): `parse_fa_profile`, `parse_fa_arena_mib`, `judge_f6`, `judge_f7`, `rule`, `report_f6`; benzile §13.4 / §25 ca constante | gata | gata |
+| T456a–c: rândurile OS (format exact P6-405 / P6-407, valori inventate) citite; refuzuri (total greșit, zecimale lipsă, program lipsă) | da | **PASS** |
+| T456d–h: verdictele F-6 / F-6′ / F-6′a / pragul kv 8,1 ms / regula §13.4 la margini / F-7′ = +17,6 % … +10,0 % / textul | da | **PASS** |
+| fmt; clippy `-D warnings` pe tot (Rust 1.100.1); build `x86_64-unknown-none`; biblioteca `nvidia-ga104` 620 | toate | **PASS** |
+| F-6 / F-6′ / F-7 / F-7′ (F7 pe placă) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic. **Următorul pas:** când os-629 / os-630 rulează `--pas-atentie-fa`: `parse_fa_profile` pe jurnal +
+`judge_f6` / `judge_f7` cu pașii și pierderile din raport → nota de comparație; dacă `attn_back_kv_fa` > 8,1 ms, planul variantei cu
+≤ 128 registre.
+
 ## Sesiunea 441 — 8 decembrie 2026, ~03:10–03:15 (ora României), în cloud, FĂRĂ placă — **C-173 F-e: numele F7 în profilul pasului (`StepProfile::with_flash`, cererea OS-ului)**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: CI 629 (F7) tot în coadă la OS, niciun rând nou de pe placă.

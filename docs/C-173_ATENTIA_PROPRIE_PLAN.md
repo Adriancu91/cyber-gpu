@@ -918,3 +918,20 @@ acum: K / V nu se mai țin în registre (citite din memoria comună la fiecare p
 plan + predicții întâi, doar după cifrele plăcii.
 
 **Nou pentru placă:** nimic (doar socoteli). Ce NU arată nimic de aici: timpul real al lui F7 — doar os-629.
+
+## 26. Citirea rândurilor F7 de pe placă, fixată în cod ÎNAINTE de cifre (sesiunea 442, 8 dec 2026 ~04:20; T456)
+
+os-629 era publicat, dar nerulat; os-630 aduce rândul OS-ului P6-407 cu timpul pe program
+(`--pas-atentie-fa pe program (mediana pe N pasi, ms pe pas): attn_fwd_fa …, attn_dsum …, attn_back_kv_fa …,
+attn_back_tile_tc16_h16_dq …; F7 in total …`). Ca judecata să nu poată fi potrivită după cifre, benzile §13.4 (F-6 / F-7) și §25
+(F-6′ / F-6′a / F-7′) și regula de citire §13.4 sunt acum constante în cod, neschimbate:
+`nvidia_ga104::f7_verdict` — `parse_fa_profile` (rândul P6-407; ultimul câștigă; refuză un total care nu e suma celor patru sau o
+valoare fără cele 3 zecimale), `parse_fa_arena_mib` (arena din rândul P6-405), `judge_f6` (atenția în F-6 și F-6′, fiecare program în
+banda lui din §25.2, F-6′a, pragul de 8,1 ms pentru varianta kv cu ≤ 128 registre, regula: pierderi → afară; câștig ≥ 1,0 ms →
+implicit; 0,3–1,0 → doar lotul mare; sub 0,3 → doar lot 12), `judge_f7` (lot 12 în F-7 / F-7′, câștigul simb/s = 2 × martor / lot 12,
+arena F-7a 3 824–3 828 MiB, adică 3 826,5 ± 2 rotunjit în jos cum scrie OS-ul), `report_f6` (verdictul în cuvinte).
+
+T456 (CALCUL): rândurile de probă sunt făcute cu exact șirurile de format din `cyber-universe` (`gpu_i14.rs`, P6-405 / P6-407, citit
+din repo-ul public), cu valori **inventate**; capetele F-7′ dau exact +17,6 % / +10,0 %; suma benzilor pe program = 9,41–13,54 ms
+(§25: 9,4–13,5). Pierderile (F-6a) și timpul pasului le dă tot raportul OS-ului (verdictul față de S141 și pașii martorului / ai
+rândului), citite de mână, ca până acum. **Nou pentru placă:** nimic. Ce NU arată nimic de aici: cifrele F7 de pe placă.
