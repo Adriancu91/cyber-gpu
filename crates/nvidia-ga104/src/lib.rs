@@ -105,6 +105,7 @@ pub mod emb_back_k;
 pub mod emb_fwd;
 pub mod emb_fwd_k;
 pub mod f16_copy;
+pub mod f7_long;
 pub mod f7_verdict;
 pub mod fb_layout;
 pub mod firmware;

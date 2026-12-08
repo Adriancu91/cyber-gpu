@@ -1034,3 +1034,6 @@ scrise de noi. Ideea (dQ = dS·K într-o trecere separată, după dK / dV) e din
 `FlashPrograms`, `FlashKind`) și testul T449 (`crates/nvidia-ga104/tests/sim_c173_flash_step.rs`, C-173 F-d 2b, sesiunea 434) — scrise de
 noi; rescrierea zonei după împachetator urmează felul nostru din `q8_train::finish*`; ideile FlashAttention-2 (arXiv 2307.08691) doar ca
 specificație. Nimic GPL, niciun octet de firmware NVIDIA.
+Modulul `crates/nvidia-ga104/src/f7_long.rs` (`judge_long`, `grad_groups`, `judge_cause`, `f16_small_share`, C-192 nr. 2, sesiunea 446) și
+testul T459 (`crates/nvidia-ga104/tests/calc_c192_f7_pachet.rs`) — scrise de noi, aritmetică pură după regulile noastre (§29.3, §30);
+clasele f16 după formatul IEEE 754 binary16 (standardul public). Nimic GPL, niciun octet de firmware NVIDIA.
