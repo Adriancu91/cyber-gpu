@@ -9,7 +9,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 1. [x] **Curățenia** (C-192 nr. 1, SG-11): `stare/cyber-gpu.md` ≤ 40 de rânduri, `docs/IMPLEMENTATION_STATUS.md` ≤ 200,
    această coadă; istoria întreagă în `docs/arhiva/2026-12-08/` și în hub `arhiva/2026-12-08/cyber-gpu/`. Sesiunea 446.
 2. [~] **Pachetul F7** [SG-1]: (a) proba de cauză — normele gradientului pe grupuri de greutăți la pașii ieșiți din ±5 %
-   (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §28.4), ca să deosebim I2 de I3; (b) verdictul probei lungi (1 000 de pași martor +
+   (§28.4, §30.2): unde pornește abaterea pe drumul înapoi (atenția unui strat sau altceva); (b) verdictul probei lungi (1 000 de pași martor +
    1 000 F7, lot 6, date reale) după regula LL-1…LL-3 (§29.3, scrisă înainte), citit mecanic în cod; (c) dacă se poate, în
    același pachet, măsurătoarea „dO lângă subnormale” (§28.5). Rândurile le face OS-ul (C-191 nr. 2, P6-409).
    Partea fără placă gata (sesiunea 446): regulile și predicțiile §30, citirea în cod `nvidia_ga104::f7_long` (T459), nota OS
