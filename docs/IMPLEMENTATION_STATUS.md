@@ -1,5 +1,22 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 445 — 8 decembrie 2026, ~10:12–10:40 (ora României), în cloud, FĂRĂ placă — **răspunsul lui Adrian „1” la F7 + predarea pentru ședința C-190 (pauză de la 12:00); doar documente, fără cod**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: Adrian a răspuns „1” la F7 (09:12: întâi cauza abaterii,
+apoi o antrenare lungă martor / F7 ca judecător); centrul a pus C-190 (ședință generală, pauză de la 12:00, nicio lucrare mare
+nouă); sesiunea OS: azi 10 pași fix, cu `--pasi-513 N` 500–2 000. Rândul lot 12 nu a venit.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| §29.1 suspecții centrului (dS f16, lse, D în f16) față de dovezile existente: împreună, în model, ≤ 9,1e-4 față de lanțul de azi (T458, T441/T442/T445/T447) → nu dau 10 %; separat neprobați (ar cere cod nou, amânat de pauză) | — | gata (hârtie) |
+| §29.3 regula probei lungi (1 000 de pași, martor + F7): LL-1 ≤ 1 % pe pașii 751–1 000; LL-2 media pe 50 ≤ +2 %; LL-3 mediana normelor ±5 %, ≤ 20 pași ieșiți; predicțiile scrise înainte | — | gata (scrisă înainte) |
+| Nota pentru OS `integration/cyber-universe/C-173_F7_proba-lunga.md` (după pauză, doar cu „da”) | — | gata |
+| Predarea pentru ședință (C-190) sus în hub, `stare/cyber-gpu.md` | — | gata |
+| Teste | nicio linie de cod schimbată | NOT TESTED (nimic de testat) |
+
+**Ce e nou pentru placă:** nimic. F7 rămâne oprit implicit. **Următorul pas:** pauză (C-190) până la „da”-ul lui Adrian; după
+repornire: proba lungă (§29.2) prin OS, judecată după §29.3; separarea suspecților în SIMULARE doar dacă proba o cere.
+
 ## Sesiunea 444 — 8 decembrie 2026, ~09:15–09:25 (ora României), în cloud, FĂRĂ placă — **C-173 F §28: de ce norma pasului 4 sare ~10 % la F7 — pe hârtie din cifrele plăcii + proba T458 în SIMULARE: atenția F7 singură nu o poate explica**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: nimic nou de pe placă după 08:17 (al treilea rând os-630 a
