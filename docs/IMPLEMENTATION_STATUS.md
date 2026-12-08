@@ -1,5 +1,25 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 441 — 8 decembrie 2026, ~03:10–03:40 (ora României), în cloud, FĂRĂ placă — **C-173 F-e: numele F7 în profilul pasului (`StepProfile::with_flash`, cererea OS-ului)**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: CI 629 (F7) tot în coadă la OS, niciun rând nou de pe placă.
+Punctul luat: propunerea OS-ului din `stare/cyber-universe.md` (P6-405: „biblioteca n-are încă nume pentru F7 —
+`StepProfile::with_flash(kinds)`”), care e și rugămintea noastră din nota F-e (numele programelor în profil, ca F-6′ să se judece
+pe program). Doar adăugare; interfața publică veche neschimbată.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| `StepProfile::with_flash(&kinds)` + constantele `FLASH_FWD_PROG` / `FLASH_DSUM_PROG` / `FLASH_KV_PROG` / `FLASH_DQ_PROG` (`train_profile.rs`) | fiecare `attn_dsum` = rând propriu (eticheta kv-ului de după el), cele 3 programe redenumite | gata |
+| T455a (CALCUL, #513 lot 6): profilul 484 → 496 lansări = QMD-urile trimise; 12 × fiecare din cele 4 nume; nimic din atenția de azi rămas; restul programelor neschimbate | da | **PASS** |
+| T455b (CALCUL, timpi inventați): `by_prog` arată `attn_dsum` separat, `by_tag` aceleași etichete, totalul = suma | da | **PASS** |
+| T455c: refuzuri (alt număr, fără `attn_dsum`, dsum după kv, alt program, după pași) | toate refuzate | **PASS** |
+| Nota F-e (pasul 5): cum se folosește; `fa_fold` din OS nu mai e nevoie | — | gata |
+| fmt (tot); clippy `-D warnings` pe bibliotecă + testul atins; biblioteca 620; T449a; build `x86_64-unknown-none` | toate | **PASS** |
+| F-6 / F-6′ / F-7 / F-7′ (F7 pe placă) | — | **NOT TESTED** |
+
+**Ce e nou pentru placă:** nimic (doar numele din raport). **Următorul pas:** comparațiile F-6 / F-6′ / F-7 / F-7′ când OS-ul
+rulează `--pas-atentie-fa` (os-629); dacă `attn_back_kv_fa` iese peste 8,1 ms, varianta cu ≤ 128 registre (plan întâi).
+
 ## Sesiunea 440 — 8 decembrie 2026, ~02:10–02:20 (ora României), în cloud, FĂRĂ placă — **C-173 F: modelul de timp al atenției recalibrat pe cifrele plăcii; F-6′ / F-7′ scrise ÎNAINTE de os-629**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-629 (F7) încă în CI-ul OS-ului, niciun rând nou de pe

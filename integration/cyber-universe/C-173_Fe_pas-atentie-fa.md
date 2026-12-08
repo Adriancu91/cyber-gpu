@@ -32,6 +32,12 @@ plăcii, fără firmware nou, fără operații atomice: doar programe de calcul 
 5. **ULTIMA rescriere:** `let f = flash_step::finish_flash(&mut zone, zone_va, &list, &qb, n_in, &plan, progs)?;` apoi
    `let (send, kinds) = flash_step::splice_dsum(&qo, &f)?;` (`qo` = lista lanțului pe 8 biți). `send` se trimite; `kinds` spune ce
    rulează fiecare QMD (`Fwd` / `Dsum` / `Kv` / `Dq` / `Same`) — pentru profil. Zona crește cu **12 × 0x900 B = 27 KiB** la #513.
+   - **Profilul cu numele F7 (pasul 8, nou în sesiunea 441, T455):** după ce profilul are toate celelalte rescrieri (`with_q8` etc.),
+     `let pr = pr.with_flash(&kinds)?;` (`kinds` = cel de la `splice_dsum`). Profilul numără atunci **toate** QMD-urile trimise
+     (`pr.launches() == send.len()`), deci adunarea timpului lui `attn_dsum` la kv-ul de după el (`fa_fold`) nu mai e nevoie:
+     fiecare `attn_dsum` e rândul lui (programul `attn_dsum`, eticheta kv-ului de după el), iar `attn_fwd_tc` → `attn_fwd_fa`,
+     `attn_back_tile0_tc*` → `attn_back_kv_fa`, `attn_back_tile_tc16_v4` → `attn_back_tile_tc16_h16_dq`. Refuză (pe nume,
+     `profil: F7 …`) dacă numerele diferă — atunci profilul vechi rămâne ca azi. Opțional; nu schimbă nimic pe placă.
    - **După** `-v5` (care schimbă doar programul din QMD-ul lui dS): F7 rescrie oricum QMD-ul întreg. Dacă `-v5` s-ar aplica după
      F7, ar pune v5 peste kv — greșit.
    - Refuzat de `finish_flash` cu zona neatinsă (verificat, T450e / T449d): `-pmax2` (cbuf-ul atenției schimbat), un plan fără
@@ -72,7 +78,8 @@ azi rămâne martor.
 judecă și ele):** F-6′ atenția **9,4–13,5 ms**, pasul lot 6 **65,3–69,4 ms**; pe program `attn_fwd_fa` 1,99–2,94, `attn_dsum`
 0,35–0,51, `attn_back_kv_fa` 5,22–8,09, trecerea dQ 1,85–2,00 ms; F-7′ lot 12 **119,6–127,9 ms** (+10,0…+17,6 %). **Pentru OS, o
 rugăminte mică:** în profilul rândului 2 să apară numele noi ale celor 4 programe (nu etichetele vechi), ca să se poată judeca pe
-program; dacă nu se poate fără muncă, ajunge ordinea lansărilor.
+program; dacă nu se poate fără muncă, ajunge ordinea lansărilor. **Acum se poate cu un rând:** `StepProfile::with_flash` (pasul 5,
+sesiunea 441).
 
 **Regula de citire (scrisă înainte, §13.4):** pierderile în afara toleranței → F nu intră, oricât de repede ar fi. Câștig ≥ 1,0 ms la
 lot 6 → F devine implicit sub `--pas-q8`; 0,3–1,0 ms → doar pentru lotul mare; sub 0,3 → contează doar lot 12 față de lot 6.

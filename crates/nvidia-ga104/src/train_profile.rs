@@ -55,6 +55,15 @@ pub const Q8_COPY_TAG: &str = "q8:copie-greutati";
 /// C-173 (1a) step 2: the tag of the one `colsum_tab` launch (the deferred second pass of the column sums).
 pub const CST_TAG: &str = "inapoi:sume-coloane";
 
+/// C-173 F-e: the program names [`StepProfile::with_flash`] gives the four FlashAttention F7 launches.
+pub const FLASH_FWD_PROG: &str = "attn_fwd_fa";
+/// `attn_dsum` (D = Σ dO∘O, new, one right before each `attn_back_kv_fa`).
+pub const FLASH_DSUM_PROG: &str = "attn_dsum";
+/// `attn_back_kv_fa` (dK, dV, dS f16; in place of today's dS program).
+pub const FLASH_KV_PROG: &str = "attn_back_kv_fa";
+/// The dQ pass (in place of today's dQ / dK / dV program).
+pub const FLASH_DQ_PROG: &str = "attn_back_tile_tc16_h16_dq";
+
 // The marks of `StepProfile::mark_cst` (program names no real launch has).
 const CST_MARK_GONE: &str = "colsum (cst)";
 const CST_MARK_GNORM: &str = "gnorm (cst)";
@@ -651,6 +660,61 @@ impl StepProfile {
                 CST_MARK_GONE | CST_MARK_CSW | CST_MARK_LNS => {}
                 _ => names.push(*n),
             }
+        }
+        self.names = names;
+        Ok(self)
+    }
+
+    /// C-173 F-e, the OS's request of 8 Dec (`stare/cyber-universe.md`, P6-405): the same profile after
+    /// `flash_step::finish_flash` (+ `flash_step::splice_dsum`) rewrote the step (`kinds` = what they returned, one per
+    /// QMD sent). A [`FlashKind::Dsum`] becomes a launch of its own ([`FLASH_DSUM_PROG`]) with the tag of the
+    /// `attn_back_kv_fa` right after it (so `by_tag` keeps the layer's backward attention together while `by_prog`
+    /// shows `attn_dsum` apart); [`FlashKind::Fwd`] renames an `attn_fwd*` program to [`FLASH_FWD_PROG`],
+    /// [`FlashKind::Kv`] an `attn_back_tile0*` one to [`FLASH_KV_PROG`], [`FlashKind::Dq`] an `attn_back_tile_*` one to
+    /// [`FLASH_DQ_PROG`]. Apply it last (after `with_q8` and the others, as `finish_flash` is the last rewrite). Refused
+    /// (nothing guessed) when the counts differ, a `Dsum` is not followed by a `Kv`, a rename falls on another program,
+    /// there is no `Dsum`, or steps were already added. Only names change: the per-launch times are what the OS reads.
+    ///
+    /// [`FlashKind::Dsum`]: crate::flash_step::FlashKind::Dsum
+    /// [`FlashKind::Fwd`]: crate::flash_step::FlashKind::Fwd
+    /// [`FlashKind::Kv`]: crate::flash_step::FlashKind::Kv
+    /// [`FlashKind::Dq`]: crate::flash_step::FlashKind::Dq
+    pub fn with_flash(mut self, kinds: &[crate::flash_step::FlashKind]) -> GpuResult<Self> {
+        use crate::flash_step::FlashKind as K;
+        if !self.steps.is_empty() {
+            return Err(bad("profil: F7 se adauga inaintea pasilor"));
+        }
+        let new = kinds.iter().filter(|k| **k == K::Dsum).count();
+        if new == 0 {
+            return Err(bad("profil: F7 fara attn_dsum"));
+        }
+        if kinds.len() != self.names.len() + new {
+            return Err(bad("profil: F7 cu alt numar de lansari decat profilul"));
+        }
+        let mut old = self.names.iter().peekable();
+        let mut names = Vec::with_capacity(kinds.len());
+        for (i, k) in kinds.iter().enumerate() {
+            if *k == K::Dsum {
+                let (tag, _) = old
+                    .peek()
+                    .filter(|_| kinds.get(i + 1) == Some(&K::Kv))
+                    .ok_or(bad("profil: attn_dsum fara attn_back_kv_fa dupa el"))?;
+                names.push((*tag, FLASH_DSUM_PROG));
+                continue;
+            }
+            let (tag, prog) = *old
+                .next()
+                .ok_or(bad("profil: F7 cu alt numar de lansari decat profilul"))?;
+            let prog = match k {
+                K::Same => prog,
+                K::Fwd if prog.starts_with("attn_fwd") => FLASH_FWD_PROG,
+                K::Kv if prog.starts_with("attn_back_tile0") => FLASH_KV_PROG,
+                K::Dq if prog.starts_with("attn_back_tile_") => FLASH_DQ_PROG,
+                _ => {
+                    return Err(bad("profil: F7 schimba alt program decat atentia de azi"));
+                }
+            };
+            names.push((tag, prog));
         }
         self.names = names;
         Ok(self)

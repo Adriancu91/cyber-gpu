@@ -873,3 +873,119 @@ fn t449g_f5_prime_flash_against_the_legitimate_pair() {
         );
     }
 }
+
+// ------------------------------------------------------------------ T455: the profile's names for F7 (CALCUL)
+
+/// T455 — the OS's request of 8 Dec (P6-405: "the library has no names for F7 yet"): `StepProfile::with_flash` on the
+/// #513 lot 6 F7 list. (a) the profile counts every QMD sent (no folding needed), one `attn_dsum` per layer with the
+/// tag of the kv right after it, the three attention programs renamed, nothing of today's attention left, everything
+/// else unchanged; (b) synthetic times: `by_prog` shows `attn_dsum` apart, `by_tag` keeps it with its layer's kv;
+/// (c) refusals. CALCUL only: the times are made up and say nothing about the RTX 3070 Ti.
+#[test]
+fn t455_the_profile_names_f7() {
+    use nvidia_ga104::train_profile::{
+        FLASH_DQ_PROG, FLASH_DSUM_PROG, FLASH_FWD_PROG, FLASH_KV_PROG, StepProfile,
+    };
+    let plan = plan_513(true);
+    let opt = AdamW::new(&[], 1e-3, 0.9, 0.999, 1e-8, 0.1);
+    let list = plan
+        .step_mixed_flash(Recipe::AdamW513, &opt, 1, LOSS_SCALE_513)
+        .unwrap();
+    let (zone0, qmds, picks) = pack(&list, ZONE);
+    let mut zone = zone0.clone();
+    let (send, kinds) = finish_flash(&mut zone, ZONE, &list, &qmds, 0, &plan, F7).unwrap();
+    let l = train::M513.layers;
+    let before = StepProfile::from_mixed(&list, &picks).unwrap();
+    let old_progs: Vec<String> = before
+        .by_prog()
+        .iter()
+        .map(|g| g.name.to_string())
+        .collect();
+    let pr = before.clone().with_flash(&kinds).unwrap();
+    // (a)
+    assert_eq!(pr.launches(), send.len());
+    assert_eq!(pr.launches(), before.launches() + l);
+    let progs = pr.by_prog();
+    let n = |name: &str| {
+        progs
+            .iter()
+            .find(|g| g.name == name)
+            .map_or(0, |g| g.launches as usize)
+    };
+    for p in [
+        FLASH_FWD_PROG,
+        FLASH_DSUM_PROG,
+        FLASH_KV_PROG,
+        FLASH_DQ_PROG,
+    ] {
+        assert_eq!(n(p), l, "{p}");
+    }
+    for g in &progs {
+        assert!(
+            !g.name.starts_with("attn_fwd_tc")
+                && !g.name.starts_with("attn_back_tile0_tc")
+                && !g.name.starts_with("attn_back_tile_tc16_v4"),
+            "a ramas {}",
+            g.name
+        );
+    }
+    // every other program: the same launches as before
+    for g in before.by_prog() {
+        if g.name.starts_with("attn_") {
+            continue;
+        }
+        assert_eq!(n(g.name), g.launches as usize, "{}", g.name);
+    }
+    assert!(old_progs.iter().any(|p| p.starts_with("attn_back_tile0")));
+    // (b) synthetic times: 1 µs a launch, 7 µs each attn_dsum
+    let mut pr2 = pr.clone();
+    let ns: Vec<u64> = kinds
+        .iter()
+        .map(|k| if *k == FlashKind::Dsum { 7_000 } else { 1_000 })
+        .collect();
+    pr2.add_step(&ns).unwrap();
+    let dsum = pr2
+        .by_prog()
+        .into_iter()
+        .find(|g| g.name == FLASH_DSUM_PROG)
+        .unwrap();
+    assert_eq!(dsum.median_ns, 7_000 * l as u64);
+    let mut tags_before: Vec<&str> = before.by_tag().iter().map(|g| g.name).collect();
+    let mut tags_after: Vec<&str> = pr2.by_tag().iter().map(|g| g.name).collect();
+    tags_before.sort_unstable();
+    tags_after.sort_unstable();
+    assert_eq!(tags_before, tags_after, "attn_dsum nu aduce etichete noi");
+    assert_eq!(
+        pr2.total_ns(),
+        1_000 * before.launches() as u64 + 7_000 * l as u64
+    );
+    // (c) refusals
+    assert!(before.clone().with_flash(&kinds[1..]).is_err(), "alt numar");
+    let no_dsum: Vec<FlashKind> = kinds
+        .iter()
+        .filter(|k| **k != FlashKind::Dsum)
+        .copied()
+        .collect();
+    assert!(
+        before.clone().with_flash(&no_dsum).is_err(),
+        "fara attn_dsum"
+    );
+    let i = kinds.iter().position(|k| *k == FlashKind::Dsum).unwrap();
+    let mut swapped = kinds.clone();
+    swapped.swap(i, i + 1);
+    assert!(before.clone().with_flash(&swapped).is_err(), "dsum dupa kv");
+    let mut wrong = kinds.clone();
+    let j = kinds.iter().position(|k| *k == FlashKind::Same).unwrap();
+    wrong[j] = FlashKind::Fwd;
+    let f = kinds.iter().position(|k| *k == FlashKind::Fwd).unwrap();
+    wrong[f] = FlashKind::Same;
+    assert!(before.clone().with_flash(&wrong).is_err(), "alt program");
+    let mut stepped = before.clone();
+    stepped.add_step(&vec![1; before.launches()]).unwrap();
+    assert!(stepped.with_flash(&kinds).is_err(), "dupa pasi");
+    eprintln!(
+        "T455: profilul F7 {} -> {} lansari; programe noi {FLASH_FWD_PROG} / {FLASH_DSUM_PROG} / {FLASH_KV_PROG} / {FLASH_DQ_PROG} x {l}",
+        before.launches(),
+        pr.launches()
+    );
+}
