@@ -936,7 +936,7 @@ din repo-ul public), cu valori **inventate**; capetele F-7′ dau exact +17,6 % 
 (§25: 9,4–13,5). Pierderile (F-6a) și timpul pasului le dă tot raportul OS-ului (verdictul față de S141 și pașii martorului / ai
 rândului), citite de mână, ca până acum. **Nou pentru placă:** nimic. Ce NU arată nimic de aici: cifrele F7 de pe placă.
 
-## 27. Primul rând F7 de pe placă, citit mecanic (sesiunea 443, 8 dec 2026 ~08:15–08:50; T457 CALCUL pe cifre MĂSURATE)
+## 27. Primul rând F7 de pe placă, citit mecanic (sesiunea 443, 8 dec 2026 ~08:11–08:17; T457 CALCUL pe cifre MĂSURATE)
 
 **Sursa (MĂSURAT, os-630, aceeași pornire, lot 6, date reale, hub `rezultate/os-automat/2026-12-08/`):** martorul
 `ciclu-auto-20261208-0740.txt` și rândul `--pas-atentie-fa` `ciclu-auto-20261208-0756.txt`; în plus, ciclul 08:13 = martorul din nou
@@ -955,7 +955,7 @@ adăugare: toleranța 1e-3 a regulii §13.4 (1), cu rotunjirea la 4 zecimale a r
 | arena lot 6 (F-7a) | 3 827 MiB | 3 824–3 828 | ÎN |
 | **pierderile față de martor (§13.4 (1))** | max **1,31e-3** la pasul 8 (0,9952 → 0,9965, afară și cu rotunjirea); pasul 7 **1,04e-3** (nesigur, după a 5-a zecimală); ceilalți 8 pași ≤ 6,3e-4 | ≤ 1e-3 la fiecare pas | **RATAT** (la limită) |
 | normele (doar afișate, fără bandă la placă) | max **9,9e-2** la pasul 4 (2,6540 → 2,9156); față de S141 F32: martor 2,9e-2, F7 **1,3e-1** | — | de semnalat |
-| pasul lot 12 (F-7 / F-7′) | rândul 3 încă nevenit la ~08:50 | 112,9–128,7 / 119,6–127,9 | NOT TESTED |
+| pasul lot 12 (F-7 / F-7′) | rândul 3 încă nevenit la 08:17 | 112,9–128,7 / 119,6–127,9 | NOT TESTED |
 
 **Citirea după regula scrisă înainte (§13.4 (1)):** pierderile ies din toleranța oracolului față de martor la pasul 8 (și poate la 7)
 → **F7 NU devine implicit**, oricât de rapid e. Timpul (−6,43 ms, peste pragul de 1,0 ms) ar fi dus la „implicit” dacă pierderile

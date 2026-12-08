@@ -1,6 +1,6 @@
 # Starea implementării — cyber-gpu
 
-## Sesiunea 443 — 8 decembrie 2026, ~08:11–08:55 (ora României), în cloud, FĂRĂ placă — **C-173 F: primul rând F7 de pe placă citit — 6,4 ms mai rapid, dar pierderile ies la limită din toleranță → F7 NU devine implicit (regula scrisă înainte); întrebare pentru Adrian**
+## Sesiunea 443 — 8 decembrie 2026, ~08:11–08:17 (ora României), în cloud, FĂRĂ placă — **C-173 F: primul rând F7 de pe placă citit — 6,4 ms mai rapid, dar pierderile ies la limită din toleranță → F7 NU devine implicit (regula scrisă înainte); întrebare pentru Adrian**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-630 a rulat pe placă martorul (07:40) și rândul
 `--pas-atentie-fa` (07:56), apoi martorul din nou (08:13); rândul lot 12 încă nevenit. Punctul luat: C-157 p.2 (comparația după
@@ -5276,7 +5276,7 @@ Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 202 terminată 08:55), l-am
 
 ---
 
-## Sesiunea 202 — 24 noiembrie 2026, ~08:11–08:55 (ora României), în cloud, FĂRĂ placă — **C-157 punctul 2: comparația os-390 + lotul prin RAM**
+## Sesiunea 202 — 24 noiembrie 2026, ~08:11–08:17 (ora României), în cloud, FĂRĂ placă — **C-157 punctul 2: comparația os-390 + lotul prin RAM**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber` (sesiunea 201 terminată 07:40), l-am pus `ocupat`. Test nou pe placă: **os-390**
 (`rezultate/2026-11-24-workstation-os390-pas-taiat/`, P6-174 + tăieturile T206) → are întâietate (C-157 p.2).

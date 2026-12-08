@@ -103,7 +103,7 @@ Dacă rândul 2 refuză ceva, motivul pe nume ajunge (`pas-flash: …`).
 
 4 programe (mai sus), nerulate pe placă; arena mai mică; 12 lansări în plus pe pas. Nimic în registre, nimic în firmware.
 
-## Sesiunea 443 (8 dec ~08:50): primul rând F7 citit — NU devine implicit (încă)
+## Sesiunea 443 (8 dec ~08:17): primul rând F7 citit — NU devine implicit (încă)
 
 Rândul 2 (os-630, 07:56): **63,907 ms pe pas, 48 069 simb/s** (martorul 70,334 ms), atenția 8,04 ms; arena 3 827 MiB — totul în
 benzi sau mai bine. **Dar** pierderile față de martor ies la limită din toleranța 1e-3 scrisă înainte (pasul 8: 1,31e-3; pasul 7:
