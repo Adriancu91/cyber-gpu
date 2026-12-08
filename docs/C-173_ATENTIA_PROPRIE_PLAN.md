@@ -1104,3 +1104,60 @@ Oricare picată → F7 rămâne oprit. Toate trecute + (a) lămurită → propun
 loturi asemănătoare). Dacă LL-3 cade cu mulți pași ieșiți: I2 / I3 devin principalii suspecți și normele pe grupuri le deosebesc.
 
 **Nou pentru placă:** nimic. Nicio linie de cod schimbată.
+
+## 30. Pachetul F7 (C-192 nr. 2, SG-1): citirea probei lungi și proba de cauză, fixate în cod ÎNAINTE de cifre (sesiunea 446, 8 dec 2026 ~15:40, FĂRĂ placă)
+
+**Ce cere SG-1 (Adrian, 8 dec 11:44):** F7 devine implicit doar dacă trec (a) proba de cauză (§28.4) și (b) proba lungă (§29).
+Rândurile le face OS-ul (C-191 nr. 2, P6-409, în lucru de la 14:40). Partea noastră, înainte de orice cifră: judecata
+mecanică, în cod, după regulile deja scrise — fără să le schimbăm.
+
+**30.1 Proba lungă (b) — `nvidia_ga104::f7_long::judge_long`.** Intrare: pierderea și norma (înainte de tăiere) pe fiecare pas,
+martor și F7, aceeași pornire. Regula = §29.3 neschimbată, cu citirea exactă scrisă acum:
+- LL-1: media pierderii pe pașii 751–1 000 (numărați de la 1), |F7 − M| / M ≤ 1 %. Cere cel puțin 1 000 de pași în ambele
+  rânduri; cu mai puțini → „nu se poate judeca” (nu „trece”).
+- LL-2: media mobilă pe 50 de pași = media pașilor s − 49 … s; pentru fiecare s de la 51 la ultimul, MA_F7(s) ≤ 1,02 · MA_M(s).
+- LL-3: aceeași lungime, nicio valoare NaN / Inf; mediana lui norma_F7 / norma_M în [0,95; 1,05]; pași cu |raport − 1| > 0,05:
+  cel mult 20 (la 1 000 de pași).
+- Verdict: trece doar dacă trec toate trei. Funcția întoarce și lista pașilor ieșiți din ±5 % (pentru 30.2).
+
+**30.2 Proba de cauză (a) — `nvidia_ga104::f7_long::{grad_groups, judge_cause}`.** Ce se măsoară: norma gradientului pe
+**grupuri** (pe fiecare strat: ln1, qkv = `in_proj` greutate + bias, out, ln2, fc, proj; plus `emb_token` (și capul legat),
+`emb_pozitie`, `ln` final), la același pas, în martor și în F7. `grad_groups` dă intervalele din bufferul plat al gradientului
+(ordinea `named_parameters()`, `Plan::off`); OS-ul poate socoti normele fie pe placă (programul `gnorm` existent, `Partial` +
+`Finish` pe fiecare interval — nimic nou pe placă), fie pe procesor, după o citire a gradientului. Pașii: 1–10 (cuprind pasul 4
+din os-630) și orice pas pe care OS-ul îl găsește ieșit din ±5 % dacă îl are la îndemână.
+
+Regula (scrisă acum): r_g = n_F7,g / n_M,g; un grup **se abate** dacă |r_g − 1| > 1 % (pe placă perechea legitimă se abătea cu
+≤ 2,3e-4 la norma totală). Drumul înapoi merge de la ultimul strat spre primul, iar în strat în ordinea proj → fc → ln2 → out →
+qkv → ln1; `emb_token` (cu capul legat) și `emb_pozitie` nu localizează nimic (capul e primul, încorporarea ultima).
+- **Stratul sursă** L* = cel mai înalt strat cu un grup care se abate; **grupul sursă** = primul grup care se abate în L*, în
+  ordinea drumului înapoi.
+- Verdict **Atenție(L*)**: grupul sursă e qkv (atenția înapoi a stratului L* scrie dQKV, din care iese gradientul qkv), iar
+  `ln` final și toate straturile de deasupra lui L* nu se abat → abaterea pornește din atenția stratului L* (I2 sau I3).
+- Verdict **AltGrup(L*, g)**: grupul sursă e altul (proj / fc / ln2 / out) → abaterea vine din drumul înainte sau din alt
+  program, nu din atenția înapoi; F7 rămâne oprit și se scrie un plan nou.
+- Verdict **Nimic**: niciun grup de strat nu se abate peste 1 % → la acel pas diferența e întinsă subțire (nu un eveniment).
+- Pe lângă verdict: partea din Σ_g |n_F7,g² − n_M,g²| care stă în L* și dedesubt (cât din abatere explică sursa).
+- **Ce NU deosebește această probă:** I2 de I3 (amândouă pornesc din atenția stratului L*). Dacă iese Atenție(L*), pasul
+  următor (plan nou, cu predicții) e maximul lui dQKV al stratului L* în ambele rânduri — o diferență mare de maxim = I2.
+
+**30.3 „dO lângă subnormale” (c), dacă OS-ul îl poate citi — `nvidia_ga104::f7_long::f16_small_share`.** Pe un buffer f16
+(biți), numărul de valori zero, subnormale (|x| < 6,1e-5, ≠ 0) și normale. Unde: `d(logits)` scalat cu S (sau dO-ul atenției,
+dacă OS-ul îl are), la pasul 4, lot 6. Regula: dacă subnormalele sunt ≥ 1 % din valorile nenule → semnal că S = 16 384 e mic
+la lot 6 → plan separat (o schimbare a scării e o schimbare a pasului, nu se face în acest pachet). Doar informație.
+
+**30.4 Predicțiile (scrise ÎNAINTE de cod și de cifre):**
+
+| # | Predicția | Probabilitate |
+|---|---|---|
+| PL-1 | proba lungă: LL-1 trece | 70 % (ca §29.3) |
+| PL-2 | LL-2 trece | 65 % |
+| PL-3 | LL-3 trece | 55 % |
+| PC-1 | la pasul 4 (sau primul pas ieșit din ±5 %), verdictul cauzei e **Atenție(L*)** | 60 % |
+| PC-2 | … e **AltGrup** | 25 % |
+| PC-3 | … e **Nimic** | 15 % |
+| PC-4 | dacă iese Atenție(L*), sursa explică ≥ 90 % din Σ |n_F7² − n_M²| | 70 % |
+| PS-1 | (c) subnormalele în `S·d(logits)` la lot 6 sunt < 1 % din valorile nenule | 60 % |
+
+Testele (T459, CALCUL pe cifre inventate, etichetate ca atare) fixează doar citirea: că regula scrisă mai sus e cea din cod.
+**Nou pentru placă:** nimic (nicio scriere, niciun program nou; `gnorm` există deja pe placă).
