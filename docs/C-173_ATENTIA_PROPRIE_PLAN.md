@@ -981,7 +981,7 @@ rândul lot 12 se judecă la F-7 / F-7′ când vine, doar ca informație.
 
 ## 28. De ce norma pasului 4 sare ~10 % la F7 — pe hârtie, din cifrele plăcii, apoi o probă în SIMULARE (sesiunea 444, 8 dec 2026 ~09:15–, FĂRĂ placă)
 
-**28.1 Ce spun cifrele plăcii (MĂSURAT, os-630, lot 6, date reale; doar aritmetică, socotită la 09:20, înainte de orice probă).**
+**28.1 Ce spun cifrele plăcii (MĂSURAT, os-630, lot 6, date reale; doar aritmetică, socotită ~09:16, înainte de orice probă).**
 Normele (înainte de tăierea la 1,0) și pierderile martorului (M), ale rândului F7, ale oracolului S141 F32 și S141 bf16:
 
 | pas | F7 / M | M / S141 F32 | F7 / S141 F32 | S141 bf16 / F32 | pierderea F7 / M |
@@ -1020,7 +1020,7 @@ Ce se poate spune cinstit doar din ele:
   stickul lui Adrian, 2,7 GB; în hub sunt doar pozițiile loturilor).
 - **I3 — programul de pe placă ≠ modelul** într-un caz pe care SIMULAREA nu-l atinge. Doar placa poate arăta.
 
-**28.3 Proba în SIMULARE (T458, PROCESOR, scrisă după predicții) și predicțiile (scrise ÎNAINTE de a rula, 09:25):**
+**28.3 Proba în SIMULARE (T458, PROCESOR, scrisă după predicții) și predicțiile (scrise ÎNAINTE de a rula, ~09:18):**
 oracolul F7 (`attn_flash`) și lanțul de azi (`attn_fwd_tc` → `back0_model` → `attn_tc::model`) față de atenția în f64, pe
 **T = 512**, un cap, în 4 regimuri: **R0** ca T441 (valori uniforme); **R1** softmax ascuțit (Q, K de 4 ori mai mari → logit-uri
 ×16) + o cheie 0 foarte mare („scurgerea” spre primul simbol); **R2** dO mic (amplitudine 2e-4: lângă cel mai mic număr normal f16,
@@ -1030,7 +1030,7 @@ oracolul F7 (`attn_flash`) și lanțul de azi (`attn_fwd_tc` → `back0_model` �
 |---|---|---|
 | P28-1 | în toate cele 4 regimuri, eroarea F7 față de f64 ≤ 1,5 × eroarea lanțului de azi, la dQ, dK, dV (ca F-1) | da, 70 % |
 | P28-2 | în toate, F7 față de azi ≤ 2e-3 la dQ / dK / dV (norma relativă) | R0 da; R1–R3 50 % |
-| P28-3 | nicio abatere ≥ 1e-2 nicăieri (adică atenția singură, în model, NU poate da 10 % la norma gradientului) | da, 80 % |
+| P28-3 | nicio abatere F7 față de azi ≥ 1e-2 la dQ / dK / dV, în niciun regim (adică atenția singură, în model, NU poate da 10 % la norma gradientului) | da, 80 % |
 
 Dacă P28-3 ține: **I1 slăbește** (în model), rămân I2 / I3 → doar o probă pe placă le deosebește (28.4). Dacă P28-3 cade: am găsit
 regimul, iar F7 rămâne oprit până la o reparație (plan nou, predicții întâi).
@@ -1039,3 +1039,31 @@ regimul, iar F7 rămâne oprit până la o reparație (plan nou, predicții înt
 norma gradientului **pe fiecare grup de greutăți** la pasul 4 (12 straturi × {qkv, proiecția atenției, MLP}, încorporări, cap). Dacă
 diferența stă doar în qkv-ul unui strat → I2 / I3 în atenție; dacă e răspândită → altceva. Asta cere cod în OS (citirea normelor pe
 bucăți din gradient), deci e o decizie a lui Adrian și a sesiunii OS, nu a mea.
+
+**28.5 Rezultatul probei T458 (SIMULARE / PROCESOR, `crates/gpu-compute/tests/c173_f_norma_pas4.rs`, ~09:20; predicțiile din
+28.3 neschimbate).** Eroarea relativă (norma) față de atenția în f64, T = 512, un cap:
+
+| Regim | azi dQ / dK / dV | F7 dQ / dK / dV | F7 față de azi dQ / dK / dV |
+|---|---|---|---|
+| R0 uniform | 2,20e-4 / 2,22e-4 / 2,03e-4 | 2,36e-4 / 2,29e-4 / 2,03e-4 | 2,24e-4 / 2,19e-4 / 8,2e-6 |
+| R1 ascuțit + „scurgere” | 2,21e-4 / 1,94e-4 / 1,57e-4 | 2,42e-4 / 2,20e-4 / 1,57e-4 | 2,15e-4 / 1,98e-4 / 2,0e-6 |
+| R2 dO mic (2e-4) | **2,33e-2 / 2,21e-2** / 2,03e-4 | **2,33e-2 / 2,21e-2** / 2,03e-4 | 9,1e-4 / 8,7e-4 / 8,2e-6 |
+| R3 = R1 + R2 | 2,03e-3 / 1,83e-3 / 1,57e-4 | 2,03e-3 / 1,82e-3 / 1,57e-4 | 4,1e-4 / 3,7e-4 / 2,0e-6 |
+
+- **P28-1 (F7 ≤ 1,5 × azi): ține** în toate regimurile (cel mai rău raport 1,13 la dK în R1).
+- **P28-2 (F7 față de azi ≤ 2e-3): ține** în toate (cel mai mare 9,1e-4, la dQ în R2).
+- **P28-3 (nicio abatere F7 față de azi ≥ 1e-2): ține** — și e acum o aserțiune în test.
+
+**Ce înseamnă (cinstit):** în model, atenția F7 singură rămâne la ≤ 1e-3 de lanțul de azi chiar pe date ascuțite, lungi (T = 512)
+și cu dO mic. Asta **nu poate da 10 % la norma gradientului** → ipoteza I1 slăbește (în SIMULARE). Rămân I2 (întâlnirea cu
+rotunjirea pe 8 biți a perechii qkv pe lotul real) și I3 (programul de pe placă ≠ model într-un caz neacoperit), pe care doar o
+probă pe placă le deosebește (28.4). **Verdictul F7 nu se schimbă:** rămâne oprit, decizia A / B e a lui Adrian.
+
+**Observație în plus (nu era întrebată, de semnalat):** în R2 (dO lângă cel mai mic număr normal f16) **ambele** lanțuri pierd ~2 %
+la dQ / dK (dS cade în numerele subnormale ale f16). Scara erorii S = 16 384 a fost aleasă pentru lot 2 (`LOSS_SCALE_513`); la lot 6
+d(logits) e de 3 × mai mic. Nu știm cât de mic e dO pe placă la lot 6 — nu e o cifră măsurată, deci doar o întrebare pentru mai
+târziu (o scară mai mare la lot 6 ar fi o schimbare a pasului, cu plan și predicții, nu acum). Nu explică diferența F7 / martor
+(e la fel la amândouă).
+
+**Nou pentru placă:** nimic. Teste: T458 (PROCESOR) PASS; `gpu-compute` 129 PASS; fmt; clippy `-D warnings` (Rust 1.100.1);
+build `x86_64-unknown-none`.

@@ -1,5 +1,23 @@
 # Starea implementării — cyber-gpu
 
+## Sesiunea 444 — 8 decembrie 2026, ~09:15–09:25 (ora României), în cloud, FĂRĂ placă — **C-173 F §28: de ce norma pasului 4 sare ~10 % la F7 — pe hârtie din cifrele plăcii + proba T458 în SIMULARE: atenția F7 singură nu o poate explica**
+
+Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: nimic nou de pe placă după 08:17 (al treilea rând os-630 a
+fost martorul repetat, nu lot 12); Adrian n-a răspuns încă la A / B. Punctul luat: cel scris de sesiunea 443 („de lămurit pe hârtie
+de ce norma pasului 4 se mută cu ~10 %, fără cod nou pentru placă”). Planul + predicțiile întâi (`d2a93ad`), apoi proba.
+
+| Ce | Rezultat | Stare |
+|---|---|---|
+| §28.1 aritmetica pe cifrele MĂSURATE (os-630 + S141): la pasul 4 greutățile sunt aceleași (pierderea −4,5e-4), dar norma F7 e +9,86 % (următoarea abatere: 0,77 %) → **gradient diferit pe un singur lot**, nu deriva; ‖Δg‖ ≥ 0,26; lotul 4 e și cel mai „sensibil” la martor (+2,86 % față de S141) | socotit | gata |
+| T458 (PROCESOR/SIMULARE): F7 față de f64 și față de lanțul de azi, T = 512, 4 regimuri (uniform, softmax ascuțit + „scurgere”, dO mic, ambele); P28-1 / P28-2 / P28-3 | F7 ≤ 1,13 × azi; F7 față de azi ≤ 9,1e-4 peste tot | **PASS** (SIMULARE) |
+| Concluzia: atenția F7 singură (în model) nu poate da 10 % la normă → rămân I2 (rotunjirea pe 8 biți a perechii qkv pe lotul real) / I3 (placa ≠ model); doar o probă pe placă le deosebește (§28.4, propunere, fără „da” nimic) | — | NOT TESTED pe placă |
+| Observație: cu dO lângă subnormalele f16, ambele lanțuri pierd ~2 % la dQ / dK (S = 16 384 ales pentru lot 2) — întrebare pentru mai târziu, nu schimbare | — | de semnalat |
+| fmt; clippy `-D warnings` (Rust 1.100.1); `gpu-compute` 129 PASS; build `x86_64-unknown-none` | trec | PASS |
+
+**Ce e nou pentru placă:** nimic; nimic de legat în OS. F7 rămâne oprit implicit (regula §13.4); decizia A / B e a lui Adrian.
+**Următorul pas:** dacă vine rândul lot 12 → `judge_f7` (doar informație); dacă Adrian alege B → nota pentru OS cu perechea legitimă;
+dacă Adrian vrea lămurirea pe placă → nota §28.4 (normele pe grupuri la pasul 4). Altfel nimic socotit fără placă în C-157 / C-173.
+
 ## Sesiunea 443 — 8 decembrie 2026, ~08:11–08:17 (ora României), în cloud, FĂRĂ placă — **C-173 F: primul rând F7 de pe placă citit — 6,4 ms mai rapid, dar pierderile ies la limită din toleranță → F7 NU devine implicit (regula scrisă înainte); întrebare pentru Adrian**
 
 Semnul `in-lucru/cyber-gpu.md` era `liber`, l-am pus `ocupat`. Din hub: os-630 a rulat pe placă martorul (07:40) și rândul
