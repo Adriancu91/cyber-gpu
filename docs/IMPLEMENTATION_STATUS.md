@@ -43,7 +43,8 @@ jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGUL
 | `gpu-compute` | tensori, operatorii Kronos în f32 (oracolul pe procesor), oracolul F7 (`attn_flash`) | stabil (129 de teste) |
 | `gpu-sim` | modelul plăcii pentru teste pe gazdă — **doar SIMULARE** | unealtă |
 
-Punct de revenire: tag-ul `stabil-2026-10-23` pe `41e44ba` (din cloud nu se poate urca alt tag; un tag nou e nr. 5 din coadă).
+Punct de revenire: commit-ul `41e44ba` (tag-ul `stabil-2026-10-23` **nu există pe GitHub** — depozitul n-are niciun tag; din cloud
+nu se poate urca). Punctul stabil nou propus: `89632df` (driverul din os-630), de pus de centru — `docs/C-192_NR5_PUNCT_STABIL_P7.md`.
 Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implicit. Firmware-ul NVIDIA nu e în repo.
 
 ## 4. F7 (FlashAttention) — unde suntem
@@ -89,7 +90,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: verde la `1c2edac` (8 dec 07:20); commit-urile de după sunt doar documente (`[skip ci]`).
+- CI pe `g0-g2-fundatie`: verde la `ab1478c` (8 dec 13:17, codul `f7_long`); commit-urile de după sunt doar documente (`[skip ci]`).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
 
@@ -99,8 +100,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   rezumat, `docs/COADA.md` nou; în hub starea scurtă și jurnalul pe luni. (2) Pachetul F7, partea fără placă: regulile și
   predicțiile §30 scrise întâi (`92ee02a`), apoi `f7_long` + T459 (`ab1478c`). Teste: T459 10/10, biblioteca `nvidia-ga104`
   620, T456 / T457 PASS; fmt; clippy `-D warnings` (lib + T459); build `x86_64-unknown-none` PASS. Cifrele: NOT TESTED (așteaptă placa).
+- **447** (8 dec 18:05–, C-192 nr. 5, partea din cloud): `docs/C-192_NR5_PUNCT_STABIL_P7.md`. (a) Tag-ul `stabil-2026-10-23` nu
+  există pe GitHub (niciun tag). (b) Propus pentru tag-ul nou: `89632df` = driverul din os-630 (martorul MĂSURAT), CI verde; interfața
+  publică față de `41e44ba` doar prin adăugare (excepția știută `GSP_VERSION`) — CALCUL pe text, PASS. (c) P7: aprobat 21 nov,
+  niciodată început; plafonul la antrenare 0,71–2,47 ms din 70,3 (1–3,5 %, CALCUL) → recomandat să rămână nefăcut. Fără cod;
+  fmt + build `x86_64-unknown-none` PASS (arborele neschimbat). Tag-ul: AȘTEAPTĂ centrul.
 
 ## 9. Următorul pas
 
 Nr. 2 din `docs/COADA.md` așteaptă cifrele: când OS-ul publică rândurile probei lungi și normele pe grupuri, se citesc cu
-`f7_long` (fără nicio schimbare a regulilor) și se scrie verdictul (a) + (b). Până atunci nicio sarcină liberă în coadă.
+`f7_long` (fără nicio schimbare a regulilor) și se scrie verdictul (a) + (b). Nr. 5: tag-ul îl pune centrul (comenzile în nota
+C-192 nr. 5). Până atunci nicio sarcină liberă în coadă.

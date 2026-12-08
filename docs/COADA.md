@@ -19,8 +19,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    valori: 39 115 simb/s în `record.json` și altele în stări). AȘTEAPTĂ: nr. 2.
 4. [ ] **Antrenarea în OS** (C-183): G1 / G2 / A0 pe placă, împreună cu OS-ul (O1 pasul 2, apoi P1); ferestre scurte dacă
    intră L3. AȘTEAPTĂ: OS C-191 nr. 7 (date reale de pe disc, după C-188).
-5. [ ] **Punct stabil nou** [SG-13 b]: un tag stabil nou pe `cyber-gpu` (din cloud nu se poate urca — îl pune centrul, cu
-   Adrian); de verificat ce s-a ales de lanțul pe placă P7.
+5. [~] **Punct stabil nou** [SG-13 b]: un tag stabil nou pe `cyber-gpu` (din cloud nu se poate urca — îl pune centrul, cu
+   Adrian); de verificat ce s-a ales de lanțul pe placă P7. Partea din cloud gata (sesiunea 447,
+   `docs/C-192_NR5_PUNCT_STABIL_P7.md`): propus `89632df` (driverul din os-630), interfața doar adăugată; tag-ul vechi nu există
+   pe GitHub; P7 niciodată început, plafon 1–3,5 % → recomandat nefăcut. AȘTEAPTĂ: centrul pune tag-ul.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
