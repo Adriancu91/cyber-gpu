@@ -1,0 +1,33 @@
+# Coada Cyber-GPU (coada unică)
+
+Scrisă la curățenia C-192 (8 dec 2026). Aici intră **doar** ce vine dintr-o comandă a lui Adrian (`COMENZI.md` din hub) sau
+dintr-un verdict pe o cifră de pe placă. C-157 („coada permanentă”) e închisă. Un rând care așteaptă o cifră de pe placă nu e
+de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` gata · `AȘTEAPTĂ:` pe cine.
+
+## Coada (în ordine; PLAN §7.2 din `sedinta/2026-12-08/PLAN.md`, C-192)
+
+1. [x] **Curățenia** (C-192 nr. 1, SG-11): `stare/cyber-gpu.md` ≤ 40 de rânduri, `docs/IMPLEMENTATION_STATUS.md` ≤ 200,
+   această coadă; istoria întreagă în `docs/arhiva/2026-12-08/` și în hub `arhiva/2026-12-08/cyber-gpu/`. Sesiunea 446.
+2. [ ] **Pachetul F7** [SG-1]: (a) proba de cauză — normele gradientului pe grupuri de greutăți la pașii ieșiți din ±5 %
+   (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §28.4), ca să deosebim I2 de I3; (b) verdictul probei lungi (1 000 de pași martor +
+   1 000 F7, lot 6, date reale) după regula LL-1…LL-3 (§29.3, scrisă înainte), citit mecanic în cod; (c) dacă se poate, în
+   același pachet, măsurătoarea „dO lângă subnormale” (§28.5). Rândurile le face OS-ul (C-191 nr. 2, P6-409).
+   AȘTEAPTĂ pentru verdict: cifrele de pe placă.
+3. [ ] **Dacă F7 trece (a) și (b):** propunerea către Adrian ca F7 să devină implicit, apoi lotul 12; recordul oficial pe date
+   reale, la același lot ca reperul Windows; un singur reper Windows, scris de centru în `placa/record.json` (azi apar trei
+   valori: 39 115 simb/s în `record.json` și altele în stări). AȘTEAPTĂ: nr. 2.
+4. [ ] **Antrenarea în OS** (C-183): G1 / G2 / A0 pe placă, împreună cu OS-ul (O1 pasul 2, apoi P1); ferestre scurte dacă
+   intră L3. AȘTEAPTĂ: OS C-191 nr. 7 (date reale de pe disc, după C-188).
+5. [ ] **Punct stabil nou** [SG-13 b]: un tag stabil nou pe `cyber-gpu` (din cloud nu se poate urca — îl pune centrul, cu
+   Adrian); de verificat ce s-a ales de lanțul pe placă P7.
+
+## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
+
+C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
+automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
+
+## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
+
+- Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
+  Nicio sarcină vie nu lipsește din coada de mai sus. De semnalat (nu sunt sarcini fără comandă): suita întreagă de teste a
+  lui `nvidia-ga104` (~270 de fișiere) nu mai încape într-o sesiune — o rulează doar CI-ul.

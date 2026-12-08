@@ -33,7 +33,8 @@ aceleași verificări pe stable și nightly.
 
 ## Documente
 
-- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — auditul G0, ce e gata, parțial, blocat
+- [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) — rezumatul scurt: ce e gata, lanțul implicit, ce e închis (istoria: `docs/arhiva/`)
+- [docs/COADA.md](docs/COADA.md) — coada unică a proiectului
 - [docs/GA104_INITIALIZATION.md](docs/GA104_INITIALIZATION.md) — secvența de inițializare, surse, necunoscute
 - [docs/MEMORY_INVARIANTS.md](docs/MEMORY_INVARIANTS.md) — invarianții M1–M6
 - [docs/COMPATIBILITATE_FIRMWARE.md](docs/COMPATIBILITATE_FIRMWARE.md) — **tabelul unic**: fiecare componentă, sursa, versiunea (570.144), fișierul Rust, testul, starea
