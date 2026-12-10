@@ -17,7 +17,7 @@ jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGUL
 | Antrenarea Kronos #513 (pasul întreg pe placă, programe proprii SM86 compilate cu Mesa NAK) | `nvidia-ga104::train_*`, `Plan` | PASS pe placă |
 | Pasul pe 8 biți `--pas-q8` (lanțul implicit, §2) | `nvidia-ga104` | PASS pe placă |
 | Adunarea loturilor (`--pas-q8-adunare-2`), lotul mare 8 / 9 (`--lot-513`) | `grad_accum`, `Plan` | PASS pe placă (os-611, os-620) |
-| FlashAttention F7 (`--pas-atentie-fa`) | `attn_fwd_fa`, `attn_dsum`, `attn_back_kv_fa`, dQ, `Plan::with_flash` | rulează pe placă (os-630), **oprit implicit** (§4) |
+| FlashAttention F7 (`--pas-atentie-fa`) | `attn_fwd_fa`, `attn_dsum`, `attn_back_kv_fa`, dQ, `Plan::with_flash` | rulează pe placă (os-630, os-647: 63,9 ms/pas), **oprit**: pachetul F7 PICĂ (§4) |
 | Citirea mecanică a rândurilor de pe placă (`f7_verdict`, `parse_bench_row`) | `nvidia-ga104::f7_verdict` | PASS (CALCUL pe cifre MĂSURATE) |
 
 ## 2. Lanțul implicit și cifra martor
@@ -58,7 +58,11 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   martor + 1 000 F7, lot 6, date reale), judecată după regula **LL-1…LL-3** (§29.3, scrisă înainte). Apoi lot 12.
 - Partea noastră din pachet e gata în cod (sesiunea 446, §30): `nvidia_ga104::f7_long` — `judge_long` (LL-1…LL-3),
   `grad_groups` + `judge_cause` (normele pe 75 de grupuri la pașii 1–10, unde pornește abaterea pe drumul înapoi),
-  `f16_small_share` („dO lângă subnormale”). Nota OS: `integration/cyber-universe/C-192_F7_pachet.md`. Așteaptă rândurile OS-ului.
+  `f16_small_share` („dO lângă subnormale”). Nota OS: `integration/cyber-universe/C-192_F7_pachet.md`.
+- **Verdictul (sesiunea 448, MĂSURAT os-647, 10 dec; `docs/C-173_ATENTIA_PROPRIE_PLAN.md` §31, T460):** proba lungă **PICĂ** —
+  LL-1 0,014 % și LL-2 +0,06 % trec, LL-3 pică (mediana 1,0005, dar 61 de pași ieșiți din ±5 % > 20); proba de cauză: **AltGrup**
+  la toți pașii 1–10 (nu atenția înapoi). **F7 rămâne oprit.** Observație (nu regulă): F7 schimbă și drumul înainte (pierderea
+  pasului 1 deja alta, −3,8e-4), deci proba de cauză nu putea izola atenția înapoi. Orice continuare = plan nou, doar cu comandă.
 
 ## 5. Direcții închise — nu se reiau
 
@@ -90,7 +94,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: verde la `ab1478c` (8 dec 13:17, codul `f7_long`); commit-urile de după sunt doar documente (`[skip ci]`).
+- CI pe `g0-g2-fundatie`: verde la `ab1478c` (8 dec 13:17, codul `f7_long`); sesiunea 448 adaugă `os_rows` + T460 (CI după push).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
 
@@ -106,8 +110,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   niciodată început; plafonul la antrenare 0,71–2,47 ms din 70,3 (1–3,5 %, CALCUL) → recomandat să rămână nefăcut. Fără cod;
   fmt + build `x86_64-unknown-none` PASS (arborele neschimbat). Tag-ul: AȘTEAPTĂ centrul.
 
+- **448** (10 dec 09:08–, C-192 nr. 2): verdictul pachetului F7 pe rândurile os-647 (§31): (b) PICĂ la LL-3, (a) AltGrup la
+  pașii 1–10 → F7 oprit. Cod: `f7_long::os_rows` (adăugat; cititorul rândurilor cu prefixul OS-ului), T460 cu rândurile de pe placă
+  în `tests/date/os647_*.txt`. Teste: T460 2/2, T459 10/10, biblioteca `nvidia-ga104` 620 PASS; fmt; clippy `-D warnings` (lib +
+  T459 + T460); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 2 din `docs/COADA.md` așteaptă cifrele: când OS-ul publică rândurile probei lungi și normele pe grupuri, se citesc cu
-`f7_long` (fără nicio schimbare a regulilor) și se scrie verdictul (a) + (b). Nr. 5: tag-ul îl pune centrul (comenzile în nota
-C-192 nr. 5). Până atunci nicio sarcină liberă în coadă.
+Nr. 2 gata (F7 oprit), nr. 3 nu se aplică. Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. Ce urmează
+pentru F7 (plan nou sau închis) hotărăsc Adrian / centrul, după C-197. Nicio sarcină liberă în coadă.

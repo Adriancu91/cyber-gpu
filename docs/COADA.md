@@ -8,13 +8,15 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 
 1. [x] **Curățenia** (C-192 nr. 1, SG-11): `stare/cyber-gpu.md` ≤ 40 de rânduri, `docs/IMPLEMENTATION_STATUS.md` ≤ 200,
    această coadă; istoria întreagă în `docs/arhiva/2026-12-08/` și în hub `arhiva/2026-12-08/cyber-gpu/`. Sesiunea 446.
-2. [~] **Pachetul F7** [SG-1]: (a) proba de cauză — normele gradientului pe grupuri de greutăți la pașii ieșiți din ±5 %
+2. [x] **Pachetul F7** [SG-1]: (a) proba de cauză — normele gradientului pe grupuri de greutăți la pașii ieșiți din ±5 %
    (§28.4, §30.2): unde pornește abaterea pe drumul înapoi (atenția unui strat sau altceva); (b) verdictul probei lungi (1 000 de pași martor +
    1 000 F7, lot 6, date reale) după regula LL-1…LL-3 (§29.3, scrisă înainte), citit mecanic în cod; (c) dacă se poate, în
    același pachet, măsurătoarea „dO lângă subnormale” (§28.5). Rândurile le face OS-ul (C-191 nr. 2, P6-409).
    Partea fără placă gata (sesiunea 446): regulile și predicțiile §30, citirea în cod `nvidia_ga104::f7_long` (T459), nota OS
-   `integration/cyber-universe/C-192_F7_pachet.md`. AȘTEAPTĂ pentru verdict: rândurile OS-ului (P6-409) și cifrele de pe placă.
-3. [ ] **Dacă F7 trece (a) și (b):** propunerea către Adrian ca F7 să devină implicit, apoi lotul 12; recordul oficial pe date
+   `integration/cyber-universe/C-192_F7_pachet.md`. **Verdict (sesiunea 448, os-647, §31): (b) PICĂ** — LL-1 și LL-2 trec,
+   LL-3 pică (61 de pași ieșiți din ±5 %, cel mult 20); **(a) AltGrup** la toți pașii 1–10 → **F7 rămâne oprit**. (c) nemăsurat.
+3. [—] **Nu se aplică** (F7 a picat la nr. 2). Rămâne de știut pentru centru: un singur reper Windows în `placa/record.json`.
+   Textul vechi: **Dacă F7 trece (a) și (b):** propunerea către Adrian ca F7 să devină implicit, apoi lotul 12; recordul oficial pe date
    reale, la același lot ca reperul Windows; un singur reper Windows, scris de centru în `placa/record.json` (azi apar trei
    valori: 39 115 simb/s în `record.json` și altele în stări). AȘTEAPTĂ: nr. 2.
 4. [ ] **Antrenarea în OS** (C-183): G1 / G2 / A0 pe placă, împreună cu OS-ul (O1 pasul 2, apoi P1); ferestre scurte dacă

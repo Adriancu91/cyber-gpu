@@ -659,3 +659,22 @@ pub fn parse_group_norms(text: &str, step: usize, groups: &[GradGroup]) -> Optio
     }
     Some(out)
 }
+
+/// The OS prints the proposed lines behind its own prefix (`kronos: lant: gpu0: … (arena in VRAM): pas-lung 1: …`, os-647).
+/// Keeps, from every line, only the part from `pas-lung ` or `norme-grupuri pas ` on, so [`parse_long_rows`] and
+/// [`parse_group_norms`] read the report as it comes from the board. Other lines are dropped. Only the reader changes
+/// (as `integration/cyber-universe/C-192_F7_pachet.md` foresaw); no rule does.
+pub fn os_rows(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let at = ["pas-lung ", "norme-grupuri pas "]
+            .iter()
+            .filter_map(|k| line.find(k))
+            .min();
+        if let Some(i) = at {
+            out.push_str(&line[i..]);
+            out.push('\n');
+        }
+    }
+    out
+}

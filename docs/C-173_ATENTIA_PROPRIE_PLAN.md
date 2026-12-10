@@ -1161,3 +1161,41 @@ la lot 6 → plan separat (o schimbare a scării e o schimbare a pasului, nu se 
 
 Testele (T459, CALCUL pe cifre inventate, etichetate ca atare) fixează doar citirea: că regula scrisă mai sus e cea din cod.
 **Nou pentru placă:** nimic (nicio scriere, niciun program nou; `gnorm` există deja pe placă).
+
+## 31. Verdictul pachetului F7 pe cifrele de pe placă (sesiunea 448, 10 dec 2026 ~09:30, FĂRĂ placă; cifrele MĂSURATE în os-647)
+
+**Datele:** proba pornită de centru pe `os-647` (10 dec 08:01–08:46, workstation, RTX 3070 Ti): martorul (`ciclu-auto-20261210-0821.txt`,
+SHA-256 `105d0b9c…f14d`) și F7 (`…-0839.txt`, `03462fa0…c20e`), aceeași pornire, lot 6, `--date-reale`, `--pasi-513 1000`,
+`--norme-grupuri`; în hub `rezultate/os-automat/2026-12-10/`. Rândurile `pas-lung` (1 000 + 1 000) și `norme-grupuri` (10 + 10, câte
+75 de grupuri) copiate neschimbate în `crates/nvidia-ga104/tests/date/os647_*.txt`. Citirea: `f7_long` din `ab1478c`, **regulile
+neschimbate**; s-a adăugat doar `f7_long::os_rows`, care scoate prefixul pus de OS în fața rândurilor (prevăzut în nota pachetului).
+Testul T460 (`calc_c192_f7_verdict_os647.rs`). Verificarea cititorului: pierderea pașilor 1 / 1000 și media 751–1000 a martorului
+(1,66196) sunt aceleași ca în rezumatul OS-ului; OS-ul a socotit și el `judge_cause` pe aceleași rânduri — aceleași cauze.
+
+**31.1 Proba lungă (b), §29.3:**
+- LL-1 **TRECE**: |F7 − M| / M pe pașii 751–1000 = **0,0142 %** (prag 1 %).
+- LL-2 **TRECE**: cel mai mare MA50_F7 / MA50_M − 1 = **+0,0601 %** la pasul 68 (prag +2 %).
+- LL-3 **PICĂ**: totul finit; mediana normelor F7 / M = **1,0005** (în [0,95; 1,05]), dar **61 de pași** ieșiți din ±5 % (cel mult 20).
+  Primul e tot pasul 4 (ca în os-630); restul sunt împrăștiați pe toată proba (24, 32, 46, 69–71, … 998).
+- **Verdict (b): PICĂ → F7 rămâne oprit.**
+
+**31.2 Proba de cauză (a), §30.2:** la **fiecare** din pașii 1–10 verdictul e **AltGrup** (sursa: s11.fc la pașii 1, 2, 4, 6, 10;
+s11.proj la 3, 8; s11.ln2 la 5, 7; `ln` final la 9), niciodată Atenție(L*), niciodată Nimic. La pasul 4: AltGrup(s11.fc), grupurile
+cele mai abătute fiind jos (s0.fc +50 %, s0.out +31 %, s2.ln1 +16 %, s0.proj +13 %). După regulă: abaterea nu pornește din atenția
+înapoi → **F7 rămâne oprit și orice continuare cere un plan nou** (nu se începe fără comandă).
+
+**31.3 Predicțiile (§30.4) față de cifre:** PL-1 (LL-1 trece, 70 %) — da; PL-2 (65 %) — da; PL-3 (LL-3 trece, 55 %) — **ratată**;
+PC-1 (Atenție, 60 %) — **ratată**; PC-2 (AltGrup, 25 %) — a ieșit; PC-3 (Nimic) — nu; PC-4 — nu se aplică; PS-1 (subnormale) — nemăsurat
+(rândul (c) n-a fost în pornire).
+
+**31.4 Ce se vede, separat de verdict (observație, NU regulă nouă):**
+- F7 schimbă și drumul **înainte** (`attn_fwd_fa`): pierderea pasului 1, cu aceleași greutăți, e deja alta (1,019073 → 1,018681,
+  −3,8e-4 relativ). De aceea, încă de la pasul 1, se abat grupuri de sus (s11.fc) și de jos: proba §30.2 presupunea, fără s-o scrie,
+  un drum înainte identic; pe placă nu e. Rezultatul AltGrup se citește deci „diferența e deja în drumul înainte”, nu „altă piesă
+  e stricată”.
+- Media învățării e aceeași (LL-1 și LL-2 trec cu de ~70 și ~33 de ori sub prag), dar norma pe pas „tremură” mai mult decât permite
+  LL-3. Grupurile LayerNorm (`ln2` din straturile 7–10) au cele mai mari abateri relative, pe norme mici.
+- Ce ar însemna asta pentru o hotărâre (F7 implicit cu altă regulă, sau un plan nou) **nu e al meu**: regula scrisă înainte a picat
+  și rămâne neschimbată. Direcția C-197 (după verdict, doar ce ajută antrenarea lungă în OS) decide dacă F7 se mai reia.
+
+**Nou pentru placă:** nimic. Cod: doar `os_rows` (adăugat) și testul T460.
