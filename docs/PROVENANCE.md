@@ -1037,3 +1037,7 @@ specificație. Nimic GPL, niciun octet de firmware NVIDIA.
 Modulul `crates/nvidia-ga104/src/f7_long.rs` (`judge_long`, `grad_groups`, `judge_cause`, `f16_small_share`, C-192 nr. 2, sesiunea 446) și
 testul T459 (`crates/nvidia-ga104/tests/calc_c192_f7_pachet.rs`) — scrise de noi, aritmetică pură după regulile noastre (§29.3, §30);
 clasele f16 după formatul IEEE 754 binary16 (standardul public). Nimic GPL, niciun octet de firmware NVIDIA.
+`Watch::observe_c197` (`crates/nvidia-ga104/src/gsp/rusd_watch.rs`, C-197 nota 15:30, sesiunea 449) și T461 — scrise de noi; sensul
+bitului 0x20 din documentația publică NVML (`nvmlClocksEventReasons`) și din `cl00de.h` 570.144 (NVIDIA, MIT, citit ca specificație:
+numele biților și tipurile de temperatură); observația despre HBM pe plăcile GDDR din seria nouveau „GSP telemetry via RUSD” (doar
+citită, niciun cod copiat). Nimic GPL, niciun octet de firmware NVIDIA.

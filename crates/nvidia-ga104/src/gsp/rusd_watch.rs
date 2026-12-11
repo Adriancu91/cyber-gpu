@@ -129,6 +129,19 @@ pub mod rows {
     pub const RECHECK_0X20: &str =
         "kw ceas termic 0x20: a doua citire dupa 0,5 s (0 disparut, 1 ramas = oprire)";
     pub const SEEN_0X20: &str = "kw ceas termic rezumat: 0x20 sub 60 C vazut (ori)";
+    /// C-197 rows ([`super::Watch::observe_c197`]).
+    pub const C197_SEEN_AT_MS: &str =
+        "kw ceas termic 0x20 notat (C-197) la (ms de la pornirea lucrarii)";
+    pub const C197_SEEN_TEMP: &str = "kw ceas termic 0x20 notat (C-197): temperatura (grade C)";
+    pub const C197_SEEN_CLOCK: &str = "kw ceas termic 0x20 notat (C-197): ceasul nucleului (MHz)";
+    pub const C197_GUARD: &str =
+        "kw ceas termic 0x20 (C-197) oprire: 1 prea lung, 2 ceasul sub prag, 3 fara temperatura";
+    pub const C197_STRETCHES: &str = "kw ceas termic rezumat: 0x20 notat (C-197), intinderi";
+    pub const C197_MS_TOTAL: &str = "kw ceas termic rezumat: 0x20 notat (C-197), ms in total";
+    pub const C197_MS_LONGEST: &str =
+        "kw ceas termic rezumat: 0x20 notat (C-197), cea mai lunga intindere (ms)";
+    pub const C197_CLOCK_MIN: &str =
+        "kw ceas termic rezumat: 0x20 notat (C-197), ceasul minim (la mie din maximul fara 0x20)";
     pub const BOOST: &str =
         "kw viteza maxima vazuta in tablou (0 urcata, 1 deja sus, 2 fara efect, 3 necunoscut)";
     pub const BOOST_P_BEFORE: &str = "kw viteza maxima: starea P inainte (tablou)";
@@ -165,6 +178,17 @@ pub struct Watch {
     pub seen_0x20: u32,
     /// C-174: when the pending 0x20 was first seen (the second reading is due 0.5 s later).
     recheck_0x20_from: Option<u64>,
+    /// C-197 ([`Watch::observe_c197`]): how many stretches of 0x20 were noted (a stretch = readings in a row with 0x20).
+    pub c197_stretches: u32,
+    /// C-197: the ms covered by 0x20 readings (from one 0x20 reading to the next one that still shows it).
+    pub c197_ms_total: u64,
+    /// C-197: the longest stretch (ms).
+    pub c197_ms_longest: u64,
+    /// C-197: the lowest core clock read during 0x20, as per mille of the highest read without 0x20.
+    pub c197_clock_min_permille: Option<u32>,
+    c197_since: Option<u64>,
+    c197_last: Option<u64>,
+    c197_clk_ref: Option<u32>,
 }
 
 impl Watch {
@@ -192,6 +216,13 @@ impl Watch {
             power_max_mw: None,
             seen_0x20: 0,
             recheck_0x20_from: None,
+            c197_stretches: 0,
+            c197_ms_total: 0,
+            c197_ms_longest: 0,
+            c197_clock_min_permille: None,
+            c197_since: None,
+            c197_last: None,
+            c197_clk_ref: None,
         })
     }
 
@@ -360,6 +391,101 @@ impl Watch {
         v
     }
 
+    /// C-197 (centrul, 11 dec 2026 15:30; `docs/C-197_0X20.md`): a stretch of 0x20 longer than this (ms) stops the work.
+    pub const C197_MAX_0X20_MS: u64 = 300_000;
+    /// C-197: during 0x20, a core clock below this share (per mille) of the highest clock read without 0x20 stops the work
+    /// (the firmware's own protection no longer keeps the board fast: a real slow-down).
+    pub const C197_CLOCK_FLOOR_PERMILLE: u32 = 500;
+
+    /// [`Watch::observe`] with the C-197 rule — **a proposal, OFF unless the OS calls this function** (changing the stop
+    /// rule is Adrian's decision, `REGULI.md` §7 of the hub). 0x20 (`SW_THERMAL_SLOWDOWN`: NVIDIA's firmware itself lowers
+    /// the clocks so that the GPU **and the memory** stay under their maximum operating temperatures) no longer stops at
+    /// once when the temperature is read: it is noted (`kw` rows at the first reading of each stretch: ms, °C, MHz) and
+    /// the work goes on. It still stops when (1) a stretch of 0x20 lasts at least [`Watch::C197_MAX_0X20_MS`], (2) the
+    /// core clock during 0x20 falls below [`Watch::C197_CLOCK_FLOOR_PERMILLE`] of the highest one read without 0x20, or
+    /// (3) the temperature is not read. Unchanged: 0x08 / 0x40 / 0x80 (alone or with 0x20) and ≥ `stop_c` stop at once;
+    /// warn / stop / start-again limits, the silent page and the latch are those of [`Watch::observe`]. The stop it
+    /// makes is `Slowdown(bits)` (the same enum as before: nothing renamed). SIMULARE only.
+    pub fn observe_c197(
+        &mut self,
+        now_ms: u64,
+        dash: &Dashboard,
+        stamp: Option<u64>,
+        j: &mut Journal,
+    ) -> Verdict {
+        if self.stopped.is_some() {
+            return self.observe(now_ms, dash, stamp, j);
+        }
+        let sw = reason::SW_THERMAL_SLOWDOWN;
+        let has20 = dash.reasons.is_some_and(|r| r & sw != 0);
+        if !has20 {
+            if let Some(c) = dash.clk_graphics_mhz {
+                self.c197_clk_ref = Some(self.c197_clk_ref.map_or(c, |m| m.max(c)));
+            }
+            self.c197_since = None;
+            self.c197_last = None;
+            return self.observe(now_ms, dash, stamp, j);
+        }
+        // 0x20 is in the page: the time since the last 0x20 reading of this stretch counts as 0x20 time
+        let since = match (self.c197_since, self.c197_last) {
+            (Some(s), Some(l)) => {
+                self.c197_ms_total = self.c197_ms_total.saturating_add(now_ms.saturating_sub(l));
+                s
+            }
+            _ => {
+                self.c197_stretches = self.c197_stretches.saturating_add(1);
+                let mut row = |what: &'static str, value: u32| j.push(Event::Value { what, value });
+                row(rows::C197_SEEN_AT_MS, now_ms.min(u32::MAX as u64) as u32);
+                row(
+                    rows::C197_SEEN_TEMP,
+                    dash.temp_c().map_or(0, |t| t.max(0) as u32),
+                );
+                row(rows::C197_SEEN_CLOCK, dash.clk_graphics_mhz.unwrap_or(0));
+                now_ms
+            }
+        };
+        self.c197_since = Some(since);
+        self.c197_last = Some(now_ms);
+        let length = now_ms.saturating_sub(since);
+        self.c197_ms_longest = self.c197_ms_longest.max(length);
+        let permille = match (dash.clk_graphics_mhz, self.c197_clk_ref) {
+            (Some(c), Some(r)) if r > 0 => {
+                Some((u64::from(c) * 1000 / u64::from(r)).min(u32::MAX as u64) as u32)
+            }
+            _ => None,
+        };
+        if let Some(p) = permille {
+            self.c197_clock_min_permille =
+                Some(self.c197_clock_min_permille.map_or(p, |m| m.min(p)));
+        }
+        let guard = if dash.temp_c().is_none() {
+            3
+        } else if length >= Self::C197_MAX_0X20_MS {
+            1
+        } else if permille.is_some_and(|p| p < Self::C197_CLOCK_FLOOR_PERMILLE) {
+            2
+        } else {
+            0
+        };
+        if guard != 0 {
+            let v = self.observe(now_ms, dash, stamp, j);
+            if matches!(v, Verdict::Stop(StopReason::Slowdown(_))) {
+                j.push(Event::Value {
+                    what: rows::C197_GUARD,
+                    value: guard,
+                });
+            }
+            return v;
+        }
+        // another stop reason with 0x20: the stop shows all the bits seen, as before
+        if dash.reasons.is_some_and(|r| r & STOP_REASONS & !sw != 0) {
+            return self.observe(now_ms, dash, stamp, j);
+        }
+        let mut masked = *dash;
+        masked.reasons = dash.reasons.map(|r| r & !sw);
+        self.observe(now_ms, &masked, stamp, j)
+    }
+
     /// The summary rows at the end of the job.
     pub fn summary(&self, j: &mut Journal) {
         let mut row = |what: &'static str, value: u32| j.push(Event::Value { what, value });
@@ -376,6 +502,20 @@ impl Watch {
         row(rows::SILENT_READS, self.silent_reads);
         if self.seen_0x20 > 0 {
             row(rows::SEEN_0X20, self.seen_0x20);
+        }
+        if self.c197_stretches > 0 {
+            row(rows::C197_STRETCHES, self.c197_stretches);
+            row(
+                rows::C197_MS_TOTAL,
+                self.c197_ms_total.min(u32::MAX as u64) as u32,
+            );
+            row(
+                rows::C197_MS_LONGEST,
+                self.c197_ms_longest.min(u32::MAX as u64) as u32,
+            );
+            if let Some(p) = self.c197_clock_min_permille {
+                row(rows::C197_CLOCK_MIN, p);
+            }
         }
     }
 }
@@ -645,5 +785,155 @@ mod tests {
         );
         w.summary(&mut j);
         assert!(val(&j, rows::SEEN_0X20).is_empty());
+    }
+    fn dc(temp: Option<i32>, reasons: u32, clk: u32) -> Dashboard {
+        Dashboard {
+            clk_graphics_mhz: Some(clk),
+            ..d(temp, reasons)
+        }
+    }
+
+    /// T461 (C-197 nota 15:30, SIMULARE): 0x20 is noted, not a stop, while the temperature is read, the stretch is
+    /// shorter than 5 min and the core clock stays at or above half of the highest one read without 0x20; everything
+    /// else stops as before. The treapta 3A page (0x24 at 60 °C, clock steady) goes on.
+    #[test]
+    fn t461_c197_0x20_noted() {
+        let w0 = || Watch::new(ThermalLimits::PROPOSED, 5_000).unwrap();
+        let sw = reason::SW_THERMAL_SLOWDOWN;
+        let pc = reason::SW_POWER_CAP;
+        // 1. treapta 3A: 1 950 MHz without 0x20, then 0x24 at 60 °C at 1 905 MHz for 2 min, then gone: never a stop
+        let (mut w, mut j) = (w0(), Journal::new(256));
+        let mut t = 0u64;
+        let mut stamp = 1u64;
+        for _ in 0..10 {
+            assert_eq!(
+                w.observe_c197(t, &dc(Some(58), pc, 1_950), Some(stamp), &mut j),
+                Verdict::Continue
+            );
+            t += 5_000;
+            stamp += 1;
+        }
+        for _ in 0..25 {
+            assert_eq!(
+                w.observe_c197(t, &dc(Some(60), pc | sw, 1_905), Some(stamp), &mut j),
+                Verdict::Continue
+            );
+            t += 5_000;
+            stamp += 1;
+        }
+        assert_eq!(
+            w.observe_c197(t, &dc(Some(59), pc, 1_950), Some(stamp), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(w.stopped(), None);
+        assert_eq!(val(&j, rows::C197_SEEN_AT_MS), [50_000]);
+        assert_eq!(val(&j, rows::C197_SEEN_TEMP), [60]);
+        assert_eq!(val(&j, rows::C197_SEEN_CLOCK), [1_905]);
+        assert!(val(&j, rows::C197_GUARD).is_empty());
+        assert_eq!(val(&j, rows::VERDICT), [0], "un singur rand de verdict");
+        w.summary(&mut j);
+        assert_eq!(val(&j, rows::C197_STRETCHES), [1]);
+        assert_eq!(val(&j, rows::C197_MS_TOTAL), [120_000]);
+        assert_eq!(val(&j, rows::C197_MS_LONGEST), [120_000]);
+        assert_eq!(val(&j, rows::C197_CLOCK_MIN), [976]);
+        // 2. a stretch of 5 min stops (guard 1); 4 min 55 s does not
+        let (mut w, mut j) = (w0(), Journal::new(256));
+        w.observe_c197(0, &dc(Some(55), 0, 1_950), Some(1), &mut j);
+        let mut v = Verdict::Continue;
+        for k in 0..=60u64 {
+            v = w.observe_c197(
+                5_000 + k * 5_000,
+                &dc(Some(62), sw, 1_900),
+                Some(2 + k),
+                &mut j,
+            );
+            if k < 60 {
+                assert_eq!(v, Verdict::Continue, "{k}");
+            }
+        }
+        assert_eq!(v, Verdict::Stop(StopReason::Slowdown(sw)));
+        assert_eq!(val(&j, rows::C197_GUARD), [1]);
+        assert_eq!(
+            w.observe_c197(400_000, &dc(Some(40), 0, 1_950), Some(99), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw)),
+            "oprirea ramane"
+        );
+        // 3. a gap without 0x20 starts a new stretch: two stretches of 4 min never stop
+        let (mut w, mut j) = (w0(), Journal::new(256));
+        let mut t = 0;
+        for round in 0..2u64 {
+            for k in 0..49u64 {
+                let v = w.observe_c197(t, &dc(Some(61), sw, 1_900), Some(t + 1), &mut j);
+                assert_eq!(v, Verdict::Continue, "{round} {k}");
+                t += 5_000;
+            }
+            assert_eq!(
+                w.observe_c197(t, &dc(Some(61), 0, 1_950), Some(t + 1), &mut j),
+                Verdict::Continue
+            );
+            t += 5_000;
+        }
+        w.summary(&mut j);
+        assert_eq!(val(&j, rows::C197_STRETCHES), [2]);
+        assert_eq!(val(&j, rows::C197_MS_LONGEST), [240_000]);
+        assert_eq!(val(&j, rows::C197_MS_TOTAL), [480_000]);
+        // 4. the clock under half of the reference during 0x20 stops (guard 2); exactly half goes on
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        w.observe_c197(0, &dc(Some(55), 0, 1_950), Some(1), &mut j);
+        assert_eq!(
+            w.observe_c197(5_000, &dc(Some(60), sw, 975), Some(2), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c197(10_000, &dc(Some(60), sw, 974), Some(3), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        assert_eq!(val(&j, rows::C197_GUARD), [2]);
+        // 5. at once, as before: 0x20 without a temperature (guard 3), 0x20 | 0x08, 0x40, 0x80, 85 °C, the silent page
+        for (t, r, want, g) in [
+            (None, sw, StopReason::Slowdown(sw), vec![3]),
+            (Some(50), sw | 0x08, StopReason::Slowdown(sw | 0x08), vec![]),
+            (Some(40), 0x40, StopReason::Slowdown(0x40), vec![]),
+            (Some(40), 0x80 | sw, StopReason::Slowdown(0x80 | sw), vec![]),
+            (Some(85), sw, StopReason::Hot(85), vec![]),
+            (Some(85), 0, StopReason::Hot(85), vec![]),
+        ] {
+            let (mut w, mut j) = (w0(), Journal::new(64));
+            assert_eq!(
+                w.observe_c197(0, &dc(t, r, 1_900), Some(1), &mut j),
+                Verdict::Stop(want),
+                "{t:?} {r:#x}"
+            );
+            assert_eq!(val(&j, rows::C197_GUARD), g, "{t:?} {r:#x}");
+        }
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        w.observe_c197(0, &dc(Some(60), sw, 1_900), Some(7), &mut j);
+        assert_eq!(
+            w.observe_c197(10_000, &dc(Some(60), sw, 1_900), Some(7), &mut j),
+            Verdict::Continue
+        );
+        assert_eq!(
+            w.observe_c197(10_001, &dc(Some(60), sw, 1_900), Some(7), &mut j),
+            Verdict::Stop(StopReason::Silent(10_001))
+        );
+        // 6. the warning at 80 °C still comes with 0x20
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe_c197(0, &dc(Some(80), sw, 1_900), Some(1), &mut j),
+            Verdict::Warn
+        );
+        // 7. the old rules are unchanged: observe and observe_c174 stop on 0x20 at 60 °C
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe(0, &d(Some(60), sw), Some(1), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        let (mut w, mut j) = (w0(), Journal::new(64));
+        assert_eq!(
+            w.observe_c174(0, &d(Some(60), sw), Some(1), &mut j),
+            Verdict::Stop(StopReason::Slowdown(sw))
+        );
+        w.summary(&mut j);
+        assert!(val(&j, rows::C197_STRETCHES).is_empty());
     }
 }

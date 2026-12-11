@@ -94,7 +94,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: verde la `ab1478c` (8 dec 13:17, codul `f7_long`); sesiunea 448 adaugă `os_rows` + T460 (CI după push).
+- CI pe `g0-g2-fundatie`: verde la `91db36b` (10 dec, `os_rows` + T460); sesiunea 449 adaugă `observe_c197` + T461 (CI după push).
+- De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
 
@@ -115,7 +116,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   în `tests/date/os647_*.txt`. Teste: T460 2/2, T459 10/10, biblioteca `nvidia-ga104` 620 PASS; fmt; clippy `-D warnings` (lib +
   T459 + T460); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
 
+- **449** (11 dec 18:12–, 2026-12-11, C-197 nota 15:30, `docs/C-197_0X20.md`): ce înseamnă 0x20 la 60 °C. NVML: 0x20 ține sub
+  maxim **și memoria**; GDDR6X nu are temperatură în tablou → „alarmă falsă” nedovedit. Propunere (decizia lui Adrian): 0x20 notat,
+  oprire la 5 min la rând / ceasul sub 50 % / fără temperatură. Cod: `Watch::observe_c197` (adăugat, oprit cât OS-ul nu-l cheamă),
+  T461 PASS (SIMULARE), 5 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib); build
+  `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_0x20_nota.md`. Pe placă: NOT TESTED; predicția §4.
+
 ## 9. Următorul pas
 
-Nr. 2 gata (F7 oprit), nr. 3 nu se aplică. Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. Ce urmează
-pentru F7 (plan nou sau închis) hotărăsc Adrian / centrul, după C-197. Nicio sarcină liberă în coadă.
+Nr. 6 (C-197 0x20) gata din partea noastră: OS-ul leagă `observe_c197` doar cu „da”-ul lui Adrian; verdictul după 3A bis (§4).
+Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

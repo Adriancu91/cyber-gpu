@@ -26,6 +26,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `docs/C-192_NR5_PUNCT_STABIL_P7.md`): propus `89632df` (driverul din os-630), interfața doar adăugată; tag-ul vechi nu există
    pe GitHub; P7 niciodată început, plafon 1–3,5 % → recomandat nefăcut. AȘTEAPTĂ: centrul pune tag-ul.
 
+6. [x] **C-197 nota 15:30** (centrul, 11 dec): ce înseamnă 0x20 la 60 °C (treapta 3A oprită de ceasul termic). Sesiunea 449,
+   `docs/C-197_0X20.md`: 0x20 include temperatura memoriei (NVML), nevăzută în tablou → nu e dovedit fals; propunerea
+   `Watch::observe_c197` (oprită implicit, T461). AȘTEAPTĂ: „da”-ul lui Adrian + OS-ul (P6-438), apoi verdictul după 3A bis (§4).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
