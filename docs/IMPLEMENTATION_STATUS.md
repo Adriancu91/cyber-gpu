@@ -122,7 +122,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   T461 PASS (SIMULARE), 5 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib); build
   `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_0x20_nota.md`. Pe placă: NOT TESTED; predicția §4.
 
+- **450** (12 dec 03:08–, C-197, verdictul după treapta 3A bis, `docs/C-197_3A_BIS_VERDICT.md`): MĂSURAT (din hub) 100 000 /
+  100 000 de pași, 70,75 ms, 67 °C, nicio oprire → P3 DA, regula NU e declanșată → regula C-197 rămâne pentru treapta 4.
+  P1 / P2 NEDECISE: rândul de rezumat C-197 din raportul de pe `D:` nu e în hub (cerut centrului). Cod: `c197_verdict`
+  (`parse_report`, `judge`, adăugat), T462 4/4 PASS (CALCUL), 7 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS;
+  fmt; clippy `-D warnings` (lib + T462); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 6 (C-197 0x20) gata din partea noastră: OS-ul leagă `observe_c197` doar cu „da”-ul lui Adrian; verdictul după 3A bis (§4).
+Nr. 6 (C-197 0x20): verdictul parțial dat (sesiunea 450): regula rămâne pentru treapta 4; P1 / P2 se închid când centrul
+copiază în hub rândurile C-197 din raportul 3A bis (`c197_verdict`).
 Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

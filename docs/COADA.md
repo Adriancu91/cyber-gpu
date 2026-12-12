@@ -28,7 +28,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 
 6. [x] **C-197 nota 15:30** (centrul, 11 dec): ce înseamnă 0x20 la 60 °C (treapta 3A oprită de ceasul termic). Sesiunea 449,
    `docs/C-197_0X20.md`: 0x20 include temperatura memoriei (NVML), nevăzută în tablou → nu e dovedit fals; propunerea
-   `Watch::observe_c197` (oprită implicit, T461). AȘTEAPTĂ: „da”-ul lui Adrian + OS-ul (P6-438), apoi verdictul după 3A bis (§4).
+   `Watch::observe_c197` (oprită implicit, T461). „Da”-ul lui Adrian: 11 dec 21:25. **Verdict 3A bis (sesiunea 450,
+   `docs/C-197_3A_BIS_VERDICT.md`): nicio gardă (P3 DA), regula nedeclanșată → C-197 rămâne pentru treapta 4.**
+   P1 / P2 nedecise. AȘTEAPTĂ: centrul copiază în hub rândurile C-197 ale raportului (citite cu `c197_verdict`, T462).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
