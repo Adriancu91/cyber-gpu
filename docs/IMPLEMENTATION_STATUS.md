@@ -128,8 +128,17 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (`parse_report`, `judge`, adăugat), T462 4/4 PASS (CALCUL), 7 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS;
   fmt; clippy `-D warnings` (lib + T462); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
 
+- **451** (12 dec 09:12–, C-197, rândul de rezumat din proba P6-442 `cand-668b`, `docs/C-197_P6-442_REZUMAT.md`): MĂSURAT (din
+  hub, primul rând de rezumat C-197 ajuns acolo): 1 întindere 0x20, 144 ms, ceasul minim 992 ‰, nicio oprire → P1 DA, P3 DA,
+  P2 NEDECIS (rândul pe întindere lipsește). Cauza în OS: la rulările lungi rândul pe întindere cade în tamponul aruncat al
+  pașilor neafișați → propunerea `integration/cyber-universe/C-197_rand_intindere.md` (nu pentru noaptea de azi). Cod:
+  `C197Run::stretch_lines_missing` (adăugat), T463 3/3 PASS (CALCUL pe rândul de pe placă); biblioteca `nvidia-ga104` PASS;
+  fmt; clippy `-D warnings` (lib + T462 + T463); build `x86_64-unknown-none` PASS. NOT TESTED pe placă: nimic nou trimis.
+  De știut: clippy local 1.97 se plânge de `sim_c168_p3_treapta_pe_lansare` (neatins, CI-ul era verde).
+
 ## 9. Următorul pas
 
-Nr. 6 (C-197 0x20): verdictul parțial dat (sesiunea 450): regula rămâne pentru treapta 4; P1 / P2 se închid când centrul
-copiază în hub rândurile C-197 din raportul 3A bis (`c197_verdict`).
+Nr. 6 (C-197 0x20): regula rămâne pentru treapta 4 (noaptea 12→13 dec). Verdictul nopții se citește cu `c197_verdict`
+(T462 / T463) după regula scrisă la 03:40; P2 se poate judeca doar dacă OS-ul păstrează rândul pe întindere (propunerea de
+azi). P1 / P2 pentru 3A bis: tot rândurile raportului `D:\auto\raport-20261211-2258.txt`.
 Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

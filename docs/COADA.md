@@ -31,6 +31,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `Watch::observe_c197` (oprită implicit, T461). „Da”-ul lui Adrian: 11 dec 21:25. **Verdict 3A bis (sesiunea 450,
    `docs/C-197_3A_BIS_VERDICT.md`): nicio gardă (P3 DA), regula nedeclanșată → C-197 rămâne pentru treapta 4.**
    P1 / P2 nedecise. AȘTEAPTĂ: centrul copiază în hub rândurile C-197 ale raportului (citite cu `c197_verdict`, T462).
+   Sesiunea 451: primul rând de rezumat C-197 din hub (P6-442): 1 întindere, 144 ms, 992 ‰, fără oprire; rândul pe întindere
+   se pierde în OS → propunerea `integration/cyber-universe/C-197_rand_intindere.md` (`docs/C-197_P6-442_REZUMAT.md`, T463).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

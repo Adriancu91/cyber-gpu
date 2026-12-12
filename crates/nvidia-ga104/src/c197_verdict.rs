@@ -76,6 +76,15 @@ pub fn parse_report(text: &str) -> Option<C197Run> {
     summary.then_some(run)
 }
 
+impl C197Run {
+    /// The summary counts more stretches than the per-stretch lines found in the text: the OS dropped some of those
+    /// lines (P6-442, `cand-668b`, 12 Dec: 1 stretch in the summary, 0 lines, because on the long run the watch lines
+    /// of the steps not shown go to a discarded buffer). Then P2 and the 5 % part of the rule cannot be read per stretch.
+    pub fn stretch_lines_missing(&self) -> bool {
+        (self.stretches as usize) > self.stretch_lines.len()
+    }
+}
+
 fn first_number(s: &str) -> Option<u64> {
     let s = s.trim_start();
     let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
