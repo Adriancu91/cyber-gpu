@@ -145,9 +145,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   PASS (CALCUL); T462 / T463 PASS; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib + T463 + T464); build
   `x86_64-unknown-none` PASS. Propunerea OS completată (punctul 3: contoarele C-197 în rândul `pe parcurs`). NOT TESTED pe placă.
 
+- **453** (13 dec 09:10–, C-197 + C-198): verdictul predicției 1 a treptei 4 pe nota centrului 07:25 (MĂSURAT, din hub:
+  punctul de pe `CYBERDATE` după pasul 400 000 din 400 000, citit cu `antrenare model-513`) → **P1 DA** (predicția 85 %
+  împlinită); P2 / P3 NEDECISE; regula C-197 NEDECLANȘATĂ, rămâne pentru noaptea repetată. Notă: regula numea rândul
+  `antrenare punct-513`; în hub e doar nota centrului (§5 din `docs/C-197_TREAPTA4_VERDICT.md`). C-198 preluat: pașii 1.4, 1.9,
+  2.4, 3.8 trecuți în `docs/COADA.md` (nr. 7–10). Fără cod; fmt + T464 PASS (arborele de cod neschimbat). Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 6 (C-197 0x20): când centrul copiază în hub rândul `antrenare punct-513`, îl citesc cu `parse_point_513` / `night_no_guard`
-(regula din `C-197_TREAPTA4_VERDICT.md` §3). Noaptea repetată (`61c14bd`): rândurile `pe parcurs` + raportul final (dacă
-există) cu `c197_verdict` (§4). P1 / P2 pentru 3A bis: tot rândurile raportului `D:\auto\raport-20261211-2258.txt`.
-Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.
+Nr. 7 (C-198 pasul 1.4): cum încape forma lui Kronos (24 de ferestre pe pas) în memoria plăcii — socoteala memoriei arenei la
+lot 12 față de lot 6 × adunare 4, apoi nota pentru OS cu proba de 200 de pași. Nr. 6: noaptea repetată 13→14 (`61c14bd`) —
+rândurile `pe parcurs` + raportul final cu `c197_verdict` (§4 din `C-197_TREAPTA4_VERDICT.md`). Nr. 4 așteaptă OS-ul; nr. 5:
+tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

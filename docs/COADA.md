@@ -34,8 +34,18 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 451: primul rând de rezumat C-197 din hub (P6-442): 1 întindere, 144 ms, 992 ‰, fără oprire; rândul pe întindere
    se pierde în OS → propunerea `integration/cyber-universe/C-197_rand_intindere.md` (`docs/C-197_P6-442_REZUMAT.md`, T463).
    Sesiunea 452: treapta 4 (noaptea 12→13) fără raport final → verdict parțial (`docs/C-197_TREAPTA4_VERDICT.md`, T464):
-   regula nedeclanșată, rămâne pentru noaptea repetată; regula pentru `antrenare punct-513` scrisă înainte. AȘTEAPTĂ: rândul
-   `antrenare punct-513` și noaptea repetată (`61c14bd`).
+   regula nedeclanșată, rămâne pentru noaptea repetată; regula pentru `antrenare punct-513` scrisă înainte.
+   Sesiunea 453 (nota centrului 13 dec 07:25: punctul de pe disc după pasul 400 000): **predicția 1 = DA** (85 %, împlinită),
+   P2 / P3 nedecise, regula nedeclanșată (`docs/C-197_TREAPTA4_VERDICT.md` §5). AȘTEAPTĂ: noaptea repetată 13→14 (`61c14bd`).
+
+7. [ ] **C-198 pasul 1.4** (`PLAN-OS.md` din hub): cum încape forma lui Kronos (lot 12 × adunare 2 = 24 de ferestre pe pas) în
+   memoria plăcii — lot 12 nu încape (lipsesc ~665 MiB, os 11 dec 18:20) → lot 6 × adunare 4 sau memorie mai puțină; proba:
+   200 de pași în forma lui Kronos. Împreună cu OS-ul.
+8. [ ] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. AȘTEAPTĂ: pasul 1.6 (centrul).
+9. [ ] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
+   1 % mai lentă). Împreună cu OS-ul.
+10. [ ] **C-198 pasul 3.8:** verdict după fiecare noapte în OS (căldură, memorie, erori ale plăcii); reîncercarea E10; apoi
+   vitezele (după poarta 3.10).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

@@ -55,3 +55,27 @@ Centrul rulează întâi `antrenare punct-513` (CERERE DE PROBĂ a OS-ului, `61c
   lipsește iar, P1 / P2 rămân iar nedecise → **propunere OS** (nu sarcină): același rând cu contoarele C-197 de până atunci,
   adăugată ca punctul 3 în `integration/cyber-universe/C-197_rand_intindere.md` (un singur pachet cu rândul pe întindere).
 - Nimic nou pentru placă din partea Cyber-GPU: aceeași pagină a tabloului, aceleași comenzi.
+
+## 5. Verdictul predicției 1 după nota centrului 13 dec 07:25 (sesiunea 453, 09:10)
+
+Sursa (MĂSURAT pe placă, citit din hub, `COMENZI.md` C-197, nota centrului 07:25): `D:\auto\raport-20261213-0708.txt`, `os-673`,
+`antrenare model-513` — modelul ultimului punct de control de pe `CYBERDATE` scris ca
+`/disk/antrenare/punct-513/model_513_pas_400000.kgr` (374 MiB, 98 032 128 greutăți, SHA-256 `b3a77316…98d34`, recitit);
+pierderea ultimului pas 1,2396. Centrul: „toți cei 400 000 de pași s-au făcut”.
+
+- **Predicția 1 (nicio gardă C-197 în timpul pașilor): DA.** Punctul de pe disc e după pasul 400 000 din 400 000 = capătul
+  rulării, deci nicio oprire nu a venit în timpul pașilor — exact cazul „DA” din §3. **Predicția mea (N = 400 000, 85 %): s-a
+  împlinit.**
+- **Ce NU e respectat la literă:** regula din §3 numea rândul `antrenare punct-513`; centrul a citit același punct cu
+  `antrenare model-513` (alt rând, același fișier `punct.ck`) și în hub e nota lui, nu rândul brut. Fapt judecat = același (pasul
+  punctului); de aceea verdictul stă, dar cu această notă. Dacă rândul `antrenare punct-513` (sau raportul brut) ajunge în hub și
+  spune altceva, verdictul se retrage și se scrie aici. Regula nu s-a schimbat.
+- **Predicția 2 (întinderea 0x20 < 60 s) și 3 (pasul median în ±1 %): rămân NEDECISE** — nota nu are rândul de rezumat C-197 și
+  nici pasul median. Marginile din §2 rămân: pasul mediu 67,25…72,40 ms (întreg în ±5 %).
+- **Regula C-197: NEDECLANȘATĂ** (nicio gardă, nicio cifră peste +5 %). Rămâne implicită pentru noaptea repetată 13→14
+  (`61c14bd`, „da”-ul lui Adrian 13 dec 08:15). Pentru noaptea repetată: aceleași trei predicții (70 / 70 / 75 %) și citirea din §4.
+- SHA-256 notat (prima dată văzut, scurtat de centru): modelul `b3a77316…98d34`. Al fișierului `punct.ck` încă nu e în hub.
+- Pierderea 1,2396 e a unui singur lot (zgomotoasă) și cu lr-ul oracolului S141, nu rețeta lui Kronos: nu e o notă K1 și nu se
+  judecă aici (examenul de română e al lui Kronos, nota centrului).
+
+Nimic nou pentru placă. Fără cod nou (citirea s-a făcut pe text; `parse_point_513` așteaptă rândul brut).
