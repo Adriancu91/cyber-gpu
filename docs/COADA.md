@@ -33,6 +33,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    P1 / P2 nedecise. AȘTEAPTĂ: centrul copiază în hub rândurile C-197 ale raportului (citite cu `c197_verdict`, T462).
    Sesiunea 451: primul rând de rezumat C-197 din hub (P6-442): 1 întindere, 144 ms, 992 ‰, fără oprire; rândul pe întindere
    se pierde în OS → propunerea `integration/cyber-universe/C-197_rand_intindere.md` (`docs/C-197_P6-442_REZUMAT.md`, T463).
+   Sesiunea 452: treapta 4 (noaptea 12→13) fără raport final → verdict parțial (`docs/C-197_TREAPTA4_VERDICT.md`, T464):
+   regula nedeclanșată, rămâne pentru noaptea repetată; regula pentru `antrenare punct-513` scrisă înainte. AȘTEAPTĂ: rândul
+   `antrenare punct-513` și noaptea repetată (`61c14bd`).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

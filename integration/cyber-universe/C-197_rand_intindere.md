@@ -21,3 +21,10 @@ din `gpu_golden.rs::observe` (~rândul 871) e împins în același `lines`, deci
 ## Cum se testează (QEMU, SIMULARE)
 Testul existent din `gpu_tur.rs` (P6-438) cu o rulare lungă în care întinderea cade pe un pas neafișat: rândul trebuie să
 apară în ieșire. La noi: T463 `stretch_lines_missing()` trebuie să devină `false` pe raportul următor.
+
+## Adăugat la 13 dec 2026 (sesiunea 452, după treapta 4 fără raport final) — același pachet
+3. În rândul `pe parcurs … #513 pasul N din M: …` (P6-444, `gpu_i14.rs` ~rândul 18260, la fiecare punct de control):
+   contoarele C-197 de până atunci, în forma rezumatului existent — `0x20 notat (C-197): K intinderi, X ms in total,
+   cea mai lunga Y ms, ceasul minim Z la mie; garzi: G`. Motivul: treapta 4 n-a scris raportul final, iar rândul de rezumat
+   e singurul loc al acestor cifre; cu ele în rândurile de pe stick, P1 / P2 / gărzile se citesc și dacă noaptea nu ajunge
+   la raport. Citirea la noi: `c197_verdict` (T464); detalii în `cyber-gpu/docs/C-197_TREAPTA4_VERDICT.md` §4.

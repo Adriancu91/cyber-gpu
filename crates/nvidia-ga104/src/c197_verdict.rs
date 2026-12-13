@@ -163,3 +163,169 @@ pub fn judge(run: &C197Run, worst_step_change_permille: Option<i32>) -> Verdict 
         back_to_immediate_stop: back,
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Step 4 (the first whole night in the OS, os-673, 12→13 Dec): the run left no final report (the OS stopped while
+// releasing the per-step memory at the end, P6-444), so the summary line above does not exist for that night. What
+// can still be read, and the rule for it, written BEFORE the `antrenare punct-513` figure: `docs/C-197_TREAPTA4_VERDICT.md`.
+
+/// What the OS row of `antrenare punct-513` (P6-444, `antrenare_model513.rs`) says about the last #513 checkpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Point513 {
+    /// The step after which the checkpoint was written (`None` = the OS wrote `?`).
+    pub step: Option<u64>,
+    /// The run's steps, from the checkpoint's signature (`None` = `?`).
+    pub total: Option<u64>,
+    /// The row says `capatul rularii: DA` (the run's last step, or a stop noted in the checkpoint).
+    pub end_yes: bool,
+    /// The checkpoint notes a stop (`DA (oprita: …)`: today only the recipe's budget writes one).
+    pub stopped_note: bool,
+    /// The SHA-256 the OS read (64 hex digits), when it read one.
+    pub sha256: Option<[u8; 64]>,
+}
+
+/// Reads the first `antrenare punct-513: <path>: pasul N din M; capatul rularii: …; …; sha256 <hex> …` row of a report.
+/// `None` when there is no such row (or the OS found no checkpoint: `niciun punct de citit`).
+pub fn parse_point_513(text: &str) -> Option<Point513> {
+    const KEY: &str = "antrenare punct-513: ";
+    for line in text.lines() {
+        let Some(i) = line.find(KEY) else { continue };
+        let rest = &line[i + KEY.len()..];
+        let Some(j) = rest.find(": pasul ") else {
+            continue;
+        };
+        let row = &rest[j + ": pasul ".len()..];
+        let step = first_number(row);
+        let total = row
+            .find(" din ")
+            .and_then(|k| first_number(&row[k + " din ".len()..]));
+        let end_part = row
+            .find("capatul rularii: ")
+            .map(|k| &row[k + "capatul rularii: ".len()..])
+            .unwrap_or("");
+        let end_yes = end_part.starts_with("DA");
+        let stopped_note = end_part.starts_with("DA (oprita");
+        let sha256 = row.find("sha256 ").and_then(|k| {
+            let h = &row.as_bytes()[k + "sha256 ".len()..];
+            (h.len() >= 64 && h[..64].iter().all(u8::is_ascii_hexdigit)).then(|| {
+                let mut out = [0u8; 64];
+                out.copy_from_slice(&h[..64]);
+                out
+            })
+        });
+        return Some(Point513 {
+            step,
+            total,
+            end_yes,
+            stopped_note,
+            sha256,
+        });
+    }
+    None
+}
+
+/// The night's guard question read from the last checkpoint (rule of `docs/C-197_TREAPTA4_VERDICT.md` §3, written before
+/// the figure):
+/// - `Yes` (no C-197 stop during the steps): the checkpoint is after the run's last step (`pasul M din M`) and notes no
+///   stop. A C-197 guard ends the steps before the step it acts in, so that step's checkpoint is never written.
+/// - `Undecided`: the checkpoint is before the last step (the steps ended somewhere after it, by a guard or by something
+///   else: the row cannot tell which), or the checkpoint notes a stop of another kind, or a figure is `?`.
+///
+/// It never answers `No`: a guard is only proven by the OS line that reports it.
+pub fn night_no_guard(p: &Point513) -> Answer {
+    match (p.step, p.total) {
+        (Some(s), Some(t)) if t > 0 && s >= t && !p.stopped_note => Answer::Yes,
+        _ => Answer::Undecided,
+    }
+}
+
+/// Bounds of the night's mean step time (µs) from wall-clock times only, when the report has no step times: the steps
+/// ran inside `[earliest_end_s − window_start_s, latest_end_s − window_start_s]` seconds minus the checkpoints
+/// (`checkpoints` × `[ckpt_min_s, ckpt_max_s]`) and the set-up before step 1 (`[0, setup_max_s]`). Returns
+/// `(lowest, highest)` mean step in µs, or `None` when the inputs leave no time for the steps.
+#[allow(clippy::too_many_arguments)]
+pub fn mean_step_bounds_us(
+    window_start_s: u64,
+    earliest_end_s: u64,
+    latest_end_s: u64,
+    steps: u64,
+    checkpoints: u64,
+    ckpt_min_s: u64,
+    ckpt_max_s: u64,
+    setup_max_s: u64,
+) -> Option<(u64, u64)> {
+    if steps == 0 || earliest_end_s > latest_end_s || ckpt_min_s > ckpt_max_s {
+        return None;
+    }
+    let low_s = earliest_end_s
+        .checked_sub(window_start_s)?
+        .checked_sub(checkpoints * ckpt_max_s + setup_max_s)?;
+    let high_s = latest_end_s
+        .checked_sub(window_start_s)?
+        .checked_sub(checkpoints * ckpt_min_s)?;
+    Some((low_s * 1_000_000 / steps, high_s * 1_000_000 / steps))
+}
+
+/// Where a mean step `[lo, hi]` (µs) stands against a reference step and a tolerance (per mille): `Yes` when the whole
+/// interval is inside `ref ± tol`, `No` when it is wholly outside, `Undecided` when it straddles a bound.
+pub fn within_permille(lo_us: u64, hi_us: u64, ref_us: u64, tol_permille: u64) -> Answer {
+    let d = ref_us * tol_permille / 1000;
+    let (a, b) = (ref_us.saturating_sub(d), ref_us + d);
+    if lo_us >= a && hi_us <= b {
+        Answer::Yes
+    } else if hi_us < a || lo_us > b {
+        Answer::No
+    } else {
+        Answer::Undecided
+    }
+}
+
+/// One `pe parcurs` row of a long #513 run (P6-444, `gpu_i14.rs`: `#513 pasul N din M: … pasul intreg mediu X us; …`),
+/// written at every checkpoint, so a night that does not reach its final report still leaves them on the stick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgressRow {
+    pub step: u64,
+    pub total: u64,
+    /// Mean whole step (µs) over the steps since the checkpoint before.
+    pub mean_step_us: u64,
+}
+
+/// All `#513 pasul N din M: … pasul intreg mediu X us` rows of a report, in order.
+pub fn parse_progress_rows(text: &str) -> Vec<ProgressRow> {
+    const KEY: &str = "#513 pasul ";
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        let Some(i) = line.find(KEY) else { continue };
+        let r = &line[i + KEY.len()..];
+        let (Some(step), Some(total), Some(mean)) = (
+            first_number(r),
+            r.find(" din ")
+                .and_then(|k| first_number(&r[k + " din ".len()..])),
+            after(r, "pasul intreg mediu "),
+        ) else {
+            continue;
+        };
+        rows.push(ProgressRow {
+            step,
+            total,
+            mean_step_us: mean,
+        });
+    }
+    rows
+}
+
+/// The median of the per-window mean steps of the `pe parcurs` rows (µs; the lower middle for an even count). This is
+/// the stand-in for "the night's median step" when the final report is missing (rule in
+/// `docs/C-197_TREAPTA4_VERDICT.md` §4, written before the repeated night).
+pub fn median_window_step_us(rows: &[ProgressRow]) -> Option<u64> {
+    let mut v: Vec<u64> = rows
+        .iter()
+        .map(|r| r.mean_step_us)
+        .filter(|&x| x > 0)
+        .collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    Some(v[(v.len() - 1) / 2])
+}

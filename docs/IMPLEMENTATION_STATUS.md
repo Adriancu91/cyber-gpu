@@ -136,9 +136,18 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   fmt; clippy `-D warnings` (lib + T462 + T463); build `x86_64-unknown-none` PASS. NOT TESTED pe placă: nimic nou trimis.
   De știut: clippy local 1.97 se plânge de `sim_c168_p3_treapta_pe_lansare` (neatins, CI-ul era verde).
 
+- **452** (13 dec 06:20–, C-197, treapta 4 = prima noapte în OS fără raport final, `docs/C-197_TREAPTA4_VERDICT.md`): MĂSURAT
+  (din hub, agentul OS): 46 de stări 18:34→02:41, 62–66 °C, doar 0x4, placa la 99 % la 02:41, apoi tăcere (cauza după OS: P6-444).
+  Verdict PARȚIAL: nicio gardă văzută, regula NEDECLANȘATĂ → C-197 rămâne pentru noaptea repetată (`61c14bd`); predicțiile 1–3
+  NEDECISE; pasul mediu din ceas 67,25…72,40 ms (în ±5 %, nedecis la ±1 %). Regula pentru `antrenare punct-513` scrisă înaintea
+  cifrei (400000 din 400000 → predicția 1 DA; altfel nedecis); predicția mea: 400 000 — 85 %. Cod: `parse_point_513`,
+  `night_no_guard`, `mean_step_bounds_us`, `within_permille`, `parse_progress_rows`, `median_window_step_us` (adăugate), T464 6/6
+  PASS (CALCUL); T462 / T463 PASS; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib + T463 + T464); build
+  `x86_64-unknown-none` PASS. Propunerea OS completată (punctul 3: contoarele C-197 în rândul `pe parcurs`). NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-Nr. 6 (C-197 0x20): regula rămâne pentru treapta 4 (noaptea 12→13 dec). Verdictul nopții se citește cu `c197_verdict`
-(T462 / T463) după regula scrisă la 03:40; P2 se poate judeca doar dacă OS-ul păstrează rândul pe întindere (propunerea de
-azi). P1 / P2 pentru 3A bis: tot rândurile raportului `D:\auto\raport-20261211-2258.txt`.
+Nr. 6 (C-197 0x20): când centrul copiază în hub rândul `antrenare punct-513`, îl citesc cu `parse_point_513` / `night_no_guard`
+(regula din `C-197_TREAPTA4_VERDICT.md` §3). Noaptea repetată (`61c14bd`): rândurile `pe parcurs` + raportul final (dacă
+există) cu `c197_verdict` (§4). P1 / P2 pentru 3A bis: tot rândurile raportului `D:\auto\raport-20261211-2258.txt`.
 Nr. 4 (antrenarea în OS) așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

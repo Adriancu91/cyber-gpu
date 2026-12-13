@@ -1041,3 +1041,7 @@ clasele f16 după formatul IEEE 754 binary16 (standardul public). Nimic GPL, nic
 bitului 0x20 din documentația publică NVML (`nvmlClocksEventReasons`) și din `cl00de.h` 570.144 (NVIDIA, MIT, citit ca specificație:
 numele biților și tipurile de temperatură); observația despre HBM pe plăcile GDDR din seria nouveau „GSP telemetry via RUSD” (doar
 citită, niciun cod copiat). Nimic GPL, niciun octet de firmware NVIDIA.
+
+`c197_verdict` — `parse_point_513`, `night_no_guard`, `mean_step_bounds_us`, `within_permille`, `parse_progress_rows`,
+`median_window_step_us` și T464 (sesiunea 452, 13 dec 2026): scrise de noi; formatul rândurilor citit din codul OS-ului nostru
+(`cyber-universe` `61c14bd`, `antrenare_model513.rs`, `gpu_i14.rs`). Nicio sursă externă.
