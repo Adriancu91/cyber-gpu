@@ -96,6 +96,7 @@ pub mod boot;
 pub mod c197_verdict;
 pub mod c198_ecran;
 pub mod c198_lot;
+pub mod c198_noapte;
 pub mod chain;
 pub mod chain_log;
 pub mod colsum;

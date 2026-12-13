@@ -50,8 +50,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 455: partea fără placă gata (`docs/C-198_2.4_ECRAN_IN_ANTRENARE.md`, `c198_ecran`, T466): placa nu simte ecranul
    (≤ 0,02 %); riscul e pe procesor (rafalele în BAR1, firele pe procesorul antrenării) → 4 propuneri OS; proba A/B și regula
    E1–E4 scrise înainte. AȘTEAPTĂ: proba OS (după 2.3 / propuneri) → verdictul cu `c198_ecran::judge`.
-10. [ ] **C-198 pasul 3.8:** verdict după fiecare noapte în OS (căldură, memorie, erori ale plăcii); reîncercarea E10; apoi
+10. [~] **C-198 pasul 3.8:** verdict după fiecare noapte în OS (căldură, memorie, erori ale plăcii); reîncercarea E10; apoi
    vitezele (după poarta 3.10).
+   Sesiunea 456: regula N1–N4 și predicțiile scrise înaintea nopții 13→14 (`docs/C-198_3.8_VERDICT_NOAPTE.md`, `c198_noapte`,
+   T467). AȘTEAPTĂ: raportul întreg al fiecărei nopți în hub → un verdict pe noapte; gata la 7 nopți cu verdict.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

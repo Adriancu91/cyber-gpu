@@ -171,8 +171,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `needless_range_loop` pe clippy 1.97 local, CI verde pe ele); build `x86_64-unknown-none` PASS. Nota OS
   `integration/cyber-universe/C-198_2.4_ecran_in_antrenare.md`. Pe placă: NOT TESTED. Nimic nou pentru placă de la noi.
 
+- **456** (13 dec 18:15–, C-198 pasul 3.8, `docs/C-198_3.8_VERDICT_NOAPTE.md`): verdictul fiecărei nopți în OS, scris ÎNAINTEA
+  nopții repetate 13→14 (`cand-673b`). Regula N1 căldura (rezumatul termic, ≤ 79 °C, fără oprire), N2 memoria (arena lotului
+  cerut cu ≥ 256 MiB rămași, 0 nenumere, heap-ul ≤ +64 MiB), N3 erorile plăcii (n = M pași, `TRECE`, lanțul trecut), N4 E10
+  (reîncercarea P6-413); „cu verdict” = N1–N3 DA sau NU → poarta „7 nopți cu verdict”. Predicții: N1 DA 90 %, N2 DA 75 %, N3 DA
+  70 %, fără E10 85 %. Cod: `c198_noapte` (adăugat: `parse_night`, `parse_thermal`, `judge`, `tally`), T467 7/7 PASS (CALCUL;
+  rândurile 11 dec 18:03 MĂSURATE + linii SINTETICE în formatul OS); biblioteca `nvidia-ga104` 621 PASS; fmt; clippy
+  `-D warnings` pe fișierele noi; build `x86_64-unknown-none` PASS. Pe placă: NOT TESTED. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 7 (1.4): verdictul probei OS de 200 de pași (`--adunare-loturi-4`) cu `c198_lot::judge` (R1–R3, scrise înainte). Nr. 6:
-noaptea repetată 13→14 (`61c14bd`) cu `c197_verdict`. Nr. 9 (2.4): verdictul probei A/B cu `c198_ecran::judge`, când OS-ul o
-face. Apoi nr. 10 (3.8); nr. 8 așteaptă 1.6. Nr. 4 așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.
+Nr. 10 (3.8): verdictul nopții 13→14 cu `c198_noapte::judge(…, 6)` (și C-197 cu `c197_verdict`), când raportul întreg e în hub;
+apoi câte un verdict pe noapte până la 7. Nr. 7 (1.4): verdictul probei OS de 200 de pași cu `c198_lot::judge`. Nr. 9 (2.4):
+proba A/B cu `c198_ecran::judge`, când OS-ul o face. Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
