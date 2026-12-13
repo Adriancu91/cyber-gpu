@@ -45,8 +45,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    lanțului are 372,5 MiB (nu 260, cifra lotului 2) → 3 copii, ~903 MiB rămași, încape; pasul 271,1 ms (CALCUL). Regula R1–R3
    scrisă înainte. AȘTEAPTĂ: proba OS (P6-447, `0253da9`, CERERE DE PROBĂ) → verdictul cu `c198_lot::judge`.
 8. [ ] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. AȘTEAPTĂ: pasul 1.6 (centrul).
-9. [ ] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
+9. [~] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
    1 % mai lentă). Împreună cu OS-ul.
+   Sesiunea 455: partea fără placă gata (`docs/C-198_2.4_ECRAN_IN_ANTRENARE.md`, `c198_ecran`, T466): placa nu simte ecranul
+   (≤ 0,02 %); riscul e pe procesor (rafalele în BAR1, firele pe procesorul antrenării) → 4 propuneri OS; proba A/B și regula
+   E1–E4 scrise înainte. AȘTEAPTĂ: proba OS (după 2.3 / propuneri) → verdictul cu `c198_ecran::judge`.
 10. [ ] **C-198 pasul 3.8:** verdict după fiecare noapte în OS (căldură, memorie, erori ale plăcii); reîncercarea E10; apoi
    vitezele (după poarta 3.10).
 

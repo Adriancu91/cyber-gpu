@@ -160,8 +160,19 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   clippy `-D warnings` (lib + T464 + T465); build `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-198_1.4_lot6_adunare4.md`.
   Pe placă: NOT TESTED (așteaptă proba OS de 200 de pași). Nimic nou pentru placă de la noi.
 
+- **455** (13 dec 15:10–, C-198 pasul 2.4, `docs/C-198_2.4_ECRAN_IN_ANTRENARE.md`): ecranul viu cât antrenează placa, partea
+  fără placă. Ce împarte ecranul (1920 × 1080 în BAR1, MĂSURAT) cu pasul: memoria plăcii — afișarea 818 ppm (deja în martor),
+  scrierile desktopului cel mult 136 ppm (CALCUL) → placa nu-l simte; riscul real e pe procesor: rafalele în BAR1 întârzie
+  citirile pasului peste PCIe (un cadru întreg ≈ 4,1 ms la 2 000 MB/s PRESUPUS; așteptat ~85 µs pe pas = 0,12 % la martor) și
+  firele ecranului pe procesorul antrenării. Propuneri OS: fără citiri BAR1 / registre, rafale ≤ 64 KiB, firul antrenării legat
+  și rezervat (P6-386), „oprește” = calea Esc. Proba A/B (8 × 50 de pași) și regula E1–E4 scrise înainte. Cod: `c198_ecran`
+  (adăugat: `ScreenLoad`, `tiles`, `scanout_share_ppm`, `budget_us`, `delay_per_step_us`, `parse_blocks`, `judge`), T466 4/4
+  PASS (CALCUL); T465 PASS; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib + T466; vechile T183/T168 dau
+  `needless_range_loop` pe clippy 1.97 local, CI verde pe ele); build `x86_64-unknown-none` PASS. Nota OS
+  `integration/cyber-universe/C-198_2.4_ecran_in_antrenare.md`. Pe placă: NOT TESTED. Nimic nou pentru placă de la noi.
+
 ## 9. Următorul pas
 
 Nr. 7 (1.4): verdictul probei OS de 200 de pași (`--adunare-loturi-4`) cu `c198_lot::judge` (R1–R3, scrise înainte). Nr. 6:
-noaptea repetată 13→14 (`61c14bd`) cu `c197_verdict`. Apoi nr. 9 (2.4, ecranul viu cât antrenează placa); nr. 8 așteaptă 1.6.
-Nr. 4 așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.
+noaptea repetată 13→14 (`61c14bd`) cu `c197_verdict`. Nr. 9 (2.4): verdictul probei A/B cu `c198_ecran::judge`, când OS-ul o
+face. Apoi nr. 10 (3.8); nr. 8 așteaptă 1.6. Nr. 4 așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.
