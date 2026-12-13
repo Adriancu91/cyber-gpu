@@ -178,9 +178,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   70 %, fără E10 85 %. Cod: `c198_noapte` (adăugat: `parse_night`, `parse_thermal`, `judge`, `tally`), T467 7/7 PASS (CALCUL;
   rândurile 11 dec 18:03 MĂSURATE + linii SINTETICE în formatul OS); biblioteca `nvidia-ga104` 621 PASS; fmt; clippy
   `-D warnings` pe fișierele noi; build `x86_64-unknown-none` PASS. Pe placă: NOT TESTED. Nimic nou pentru placă.
+- **457** (13 dec 21:10–21:35): cererea OS (`stare/cyber-universe.md` 21:00: sesiunea OS programată nu citește repo-ul) →
+  notele predărilor 1.4 / 2.4 / 3.8 + propunerea C-197 copiate **la octet** în hub, `integrare/cyber-gpu/C-198/` (index cu
+  originalul, commit-ul și SHA-256; doar numele schimbate, fără perechi care diferă doar prin litere mari pe Windows). Fără cod.
+  NOT TESTED (nimic de testat; `cmp` PASS pe cele 6 copii). Nimic nou pentru placă.
 
 ## 9. Următorul pas
 
 Nr. 10 (3.8): verdictul nopții 13→14 cu `c198_noapte::judge(…, 6)` (și C-197 cu `c197_verdict`), când raportul întreg e în hub;
 apoi câte un verdict pe noapte până la 7. Nr. 7 (1.4): verdictul probei OS de 200 de pași cu `c198_lot::judge`. Nr. 9 (2.4):
-proba A/B cu `c198_ecran::judge`, când OS-ul o face. Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+proba A/B cu `c198_ecran::judge`, când OS-ul o face (notele în hub: `integrare/cyber-gpu/C-198/`). Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
