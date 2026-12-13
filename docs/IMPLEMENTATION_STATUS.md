@@ -151,9 +151,17 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `antrenare punct-513`; în hub e doar nota centrului (§5 din `docs/C-197_TREAPTA4_VERDICT.md`). C-198 preluat: pașii 1.4, 1.9,
   2.4, 3.8 trecuți în `docs/COADA.md` (nr. 7–10). Fără cod; fmt + T464 PASS (arborele de cod neschimbat). Nimic nou pentru placă.
 
+- **454** (13 dec 12:10–, C-198 pasul 1.4, `docs/C-198_1.4_LOT6_ADUNARE4.md`): forma lui Kronos (24 de ferestre pe pas) ca
+  lot 6 × adunare 4 (OS P6-447, `0253da9`). CALCUL pe cifre MĂSURATE (7 dec 11:05, 11 dec 18:03): o copie a zonelor lanțului =
+  372,5 MiB la lot 6 (OS-ul a socotit 260, cifra lotului 2) → 3 copii, ~903 MiB rămași, ~647 peste rezervă → încape (~6,4 GiB);
+  `acc` 374 MiB, același la n = 2 și 4; pasul prezis 271,1 ms (~45 300 simb/s, ~116 % din Windows). Predicția și regula R1–R3
+  scrise înaintea probei (`fd5f0b7`). Cod: `c198_lot` (adăugat: `parse_accum_row`, `parse_run`, `judge`, `step_us_for`,
+  `symbols_per_s`), T465 5/5 PASS (CALCUL; 9 greșeli plantate prinse); T462–T464 PASS; biblioteca `nvidia-ga104` 621 PASS; fmt;
+  clippy `-D warnings` (lib + T464 + T465); build `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-198_1.4_lot6_adunare4.md`.
+  Pe placă: NOT TESTED (așteaptă proba OS de 200 de pași). Nimic nou pentru placă de la noi.
+
 ## 9. Următorul pas
 
-Nr. 7 (C-198 pasul 1.4): cum încape forma lui Kronos (24 de ferestre pe pas) în memoria plăcii — socoteala memoriei arenei la
-lot 12 față de lot 6 × adunare 4, apoi nota pentru OS cu proba de 200 de pași. Nr. 6: noaptea repetată 13→14 (`61c14bd`) —
-rândurile `pe parcurs` + raportul final cu `c197_verdict` (§4 din `C-197_TREAPTA4_VERDICT.md`). Nr. 4 așteaptă OS-ul; nr. 5:
-tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.
+Nr. 7 (1.4): verdictul probei OS de 200 de pași (`--adunare-loturi-4`) cu `c198_lot::judge` (R1–R3, scrise înainte). Nr. 6:
+noaptea repetată 13→14 (`61c14bd`) cu `c197_verdict`. Apoi nr. 9 (2.4, ecranul viu cât antrenează placa); nr. 8 așteaptă 1.6.
+Nr. 4 așteaptă OS-ul; nr. 5: tag-ul îl pune centrul. F7: hotărăsc Adrian / centrul.

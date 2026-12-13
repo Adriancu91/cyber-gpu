@@ -94,6 +94,7 @@ pub mod batch_ram;
 pub mod board_compare;
 pub mod boot;
 pub mod c197_verdict;
+pub mod c198_lot;
 pub mod chain;
 pub mod chain_log;
 pub mod colsum;

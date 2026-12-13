@@ -38,9 +38,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 453 (nota centrului 13 dec 07:25: punctul de pe disc după pasul 400 000): **predicția 1 = DA** (85 %, împlinită),
    P2 / P3 nedecise, regula nedeclanșată (`docs/C-197_TREAPTA4_VERDICT.md` §5). AȘTEAPTĂ: noaptea repetată 13→14 (`61c14bd`).
 
-7. [ ] **C-198 pasul 1.4** (`PLAN-OS.md` din hub): cum încape forma lui Kronos (lot 12 × adunare 2 = 24 de ferestre pe pas) în
+7. [~] **C-198 pasul 1.4** (`PLAN-OS.md` din hub): cum încape forma lui Kronos (lot 12 × adunare 2 = 24 de ferestre pe pas) în
    memoria plăcii — lot 12 nu încape (lipsesc ~665 MiB, os 11 dec 18:20) → lot 6 × adunare 4 sau memorie mai puțină; proba:
    200 de pași în forma lui Kronos. Împreună cu OS-ul.
+   Sesiunea 454: partea fără placă gata (`docs/C-198_1.4_LOT6_ADUNARE4.md`, `c198_lot`, T465): la lot 6 o copie a zonelor
+   lanțului are 372,5 MiB (nu 260, cifra lotului 2) → 3 copii, ~903 MiB rămași, încape; pasul 271,1 ms (CALCUL). Regula R1–R3
+   scrisă înainte. AȘTEAPTĂ: proba OS (P6-447, `0253da9`, CERERE DE PROBĂ) → verdictul cu `c198_lot::judge`.
 8. [ ] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. AȘTEAPTĂ: pasul 1.6 (centrul).
 9. [ ] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
    1 % mai lentă). Împreună cu OS-ul.
