@@ -171,9 +171,17 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   T470 4/4 PASS (CALCUL pe rânduri MĂSURATE + SINTETICE marcate), T468 PASS; fmt; clippy `-D warnings` (lib + T470); build
   `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_cand691c_verdict.md`. Nimic nou pentru placă.
 
+- **461** (15 dec 00:08–, C-201 p.3, `docs/C-201_P3_K1_REGULA.md`): regula Cyber-GPU re-înregistrată pentru K1 (1.6 / 1.7),
+  scrisă ÎNAINTEA oricărei rulări K1: N1 / N2 ca la 3.8; **N3 nou** (capătul obișnuit = bugetul rețetei; `oprita de urgenta`
+  / `ore-max` = NU, pe care N3 vechi l-ar fi numărat DA); R-S1…R-S3 neschimbate; D1–D3 pe sferturi, întrebate doar după R-S2
+  NU; sfatul înaintea nopții din 1.6 + G1 (`gate_for_night`); predicțiile scrise înainte. Nicio rulare în plus cerută: 1.6 e
+  rularea minimă (decide și R-S3). **Găsit:** pachetul S181 de pe stick are rețeta de 152 min și ferestre pentru 36 446 de
+  pași → 1.7 cere un pachet de noapte (304 min); `--pasi-513` ≤ ferestrele pachetului. Cod: `c201_k1` (nou, doar adăugat);
+  T471 5/5 PASS (CALCUL: SINTETIC + rândurile MĂSURATE `cand-691c`); fmt; clippy `-D warnings` (lib + T471). Pe placă: NOT
+  TESTED. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Scurgerea #513: confirmată pe proba scurtă (sesiunea 460). Proba P6-470 (lista liberă, OS) → G1–G3 informativ; prima
-noapte lungă → regula R-S1…R-S3 (`C-197_SCURGEREA_513.md` §7) pe noapte și 3.8 cu `c198_noapte::judge(…, 6)`, câte un verdict pe noapte până
-la 7. Nr. 7 (1.4): `c198_lot::judge` pe proba OS de 200 de pași. Nr. 9 (2.4): `c198_ecran::judge` pe proba A/B. Nr. 8 așteaptă
-1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+C-201 p.3: raportul 1.6 → `c201_k1::judge` + `gate_for_night` (cu G1 din proba P6-470) → sfatul pentru 1.7; noaptea 1.7 →
+același `judge` (intră în 3.8). Răspunsul centrului despre pachetul de noapte. Nr. 7 (1.4): `c198_lot::judge`; nr. 9 (2.4):
+`c198_ecran::judge`; nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
