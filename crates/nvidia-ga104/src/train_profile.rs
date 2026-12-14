@@ -97,13 +97,29 @@ pub struct Group {
     pub permille: u32,
 }
 
+/// C-197 note of 14 Dec 07:40 (the night 13→14 in the OS: heap +~75 MiB per 20 000 steps, the step 71 → 379 ms):
+/// the most steps a profile keeps by default. Until then every step was kept as its own heap block of `launches × 8`
+/// bytes (494 launches = 3 952 bytes, the heap's growth per step), for the whole run. Now the kept steps live in one
+/// block reserved at the first step (`PROFILE_KEEP_STEPS × launches × 8` bytes: ~7.7 MiB at 494 launches) and, once
+/// it is full, every other kept step leaves and only every 2nd, 4th, … step after that is taken: the medians stay
+/// over steps spread evenly over the whole run (the first step always among them). A run of at most this many steps
+/// keeps every step, as before. [`StepProfile::with_keep`] changes the bound (0 = keep every step, the old way).
+pub const PROFILE_KEEP_STEPS: usize = 2048;
+
 /// The per-launch times of the fully read steps of one training list.
 #[derive(Clone, Debug, Default)]
 pub struct StepProfile {
     /// (tag, program) of every launch, in list order.
     names: Vec<(&'static str, &'static str)>,
-    /// Per step: the time of every launch (ns), same order as `names`.
-    steps: Vec<Vec<u64>>,
+    /// The kept steps one after the other: `launches()` times (ns) per step, same order as `names` (C-197 14 Dec:
+    /// one block, no heap block per step).
+    steps: Vec<u64>,
+    /// Steps added so far (kept or not).
+    seen: u64,
+    /// Only the steps whose number (from 0) is a multiple of `stride` are kept (1, then 2, 4, … once full).
+    stride: u64,
+    /// `None` = [`PROFILE_KEEP_STEPS`]; `Some(0)` = every step; `Some(n)` = at most n (even, at least 2).
+    keep: Option<usize>,
 }
 
 impl StepProfile {
@@ -114,7 +130,7 @@ impl StepProfile {
         }
         Ok(StepProfile {
             names: list.iter().map(|l| (l.tag, l.prog.name())).collect(),
-            steps: Vec::new(),
+            ..StepProfile::default()
         })
     }
 
@@ -140,7 +156,7 @@ impl StepProfile {
             .collect();
         Ok(StepProfile {
             names,
-            steps: Vec::new(),
+            ..StepProfile::default()
         })
     }
 
@@ -725,18 +741,76 @@ impl StepProfile {
         self.names.len()
     }
 
-    /// Fully read steps added so far.
+    /// Fully read steps kept (the medians are over them): every step added, up to the bound of [`Self::with_keep`]
+    /// ([`PROFILE_KEEP_STEPS`] by default); past it, the evenly spread ones kept.
     pub fn steps(&self) -> usize {
-        self.steps.len()
+        self.steps.len().checked_div(self.names.len()).unwrap_or(0)
+    }
+
+    /// C-197 (14 Dec): every fully read step added so far, kept or not.
+    pub fn steps_seen(&self) -> u64 {
+        self.seen
+    }
+
+    /// C-197 (14 Dec): at most `n` kept steps (rounded up to an even number, at least 2); `0` = every step kept, as
+    /// before the night 13→14 (memory grows by `launches × 8` bytes per step: only for short runs). Refused once steps
+    /// were added.
+    pub fn with_keep(mut self, n: usize) -> GpuResult<Self> {
+        if self.seen != 0 {
+            return Err(bad("profil: limita pasilor se pune inaintea pasilor"));
+        }
+        self.keep = Some(if n == 0 {
+            0
+        } else {
+            n.max(2).next_multiple_of(2)
+        });
+        Ok(self)
+    }
+
+    /// The bound in force (0 = none).
+    pub fn keep(&self) -> usize {
+        self.keep.unwrap_or(PROFILE_KEEP_STEPS)
     }
 
     /// One step's per-launch times (ns), in list order. Another length is refused: nothing is guessed.
+    /// C-197 (14 Dec): no heap block per step. With a bound, the room for all kept steps is reserved at the first step
+    /// (one allocation for the whole run); when it is full, every other kept step leaves (in place) and the stride
+    /// doubles, so the kept steps stay evenly spread over the run.
     pub fn add_step(&mut self, ns: &[u64]) -> GpuResult<()> {
-        if ns.len() != self.names.len() {
+        let l = self.names.len();
+        if ns.len() != l || l == 0 {
             return Err(bad("profil: alt numar de timpi decat de lansari"));
         }
-        self.steps.push(ns.to_vec());
+        let keep = self.keep();
+        if self.seen == 0 {
+            self.stride = 1;
+            if keep != 0 {
+                self.steps.reserve_exact(keep.saturating_mul(l));
+            }
+        }
+        let n = self.seen;
+        self.seen += 1;
+        if !n.is_multiple_of(self.stride) {
+            return Ok(());
+        }
+        if keep != 0 && self.steps() >= keep {
+            let kept = self.steps();
+            for (to, from) in (0..kept).step_by(2).enumerate() {
+                self.steps.copy_within(from * l..(from + 1) * l, to * l);
+            }
+            self.steps.truncate(kept.div_ceil(2) * l);
+            self.stride = self.stride.saturating_mul(2);
+            if !n.is_multiple_of(self.stride) {
+                return Ok(());
+            }
+        }
+        self.steps.extend_from_slice(ns);
         Ok(())
+    }
+
+    /// The kept steps, one slice each.
+    fn kept(&self) -> core::slice::ChunksExact<'_, u64> {
+        self.steps.chunks_exact(self.names.len().max(1))
     }
 
     /// One step from its records (`launches() + 1` records of `launch_cost::RECORD` bytes, payloads from
@@ -748,7 +822,7 @@ impl StepProfile {
 
     /// The median step total (ns): the board time of the step, first record → last.
     pub fn total_ns(&self) -> u64 {
-        let mut t: Vec<u64> = self.steps.iter().map(|s| s.iter().sum()).collect();
+        let mut t: Vec<u64> = self.kept().map(|s| s.iter().sum()).collect();
         median(&mut t)
     }
 
@@ -772,8 +846,7 @@ impl StepProfile {
             .enumerate()
             .map(|(g, &name)| {
                 let mut sums: Vec<u64> = self
-                    .steps
-                    .iter()
+                    .kept()
                     .map(|s| {
                         s.iter()
                             .zip(&index)
@@ -832,11 +905,22 @@ impl StepProfile {
             )
         };
         let mut v = Vec::new();
+        // C-197 (14 Dec): when not every step was kept, how many were added and the stride (after "; ", which
+        // `parse_profiles` skips).
+        let seen = if self.seen > self.steps() as u64 {
+            format!(
+                "; pasi vazuti {}, pastrat unul din {}",
+                self.seen, self.stride
+            )
+        } else {
+            String::new()
+        };
         v.push(format!(
-            "profilul pasului (placa, median pe {} pasi cititi intregi): {} us, {} lansari",
-            self.steps.len(),
+            "profilul pasului (placa, median pe {} pasi cititi intregi): {} us, {} lansari{}",
+            self.steps(),
             self.total_ns() / 1000,
-            self.names.len()
+            self.names.len(),
+            seen
         ));
         v.push(String::from(" pe etape:"));
         v.extend(self.by_stage().iter().map(row));
@@ -967,6 +1051,8 @@ fn parse_group(rest: &str) -> Option<ParsedGroup> {
 fn parse_header(after: &str) -> Option<(u32, u64, u32)> {
     let (steps, rest) = after.split_once(" pasi cititi intregi): ")?;
     let (us, rest) = rest.split_once(" us, ")?;
+    // C-197 (14 Dec): a sampled profile adds "; pasi vazuti N, pastrat unul din S" after the launches.
+    let rest = rest.split_once(';').map_or(rest, |(a, _)| a);
     let launches = rest.trim().strip_suffix(" lansari")?;
     Some((
         steps.trim().parse().ok()?,
@@ -1042,6 +1128,37 @@ pub fn parse_profiles(text: &str) -> Vec<ParsedProfile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// C-197 (14 Dec): the kept steps are steps 0, S, 2S, … (S the stride), never more than the bound, and the
+    /// block is never reallocated after the first step.
+    #[test]
+    fn kept_steps_evenly_spread() {
+        let names: Vec<(&'static str, &'static str)> =
+            alloc::vec![("inainte:x", "p"), ("opt", "q")];
+        let mut pr = StepProfile {
+            names,
+            ..StepProfile::default()
+        }
+        .with_keep(6)
+        .unwrap();
+        let mut cap = 0;
+        for n in 0..1000u64 {
+            pr.add_step(&[n, 1]).unwrap();
+            if n == 0 {
+                cap = pr.steps.capacity();
+                assert_eq!(cap, 12);
+            }
+            assert_eq!(pr.steps.capacity(), cap, "realocat la pasul {n}");
+            assert!(pr.steps() <= 6);
+            let s = pr.stride;
+            for (k, row) in pr.kept().enumerate() {
+                assert_eq!(row[0], k as u64 * s, "pasul {n}");
+            }
+        }
+        assert_eq!(pr.steps_seen(), 1000);
+        assert_eq!(pr.stride, 256);
+        assert_eq!(pr.steps(), 4);
+    }
 
     #[test]
     fn stage_of_tags() {

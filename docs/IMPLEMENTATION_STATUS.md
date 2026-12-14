@@ -1,4 +1,5 @@
-Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/IMPLEMENTATION_STATUS.md` (sesiunile 1–445, întregi, 9 871 de rânduri).
+Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/IMPLEMENTATION_STATUS.md` (sesiunile 1–445, întregi, 9 871 de rânduri);
+versiunea întreagă din 14 dec (sesiunile 445–458): `docs/arhiva/2026-12-14/IMPLEMENTATION_STATUS.md`.
 
 # Starea implementării — cyber-gpu
 
@@ -99,52 +100,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
 
-- **445** (8 dec 10:12–10:40): regula probei lungi LL-1…LL-3 scrisă înainte (§29); nota pentru OS
-  `integration/cyber-universe/C-173_F7_proba-lunga.md`; predarea pentru ședința C-190. Fără cod. NOT TESTED (nimic de testat).
-- **446** (8 dec 15:08–, C-192): (1) curățenia — istoria întreagă în `docs/arhiva/2026-12-08/` (verificată la octet), acest
-  rezumat, `docs/COADA.md` nou; în hub starea scurtă și jurnalul pe luni. (2) Pachetul F7, partea fără placă: regulile și
-  predicțiile §30 scrise întâi (`92ee02a`), apoi `f7_long` + T459 (`ab1478c`). Teste: T459 10/10, biblioteca `nvidia-ga104`
-  620, T456 / T457 PASS; fmt; clippy `-D warnings` (lib + T459); build `x86_64-unknown-none` PASS. Cifrele: NOT TESTED (așteaptă placa).
-- **447** (8 dec 18:05–, C-192 nr. 5, partea din cloud): `docs/C-192_NR5_PUNCT_STABIL_P7.md`. (a) Tag-ul `stabil-2026-10-23` nu
-  există pe GitHub (niciun tag). (b) Propus pentru tag-ul nou: `89632df` = driverul din os-630 (martorul MĂSURAT), CI verde; interfața
-  publică față de `41e44ba` doar prin adăugare (excepția știută `GSP_VERSION`) — CALCUL pe text, PASS. (c) P7: aprobat 21 nov,
-  niciodată început; plafonul la antrenare 0,71–2,47 ms din 70,3 (1–3,5 %, CALCUL) → recomandat să rămână nefăcut. Fără cod;
-  fmt + build `x86_64-unknown-none` PASS (arborele neschimbat). Tag-ul: AȘTEAPTĂ centrul.
-
-- **448** (10 dec 09:08–, C-192 nr. 2): verdictul pachetului F7 pe rândurile os-647 (§31): (b) PICĂ la LL-3, (a) AltGrup la
-  pașii 1–10 → F7 oprit. Cod: `f7_long::os_rows` (adăugat; cititorul rândurilor cu prefixul OS-ului), T460 cu rândurile de pe placă
-  în `tests/date/os647_*.txt`. Teste: T460 2/2, T459 10/10, biblioteca `nvidia-ga104` 620 PASS; fmt; clippy `-D warnings` (lib +
-  T459 + T460); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
-
-- **449** (11 dec 18:12–, 2026-12-11, C-197 nota 15:30, `docs/C-197_0X20.md`): ce înseamnă 0x20 la 60 °C. NVML: 0x20 ține sub
-  maxim **și memoria**; GDDR6X nu are temperatură în tablou → „alarmă falsă” nedovedit. Propunere (decizia lui Adrian): 0x20 notat,
-  oprire la 5 min la rând / ceasul sub 50 % / fără temperatură. Cod: `Watch::observe_c197` (adăugat, oprit cât OS-ul nu-l cheamă),
-  T461 PASS (SIMULARE), 5 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib); build
-  `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_0x20_nota.md`. Pe placă: NOT TESTED; predicția §4.
-
-- **450** (12 dec 03:08–, C-197, verdictul după treapta 3A bis, `docs/C-197_3A_BIS_VERDICT.md`): MĂSURAT (din hub) 100 000 /
-  100 000 de pași, 70,75 ms, 67 °C, nicio oprire → P3 DA, regula NU e declanșată → regula C-197 rămâne pentru treapta 4.
-  P1 / P2 NEDECISE: rândul de rezumat C-197 din raportul de pe `D:` nu e în hub (cerut centrului). Cod: `c197_verdict`
-  (`parse_report`, `judge`, adăugat), T462 4/4 PASS (CALCUL), 7 greșeli plantate prinse; biblioteca `nvidia-ga104` 621 PASS;
-  fmt; clippy `-D warnings` (lib + T462); build `x86_64-unknown-none` PASS. Nimic nou pentru placă.
-
-- **451** (12 dec 09:12–, C-197, rândul de rezumat din proba P6-442 `cand-668b`, `docs/C-197_P6-442_REZUMAT.md`): MĂSURAT (din
-  hub, primul rând de rezumat C-197 ajuns acolo): 1 întindere 0x20, 144 ms, ceasul minim 992 ‰, nicio oprire → P1 DA, P3 DA,
-  P2 NEDECIS (rândul pe întindere lipsește). Cauza în OS: la rulările lungi rândul pe întindere cade în tamponul aruncat al
-  pașilor neafișați → propunerea `integration/cyber-universe/C-197_rand_intindere.md` (nu pentru noaptea de azi). Cod:
-  `C197Run::stretch_lines_missing` (adăugat), T463 3/3 PASS (CALCUL pe rândul de pe placă); biblioteca `nvidia-ga104` PASS;
-  fmt; clippy `-D warnings` (lib + T462 + T463); build `x86_64-unknown-none` PASS. NOT TESTED pe placă: nimic nou trimis.
-  De știut: clippy local 1.97 se plânge de `sim_c168_p3_treapta_pe_lansare` (neatins, CI-ul era verde).
-
-- **452** (13 dec 06:20–, C-197, treapta 4 = prima noapte în OS fără raport final, `docs/C-197_TREAPTA4_VERDICT.md`): MĂSURAT
-  (din hub, agentul OS): 46 de stări 18:34→02:41, 62–66 °C, doar 0x4, placa la 99 % la 02:41, apoi tăcere (cauza după OS: P6-444).
-  Verdict PARȚIAL: nicio gardă văzută, regula NEDECLANȘATĂ → C-197 rămâne pentru noaptea repetată (`61c14bd`); predicțiile 1–3
-  NEDECISE; pasul mediu din ceas 67,25…72,40 ms (în ±5 %, nedecis la ±1 %). Regula pentru `antrenare punct-513` scrisă înaintea
-  cifrei (400000 din 400000 → predicția 1 DA; altfel nedecis); predicția mea: 400 000 — 85 %. Cod: `parse_point_513`,
-  `night_no_guard`, `mean_step_bounds_us`, `within_permille`, `parse_progress_rows`, `median_window_step_us` (adăugate), T464 6/6
-  PASS (CALCUL); T462 / T463 PASS; biblioteca `nvidia-ga104` 621 PASS; fmt; clippy `-D warnings` (lib + T463 + T464); build
-  `x86_64-unknown-none` PASS. Propunerea OS completată (punctul 3: contoarele C-197 în rândul `pe parcurs`). NOT TESTED pe placă.
-
+- **445–452** (8–13 dec): întregi în `docs/arhiva/2026-12-14/IMPLEMENTATION_STATUS.md` (curățenia C-192, F7 PICĂ, 0x20 / C-197,
+  verdictele 3A bis, P6-442, treapta 4).
 - **453** (13 dec 09:10–, C-197 + C-198): verdictul predicției 1 a treptei 4 pe nota centrului 07:25 (MĂSURAT, din hub:
   punctul de pe `CYBERDATE` după pasul 400 000 din 400 000, citit cu `antrenare model-513`) → **P1 DA** (predicția 85 %
   împlinită); P2 / P3 NEDECISE; regula C-197 NEDECLANȘATĂ, rămâne pentru noaptea repetată. Notă: regula numea rândul
@@ -191,8 +148,21 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `busy_permille`), T468 6/6 PASS (CALCUL; rândurile 12 dec 07:46 MĂSURATE + SINTETICE). Nota OS
   `integration/cyber-universe/C-197_noapte_1314_putere_mica.md`. Pe placă: NOT TESTED. Nimic nou pentru placă.
 
+- **459** (14 dec 09:08–, nota centrului 14 dec 07:40: „găsiți și reparați scurgerea din bucla #513”,
+  `docs/C-197_SCURGEREA_513.md`): creșterea heap-ului din noaptea 13→14 (+75 MiB / 20 000 de pași = 3 932 o pe pas) e **la noi**:
+  `StepProfile::add_step` ținea fiecare pas ca bloc propriu de 494 × 8 = 3 952 o (CALCUL; 494 de lansări MĂSURAT). Era și în
+  `os-673` (12 dec, 20 000 de pași: heap +90 MiB, MĂSURAT); de ce a încetinit doar `cand-673b` = ipoteză (alocatorul „primul
+  care încape” + găurile mici; P6-444 a scos textele mici care le umpleau). **Reparat:** cel mult `PROFILE_KEEP_STEPS` = 2 048 de
+  pași păstrați într-un singur bloc rezervat la primul pas, răspândiți egal pe rulare; ≤ 2 048 de pași = exact ca înainte;
+  adăugate `with_keep`, `keep`, `steps_seen` (interfața doar adăugată). T469 4/4 PASS (CALCUL: 50 000 de pași fără alocare pe
+  pas, cu alocator care numără) + testul din modul; suita gazdei, fmt și build `x86_64-unknown-none`: PASS. Verdictele nopții
+  13→14 (reguli scrise înainte): D1–D3 NEDECISE (fără raport final); 3.8: N1 NEDECIS, **N2 NU**, N3 NEDECIS → fără verdict.
+  Regula R-S1…R-S3 pentru noaptea cu reparația, scrisă înainte. Nota OS `integration/cyber-universe/C-197_scurgerea_513.md`
+  (rev-ul nou în `kernel/Cargo.toml` + vectorii OS rezervați). Pe placă: NOT TESTED. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 10 (3.8): verdictul nopții 13→14 cu `c198_noapte::judge(…, 6)` (și C-197 cu `c197_verdict`, încetinirea cu `c197_lent::judge`), când raportul întreg e în hub;
-apoi câte un verdict pe noapte până la 7. Nr. 7 (1.4): verdictul probei OS de 200 de pași cu `c198_lot::judge`. Nr. 9 (2.4):
-proba A/B cu `c198_ecran::judge`, când OS-ul o face (notele în hub: `integrare/cyber-gpu/C-198/`). Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+Scurgerea #513: OS-ul mută rev-ul la commit-ul sesiunii 459 + vectorii rezervați + testul QEMU de 50 000 de pași; noaptea
+următoare → regula R-S1…R-S3 (`C-197_SCURGEREA_513.md` §7) și 3.8 cu `c198_noapte::judge(…, 6)`, câte un verdict pe noapte până
+la 7. Nr. 7 (1.4): `c198_lot::judge` pe proba OS de 200 de pași. Nr. 9 (2.4): `c198_ecran::judge` pe proba A/B. Nr. 8 așteaptă
+1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.

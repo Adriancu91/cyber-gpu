@@ -57,6 +57,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    T467). AȘTEAPTĂ: raportul întreg al fiecărei nopți în hub → un verdict pe noapte; gata la 7 nopți cu verdict.
    Nota centrului C-197 14 dec 04:50 (puterea mică a nopții 13→14): sesiunea 458, `docs/C-197_NOAPTE_1314_PUTERE_MICA.md`,
    `c197_lent`, T468 — regula D1–D3 scrisă înaintea raportului; verdictul D1–D3 odată cu verdictul nopții.
+   Nota centrului 14 dec 07:40 (noaptea 13→14 oprită de mână la pasul ~220 000; pasul 71 → 379 ms, heap +75 MiB / 20 000):
+   sesiunea 459, `docs/C-197_SCURGEREA_513.md`: D1–D3 NEDECISE, 3.8 fără verdict (N1 / N3 NEDECIS, N2 NU).
+11. [x] **C-197 nota 14 dec 07:40 — scurgerea din bucla #513** (cyber-universe și cyber-gpu): partea Cyber-GPU gata, sesiunea
+   459: blocul pe pas era profilul nostru (`StepProfile::add_step`, 3 952 o pe pas) → limitat la 2 048 de pași într-un bloc,
+   T469. Predarea → OS (rev nou + vectorii OS rezervați + testul QEMU de 50 000 de pași), regula R-S1…R-S3 scrisă înainte.
+   AȘTEAPTĂ: noaptea următoare (cu reparația) → verdictul R-S1…R-S3 + 3.8.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

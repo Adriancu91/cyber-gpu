@@ -1055,3 +1055,8 @@ rândurile OS-ului de pe workstation; codul OS-ului nostru citit (`framebuffer.r
 hub (citite, nu copiate în cod) și rândurile `procesorul in pasul` din 12 dec 07:46, copiate neschimbate ca date de test
 (`tests/date/c197_lent_os_1212_0746.txt`); formatul rândurilor și alocatorul din codul OS-ului nostru citit (`gpu_i14.rs`,
 `mem/heap.rs`, `fs/fat32.rs`), nimic copiat. Nimic GPL, niciun octet de firmware NVIDIA.
+`train_profile` cu pașii păstrați într-un singur bloc (`PROFILE_KEEP_STEPS`, `with_keep`, `steps_seen`) și T469 (sesiunea 459,
+14 dec 2026): scrise de noi; răriri „unul din doi când e plin” = tehnică generală, fără cod străin. Cifrele: nota centrului
+14 dec 07:40 (hub `COMENZI.md`) și rândurile `profilul pasului` / `procesorul in pasi` din `rezultate/os-automat/` (citite);
+bucla `train_513_resident` și alocatorul din codul OS-ului nostru (`gpu_i14.rs`, `mem/heap.rs`) doar citite, nimic copiat.
+Nimic GPL, niciun octet de firmware NVIDIA.
