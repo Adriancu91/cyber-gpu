@@ -148,6 +148,12 @@ fn medians(rows: &[CpuRow], keep: impl Fn(&CpuRow) -> bool) -> Option<Medians> {
     })
 }
 
+/// The medians of the rows with `first_step <= step <= last_step` (checkpoint rows left out); `None` when the window
+/// holds no row. Added for the verdict R-S1…R-S3 (`crate::c197_scurgere`).
+pub fn window(rows: &[CpuRow], first_step: u64, last_step: u64) -> Option<Medians> {
+    medians(rows, |r| r.step >= first_step && r.step <= last_step)
+}
+
 /// The verdict on the slow night.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slow {

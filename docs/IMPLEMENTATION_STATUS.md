@@ -160,9 +160,20 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   Regula R-S1…R-S3 pentru noaptea cu reparația, scrisă înainte. Nota OS `integration/cyber-universe/C-197_scurgerea_513.md`
   (rev-ul nou în `kernel/Cargo.toml` + vectorii OS rezervați). Pe placă: NOT TESTED. Nimic nou pentru placă.
 
+- **460** (14 dec 21:12–, proba `cand-691c` = OS `8cd624c` cu rev-ul `31c1349`, nota centrului 18:25,
+  `docs/C-197_CAND691C_VERDICT.md`): verdictul R-S1…R-S3 (regula din sesiunea 459, scrisă înainte) pe rândurile MĂSURATE din
+  hub (`ciclu-auto-20261214-1809.txt`): **R-S1 DA** (heap 766 → 774 MiB pe 20 000 de pași = blocul unic al profilului),
+  **R-S2 DA** (70 529 → 70 516 µs, primul / ultimul sfert), **R-S3 NEDECIS** (25 min, fără citire după 2 h) → scurgerea
+  noastră e reparată pe placă; verdictul pe noapte rămâne deschis. Ce mai crește e alocatorul OS (pregătirea 7,8 → 11,4 ms,
+  nodurile 0,73 → 1,29 M pe pas), reparat de OS în P6-470; CALCUL: fără el, încetinirea ar fi început pe la pasul ~242 000.
+  Predicțiile G1–G3 pentru proba P6-470 scrise înainte. Observație OS: antetul spune `cyber-gpu 408c69c` (constantă veche).
+  Cod: `c197_scurgere` (nou: `parse_heap`, `rs1`, `rs2`, `rs3`, `judge`, `catch_up_step`), `c197_lent::window` (adăugat);
+  T470 4/4 PASS (CALCUL pe rânduri MĂSURATE + SINTETICE marcate), T468 PASS; fmt; clippy `-D warnings` (lib + T470); build
+  `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_cand691c_verdict.md`. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Scurgerea #513: OS-ul mută rev-ul la commit-ul sesiunii 459 + vectorii rezervați + testul QEMU de 50 000 de pași; noaptea
-următoare → regula R-S1…R-S3 (`C-197_SCURGEREA_513.md` §7) și 3.8 cu `c198_noapte::judge(…, 6)`, câte un verdict pe noapte până
+Scurgerea #513: confirmată pe proba scurtă (sesiunea 460). Proba P6-470 (lista liberă, OS) → G1–G3 informativ; prima
+noapte lungă → regula R-S1…R-S3 (`C-197_SCURGEREA_513.md` §7) pe noapte și 3.8 cu `c198_noapte::judge(…, 6)`, câte un verdict pe noapte până
 la 7. Nr. 7 (1.4): `c198_lot::judge` pe proba OS de 200 de pași. Nr. 9 (2.4): `c198_ecran::judge` pe proba A/B. Nr. 8 așteaptă
 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.

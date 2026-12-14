@@ -63,6 +63,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    459: blocul pe pas era profilul nostru (`StepProfile::add_step`, 3 952 o pe pas) → limitat la 2 048 de pași într-un bloc,
    T469. Predarea → OS (rev nou + vectorii OS rezervați + testul QEMU de 50 000 de pași), regula R-S1…R-S3 scrisă înainte.
    AȘTEAPTĂ: noaptea următoare (cu reparația) → verdictul R-S1…R-S3 + 3.8.
+   Sesiunea 460 (`docs/C-197_CAND691C_VERDICT.md`, `c197_scurgere`, T470): proba `cand-691c` (20 000 de pași, MĂSURAT):
+   **R-S1 DA, R-S2 DA, R-S3 NEDECIS** (rulare de 25 min) → reparația confirmată pe placă. AȘTEAPTĂ: prima noapte lungă
+   (după P6-470) → R-S1…R-S3 pe noapte + 3.8.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

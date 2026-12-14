@@ -1,0 +1,144 @@
+//! C-197, the leak of the #513 loop (centre's note of 14 Dec 2026 07:40, repaired here in `31c1349`): the verdict
+//! R-S1…R-S3 on a board run of an OS built with that revision. The rule was written BEFORE any such run, in
+//! `docs/C-197_SCURGEREA_513.md` §7; this file only reads the OS's rows against it.
+//!
+//! - [`parse_heap`]: the OS row `heap-ul inainte de pasi: folosit X MiB … dupa pasi: folosit Y MiB` (P6-396).
+//! - [`rs1`]: the heap grew at most 0.5 KiB per step. [`rs2`]: the last window's whole step is at most 110 % of the
+//!   first's. [`rs3`]: the board's power after 2 h is at least 250 W (undecided on a shorter run).
+//! - [`judge`]: R-S1 from the heap row, R-S2 from the `procesorul in pasul` rows (first and last quarter of the run;
+//!   the `pe parcurs` rows are not copied into the hub), R-S3 from what the caller passes.
+//! - [`catch_up_step`]: a linear extrapolation (CALCUL, not a measurement) of the step at which "preparing the next
+//!   step" would outgrow the board's own time, i.e. where a slowdown would start if the growth went on.
+//!
+//! Pure text and arithmetic on a report the caller pasted: nothing here touches (or simulates) the board.
+
+use crate::c197_lent::{CpuRow, Medians, parse_cpu_rows, window};
+use crate::c197_verdict::Answer;
+
+/// R-S1: at most this many bytes of heap growth per step (0.5 KiB).
+pub const RS1_BYTES_PER_STEP: u64 = 512;
+/// R-S2: the last window's whole step at most this many ‰ of the first window's.
+pub const RS2_MAX_PERMILLE: u64 = 1_100;
+/// R-S3: the board's power after this many seconds…
+pub const RS3_AFTER_S: u64 = 7_200;
+/// …at least this many mW.
+pub const RS3_MIN_MW: u64 = 250_000;
+/// Steps 1–10 are the warm-up and stay out of the first window.
+pub const WARMUP_LAST_STEP: u64 = 10;
+
+/// `heap-ul inainte de pasi: folosit X MiB … dupa pasi: folosit Y MiB` → `(X, Y)` (MiB). The first such row.
+pub fn parse_heap(text: &str) -> Option<(u64, u64)> {
+    const BEFORE: &str = "heap-ul inainte de pasi: folosit ";
+    const AFTER: &str = "dupa pasi: folosit ";
+    let line = text
+        .lines()
+        .find(|l| l.contains(BEFORE) && l.contains(AFTER))?;
+    let num = |key: &str| -> Option<u64> {
+        let r = &line[line.find(key)? + key.len()..];
+        let d = &r[..r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len())];
+        if !r[d.len()..].starts_with(" MiB") {
+            return None;
+        }
+        d.parse().ok()
+    };
+    Some((num(BEFORE)?, num(AFTER)?))
+}
+
+/// R-S1: `growth_bytes` over `steps` steps is at most 0.5 KiB per step. No steps: `Undecided`.
+pub fn rs1(growth_bytes: u64, steps: u64) -> Answer {
+    if steps == 0 {
+        Answer::Undecided
+    } else if growth_bytes <= steps.saturating_mul(RS1_BYTES_PER_STEP) {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
+}
+
+/// R-S2: `last_us` is at most 110 % of `first_us`. A zero first window: `Undecided`.
+pub fn rs2(first_us: u64, last_us: u64) -> Answer {
+    if first_us == 0 {
+        Answer::Undecided
+    } else if last_us * 1_000 <= first_us * RS2_MAX_PERMILLE {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
+}
+
+/// R-S3: the power read at least 2 h into the run (`None`: no such reading, e.g. a run shorter than 2 h →
+/// `Undecided`).
+pub fn rs3(power_after_2h_mw: Option<u64>) -> Answer {
+    match power_after_2h_mw {
+        None => Answer::Undecided,
+        Some(mw) if mw >= RS3_MIN_MW => Answer::Yes,
+        Some(_) => Answer::No,
+    }
+}
+
+/// The verdict on one run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    /// The last step of the `procesorul in pasul` rows (the run's length).
+    pub steps: u64,
+    /// Heap used before and after the steps (MiB).
+    pub heap_mib: Option<(u64, u64)>,
+    /// First quarter of the run (steps 11..=steps/4) and last quarter (steps > 3·steps/4).
+    pub first: Option<Medians>,
+    pub last: Option<Medians>,
+    pub rs1_heap: Answer,
+    pub rs2_speed: Answer,
+    pub rs3_power: Answer,
+}
+
+/// R-S1…R-S3 on a report. R-S1 is read on the whole run (before / after the steps), which is stricter than the first
+/// to the last `pe parcurs` row: it also counts the one-time blocks made at the first step.
+pub fn judge(text: &str, power_after_2h_mw: Option<u64>) -> Verdict {
+    let rows: alloc::vec::Vec<CpuRow> = parse_cpu_rows(text);
+    let steps = rows.iter().map(|r| r.step).max().unwrap_or(0);
+    let heap_mib = parse_heap(text);
+    let (first, last) = if steps >= 4 * (WARMUP_LAST_STEP + 1) {
+        (
+            window(&rows, WARMUP_LAST_STEP + 1, steps / 4),
+            window(&rows, steps - steps / 4 + 1, steps),
+        )
+    } else {
+        (None, None)
+    };
+    let rs1_heap = match heap_mib {
+        Some((b, a)) => rs1(a.saturating_sub(b) << 20, steps),
+        None => Answer::Undecided,
+    };
+    let rs2_speed = match (first, last) {
+        (Some(f), Some(l)) => rs2(f.whole_us, l.whole_us),
+        _ => Answer::Undecided,
+    };
+    Verdict {
+        steps,
+        heap_mib,
+        first,
+        last,
+        rs1_heap,
+        rs2_speed,
+        rs3_power: rs3(power_after_2h_mw),
+    }
+}
+
+/// CALCUL (extrapolation, not a measurement): if "preparing the next step" kept growing linearly between the middle
+/// of the first window (`first_mid_step`) and the middle of the last (`last_mid_step`), the step at which it would
+/// reach the board's own time (first window's preparation + wait), i.e. where the whole step would start to grow.
+/// `None`: no growth.
+pub fn catch_up_step(
+    first: &Medians,
+    first_mid_step: u64,
+    last: &Medians,
+    last_mid_step: u64,
+) -> Option<u64> {
+    if last.prep_us <= first.prep_us || last_mid_step <= first_mid_step {
+        return None;
+    }
+    let grow = last.prep_us - first.prep_us;
+    let span = last_mid_step - first_mid_step;
+    // steps needed for the preparation to grow by the first window's wait, at grow / span µs per step.
+    Some(first_mid_step + first.wait_us * span / grow)
+}
