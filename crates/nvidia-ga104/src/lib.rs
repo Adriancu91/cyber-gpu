@@ -93,6 +93,7 @@ pub mod backend;
 pub mod batch_ram;
 pub mod board_compare;
 pub mod boot;
+pub mod c197_lent;
 pub mod c197_verdict;
 pub mod c198_ecran;
 pub mod c198_lot;

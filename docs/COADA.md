@@ -55,6 +55,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    vitezele (după poarta 3.10).
    Sesiunea 456: regula N1–N4 și predicțiile scrise înaintea nopții 13→14 (`docs/C-198_3.8_VERDICT_NOAPTE.md`, `c198_noapte`,
    T467). AȘTEAPTĂ: raportul întreg al fiecărei nopți în hub → un verdict pe noapte; gata la 7 nopți cu verdict.
+   Nota centrului C-197 14 dec 04:50 (puterea mică a nopții 13→14): sesiunea 458, `docs/C-197_NOAPTE_1314_PUTERE_MICA.md`,
+   `c197_lent`, T468 — regula D1–D3 scrisă înaintea raportului; verdictul D1–D3 odată cu verdictul nopții.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

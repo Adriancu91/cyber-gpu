@@ -1050,3 +1050,8 @@ citită, niciun cod copiat). Nimic GPL, niciun octet de firmware NVIDIA.
 bandă a memoriei) și regula de ordine PCIe din specificația PCI Express (citite ca specificație); mărimea ecranului din
 rândurile OS-ului de pe workstation; codul OS-ului nostru citit (`framebuffer.rs`, `telecomanda.rs`, `sched/mod.rs`,
 `gpu_i11.rs`), nimic copiat. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`c197_lent` și T468 (sesiunea 458, 14 dec 2026): scrise de noi. Cifrele: clipele agentului de bord și `live/os-agent.md` din
+hub (citite, nu copiate în cod) și rândurile `procesorul in pasul` din 12 dec 07:46, copiate neschimbate ca date de test
+(`tests/date/c197_lent_os_1212_0746.txt`); formatul rândurilor și alocatorul din codul OS-ului nostru citit (`gpu_i14.rs`,
+`mem/heap.rs`, `fs/fat32.rs`), nimic copiat. Nimic GPL, niciun octet de firmware NVIDIA.

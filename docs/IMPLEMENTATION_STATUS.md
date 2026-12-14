@@ -182,9 +182,17 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   notele predărilor 1.4 / 2.4 / 3.8 + propunerea C-197 copiate **la octet** în hub, `integrare/cyber-gpu/C-198/` (index cu
   originalul, commit-ul și SHA-256; doar numele schimbate, fără perechi care diferă doar prin litere mari pe Windows). Fără cod.
   NOT TESTED (nimic de testat; `cmp` PASS pe cele 6 copii). Nimic nou pentru placă.
+- **458** (14 dec 06:15–, nota centrului C-197 14 dec 04:50, `docs/C-197_NOAPTE_1314_PUTERE_MICA.md`): de ce trage placa ~106 W
+  în noaptea 13→14 (`cand-673b`). Din clipele agentului și istoria `live/os-agent.md` (doar citite): P0, memoria 9 501 MHz,
+  motive 0x0, puterea scade lin de la ~45 min (283 → 106 W) → nu e mod redus și nu e pas mai lent pe placă: placa **așteaptă
+  procesorul** (o parte care crește cu pasul a depășit rezerva de ~50 ms a pregătirii, MĂSURATĂ pe 12 dec). Estimare din heap:
+  ~200 000 de pași la 05:30, ~8 700 / oră → mai sunt ~30–45 h. Regula D1–D3 + predicții scrise ÎNAINTEA raportului; N2 (3.8) va
+  ieși NU (heap +680 MiB; predicția mea greșită). Cod: `c197_lent` (adăugat: `parse_cpu_rows`, `judge`, `slow_onset_step`,
+  `busy_permille`), T468 6/6 PASS (CALCUL; rândurile 12 dec 07:46 MĂSURATE + SINTETICE). Nota OS
+  `integration/cyber-universe/C-197_noapte_1314_putere_mica.md`. Pe placă: NOT TESTED. Nimic nou pentru placă.
 
 ## 9. Următorul pas
 
-Nr. 10 (3.8): verdictul nopții 13→14 cu `c198_noapte::judge(…, 6)` (și C-197 cu `c197_verdict`), când raportul întreg e în hub;
+Nr. 10 (3.8): verdictul nopții 13→14 cu `c198_noapte::judge(…, 6)` (și C-197 cu `c197_verdict`, încetinirea cu `c197_lent::judge`), când raportul întreg e în hub;
 apoi câte un verdict pe noapte până la 7. Nr. 7 (1.4): verdictul probei OS de 200 de pași cu `c198_lot::judge`. Nr. 9 (2.4):
 proba A/B cu `c198_ecran::judge`, când OS-ul o face (notele în hub: `integrare/cyber-gpu/C-198/`). Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
