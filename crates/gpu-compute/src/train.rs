@@ -1788,6 +1788,53 @@ pub fn sgd_step(params: &mut [Vec<f32>], grads: &[Vec<f32>], lr: f32) -> GpuResu
     Ok(())
 }
 
+/// [`POW_0999`] holds every this many powers.
+const POW_STRIDE: u32 = 256;
+/// Enough entries for the last one to be at most [`POW_GONE`] (0.999³⁷⁶³² < 2⁻⁵⁴; checked below, at build time).
+const POW_LEN: usize = 148;
+/// 2⁻⁵⁴: `1.0 − p` rounds to exactly 1.0 for every `0 ≤ p ≤` this.
+const POW_GONE: f64 = f64::from_bits(0x3C90_0000_0000_0000);
+/// `POW_0999[i]` = 1.0 multiplied 256·i times by 0.999, one f64 product after the other (the same roundings as a loop
+/// from 1; not a power by squaring, which rounds differently).
+static POW_0999: [f64; POW_LEN] = {
+    let mut out = [1.0f64; POW_LEN];
+    let mut i = 1;
+    while i < POW_LEN {
+        let mut p = out[i - 1];
+        let mut k = 0;
+        while k < POW_STRIDE {
+            p *= 0.999;
+            k += 1;
+        }
+        out[i] = p;
+        i += 1;
+    }
+    assert!(out[POW_LEN - 1] <= POW_GONE);
+    out
+};
+
+/// `1 − βᵗ` with βᵗ as `t` f64 products in a row, bit for bit, and the number of products really done.
+///
+/// C-197 (`cand-708c`): the plain loop made every training step ~25 ns longer to prepare than the one before (the kernel
+/// is built without hardware floats). Here the work does not grow with `t`: β = 0.999 starts from [`POW_0999`], and for
+/// any 0 ≤ β < 1 the loop ends once the power no longer changes the result.
+fn one_minus_pow(beta: f64, t: u32) -> (f64, u32) {
+    let (mut pow, done) = if beta.to_bits() == 0.999f64.to_bits() {
+        let i = (t / POW_STRIDE).min(POW_LEN as u32 - 1);
+        (POW_0999[i as usize], i * POW_STRIDE)
+    } else {
+        (1.0, 0)
+    };
+    let shrinks = (0.0..1.0).contains(&beta);
+    for k in done..t {
+        if shrinks && pow <= POW_GONE {
+            return (1.0, k - done);
+        }
+        pow *= beta;
+    }
+    (1.0 - pow, t - done)
+}
+
 /// AdamW as PyTorch 2.14 applies it (single-tensor path, `amsgrad = False`, one parameter group).
 #[derive(Clone, Debug)]
 pub struct AdamW {
@@ -1837,19 +1884,15 @@ impl AdamW {
     /// The f32 scalars of step `t` (1, 2, …), rounded as [`AdamW::step`] uses them — what the board's optimizer program
     /// (`opt_step.comp`, C-160 point 4, program 10) receives from the driver.
     pub fn scalars(&self, t: u32) -> AdamScalars {
-        let mut pow1 = 1.0f64;
-        let mut pow2 = 1.0f64;
-        for _ in 0..t {
-            pow1 *= self.beta1;
-            pow2 *= self.beta2;
-        }
+        let (one_minus_pow1, _) = one_minus_pow(self.beta1, t);
+        let (one_minus_pow2, _) = one_minus_pow(self.beta2, t);
         AdamScalars {
             decay: (1.0 - self.lr * self.weight_decay) as f32,
             w1: (1.0 - self.beta1) as f32,
             b2: self.beta2 as f32,
             one_minus_b2: (1.0 - self.beta2) as f32,
-            bc2_sqrt: sqrt64(1.0 - pow2) as f32,
-            step_size: (self.lr / (1.0 - pow1)) as f32,
+            bc2_sqrt: sqrt64(one_minus_pow2) as f32,
+            step_size: (self.lr / one_minus_pow1) as f32,
             eps: self.eps as f32,
         }
     }
@@ -2014,6 +2057,49 @@ pub const ORACLE_513_MIXED_SYNTH: [(f32, f32); 10] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T475 (C-197, `cand-708c`): the AdamW scalars are the plain loop's, bit for bit, at every step of a run of 60 000
+    /// (and at a few far ones), and the products done per step stay bounded instead of growing with the step.
+    #[test]
+    fn t475_bias_correction_same_bits_bounded_work() {
+        for (beta, most) in [
+            (0.9f64, 360),
+            (0.999, 256),
+            (0.95, 740),
+            (0.99, 3_800),
+            (0.5, 60),
+            (0.0, 1),
+            (1.0, u32::MAX),
+        ] {
+            let mut pow = 1.0f64;
+            for t in 1..=60_000u32 {
+                pow *= beta;
+                let (got, products) = one_minus_pow(beta, t);
+                assert_eq!(got.to_bits(), (1.0 - pow).to_bits(), "{beta} la {t}");
+                assert!(products <= most, "{beta} la {t}: {products}");
+            }
+        }
+        assert_eq!(one_minus_pow(0.999, 0).0.to_bits(), 0.0f64.to_bits());
+        let a = AdamW::new(&[], 5e-5, 0.9, 0.999, 1e-8, 0.1);
+        for t in [1, 2, 255, 256, 257, 20_000, 37_631, 37_632, 400_000] {
+            let (mut p1, mut p2) = (1.0f64, 1.0f64);
+            for _ in 0..t {
+                p1 *= 0.9;
+                p2 *= 0.999;
+            }
+            let s = a.scalars(t);
+            assert_eq!(
+                s.bc2_sqrt.to_bits(),
+                (sqrt64(1.0 - p2) as f32).to_bits(),
+                "{t}"
+            );
+            assert_eq!(
+                s.step_size.to_bits(),
+                ((5e-5 / (1.0 - p1)) as f32).to_bits(),
+                "{t}"
+            );
+        }
+    }
 
     #[test]
     fn helpers_match_std() {

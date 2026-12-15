@@ -9,6 +9,8 @@
 //!   the `pe parcurs` rows are not copied into the hub), R-S3 from what the caller passes.
 //! - [`g1`], [`g2`]: the two figures about the OS allocator written before the P6-470 probe
 //!   (`docs/C-197_CAND691C_VERDICT.md` §4), read on the same windows.
+//! - [`h1`], [`h2`]: the two predictions written before the probe with `0fc1265` (`docs/C-197_CAND708A_VERDICT.md` §5).
+//! - [`prep_ns_per_step`]: how much longer each step's preparation is than the one before (between the two windows).
 //! - [`catch_up_step`]: a linear extrapolation (CALCUL, not a measurement) of the step at which "preparing the next
 //!   step" would outgrow the board's own time, i.e. where a slowdown would start if the growth went on.
 //!
@@ -152,6 +154,40 @@ pub fn g2(v: &Verdict) -> Answer {
         Some(_) => Answer::No,
         None => Answer::Undecided,
     }
+}
+
+/// H1: the first quarter's free-list nodes per step are at most this.
+pub const H1_MAX_NODES: u64 = 200_000;
+/// H2: the first quarter's preparation is at most this (µs).
+pub const H2_MAX_US: u64 = 5_500;
+
+fn at_most(x: Option<u64>, max: u64) -> Answer {
+    match x {
+        Some(x) if x <= max => Answer::Yes,
+        Some(_) => Answer::No,
+        None => Answer::Undecided,
+    }
+}
+
+/// H1 (written before the probe with `0fc1265`): the allocator's walk per step in the first quarter.
+pub fn h1(v: &Verdict) -> Answer {
+    at_most(v.first.map(|f| f.nodes), H1_MAX_NODES)
+}
+
+/// H2 (written before the probe with `0fc1265`): the preparation in the first quarter.
+pub fn h2(v: &Verdict) -> Answer {
+    at_most(v.first.map(|f| f.prep_us), H2_MAX_US)
+}
+
+/// The growth of the preparation from one step to the next (ns), between the medians of the first and last quarter,
+/// whose middles are ¾ of the run apart. `None` without both windows or when it did not grow.
+pub fn prep_ns_per_step(v: &Verdict) -> Option<u64> {
+    let (f, l) = (v.first?, v.last?);
+    let apart = v.steps * 3 / 4;
+    if apart == 0 {
+        return None;
+    }
+    Some(l.prep_us.checked_sub(f.prep_us)? * 1_000 / apart)
 }
 
 /// CALCUL (extrapolation, not a measurement): if "preparing the next step" kept growing linearly between the middle

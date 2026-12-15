@@ -1065,3 +1065,8 @@ Nimic GPL, niciun octet de firmware NVIDIA.
 Cifrele: rândurile `procesorul in pasul` din 15 dec 06:57, copiate neschimbate ca date de test
 (`tests/date/c197_cand708a_os_1215_0657.txt`); alocatorul și bucla pasului din codul OS-ului nostru doar citite
 (`mem/heap.rs`, `gpu_i14.rs`), nimic copiat. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`AdamW::scalars` fără buclă de la capăt (tabelul `POW_0999`), `c197_scurgere::{h1, h2, prep_ns_per_step}`, T474 și T475 (sesiunea
+463, 15 dec 2026): scrise de noi. Cifrele: rândurile raportului din 15 dec 15:14, copiate neschimbate ca date de test
+(`tests/date/c197_cand708c_os_1215_1514.txt`); `gpu_i14.rs` și `mem/heap.rs` din OS-ul nostru doar citite. Nimic GPL, niciun octet
+de firmware NVIDIA.
