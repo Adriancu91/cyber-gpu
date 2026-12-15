@@ -1060,3 +1060,8 @@ hub (citite, nu copiate în cod) și rândurile `procesorul in pasul` din 12 dec
 14 dec 07:40 (hub `COMENZI.md`) și rândurile `profilul pasului` / `procesorul in pasi` din `rezultate/os-automat/` (citite);
 bucla `train_513_resident` și alocatorul din codul OS-ului nostru (`gpu_i14.rs`, `mem/heap.rs`) doar citite, nimic copiat.
 Nimic GPL, niciun octet de firmware NVIDIA.
+
+`q8_train` cu un singur bloc refolosit pe pas, `c197_scurgere::{g1, g2}`, T472 și T473 (sesiunea 462, 15 dec 2026): scrise de noi.
+Cifrele: rândurile `procesorul in pasul` din 15 dec 06:57, copiate neschimbate ca date de test
+(`tests/date/c197_cand708a_os_1215_0657.txt`); alocatorul și bucla pasului din codul OS-ului nostru doar citite
+(`mem/heap.rs`, `gpu_i14.rs`), nimic copiat. Nimic GPL, niciun octet de firmware NVIDIA.

@@ -7,6 +7,8 @@
 //!   first's. [`rs3`]: the board's power after 2 h is at least 250 W (undecided on a shorter run).
 //! - [`judge`]: R-S1 from the heap row, R-S2 from the `procesorul in pasul` rows (first and last quarter of the run;
 //!   the `pe parcurs` rows are not copied into the hub), R-S3 from what the caller passes.
+//! - [`g1`], [`g2`]: the two figures about the OS allocator written before the P6-470 probe
+//!   (`docs/C-197_CAND691C_VERDICT.md` §4), read on the same windows.
 //! - [`catch_up_step`]: a linear extrapolation (CALCUL, not a measurement) of the step at which "preparing the next
 //!   step" would outgrow the board's own time, i.e. where a slowdown would start if the growth went on.
 //!
@@ -121,6 +123,34 @@ pub fn judge(text: &str, power_after_2h_mw: Option<u64>) -> Verdict {
         rs1_heap,
         rs2_speed,
         rs3_power: rs3(power_after_2h_mw),
+    }
+}
+
+/// G1: "preparing the next step" in the last quarter is at most this many ‰ of the first quarter's.
+pub const G1_MAX_PERMILLE: u64 = 1_050;
+/// G2: the first quarter's preparation is at most this (µs).
+pub const G2_MAX_US: u64 = 7_800;
+
+/// G1 (written before the P6-470 probe): the preparation stays flat over the run. `Undecided` without both windows.
+pub fn g1(v: &Verdict) -> Answer {
+    match (v.first, v.last) {
+        (Some(f), Some(l)) if f.prep_us > 0 => {
+            if l.prep_us * 1_000 <= f.prep_us * G1_MAX_PERMILLE {
+                Answer::Yes
+            } else {
+                Answer::No
+            }
+        }
+        _ => Answer::Undecided,
+    }
+}
+
+/// G2 (written before the P6-470 probe): the preparation starts no higher than in `cand-691c`.
+pub fn g2(v: &Verdict) -> Answer {
+    match v.first {
+        Some(f) if f.prep_us <= G2_MAX_US => Answer::Yes,
+        Some(_) => Answer::No,
+        None => Answer::Undecided,
     }
 }
 

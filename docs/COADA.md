@@ -66,6 +66,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 460 (`docs/C-197_CAND691C_VERDICT.md`, `c197_scurgere`, T470): proba `cand-691c` (20 000 de pași, MĂSURAT):
    **R-S1 DA, R-S2 DA, R-S3 NEDECIS** (rulare de 25 min) → reparația confirmată pe placă. AȘTEAPTĂ: prima noapte lungă
    (după P6-470) → R-S1…R-S3 pe noapte + 3.8.
+   Sesiunea 462 (`docs/C-197_CAND708A_VERDICT.md`, T472 / T473): proba P6-470 (`cand-708a`): **G1 NU, G2 NU, G3 DA**; cauza =
+   cererile peste 4 KiB, 457 pe pas la noi → reparat la 53. AȘTEAPTĂ: proba cu rev-ul nou (+ P6-477) → G1, H1, H2.
 12. [x] **C-201 p.3 — regula re-înregistrată pentru K1** (noaptea de stabilitate nu se mai repetă; 1.7 ține loc de ea).
    Sesiunea 461 (`docs/C-201_P3_K1_REGULA.md`, `c201_k1`, T471): N1–N3 cu capătul la bugetul rețetei (oprirea de urgență /
    `ore-max` = N3 NU), R-S1…R-S3, D1–D3 pe sferturi doar după R-S2 NU, sfatul înaintea nopții din 1.6 + G1; predicțiile

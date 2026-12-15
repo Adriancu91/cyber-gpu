@@ -180,8 +180,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   T471 5/5 PASS (CALCUL: SINTETIC + rândurile MĂSURATE `cand-691c`); fmt; clippy `-D warnings` (lib + T471). Pe placă: NOT
   TESTED. Nimic nou pentru placă.
 
+- **462** (15 dec 09:06–, proba `cand-708a` = OS `a2cb3b9` cu P6-470, `docs/C-197_CAND708A_VERDICT.md`): verdictul G1…G3 (scrise
+  înainte, 460) pe rânduri MĂSURATE: **G1 NU** (pregătirea 10,46 → 12,03 ms = 115 %), **G2 NU**, **G3 DA** → sfatul pentru noaptea
+  1.7: NU ÎNCĂ. Cauza: P6-470 ajută doar blocurile ≤ 4 KiB, iar crate-ul nostru cerea 457 de blocuri mai mari pe pas (un bloc pe
+  produs în `q8_train`). **Reparat la noi: 457 → 53**, aceiași octeți trimiși (SHA-256 fixate), interfața doar adăugată
+  (`c197_scurgere::g1`, `g2`). T472 3/3, T473 1/1 (CALCUL); biblioteca 622 PASS; `sim_c168` 22 de scenarii PASS (SIMULARE: 19 #513 + mini T353, T364, T376; T403a neterminat local → CI); fmt; clippy
+  `-D warnings` (lib + T472, T473); build `x86_64-unknown-none` PASS. Predicțiile H1, H2, G1 scrise înaintea probei următoare.
+  Nota OS `C-197_cand708a_lista_libera.md`. Pe placă: rev-ul nou NOT TESTED. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-C-201 p.3: raportul 1.6 → `c201_k1::judge` + `gate_for_night` (cu G1 din proba P6-470) → sfatul pentru 1.7; noaptea 1.7 →
-același `judge` (intră în 3.8). Răspunsul centrului despre pachetul de noapte. Nr. 7 (1.4): `c198_lot::judge`; nr. 9 (2.4):
+Proba cu rev-ul nou (+ P6-477): `c197_scurgere::judge`, `g1` → sfatul pentru 1.7. Raportul 1.6 → `c201_k1::judge` +
+`gate_for_night`. Răspunsul centrului despre pachetul de noapte. Nr. 7 (1.4): `c198_lot::judge`; nr. 9 (2.4):
 `c198_ecran::judge`; nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.

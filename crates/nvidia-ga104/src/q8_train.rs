@@ -308,6 +308,9 @@ fn read(i: usize, l: &MixedLaunch) -> Option<Found> {
     }
 }
 
+/// The most launches one product takes ([`Plan::job_launches`]: dW = two roundings of two launches + the product).
+const JOB_LAUNCHES_MAX: usize = 5;
+
 fn small(p: &p8::Program, cbuf: Option<[u8; p8::CBUF_BYTES]>, grid: [u32; 3]) -> Option<Launch> {
     Some(Launch {
         name: p.name,
@@ -613,9 +616,18 @@ impl Plan {
     /// The launches that take the place of product `j` of [`Plan::jobs`], in order: the rounding of its activations,
     /// then the product (a forward fed by an `ln_fwd_q8` has only the product).
     pub fn job_launches(&self, j: usize) -> Option<Vec<Launch>> {
+        let mut v = Vec::with_capacity(JOB_LAUNCHES_MAX);
+        self.job_launches_into(j, &mut v)?;
+        Some(v)
+    }
+
+    /// [`Plan::job_launches`] into `v` (emptied first). The step calls it for every product (144 on #513): with one
+    /// reused `v` that is one block of ~11 KiB instead of one per product (C-197 G1, `docs/C-197_CAND708A_VERDICT.md`:
+    /// each such block walked the OS heap's whole free list). `None`: `v` holds nothing useful.
+    fn job_launches_into(&self, j: usize, v: &mut Vec<Launch>) -> Option<()> {
+        v.clear();
         let f = self.jobs.get(j)?;
         let s = &self.scratch;
-        let mut v = Vec::with_capacity(5);
         match f.product {
             Product::Fwd => {
                 let w = self.weight(f.layer, f.linear)?;
@@ -635,7 +647,7 @@ impl Plan {
                 v.push(product_launch(f, s.qa, s.sa, s.qb, s.sb)?);
             }
         }
-        Some(v)
+        Some(())
     }
 
     /// C-169 S6 (§46): the dX / dW pairs of [`Plan::jobs`] whose dY can be read once — (dX job, dW job) with the same
@@ -674,23 +686,34 @@ impl Plan {
     /// `q8_rows_cm(dY)` in place of `q8_rows(dY)`, a paired dW job has no `q8_colmax(dY)`. Every other job is as in
     /// [`Plan::job_launches`]. `pairs` must be [`Plan::dy_pairs`].
     pub fn job_launches_dy_cm(&self, j: usize, pairs: &[(usize, usize)]) -> Option<Vec<Launch>> {
+        let mut v = Vec::with_capacity(JOB_LAUNCHES_MAX);
+        self.job_launches_dy_cm_into(j, pairs, &mut v)?;
+        Some(v)
+    }
+
+    /// [`Plan::job_launches_dy_cm`] into `v` (emptied first), as [`Plan::job_launches_into`].
+    fn job_launches_dy_cm_into(
+        &self,
+        j: usize,
+        pairs: &[(usize, usize)],
+        v: &mut Vec<Launch>,
+    ) -> Option<()> {
+        v.clear();
         let f = self.jobs.get(j)?;
         let s = &self.scratch;
         if pairs.iter().any(|p| p.0 == j) {
             let w = self.weight(f.layer, f.linear)?;
-            return Some(alloc::vec![
-                rows_cm_launch(f.dy, s.qa, s.sa, s.part, f.t, f.n)?,
-                product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?,
-            ]);
+            v.push(rows_cm_launch(f.dy, s.qa, s.sa, s.part, f.t, f.n)?);
+            v.push(product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?);
+            return Some(());
         }
         if pairs.iter().any(|p| p.1 == j) {
-            let mut v = Vec::with_capacity(4);
             v.push(cols_t_launch(f.dy, s.part, s.qa, s.sa, f.t, f.n)?);
             v.extend(cols_launches(f.x, s.part, s.qb, s.sb, f.t, f.k)?);
             v.push(product_launch(f, s.qa, s.sa, s.qb, s.sb)?);
-            return Some(v);
+            return Some(());
         }
-        self.job_launches(j)
+        self.job_launches_into(j, v)
     }
 
     /// C-173 (1a) (§56): the dX / dW pairs whose dY and X can be rounded together by `q8_wmax` + `q8_wscale` +
@@ -911,11 +934,18 @@ impl Plan {
     /// `q8_wq` over its pair's table, then its product (A = `qa` / `sa` as today); a paired dW job has only its product,
     /// with A = `qc` / `sc`. Every other job is as in [`Plan::job_launches`].
     pub fn job_launches_dyx(&self, j: usize, a: &DyxArea) -> Option<Vec<Launch>> {
+        let mut v = Vec::with_capacity(JOB_LAUNCHES_MAX);
+        self.job_launches_dyx_into(j, a, &mut v)?;
+        Some(v)
+    }
+
+    /// [`Plan::job_launches_dyx`] into `v` (emptied first), as [`Plan::job_launches_into`].
+    fn job_launches_dyx_into(&self, j: usize, a: &DyxArea, v: &mut Vec<Launch>) -> Option<()> {
+        v.clear();
         let f = self.jobs.get(j)?;
         let s = &self.scratch;
         if let Some(p) = a.pairs.iter().find(|p| p.dx == j) {
             let w = self.weight(f.layer, f.linear)?;
-            let mut v = Vec::with_capacity(4);
             for (prog, blocks) in [WMAX, WSCALE, WQ].iter().zip(p.blocks) {
                 let args = WArgs {
                     tab: p.table,
@@ -926,12 +956,13 @@ impl Plan {
                 v.push(small(prog, args.cbuf(), args.grid())?);
             }
             v.push(product_launch(f, s.qa, s.sa, w.q_cols, w.s_cols)?);
-            return Some(v);
+            return Some(());
         }
         if a.pairs.iter().any(|p| p.dw == j) {
-            return Some(alloc::vec![product_launch(f, a.qc, a.sc, s.qb, s.sb)?]);
+            v.push(product_launch(f, a.qc, a.sc, s.qb, s.sb)?);
+            return Some(());
         }
-        self.job_launches(j)
+        self.job_launches_into(j, v)
     }
 
     /// The `ln_fwd_q8` launch of [`Plan::lns`] `i`.
@@ -1141,8 +1172,9 @@ pub fn plan(
     };
     // 7. Every launch must come out (an address or a shape a program refuses → that product stays as it is).
     let mut keep = Vec::with_capacity(p.jobs.len());
+    let mut one = Vec::with_capacity(JOB_LAUNCHES_MAX);
     for j in 0..p.jobs.len() {
-        keep.push(p.job_launches(j).is_some());
+        keep.push(p.job_launches_into(j, &mut one).is_some());
     }
     if keep.iter().all(|k| *k) && p.weight_launches().is_some() {
         return Ok(p);
@@ -1702,6 +1734,7 @@ fn finish_inner_dyx(
     // 3. The products, in place, and their roundings in the appended area.
     let mut before: Vec<Vec<(u64, Q8Kind)>> = alloc::vec![Vec::new(); list.len()];
     let pairs = if dy_cm { plan.dy_pairs() } else { Vec::new() };
+    let mut v: Vec<Launch> = Vec::with_capacity(JOB_LAUNCHES_MAX);
     for (jn, f) in plan.jobs.iter().enumerate() {
         let l = list.get(f.index).ok_or(bad("q8: index in afara listei"))?;
         if read(f.index, l).as_ref() != Some(f) {
@@ -1710,14 +1743,14 @@ fn finish_inner_dyx(
         if picks[f.index].is_none() {
             return Err(bad("q8: produsul nu e impachetat ca mm_tc"));
         }
-        let v: Vec<Launch> = match dyx {
-            Some(a) => plan.job_launches_dyx(jn, a),
-            None => plan.job_launches_dy_cm(jn, &pairs),
+        match dyx {
+            Some(a) => plan.job_launches_dyx_into(jn, a, &mut v),
+            None => plan.job_launches_dy_cm_into(jn, &pairs, &mut v),
         }
-        .ok_or(bad("q8: lansarile produsului refuzate"))?
-        .into_iter()
-        .map(v2l)
-        .collect();
+        .ok_or(bad("q8: lansarile produsului refuzate"))?;
+        for l in &mut v {
+            *l = v2l(*l);
+        }
         let (prod, rounds) = v.split_last().ok_or(bad("q8: produs fara lansari"))?;
         let qva = qmds[n_in + f.index];
         let off = qoff(qva, c)?;
@@ -3490,6 +3523,7 @@ fn finish_pmax_core(
     }
     let mut writes: Vec<(usize, Vec<u8>)> = pre;
     let mut new_kinds: Vec<(usize, Q8Kind)> = Vec::new();
+    let mut jl: Vec<Launch> = Vec::with_capacity(JOB_LAUNCHES_MAX);
     for pp in &area.pairs {
         let p = &dyx.pairs[pp.pair];
         for (r, (prog, (old_va, new_va))) in [
@@ -3542,8 +3576,8 @@ fn finish_pmax_core(
                 .producer_args(*q)
                 .ok_or(bad("q8-pmax: producator refuzat"))?;
             let old = plan
-                .job_launches_dyx(*q, dyx)
-                .and_then(|v| v.last().cloned())
+                .job_launches_dyx_into(*q, dyx, &mut jl)
+                .and_then(|()| jl.last().copied())
                 .ok_or(bad("q8-pmax: lansarile producatorului refuzate"))?;
             let qva = qmds[n_in + f.index];
             let li = q_in
