@@ -100,6 +100,7 @@ pub mod c198_ecran;
 pub mod c198_lot;
 pub mod c198_noapte;
 pub mod c201_k1;
+pub mod c201_taiat;
 pub mod chain;
 pub mod chain_log;
 pub mod colsum;

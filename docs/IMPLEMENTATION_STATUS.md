@@ -96,7 +96,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `5cfb7fa`** (rularea 49586546403, stable + nightly; citit 16 dec).
+- CI pe `g0-g2-fundatie`: **verde la `a6c2d12`** (citit 16 dec 21:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
@@ -165,8 +165,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   T476–T478 3/3 PASS (CALCUL pe rânduri MĂSURATE). Niciun cod de bibliotecă schimbat, nicio regulă schimbată. Nota OS
   `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. Pe placă, `5cfb7fa`: NOT TESTED pe #513. Nimic nou pentru placă.
 
+- **466** (16 dec 21:05–, rezultatul 1.6 pe `cand-708e`, nota centrului 20:25, `docs/C-201_1.6_CAND708E_VERDICT.md`): rularea K1 la 2 ore a
+  ajuns la bugetul rețetei (**pasul 32 990**, în banda prezisă), apoi OS-ul s-a blocat înainte să scrie raportul. După regula scrisă
+  înainte: **R-S3 DA** (281 W), **N1, N2, N3, R-S1, R-S2, G1 NEDECIS**; `gate_for_night` = NEDECIS. Heap-ul din citirile live (MĂSURAT): +575
+  KiB în toată rularea → nu seamănă cu P6-444. Rândurile pentru G1 erau doar în memorie și s-au pierdut. Cod: `c201_taiat` (nou, doar adăugat);
+  T479 4/4 PASS (CALCUL pe citiri MĂSURATE + rânduri SINTETICE marcate), T471, T476–T478 PASS; biblioteca 622 PASS; fmt; clippy `-D warnings`
+  (lib + T479); build `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-201_1.6_raport_pierdut.md`. Pe placă: codul de
+  azi NOT TESTED (doar citește text). Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-1.6 repetat pe un candidat cu rezerva de RAM reparată: `c201_k1::judge` + `c197_scurgere::g1` → `gate_for_night` = sfatul pentru 1.7 (azi: NU
-ÎNCĂ). Nr. 9 (2.4): proba repetată cu aceeași regulă sau hotărârea centrului / a lui Adrian. Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul
-(centrul). F7: Adrian / centrul.
+G1 pe o rulare de 20 000 de pași (lot 6, rev-ul `5cfb7fa`, ~25 min), cerută în aceeași pornire cu proba reparației OS (P6-506) → sfatul pentru
+1.7 (azi: NEDECIS). Raportul 1.6 de pe stick, când îl copiază centrul: `rs1_progress`, `step_drift_permille` (informativ). Nr. 9 (2.4): proba
+repetată (`cand-708f`), aceeași regulă. Nr. 8 așteaptă 1.6 încheiat; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.

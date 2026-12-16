@@ -79,7 +79,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    scrise înainte. Nicio rulare în plus cerută: 1.6 e rularea minimă. **Găsit:** pachetul de pe stick (S181) e de 152 min →
    pentru 1.7 trebuie pachetul de noapte (întrebare la centru). AȘTEAPTĂ: raportul 1.6 → `c201_k1::judge` + `gate_for_night`.
    Sesiunea 465 (T478): **1.6 din 16 dec n-a făcut niciun pas** (rezerva de RAM a OS-ului prea mică pentru 6 × 4: 73 728 < 89 184
-   KiB); nota → OS `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. AȘTEAPTĂ: 1.6 repetat pe un candidat nou.
+   KiB); nota → OS `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. 1.6 repetat → `cand-708e`.
+   Sesiunea 466 (`docs/C-201_1.6_CAND708E_VERDICT.md`, `c201_taiat`, T479): **1.6 a ajuns la bugetul rețetei (pasul 32 990), dar OS-ul
+   s-a blocat înaintea raportului final → R-S3 DA, restul NEDECIS, G1 de necitit din rularea asta; sfatul pentru 1.7: NEDECIS.** Nota OS
+   `integration/cyber-universe/C-201_1.6_raport_pierdut.md`. AȘTEAPTĂ: raportul de pe stick (centrul) + G1 pe 20 000 de pași.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
