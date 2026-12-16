@@ -96,7 +96,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: verde la `91db36b` (10 dec, `os_rows` + T460); sesiunea 449 adaugă `observe_c197` + T461 (CI după push).
+- CI pe `g0-g2-fundatie`: **verde la `5cfb7fa`** (rularea 49586546403, stable + nightly; citit 16 dec).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
@@ -154,8 +154,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `nvidia-ga104` 622 PASS; SIMULARE `sim_c183_g2_resident` 7/7, `sim_c160_p6_train_step` 3/3 (restul suitei: CI); fmt; clippy `-D warnings` (`gpu-compute` + lib + T474);
   build `x86_64-unknown-none` PASS. Nota OS `C-197_cand708c_pregatirea.md`. Pe placă: rev-ul nou NOT TESTED. Nimic nou pentru placă.
 
+- **464** (16 dec 03:05–, nota centrului C-201 din 16 dec 00:55): CI pe `5cfb7fa` verde (stable + nightly); verificat în codul OS:
+  `31cf17b` (`cand-708a`, lista C = 1.6) are rev-ul `5cfb7fa`, iar `9f9280c` (`cand-708d`, listele A / B) are `0fc1265` → G1 se
+  citește doar pe 1.6. Niciun rezultat nou de pe placă; fără cod, fără regulă sau predicție schimbată. Pe placă, `5cfb7fa`: NOT TESTED.
+
 ## 9. Următorul pas
 
-Rev-ul nou în candidatul pentru 1.6 → raportul 1.6: `c201_k1::judge` + `c197_scurgere::g1` → `gate_for_night` = sfatul pentru 1.7.
+Raportul 1.6 (lista C, `cand-708a` = `31cf17b`, are deja rev-ul nou): `c201_k1::judge` + `c197_scurgere::g1` → `gate_for_night` = sfatul pentru 1.7.
 Nr. 7 (1.4): `c198_lot::judge`; nr. 9 (2.4): `c198_ecran::judge`; nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7:
 Adrian / centrul.
