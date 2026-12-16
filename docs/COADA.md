@@ -82,7 +82,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    KiB); nota → OS `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. 1.6 repetat → `cand-708e`.
    Sesiunea 466 (`docs/C-201_1.6_CAND708E_VERDICT.md`, `c201_taiat`, T479): **1.6 a ajuns la bugetul rețetei (pasul 32 990), dar OS-ul
    s-a blocat înaintea raportului final → R-S3 DA, restul NEDECIS, G1 de necitit din rularea asta; sfatul pentru 1.7: NEDECIS.** Nota OS
-   `integration/cyber-universe/C-201_1.6_raport_pierdut.md`. AȘTEAPTĂ: raportul de pe stick (centrul) + G1 pe 20 000 de pași.
+   `integration/cyber-universe/C-201_1.6_raport_pierdut.md`. Sesiunea 467 (`docs/C-201_1.6_RAPORTUL_DE_PE_STICK.md`, T480): raportul de pe stick citit, predicțiile informative împlinite, verdictul
+   neschimbat; nota OS `C-201_jurnalul_gol.md`. AȘTEAPTĂ: G1 pe 20 000 de pași (proba F).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

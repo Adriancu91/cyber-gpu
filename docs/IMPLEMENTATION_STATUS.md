@@ -96,7 +96,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `a6c2d12`** (citit 16 dec 21:06).
+- CI pe `g0-g2-fundatie`: **verde la `f402f73`** (stable + nightly, citit 17 dec 00:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
@@ -173,8 +173,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (lib + T479); build `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-201_1.6_raport_pierdut.md`. Pe placă: codul de
   azi NOT TESTED (doar citește text). Nimic nou pentru placă.
 
+- **467** (17 dec 00:05–, raportul 1.6 de pe stick + nota centrului 16 dec 23:59, `docs/C-201_1.6_RAPORTUL_DE_PE_STICK.md`): predicțiile din
+  466 pe rândurile `pe parcurs` (MĂSURAT): `rs1_progress` **DA** (331 → 332 MiB); viteza 891 ‰, împlinită, dar prima fereastră e mai lentă din alt
+  motiv → cinstit 999 ‰ (a doua → ultima). Verdictul K1 **neschimbat** (R-S3 DA, restul NEDECIS; 1.7 NEDECIS). `gpu-jurnal-549` gol (DEDUS din
+  codul OS): memoria s-a eliberat, iar scrierea jurnalului pe stick nu s-a încheiat → P6-507 trebuie pe discul propriu. T480 3/3, T479 4/4 PASS
+  (CALCUL pe rânduri MĂSURATE); fmt; clippy `-D warnings` (T480). Niciun cod de bibliotecă schimbat. Nota OS
+  `integration/cyber-universe/C-201_jurnalul_gol.md`. Pe placă: nimic nou.
+
 ## 9. Următorul pas
 
-G1 pe o rulare de 20 000 de pași (lot 6, rev-ul `5cfb7fa`, ~25 min), cerută în aceeași pornire cu proba reparației OS (P6-506) → sfatul pentru
-1.7 (azi: NEDECIS). Raportul 1.6 de pe stick, când îl copiază centrul: `rs1_progress`, `step_drift_permille` (informativ). Nr. 9 (2.4): proba
-repetată (`cand-708f`), aceeași regulă. Nr. 8 așteaptă 1.6 încheiat; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+G1 din proba F (20 000 de pași, rev-ul `5cfb7fa`, planificată de centru pe 17 dec) → sfatul pentru 1.7 (azi: NEDECIS). Nr. 9 (2.4): proba
+repetată (`cand-708f`), aceeași regulă. Cele două citiri cerute centrului (jurnalul de pe discul propriu, `chkdsk` fără reparare). Nr. 8
+așteaptă 1.6 încheiat; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
