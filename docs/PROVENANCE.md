@@ -1070,3 +1070,7 @@ Cifrele: rândurile `procesorul in pasul` din 15 dec 06:57, copiate neschimbate 
 463, 15 dec 2026): scrise de noi. Cifrele: rândurile raportului din 15 dec 15:14, copiate neschimbate ca date de test
 (`tests/date/c197_cand708c_os_1215_1514.txt`); `gpu_i14.rs` și `mem/heap.rs` din OS-ul nostru doar citite. Nimic GPL, niciun octet
 de firmware NVIDIA.
+
+T476–T478 (sesiunea 465, 16 dec 2026): scrise de noi. Cifrele: rândurile a trei rapoarte din 16 dec, copiate neschimbate ca date de test
+(`tests/date/c198_lot6x4_os_1216_1052.txt`, `c198_ecran_ab_os_1216_1059.txt`, `c201_k1_nerulat_os_1216_1123.txt`); din OS-ul nostru doar citite
+`gpu_i14.rs`, `ecran_sarcina.rs`, `framebuffer.rs`, `mem/frame.rs`. Nimic GPL, niciun octet de firmware NVIDIA.

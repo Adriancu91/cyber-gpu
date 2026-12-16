@@ -158,8 +158,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `31cf17b` (`cand-708a`, lista C = 1.6) are rev-ul `5cfb7fa`, iar `9f9280c` (`cand-708d`, listele A / B) are `0fc1265` → G1 se
   citește doar pe 1.6. Niciun rezultat nou de pe placă; fără cod, fără regulă sau predicție schimbată. Pe placă, `5cfb7fa`: NOT TESTED.
 
+- **465** (16 dec 12:06–, probele A+B și C din 16 dec, `docs/C-198_PROBA_16DEC_VERDICT.md`): verdicte pe rânduri MĂSURATE, reguli scrise
+  înainte. **1.4: PASS** (R1 DA, ~906 MiB rămași; R2 DA, 200 / 200; R3 271 974 µs, în bandă). **2.4: FAIL pe E2** (E1 DA 1 002 ‰, E3 DA,
+  E4 în bandă, dar 82 din 149 de cadre): scrierea pe ecran merge cu ~92 MB/s, cauza e ipoteză. **1.6: n-a făcut niciun pas** → BLOCKED la
+  OS: rezerva timpurie de RAM contiguă (73 728 KiB) e sub cererea formei 6 × 4 (89 184 KiB); alocatorul e identic în cele două candidate.
+  T476–T478 3/3 PASS (CALCUL pe rânduri MĂSURATE). Niciun cod de bibliotecă schimbat, nicio regulă schimbată. Nota OS
+  `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. Pe placă, `5cfb7fa`: NOT TESTED pe #513. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Raportul 1.6 (lista C, `cand-708a` = `31cf17b`, are deja rev-ul nou): `c201_k1::judge` + `c197_scurgere::g1` → `gate_for_night` = sfatul pentru 1.7.
-Nr. 7 (1.4): `c198_lot::judge`; nr. 9 (2.4): `c198_ecran::judge`; nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7:
-Adrian / centrul.
+1.6 repetat pe un candidat cu rezerva de RAM reparată: `c201_k1::judge` + `c197_scurgere::g1` → `gate_for_night` = sfatul pentru 1.7 (azi: NU
+ÎNCĂ). Nr. 9 (2.4): proba repetată cu aceeași regulă sau hotărârea centrului / a lui Adrian. Nr. 8 așteaptă 1.6; nr. 4 OS-ul; nr. 5 tag-ul
+(centrul). F7: Adrian / centrul.

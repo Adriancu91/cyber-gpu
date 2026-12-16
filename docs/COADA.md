@@ -38,12 +38,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 453 (nota centrului 13 dec 07:25: punctul de pe disc după pasul 400 000): **predicția 1 = DA** (85 %, împlinită),
    P2 / P3 nedecise, regula nedeclanșată (`docs/C-197_TREAPTA4_VERDICT.md` §5). AȘTEAPTĂ: noaptea repetată 13→14 (`61c14bd`).
 
-7. [~] **C-198 pasul 1.4** (`PLAN-OS.md` din hub): cum încape forma lui Kronos (lot 12 × adunare 2 = 24 de ferestre pe pas) în
+7. [x] **C-198 pasul 1.4** (`PLAN-OS.md` din hub): cum încape forma lui Kronos (lot 12 × adunare 2 = 24 de ferestre pe pas) în
    memoria plăcii — lot 12 nu încape (lipsesc ~665 MiB, os 11 dec 18:20) → lot 6 × adunare 4 sau memorie mai puțină; proba:
    200 de pași în forma lui Kronos. Împreună cu OS-ul.
    Sesiunea 454: partea fără placă gata (`docs/C-198_1.4_LOT6_ADUNARE4.md`, `c198_lot`, T465): la lot 6 o copie a zonelor
    lanțului are 372,5 MiB (nu 260, cifra lotului 2) → 3 copii, ~903 MiB rămași, încape; pasul 271,1 ms (CALCUL). Regula R1–R3
-   scrisă înainte. AȘTEAPTĂ: proba OS (P6-447, `0253da9`, CERERE DE PROBĂ) → verdictul cu `c198_lot::judge`.
+   scrisă înainte. **Verdict (sesiunea 465, 16 dec, `docs/C-198_PROBA_16DEC_VERDICT.md`, T476): R1 DA, R2 DA, R3 în bandă → 1.4 TRECE.**
 8. [ ] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. AȘTEAPTĂ: pasul 1.6 (centrul).
 9. [~] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
    1 % mai lentă). Împreună cu OS-ul.
@@ -51,6 +51,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (≤ 0,02 %); riscul e pe procesor (rafalele în BAR1, firele pe procesorul antrenării) → 4 propuneri OS; proba A/B și regula
    E1–E4 scrise înainte. AȘTEAPTĂ: proba OS (după 2.3 / propuneri) → verdictul cu `c198_ecran::judge`.
    Sesiunea 457: notele copiate în hub, `integrare/cyber-gpu/C-198/` (OS-ul programat nu citește repo-ul).
+   **Verdict (sesiunea 465, 16 dec, T477): E1 DA, E3 DA, E2 NU (82 din 149 de cadre) → nu trece încă.** Predare → OS: scrierea pe
+   ecran (~92 MB/s). AȘTEAPTĂ: proba repetată sau hotărârea centrului / a lui Adrian.
 10. [~] **C-198 pasul 3.8:** verdict după fiecare noapte în OS (căldură, memorie, erori ale plăcii); reîncercarea E10; apoi
    vitezele (după poarta 3.10).
    Sesiunea 456: regula N1–N4 și predicțiile scrise înaintea nopții 13→14 (`docs/C-198_3.8_VERDICT_NOAPTE.md`, `c198_noapte`,
@@ -76,6 +78,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `ore-max` = N3 NU), R-S1…R-S3, D1–D3 pe sferturi doar după R-S2 NU, sfatul înaintea nopții din 1.6 + G1; predicțiile
    scrise înainte. Nicio rulare în plus cerută: 1.6 e rularea minimă. **Găsit:** pachetul de pe stick (S181) e de 152 min →
    pentru 1.7 trebuie pachetul de noapte (întrebare la centru). AȘTEAPTĂ: raportul 1.6 → `c201_k1::judge` + `gate_for_night`.
+   Sesiunea 465 (T478): **1.6 din 16 dec n-a făcut niciun pas** (rezerva de RAM a OS-ului prea mică pentru 6 × 4: 73 728 < 89 184
+   KiB); nota → OS `integration/cyber-universe/C-198_proba_16dec_ram_si_ecran.md`. AȘTEAPTĂ: 1.6 repetat pe un candidat nou.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
