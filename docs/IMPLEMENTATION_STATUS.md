@@ -1,6 +1,7 @@
 Istoria până la 2026-12-08: `docs/arhiva/2026-12-08/IMPLEMENTATION_STATUS.md` (sesiunile 1–445, întregi, 9 871 de rânduri);
 versiunea întreagă din 14 dec (sesiunile 445–458): `docs/arhiva/2026-12-14/IMPLEMENTATION_STATUS.md`;
-versiunea întreagă din 15 dec (sesiunile 453–463): `docs/arhiva/2026-12-15/IMPLEMENTATION_STATUS.md`.
+versiunea întreagă din 15 dec (sesiunile 453–463): `docs/arhiva/2026-12-15/IMPLEMENTATION_STATUS.md`;
+versiunea întreagă din 17 dec (sesiunile 459–467): `docs/arhiva/2026-12-17/IMPLEMENTATION_STATUS.md`.
 
 # Starea implementării — cyber-gpu
 
@@ -96,7 +97,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `f402f73`** (stable + nightly, citit 17 dec 00:06).
+- CI pe `g0-g2-fundatie`: **verde la `043c896`** (stable + nightly, citit 17 dec 09:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
@@ -106,53 +107,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **453–458** (13–14 dec): întregi în `docs/arhiva/2026-12-15/IMPLEMENTATION_STATUS.md` (treapta 4 P1 DA; C-198 1.4 `c198_lot`, 2.4
   `c198_ecran`, 3.8 `c198_noapte`; copiile în hub; noaptea 13→14 `c197_lent`).
 
-- **459** (14 dec 09:08–, nota centrului 14 dec 07:40: „găsiți și reparați scurgerea din bucla #513”,
-  `docs/C-197_SCURGEREA_513.md`): creșterea heap-ului din noaptea 13→14 (+75 MiB / 20 000 de pași = 3 932 o pe pas) e **la noi**:
-  `StepProfile::add_step` ținea fiecare pas ca bloc propriu de 494 × 8 = 3 952 o (CALCUL; 494 de lansări MĂSURAT). Era și în
-  `os-673` (12 dec, 20 000 de pași: heap +90 MiB, MĂSURAT); de ce a încetinit doar `cand-673b` = ipoteză (alocatorul „primul
-  care încape” + găurile mici; P6-444 a scos textele mici care le umpleau). **Reparat:** cel mult `PROFILE_KEEP_STEPS` = 2 048 de
-  pași păstrați într-un singur bloc rezervat la primul pas, răspândiți egal pe rulare; ≤ 2 048 de pași = exact ca înainte;
-  adăugate `with_keep`, `keep`, `steps_seen` (interfața doar adăugată). T469 4/4 PASS (CALCUL: 50 000 de pași fără alocare pe
-  pas, cu alocator care numără) + testul din modul; suita gazdei, fmt și build `x86_64-unknown-none`: PASS. Verdictele nopții
-  13→14 (reguli scrise înainte): D1–D3 NEDECISE (fără raport final); 3.8: N1 NEDECIS, **N2 NU**, N3 NEDECIS → fără verdict.
-  Regula R-S1…R-S3 pentru noaptea cu reparația, scrisă înainte. Nota OS `integration/cyber-universe/C-197_scurgerea_513.md`
-  (rev-ul nou în `kernel/Cargo.toml` + vectorii OS rezervați). Pe placă: NOT TESTED. Nimic nou pentru placă.
-
-- **460** (14 dec 21:12–, proba `cand-691c` = OS `8cd624c` cu rev-ul `31c1349`, nota centrului 18:25,
-  `docs/C-197_CAND691C_VERDICT.md`): verdictul R-S1…R-S3 (regula din sesiunea 459, scrisă înainte) pe rândurile MĂSURATE din
-  hub (`ciclu-auto-20261214-1809.txt`): **R-S1 DA** (heap 766 → 774 MiB pe 20 000 de pași = blocul unic al profilului),
-  **R-S2 DA** (70 529 → 70 516 µs, primul / ultimul sfert), **R-S3 NEDECIS** (25 min, fără citire după 2 h) → scurgerea
-  noastră e reparată pe placă; verdictul pe noapte rămâne deschis. Ce mai crește e alocatorul OS (pregătirea 7,8 → 11,4 ms,
-  nodurile 0,73 → 1,29 M pe pas), reparat de OS în P6-470; CALCUL: fără el, încetinirea ar fi început pe la pasul ~242 000.
-  Predicțiile G1–G3 pentru proba P6-470 scrise înainte. Observație OS: antetul spune `cyber-gpu 408c69c` (constantă veche).
-  Cod: `c197_scurgere` (nou: `parse_heap`, `rs1`, `rs2`, `rs3`, `judge`, `catch_up_step`), `c197_lent::window` (adăugat);
-  T470 4/4 PASS (CALCUL pe rânduri MĂSURATE + SINTETICE marcate), T468 PASS; fmt; clippy `-D warnings` (lib + T470); build
-  `x86_64-unknown-none` PASS. Nota OS `integration/cyber-universe/C-197_cand691c_verdict.md`. Nimic nou pentru placă.
-
-- **461** (15 dec 00:08–, C-201 p.3, `docs/C-201_P3_K1_REGULA.md`): regula Cyber-GPU re-înregistrată pentru K1 (1.6 / 1.7),
-  scrisă ÎNAINTEA oricărei rulări K1: N1 / N2 ca la 3.8; **N3 nou** (capătul obișnuit = bugetul rețetei; `oprita de urgenta`
-  / `ore-max` = NU, pe care N3 vechi l-ar fi numărat DA); R-S1…R-S3 neschimbate; D1–D3 pe sferturi, întrebate doar după R-S2
-  NU; sfatul înaintea nopții din 1.6 + G1 (`gate_for_night`); predicțiile scrise înainte. Nicio rulare în plus cerută: 1.6 e
-  rularea minimă (decide și R-S3). **Găsit:** pachetul S181 de pe stick are rețeta de 152 min și ferestre pentru 36 446 de
-  pași → 1.7 cere un pachet de noapte (304 min); `--pasi-513` ≤ ferestrele pachetului. Cod: `c201_k1` (nou, doar adăugat);
-  T471 5/5 PASS (CALCUL: SINTETIC + rândurile MĂSURATE `cand-691c`); fmt; clippy `-D warnings` (lib + T471). Pe placă: NOT
-  TESTED. Nimic nou pentru placă.
-
-- **462** (15 dec 09:06–, proba `cand-708a` = OS `a2cb3b9` cu P6-470, `docs/C-197_CAND708A_VERDICT.md`): verdictul G1…G3 (scrise
-  înainte, 460) pe rânduri MĂSURATE: **G1 NU** (pregătirea 10,46 → 12,03 ms = 115 %), **G2 NU**, **G3 DA** → sfatul pentru noaptea
-  1.7: NU ÎNCĂ. Cauza: P6-470 ajută doar blocurile ≤ 4 KiB, iar crate-ul nostru cerea 457 de blocuri mai mari pe pas (un bloc pe
-  produs în `q8_train`). **Reparat la noi: 457 → 53**, aceiași octeți trimiși (SHA-256 fixate), interfața doar adăugată
-  (`c197_scurgere::g1`, `g2`). T472 3/3, T473 1/1 (CALCUL); biblioteca 622 PASS; `sim_c168` 22 de scenarii PASS (SIMULARE: 19 #513 + mini T353, T364, T376; T403a neterminat local → CI); fmt; clippy
-  `-D warnings` (lib + T472, T473); build `x86_64-unknown-none` PASS. Predicțiile H1, H2, G1 scrise înaintea probei următoare.
-  Nota OS `C-197_cand708a_lista_libera.md`. Pe placă: rev-ul nou NOT TESTED. Nimic nou pentru placă.
-
-- **463** (15 dec 18:06–, proba `cand-708c` = OS `c9ccd3a` cu rev-ul `0fc1265`, `docs/C-197_CAND708C_VERDICT.md`): verdictul pe
-  rânduri MĂSURATE, reguli scrise înainte: **H1 DA** (0 noduri), **H2 DA** (pregătirea 3,28 ms), **G2 DA, G3 DA, G1 NU** (3 275 →
-  3 670 µs = 112,1 %) → sfatul pentru 1.7 rămâne NU ÎNCĂ. Cauza (foarte probabilă, neconfirmată pe placă): `AdamW::scalars(t)`
-  făcea `t` înmulțiri pe pas, ~26 ns în plus la fiecare pas. **Reparat la noi**, aceleași numere la bit la pașii 1–60 000. Scris
-  înainte: G1 se poate citi chiar pe 1.6; D1–D3 neschimbate. T474 3/3, T475 1/1 (CALCUL); `gpu-compute` întreg PASS; biblioteca
-  `nvidia-ga104` 622 PASS; SIMULARE `sim_c183_g2_resident` 7/7, `sim_c160_p6_train_step` 3/3 (restul suitei: CI); fmt; clippy `-D warnings` (`gpu-compute` + lib + T474);
-  build `x86_64-unknown-none` PASS. Nota OS `C-197_cand708c_pregatirea.md`. Pe placă: rev-ul nou NOT TESTED. Nimic nou pentru placă.
+- **459–463** (14–15 dec): întregi în `docs/arhiva/2026-12-17/IMPLEMENTATION_STATUS.md` (scurgerea din profilul pasului, reparată; R-S1, R-S2 DA pe
+  `cand-691c`; regula K1 `c201_k1`; cererile mari 457 → 53 pe pas; G1 NU pe `cand-708c`, `AdamW::scalars` reparat în `5cfb7fa`).
 
 - **464** (16 dec 03:05–, nota centrului C-201 din 16 dec 00:55): CI pe `5cfb7fa` verde (stable + nightly); verificat în codul OS:
   `31cf17b` (`cand-708a`, lista C = 1.6) are rev-ul `5cfb7fa`, iar `9f9280c` (`cand-708d`, listele A / B) are `0fc1265` → G1 se
@@ -180,8 +136,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (CALCUL pe rânduri MĂSURATE); fmt; clippy `-D warnings` (T480). Niciun cod de bibliotecă schimbat. Nota OS
   `integration/cyber-universe/C-201_jurnalul_gol.md`. Pe placă: nimic nou.
 
+- **468** (17 dec 09:05–, probele F și 2.4 din 17 dec, `docs/C-201_PROBE_17DEC_VERDICT.md`): verdicte pe rânduri MĂSURATE, reguli scrise înainte.
+  **G1: PASS** (3 219 → 3 222 µs = 100,1 %; `5cfb7fa` confirmat pe placă). **2.4: PASS** (E1 1 002 ‰, E2 144 din 144 de cadre, E3 DA).
+  **Blocajul 1.6, cauza foarte probabilă (DEDUS din cifre MĂSURATE):** jurnalul plăcii are 361 764 431 de octeți; la 6 × 4 un pas are 142 de
+  rânduri, peste limita noastră de 64 (`GEN_MAX_PENDING`), deci fiecare pas ajungea pe disc (~11 KB), iar copia pe stick nu încape în cele 300 s ale
+  ceasului de siguranță. Predicția din 467 (jurnal ≤ 1,1 MB): greșită. **Reparat la noi:** `kronos_fast::step_routine`, `step_rows` (doar adăugate; la
+  1 micro-lot = `gen_routine`). T481–T484 4/4 PASS (CALCUL), T471, T474, T476–T480, T205 și `gpu-core` PASS; biblioteca 622 PASS; fmt; clippy `-D warnings`
+  (lib + testul nou); build `x86_64-unknown-none` PASS. Pe placă: `step_routine` NOT TESTED. Nota OS `integration/cyber-universe/C-201_jurnalul_de_361_MB.md`.
+  Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-G1 din proba F (20 000 de pași, rev-ul `5cfb7fa`, planificată de centru pe 17 dec) → sfatul pentru 1.7 (azi: NEDECIS). Nr. 9 (2.4): proba
-repetată (`cand-708f`), aceeași regulă. Cele două citiri cerute centrului (jurnalul de pe discul propriu, `chkdsk` fără reparare). Nr. 8
-așteaptă 1.6 încheiat; nr. 4 OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+Nr. 8 (1.9): `batch_ram::via_ram` pentru planul pe bucăți, doar SIMULARE. Verdictul pe 1.7, când vine (N1–N3, R-S1…R-S3). Sfatul pentru 1.7: poarta scrisă
+NEDECIS; părerea mea DA, doar pe un candidat cu reparația jurnalului. Nr. 4 așteaptă OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.

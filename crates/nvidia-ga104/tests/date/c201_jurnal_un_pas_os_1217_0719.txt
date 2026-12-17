@@ -1,0 +1,142 @@
+[ 2362.244746] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.244749] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.245289] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.245296] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.245373] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.245375] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.246062] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e7 => 0x000010e7
+[ 2362.248073] gpu: bar0 w 0x001700: 0x000010e7 <- 0x0000101f => 0x0000101f
+[ 2362.248082] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.248086] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.248090] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.248095] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.248101] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.248107] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.248108] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.248113] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.248116] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.279624] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.279632] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.279714] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.279717] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.280385] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e7 => 0x000010e7
+[ 2362.282671] gpu: bar0 w 0x001700: 0x000010e7 <- 0x0000101f => 0x0000101f
+[ 2362.282681] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.282686] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.282689] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.282695] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.282700] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.288349] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.288352] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.288357] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.288360] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.311029] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.311037] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.311117] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.311120] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.311793] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e6 => 0x000010e6
+[ 2362.313812] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.313822] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.313826] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.313830] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.313835] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.313840] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.313846] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.313848] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.313853] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.313856] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.349449] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.349456] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.349533] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.349535] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.350209] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e6 => 0x000010e6
+[ 2362.352212] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.352220] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.352225] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.352228] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.352232] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.352238] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.352245] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.352246] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.352251] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.352254] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.381212] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.381220] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.381297] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.381299] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.382265] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e6 => 0x000010e6
+[ 2362.384280] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.384290] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.384294] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.384298] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.384302] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.384308] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.384314] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.384316] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.384320] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.384324] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.418937] gpu: bar0 w 0x001700: 0x00015e28 <- 0x0000101f => 0x0000101f
+[ 2362.418944] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.419021] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.419023] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.419691] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e6 => 0x000010e6
+[ 2362.421682] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.421690] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.421695] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.421699] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.421703] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.421708] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.421715] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.421717] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.421721] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.421725] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.444950] gpu: bar0 w 0x001700: 0x00015e29 <- 0x0000101f => 0x0000101f
+[ 2362.453037] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.453097] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.453100] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.453571] gpu: bar0 w 0x001700: 0x00015e29 <- 0x000010e6 => 0x000010e6
+[ 2362.454986] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.454995] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.455000] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.455004] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.455008] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.455014] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.455020] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.455022] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.455210] gpu: valoare kd temperatura placii (grade C x 256, cu semn) = 0x00004078
+[ 2362.455213] gpu: valoare kd ceasul nucleului (MHz) = 0x00000780
+[ 2362.455215] gpu: valoare kd ceasul memoriei (MHz) = 0x0000251d
+[ 2362.455217] gpu: valoare kd stare de performanta (0 = P0; 1xxxx = masca neobisnuita) = 0x00000000
+[ 2362.455220] gpu: valoare kd incarcarea nucleului (valoarea bruta) = 0x00000064
+[ 2362.455223] gpu: valoare kd incarcarea memoriei (valoarea bruta) = 0x0000004a
+[ 2362.455225] gpu: valoare kd motivele incetinirii (masca; 0x20/0x40 = termic) = 0x00000004
+[ 2362.455228] gpu: valoare kd puterea medie a placii (mW) = 0x0004453b
+[ 2362.455230] gpu: valoare kd limita de putere impusa (mW) = 0x00046cd0
+[ 2362.455232] gpu: valoare kd sectiuni citite (biti: 0 ceasuri, 1 motive, 2 incarcare, 3 stare, 4 temperatura, 5 putere medie, 6 limita) = 0x0000007f
+[ 2362.455235] gpu: valoare kd sectiuni ocupate dupa 10 incercari (aceiasi biti) = 0x00000000
+[ 2362.504813] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.504819] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e29 => 0x00015e29
+[ 2362.505358] gpu: bar0 w 0x001700: 0x00015e29 <- 0x0000101f => 0x0000101f
+[ 2362.505365] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.505446] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.505448] gpu: bar0 w 0x001700: 0x00000000 <- 0x00015e28 => 0x00015e28
+[ 2362.506116] gpu: bar0 w 0x001700: 0x00015e28 <- 0x000010e6 => 0x000010e6
+[ 2362.508114] gpu: bar0 w 0x001700: 0x000010e6 <- 0x0000101f => 0x0000101f
+[ 2362.508123] gpu: bar0 w 0x001700: 0x0000101f <- 0x00000000 => 0x00000000
+[ 2362.508128] gpu: nota: C-55 gpu lant: fereastra cu Adrian (P6-42)
+[ 2362.508132] gpu: bar0 w 0xb830a0: 0x00100000 <- 0x00100000 => 0x00100000
+[ 2362.508137] gpu: bar0 w 0xb830a4: 0x00000000 <- 0x00000000 => 0x00000000
+[ 2362.508143] gpu: bar0 w 0xb830b0: 0x00000001 <- 0x80000001 => 0x80000001
+[ 2362.508149] gpu: nota: soneria canalului de lucru (I10): scriere fara recitire
+[ 2362.508151] gpu: bar0 w 0xbb0090: 0x00000000 <- 0x00000001 => 0x00000000
+[ 2362.508157] gpu: valoare kd temperatura placii (grade C x 256, cu semn) = 0x00004078
+[ 2362.508160] gpu: valoare kd ceasul nucleului (MHz) = 0x00000780
+[ 2362.508162] gpu: valoare kd ceasul memoriei (MHz) = 0x0000251d
+[ 2362.508164] gpu: valoare kd stare de performanta (0 = P0; 1xxxx = masca neobisnuita) = 0x00000000
+[ 2362.508167] gpu: valoare kd incarcarea nucleului (valoarea bruta) = 0x00000064
+[ 2362.508170] gpu: valoare kd incarcarea memoriei (valoarea bruta) = 0x0000004a
+[ 2362.508172] gpu: valoare kd motivele incetinirii (masca; 0x20/0x40 = termic) = 0x00000004
+[ 2362.508175] gpu: valoare kd puterea medie a placii (mW) = 0x0004453b
+[ 2362.508177] gpu: valoare kd limita de putere impusa (mW) = 0x00046cd0
+[ 2362.508179] gpu: valoare kd sectiuni citite (biti: 0 ceasuri, 1 motive, 2 incarcare, 3 stare, 4 temperatura, 5 putere medie, 6 limita) = 0x0000007f
+[ 2362.508182] gpu: valoare kd sectiuni ocupate dupa 10 incercari (aceiasi biti) = 0x00000000

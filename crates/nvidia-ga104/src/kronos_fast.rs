@@ -68,6 +68,33 @@ pub fn gen_routine(notes: &'static [&'static str]) -> Routine {
     }
 }
 
+/// Journal rows of one #513 training step: per micro-batch (two submissions of 15 routine rows each)…
+pub const STEP_ROWS_PER_MICRO: u32 = 30;
+/// …and the dashboard values after the step (two readings of 11; held too, `Journal::set_hold_values`).
+pub const STEP_ROWS_VALUES: u32 = 22;
+/// Most rows [`step_routine`] ever asks to hold: the OS's own memory ring (`HELD_MAX`) has this many.
+pub const STEP_MAX_PENDING: u32 = 1024;
+
+/// The rows of one training step of `micro_batches` accumulated batches (142 at 4, counted in the board journal of
+/// 17 Dec 2026, `cand-739b`, lot 6 × accumulation 4).
+pub fn step_rows(micro_batches: u32) -> u32 {
+    STEP_ROWS_VALUES.saturating_add(STEP_ROWS_PER_MICRO.saturating_mul(micro_batches.max(1)))
+}
+
+/// C-201 (17 Dec 2026): the routine of the training steps. [`gen_routine`]'s limit of [`GEN_MAX_PENDING`] rows is one
+/// token's worth; a step of 2 or 4 micro-batches has more rows than that, so every step sent a row with `Flush::Now`,
+/// and the OS's journal file took the whole step (~11 KB) instead of the memory ring: 361 764 431 bytes at step 1.6.
+/// Here the limit grows with the micro-batches (64 each, at most [`STEP_MAX_PENDING`]); 1 = exactly `gen_routine`.
+/// What is routine does not change: steps, reads, errors and every other write still go out at once.
+pub fn step_routine(notes: &'static [&'static str], micro_batches: u32) -> Routine {
+    Routine {
+        max_pending: GEN_MAX_PENDING
+            .saturating_mul(micro_batches.max(1))
+            .min(STEP_MAX_PENDING),
+        ..gen_routine(notes)
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ write shadow
 
 /// What was last written into a host-only area of `len` bytes at VRAM `base` (word by word, and which words are
