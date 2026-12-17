@@ -165,12 +165,18 @@ pub fn judge(text: &str, power_after_2h_mw: Option<u64>) -> K1Verdict {
         }
     };
     let rows = parse_cpu_rows(text);
+    // Rows cut out of the report: their quarters are not the run's, so D1–D3 cannot be asked.
+    let slow = if c197_scurgere::rows_cut(text).is_some() {
+        slow_quarters(&[])
+    } else {
+        slow_quarters(&rows)
+    };
     K1Verdict {
         end,
         night,
         n3_errors,
         leak: c197_scurgere::judge(text, power_after_2h_mw),
-        slow: slow_quarters(&rows),
+        slow,
     }
 }
 

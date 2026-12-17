@@ -97,7 +97,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `0e2ec6b`** (stable + nightly, citit 17 dec 12:06).
+- CI pe `g0-g2-fundatie`: **verde la `e475dbb`** (stable + nightly, citit 18 dec 00:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
@@ -154,7 +154,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   pentru OS: la D antrenarea a pornit de la pasul 1, nu de la 400 (semnătura a refuzat punctul altui rând). Nota OS
   `integration/cyber-universe/C-198_1.9_bucati_prin_ram.md`. Nimic nou pentru placă.
 
+- **470** (18 dec 00:05–, raportul 1.7, `docs/C-201_1.7_VERDICT.md`): verdict pe rânduri MĂSURATE, regula din 15 dec. **N1, N2, N3, R-S1, R-S3: PASS**
+  (67 °C; 0 valori greșite; 66 480 / 66 480 la bugetul rețetei; heap +1 MiB; ~281 W după 2 h) → prima noapte din cele 7 ale lui 3.8. **R-S2: NEDECIS**:
+  rândurile `procesorul in pasul` de după pasul 22 100 sunt tăiate din raport. Găsit la noi: citirea lua sferturile din rândurile rămase și spunea
+  DA → reparat (`c197_scurgere::rows_cut`, `parse_run_steps`, doar adăugate; `judge` spune acum NEDECIS). Informativ: ultima fereastră 998 ‰ din a doua.
+  Predicția mea „jurnalul ≤ 2 MB la orice număr de pași”: greșită (5 006 480 octeți; crește cu timpul, ~0,75 MB pe oră). T486 4/4 PASS (CALCUL);
+  T467, T468, T470–T472, T474, T476–T484 PASS; biblioteca 622 PASS; fmt; clippy `-D warnings` (lib + T486); build `x86_64-unknown-none` PASS.
+  Nota OS `integration/cyber-universe/C-201_1.7_randurile_taiate.md`. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Verdictul pe 1.7, când vine (N1–N3, R-S1…R-S3). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 nopțile.
-Sfatul pentru 1.7: poarta scrisă NEDECIS; părerea mea DA pe `cand-739c`. F7: Adrian / centrul.
+R-S2 pe 1.7, când centrul copiază rândurile lipsă de pe stick (predicția: DA, 98 %). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5
+tag-ul (centrul), nr. 10 nopțile (1 din 7). F7: Adrian / centrul.

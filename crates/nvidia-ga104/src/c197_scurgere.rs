@@ -80,10 +80,37 @@ pub fn rs3(power_after_2h_mw: Option<u64>) -> Answer {
     }
 }
 
+/// The `procesorul in pasul` rows come at every 100th step (every 1 000th from 100 000 steps on) and at the last one: rows
+/// that end more than this many steps before the run's end were cut out of the report.
+pub const ROWS_END_GAP_MAX: u64 = 1_000;
+
+/// How many steps the run made, from the OS line `rularea lunga (--pasi-513 M, P6-431): n / R pasi …` → n.
+pub fn parse_run_steps(text: &str) -> Option<u64> {
+    const KEY: &str = "rularea lunga (--pasi-513 ";
+    text.lines().find_map(|l| {
+        let r = &l[l.find(KEY)? + KEY.len()..];
+        let r = &r[r.find("): ")? + 3..];
+        let d = &r[..r.find(|c: char| !c.is_ascii_digit())?];
+        if !r[d.len()..].starts_with(" / ") {
+            return None;
+        }
+        d.parse().ok()
+    })
+}
+
+/// The `procesorul in pasul` rows stop before the run does (the OS keeps the first 768 KiB and the last 256 KiB of a
+/// report, P6-431; seen on the 1.7 run, 17 Dec 2026) → `(last row's step, the run's steps)`. Their "last quarter" would be
+/// a quarter of the rows, not of the run.
+pub fn rows_cut(text: &str) -> Option<(u64, u64)> {
+    let last_row = parse_cpu_rows(text).iter().map(|r| r.step).max()?;
+    let run = parse_run_steps(text)?;
+    (run > last_row + ROWS_END_GAP_MAX).then_some((last_row, run))
+}
+
 /// The verdict on one run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Verdict {
-    /// The last step of the `procesorul in pasul` rows (the run's length).
+    /// The run's length: the last step of the `procesorul in pasul` rows, or the run's own count when they were cut.
     pub steps: u64,
     /// Heap used before and after the steps (MiB).
     pub heap_mib: Option<(u64, u64)>,
@@ -99,12 +126,20 @@ pub struct Verdict {
 /// to the last `pe parcurs` row: it also counts the one-time blocks made at the first step.
 pub fn judge(text: &str, power_after_2h_mw: Option<u64>) -> Verdict {
     let rows: alloc::vec::Vec<CpuRow> = parse_cpu_rows(text);
-    let steps = rows.iter().map(|r| r.step).max().unwrap_or(0);
+    let cut = rows_cut(text);
+    let steps = match cut {
+        Some((_, run)) => run,
+        None => rows.iter().map(|r| r.step).max().unwrap_or(0),
+    };
     let heap_mib = parse_heap(text);
     let (first, last) = if steps >= 4 * (WARMUP_LAST_STEP + 1) {
         (
             window(&rows, WARMUP_LAST_STEP + 1, steps / 4),
-            window(&rows, steps - steps / 4 + 1, steps),
+            // Cut rows: no last quarter, even if a few of its rows are there.
+            match cut {
+                Some(_) => None,
+                None => window(&rows, steps - steps / 4 + 1, steps),
+            },
         )
     } else {
         (None, None)
