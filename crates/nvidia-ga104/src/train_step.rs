@@ -2347,6 +2347,43 @@ impl Plan {
         Ok(p)
     }
 
+    /// C-198 step 1.9 (`docs/C-198_1.9_BUCATI_PRIN_RAM.md`): [`Plan::with_batch_slots`] for a resident **patch** plan
+    /// ([`Plan::new_patches_resident`], [`Plan::new_patches_resident_tiles3`]) — the second slot holds the windows
+    /// (inputs and targets in one area, so `tgt` = `tok`), the patch token lists for the worst batch, the per-row losses
+    /// and `res`. Then [`Plan::slot`], [`Plan::rebatch_patches`], [`Plan::slot_uploads`] as usual. Refuses a token plan
+    /// and a plan that is not resident; a plan that already has two slots comes back unchanged (slot 0's view).
+    /// SIMULARE only (T485).
+    pub fn with_batch_slots_patches(self) -> GpuResult<Self> {
+        if self.patch_k == 0 || self.tok_cap == 0 {
+            return Err(bad(
+                "pas-bucati: doua locuri de lot cer un plan rezident pe bucati (Plan::new_patches_resident)",
+            ));
+        }
+        if let Some(s) = self.slots {
+            return self.into_slot(s, 0);
+        }
+        let n = self.batch * self.len;
+        let first = self.batch_area();
+        let mut b = Bump(self.end);
+        let tok = b.alloc(self.batch * (self.len + 1) * self.patch_k);
+        let second = BatchVas {
+            tok,
+            tgt: tok,
+            seg_tok: SegVas {
+                off: b.alloc(self.tok_cap + 1),
+                dst: b.alloc(self.tok_cap),
+                rows: b.alloc(n * self.patch_k),
+                count: first.seg_tok.count,
+            },
+            loss_rows: b.alloc(n),
+            res: b.alloc(64),
+        };
+        let mut p = self;
+        p.end = b.0;
+        p.slots = Some([first, second]);
+        Ok(p)
+    }
+
     /// Order 20:11 step 5: how many batch slots the arena has (1, or 2 after [`Plan::with_batch_slots`]).
     pub fn batch_slots(&self) -> usize {
         if self.slots.is_some() { 2 } else { 1 }

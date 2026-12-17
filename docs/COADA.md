@@ -44,9 +44,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 454: partea fără placă gata (`docs/C-198_1.4_LOT6_ADUNARE4.md`, `c198_lot`, T465): la lot 6 o copie a zonelor
    lanțului are 372,5 MiB (nu 260, cifra lotului 2) → 3 copii, ~903 MiB rămași, încape; pasul 271,1 ms (CALCUL). Regula R1–R3
    scrisă înainte. **Verdict (sesiunea 465, 16 dec, `docs/C-198_PROBA_16DEC_VERDICT.md`, T476): R1 DA, R2 DA, R3 în bandă → 1.4 TRECE.**
-8. [ ] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. Deblocat pe 17 dec 06:37 (1.6 trece la
-   română). **LIBER, următoarea sarcină:** `batch_ram::via_ram` știe doar planul pe simboluri; OS-ul (P6-519, pasul 2) îl cere și pentru
-   planul pe bucăți (`Plan::new_patches_resident_tiles3`). Doar SIMULARE; pe placă cere „da” separat (4 programe noi).
+8. [x] **C-198 pasul 1.9, partea Cyber-GPU:** partea „pe bucăți” a rețetei lui Kronos în OS. Sesiunea 469
+   (`docs/C-198_1.9_BUCATI_PRIN_RAM.md`, T485a–f): `batch_ram::via_ram_patches` + `Plan::with_batch_slots_patches`, bit cu bit în SIMULARE.
+   Predat la OS (P6-519, pasul 2). AȘTEAPTĂ: legarea în OS; pe placă cere „da” separat (4 programe noi).
 9. [x] **C-198 pasul 2.4:** ecranul rămâne viu cât antrenează placa (ce se poate fără să atingem calculul; antrenarea cel mult
    1 % mai lentă). Împreună cu OS-ul.
    Sesiunea 455: partea fără placă gata (`docs/C-198_2.4_ECRAN_IN_ANTRENARE.md`, `c198_ecran`, T466): placa nu simte ecranul
@@ -88,7 +88,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    neschimbat; nota OS `C-201_jurnalul_gol.md`.
    Sesiunea 468 (`docs/C-201_PROBE_17DEC_VERDICT.md`, T481–T484): **G1 DA** (100,1 %). Blocajul 1.6: jurnalul de 361 MB (6 × 4 scria fiecare pas
    pe disc, din limita noastră de 64 de rânduri) → `kronos_fast::step_routine`; nota OS `C-201_jurnalul_de_361_MB.md`. Sfatul pentru 1.7: DA doar cu
-   reparația. AȘTEAPTĂ: raportul 1.7.
+   reparația. Sesiunea 469: **reparația merge pe placă** (`cand-739c`, 777 707 octeți ≤ 2 000 000). AȘTEAPTĂ: raportul 1.7.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

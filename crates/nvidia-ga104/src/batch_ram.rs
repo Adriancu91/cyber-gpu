@@ -62,13 +62,32 @@ fn round_stage(n: usize) -> usize {
 /// aligned). Refuses everything [`Plan::batch_uploads`] refuses, a misaligned staging area, or an area of the arena
 /// whose 16-byte rounding would not fit in its 256-byte allocation.
 pub fn via_ram(plan: &Plan, inputs: &[u32], targets: &[u32], staging_va: u64) -> GpuResult<ViaRam> {
+    check_stage(staging_va)?;
+    staged(plan, &plan.batch_uploads(inputs, targets)?, staging_va)
+}
+
+/// C-198 step 1.9 (`docs/C-198_1.9_BUCATI_PRIN_RAM.md`): [`via_ram`] for a resident **patch** plan (after
+/// [`Plan::rebatch_patches`] for these `windows`, on either slot of [`Plan::with_batch_slots_patches`]): one copy in per
+/// area of [`Plan::batch_uploads_patches`] (4: the windows hold inputs and targets), the same two copies out. Everything
+/// that takes a [`ViaRam`] ([`pack_via_ram`], the `pack_mixed_fast_via_ram` family, [`results`]) works unchanged. Refuses
+/// what [`Plan::batch_uploads_patches`] refuses and a misaligned staging area. SIMULARE only (T485).
+pub fn via_ram_patches(plan: &Plan, windows: &[u32], staging_va: u64) -> GpuResult<ViaRam> {
+    check_stage(staging_va)?;
+    staged(plan, &plan.batch_uploads_patches(windows)?, staging_va)
+}
+
+fn check_stage(staging_va: u64) -> GpuResult<()> {
     if !staging_va.is_multiple_of(STAGE_ALIGN as u64) {
         return Err(bad("lot prin RAM: zona de tranzit nealiniata la 256"));
     }
-    let ups = plan.batch_uploads(inputs, targets)?;
+    Ok(())
+}
+
+/// The staging area and copies for the batch areas `ups` and the results of `plan`.
+fn staged(plan: &Plan, ups: &[(u64, Vec<u8>)], staging_va: u64) -> GpuResult<ViaRam> {
     let mut staging: Vec<u8> = Vec::new();
     let mut copies_in = Vec::with_capacity(ups.len());
-    for (dst, bytes) in &ups {
+    for (dst, bytes) in ups {
         if !dst.is_multiple_of(STAGE_ALIGN as u64) {
             return Err(bad("lot prin RAM: zona arenei nealiniata"));
         }

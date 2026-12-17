@@ -1074,3 +1074,6 @@ de firmware NVIDIA.
 T476–T478 (sesiunea 465, 16 dec 2026): scrise de noi. Cifrele: rândurile a trei rapoarte din 16 dec, copiate neschimbate ca date de test
 (`tests/date/c198_lot6x4_os_1216_1052.txt`, `c198_ecran_ab_os_1216_1059.txt`, `c201_k1_nerulat_os_1216_1123.txt`); din OS-ul nostru doar citite
 `gpu_i14.rs`, `ecran_sarcina.rs`, `framebuffer.rs`, `mem/frame.rs`. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`Plan::with_batch_slots_patches`, `batch_ram::via_ram_patches`, T485 (sesiunea 469, 17 dec 2026): scrise de noi, după perechile lor pe
+simboluri din același crate. Din OS-ul nostru doar citite `gpu_i14.rs` și `reluare.rs`. Nimic GPL, niciun octet de firmware NVIDIA.

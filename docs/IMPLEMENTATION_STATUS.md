@@ -97,8 +97,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `043c896`** (stable + nightly, citit 17 dec 09:06).
-- De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` (fișier neatins; CI-ul e verde).
+- CI pe `g0-g2-fundatie`: **verde la `0e2ec6b`** (stable + nightly, citit 17 dec 12:06).
+- De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
+  `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
 ## 8. Ultimele sesiuni (cele mai noi jos)
 
@@ -145,7 +146,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (lib + testul nou); build `x86_64-unknown-none` PASS. Pe placă: `step_routine` NOT TESTED. Nota OS `integration/cyber-universe/C-201_jurnalul_de_361_MB.md`.
   Nimic nou pentru placă.
 
+- **469** (17 dec 12:05–, nr. 8 din coadă + proba D pe `cand-739c`, `docs/C-198_1.9_BUCATI_PRIN_RAM.md`): **1.9, partea noastră: gata în SIMULARE.**
+  `Plan::with_batch_slots_patches` și `batch_ram::via_ram_patches` (doar adăugate; `via_ram` împărțit intern, aceiași octeți). T485a–e 5/5 și
+  T485f (lanțul OS pe 8 biți) PASS, bit cu bit; T209, T425, T426, T204, T202, T424, T241 PASS; biblioteca 622 PASS; fmt; clippy `-D warnings` pe
+  partea atinsă (în afară de `needless_range_loop` vechi, linia 12141 din testul mare, vezi §7); build `x86_64-unknown-none` PASS. Pe placă:
+  NOT TESTED. **Jurnalul: PASS pe placă** (MĂSURAT: 777 707 octeți la 400 de pași 6 × 4, regula ≤ 2 000 000, înainte 5 036 161). Observație
+  pentru OS: la D antrenarea a pornit de la pasul 1, nu de la 400 (semnătura a refuzat punctul altui rând). Nota OS
+  `integration/cyber-universe/C-198_1.9_bucati_prin_ram.md`. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Nr. 8 (1.9): `batch_ram::via_ram` pentru planul pe bucăți, doar SIMULARE. Verdictul pe 1.7, când vine (N1–N3, R-S1…R-S3). Sfatul pentru 1.7: poarta scrisă
-NEDECIS; părerea mea DA, doar pe un candidat cu reparația jurnalului. Nr. 4 așteaptă OS-ul; nr. 5 tag-ul (centrul). F7: Adrian / centrul.
+Verdictul pe 1.7, când vine (N1–N3, R-S1…R-S3). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 nopțile.
+Sfatul pentru 1.7: poarta scrisă NEDECIS; părerea mea DA pe `cand-739c`. F7: Adrian / centrul.

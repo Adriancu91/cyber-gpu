@@ -12781,6 +12781,117 @@ fn t431c_f32_switch_against_oracle() {
     );
 }
 
+// ------------------------------------------------------------------ C-198 step 1.9 (session 469): T485f
+// The patch phase's batch through RAM, on the second batch slot, in the OS's 8-bit chain. Prediction Z6:
+// `docs/C-198_1.9_BUCATI_PRIN_RAM.md` (written before the code). SIMULARE only — nothing here ran on the RTX 3070 Ti.
+
+/// T485f (Z6), SIMULARE: K = 4, `cap + -wqa -cst -pmax`, 3 steps on 3 different batches: two slots and the batch and
+/// results through RAM = one slot with the batch written straight into the arena, bit for bit.
+#[test]
+fn t485f_os_chain_patch_batch_through_ram_on_two_slots() {
+    use nvidia_ga104::batch_ram as br;
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let w0 = patch_windows(4);
+    let data: Vec<Vec<u32>> = (0..3u32)
+        .map(|i| {
+            w0.iter()
+                .map(|t| (t * (i + 1) + 13 * i) % MINI.vocab as u32)
+                .collect()
+        })
+        .collect();
+    let x = os_chain(true);
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let run = |ram: bool| {
+        let one = patch_plan_mini(4, &data[0], true);
+        let two = one.clone().with_batch_slots_patches().unwrap();
+        // the same chain areas in both runs: after the two-slot arena
+        let end = HEAP + two.bytes();
+        let plan0 = if ram { two } else { one };
+        let mut cp = board_q8_full_patch_head();
+        cp.register_program(transfer::COPY_B128, gpu_sim::cmdproc::copy_b128_on_cpu);
+        cp.mem.write(COPY340, transfer::COPY_B128);
+        for (va, b) in plan0.uploads_patches(&initial(), &data[0]).unwrap() {
+            cp.mem.write(va, &b);
+        }
+        for (va, b) in plan0.mixed_uploads(scale()).unwrap() {
+            cp.mem.write(va, &b);
+        }
+        if ram {
+            for (va, b) in plan0.batch_uploads_patches(&data[0]).unwrap() {
+                cp.mem.write(va, &vec![0u8; b.len()]);
+            }
+            let s1 = plan0.slot(1).unwrap();
+            for (va, b) in s1.slot_uploads() {
+                cp.mem.write(va, &b);
+            }
+            for (va, b) in s1.mixed_uploads(scale()).unwrap() {
+                cp.mem.write(va, &b);
+            }
+        }
+        let mut first = 0x7000u32;
+        let (mut losses, mut norms) = (Vec::new(), Vec::new());
+        for (k, w) in data.iter().enumerate() {
+            let base = if ram {
+                plan0.slot(k % 2).unwrap()
+            } else {
+                plan0.clone()
+            };
+            let plan = base.rebatch_patches(w).unwrap();
+            let rv = ram.then(|| br::via_ram_patches(&plan, w, STAGE340).unwrap());
+            match &rv {
+                Some(v) => cp.mem.write(STAGE340, &v.staging),
+                None => {
+                    for (va, b) in plan.batch_uploads_patches(w).unwrap() {
+                        cp.mem.write(va, &b);
+                    }
+                }
+            }
+            let list = plan
+                .step_mixed(Recipe::AdamW513, &opt, k as u32 + 1, scale())
+                .unwrap();
+            let list =
+                ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap())
+                    .unwrap();
+            let z = q8x_zone_ram(&plan, &list, up_mib(end), end, &x, None, rv.as_ref());
+            if k == 0 {
+                for (va, b) in &z.tables {
+                    cp.mem.write(*va, b);
+                }
+            }
+            submit(&mut cp, &mut first, &z.zone, &z.qmds)
+                .unwrap_or_else(|e| panic!("pasul {}: {e}", k + 1));
+            let (rows, norm) = match &rv {
+                Some(v) => {
+                    let mut b = vec![0u8; v.staging.len()];
+                    cp.mem.read(STAGE340, &mut b).unwrap();
+                    br::results(&b, v).unwrap()
+                }
+                None => (
+                    cp.mem.read_f32s(plan.loss_rows, B * T).unwrap(),
+                    cp.mem.read_f32s(plan.res, 1).unwrap()[0],
+                ),
+            };
+            losses.push(ts::Outcome::mean_loss(&rows));
+            norms.push(norm);
+        }
+        let bits = [plan0.w, plan0.m, plan0.v].map(|va| bits_at(&cp, va, plan0.n_params));
+        (losses, norms, bits)
+    };
+    let (a, b) = (run(false), run(true));
+    println!(
+        "kt t485f pierderi {:?} / {:?}; norme {:?} / {:?} (3 pasi, SIMULARE)",
+        a.0, b.0, a.1, b.1
+    );
+    let lb = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert!(a.0.iter().all(|l| l.is_finite()));
+    assert_eq!(lb(&a.0), lb(&b.0), "Z6: pierderile");
+    assert_eq!(lb(&a.1), lb(&b.1), "Z6: normele");
+    for (i, what) in ["w", "m", "v"].iter().enumerate() {
+        let d = a.2[i].iter().zip(&b.2[i]).filter(|(p, q)| p != q).count();
+        assert_eq!(d, 0, "Z6: {what} diferite");
+    }
+}
+
 // ------------------------------------------------------------------ T450: C-173 F-d 2d — F7 in the OS's 8-bit step
 // (`docs/C-173_ATENTIA_PROPRIE_PLAN.md` §21, predictions K-1…K-7 pushed before this code, `f04322a`). SIMULARE / CALCUL.
 
