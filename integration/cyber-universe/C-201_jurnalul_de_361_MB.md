@@ -21,6 +21,7 @@ let limit = (64 * acc_n as u32).clamp(64, 1024); // acc_n = micro-loturile unui 
 journal.set_routine(Some(gpu_core::diag::Routine { max_pending: limit, ..kf::gen_routine(&GEN_NOTES) }));
 ```
 
+Fără adunare, `acc_n` al vostru rămâne 2: limita iese 128, fără nicio urmare (pasul are 52 de rânduri și oricum încape).
 Cu rev-ul nou, același lucru: `kf::step_routine(&GEN_NOTES, acc_n as u32)`. 1 024 = `HELD_MAX` al vostru.
 
 **(b) O limită în `copy_to_stick`:** peste 2 MiB se copiază doar primii 256 KiB și ultimul 1 MiB, cu un rând între ele care spune mărimea
