@@ -1077,3 +1077,6 @@ T476–T478 (sesiunea 465, 16 dec 2026): scrise de noi. Cifrele: rândurile a tr
 
 `Plan::with_batch_slots_patches`, `batch_ram::via_ram_patches`, T485 (sesiunea 469, 17 dec 2026): scrise de noi, după perechile lor pe
 simboluri din același crate. Din OS-ul nostru doar citite `gpu_i14.rs` și `reluare.rs`. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`c201_k1::with_rows_file`, T487 (sesiunea 471, 18 dec 2026): scrise de noi. Cifrele: rândurile nopții 1.7, copiate neschimbate din hub ca date de test
+(`tests/date/c201_procesorul_1_7.txt`). Nimic GPL, niciun octet de firmware NVIDIA.

@@ -59,7 +59,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    vitezele (după poarta 3.10).
    Sesiunea 456: regula N1–N4 și predicțiile scrise înaintea nopții 13→14 (`docs/C-198_3.8_VERDICT_NOAPTE.md`, `c198_noapte`,
    T467). AȘTEAPTĂ: raportul întreg al fiecărei nopți în hub → un verdict pe noapte; gata la 7 nopți cu verdict.
-   **1 din 7: noaptea 1.7 (17 dec), N1–N3 DA (sesiunea 470).**
+   **1 din 7: noaptea 1.7 (17 dec), N1–N3 DA (sesiunea 470).** AȘTEAPTĂ: următoarea noapte în OS.
    Nota centrului C-197 14 dec 04:50 (puterea mică a nopții 13→14): sesiunea 458, `docs/C-197_NOAPTE_1314_PUTERE_MICA.md`,
    `c197_lent`, T468 — regula D1–D3 scrisă înaintea raportului; verdictul D1–D3 odată cu verdictul nopții.
    Nota centrului 14 dec 07:40 (noaptea 13→14 oprită de mână la pasul ~220 000; pasul 71 → 379 ms, heap +75 MiB / 20 000):
@@ -91,7 +91,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    pe disc, din limita noastră de 64 de rânduri) → `kronos_fast::step_routine`; nota OS `C-201_jurnalul_de_361_MB.md`. Sfatul pentru 1.7: DA doar cu
    reparația. Sesiunea 469: **reparația merge pe placă** (`cand-739c`, 777 707 octeți ≤ 2 000 000).
    **Verdict pe 1.7 (sesiunea 470, `docs/C-201_1.7_VERDICT.md`, T486): N1, N2, N3, R-S1, R-S3 DA; R-S2 NEDECIS** (rândurile ultimului sfert tăiate
-   din raport; erau să iasă un DA fals, citirea reparată). AȘTEAPTĂ: centrul copiază rândurile `procesorul in pas` de pe stick → R-S2.
+   din raport; erau să iasă un DA fals, citirea reparată). **Sesiunea 471 (§6, T487): rândurile au venit → R-S2 DA (998 ‰); tot verdictul 1.7 e DA.**
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

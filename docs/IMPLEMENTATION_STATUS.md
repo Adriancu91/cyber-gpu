@@ -162,7 +162,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   T467, T468, T470–T472, T474, T476–T484 PASS; biblioteca 622 PASS; fmt; clippy `-D warnings` (lib + T486); build `x86_64-unknown-none` PASS.
   Nota OS `integration/cyber-universe/C-201_1.7_randurile_taiate.md`. Nimic nou pentru placă.
 
+- **471** (18 dec 03:05–, rândurile lipsă ale lui 1.7, `docs/C-201_1.7_VERDICT.md` §6): CI pe `ecb84f8` verde. **R-S2: PASS** (MĂSURAT: 273 580 → 273 102 µs
+  = 998 ‰, pragul 1 100), D1–D3 fără obiect; cu cele din sesiunea 470, **toate răspunsurile nopții 1.7 sunt DA**. Predicțiile scrise înainte: împlinite.
+  Cod: `c201_k1::with_rows_file` (doar adăugat): pune rândurile din fișierul mic la loc în raport, refuză altă rulare. T487 4/4 PASS (CALCUL pe rânduri
+  MĂSURATE), T486 și testele `calc_c197*`, `calc_c198*`, `calc_c201*` PASS; biblioteca 622 PASS; fmt; clippy `-D warnings` (lib + T487); build
+  `x86_64-unknown-none` PASS. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-R-S2 pe 1.7, când centrul copiază rândurile lipsă de pe stick (predicția: DA, 98 %). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5
-tag-ul (centrul), nr. 10 nopțile (1 din 7). F7: Adrian / centrul.
+Verdictul pe următoarea noapte în OS (3.8, 1 din 7), cu raportul și fișierul mic de rânduri (P6-534). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă
+OS-ul, nr. 5 tag-ul (centrul), nr. 10 nopțile. F7: Adrian / centrul.

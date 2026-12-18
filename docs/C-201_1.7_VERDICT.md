@@ -2,7 +2,7 @@
 
 Sesiunea 470 (18 dec 2026, 00:05–, cloud, fără placă). Regula: `C-201_P3_K1_REGULA.md` §3, scrisă pe 15 dec, neschimbată. Citirea:
 `c201_k1::judge`, T486 (CALCUL pe rânduri MĂSURATE). Raportul: hub `rezultate/os-automat/2026-12-17/raport-20261217-1703.txt` (SHA-256
-`754b2b1d…c0d1`); `cand-739c`, OS `7edb295`, rev `5cfb7fa`. Nimic nou pentru placă.
+`754b2b1d…c0d1`); `cand-739c`, OS `7edb295`, rev `5cfb7fa`. Nimic nou pentru placă. **Completare, sesiunea 471 (§6): rândurile lipsă au venit, R-S2 = DA; toate răspunsurile nopții sunt DA.**
 
 ## 1. Verdictul
 
@@ -61,3 +61,25 @@ o copie scurtă (1 310 790 octeți).
    (PowerShell): `Select-String -Path D:\raport\ciclu-auto-20261217-2240-randuri-513.txt -Pattern 'procesorul in pas' | % Line | Set-Content procesorul-1.7.txt -Encoding utf8`.
    Dau R-S2 fără altă rulare. Fișierul de pe stick să nu se piardă până atunci.
 2. **OS-ul:** nota `integration/cyber-universe/C-201_1.7_randurile_taiate.md`, înaintea următoarei nopți.
+
+## 6. Completare (sesiunea 471, 18 dec 2026): R-S2 = DA
+
+Centrul a copiat rândurile de pe stick: hub `rezultate/os-automat/2026-12-17/procesorul-1.7.txt` (SHA-256 `774fb1b2…2180`), toate cele 675 (pașii 1–10,
+fiecare al 100-lea și 66 480; niciunul lipsă). Cele care erau deja în raport sunt identice, deci e aceeași rulare. Regula: cea din 15 dec, neschimbată.
+Citirea: `c201_k1::with_rows_file` + `judge`, T487 (CALCUL pe rânduri MĂSURATE).
+
+| | Primul sfert (11–16 620) | Al doilea | Al treilea | Ultimul sfert (49 861–66 480) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 580 | 273 545 | 273 239 | **273 102** |
+| pregătirea pasului următor (µs) | 52 521 | 51 823 | 51 279 | 50 663 |
+| așteptarea plăcii (µs) | 198 847 | 199 544 | 199 842 | 200 272 |
+
+- **R-S2: DA** — ultimul sfert are **998 ‰** din primul (pragul: 1 100 ‰). Pasul nu s-a lungit deloc în 5 ore.
+- **D1–D3: fără obiect** (se întreabă doar după R-S2 = NU). `K1Verdict::good()` = da: N1, N2, N3, R-S1, R-S2, R-S3 toate DA.
+- **Predicțiile din §3, toate împlinite:** R-S2 DA (98 %); ultimul sfert între 272 000 și 275 000 µs (93 %); pregătirea ≤ 105 % (92 %; a ieșit 96 %).
+  Și cele din 15 dec: R-S2 DA (75 %), D1–D3 fără obiect (75 %).
+- **Informativ (nu decide):** cele 33 de puncte de control (la 2 000 de pași) țin în total 1 590 s, ~48 s fiecare. Ceasul rețetei nu le numără, dar
+  noaptea se lungește cu ~26 de minute. Durata unei scrieri era știută (~46 s pe 12 dec); nu cer nicio schimbare.
+
+Fișierul de pe stick nu-mi mai trebuie. Pentru nopțile următoare, OS-ul trimite singur rândurile (P6-534, `0a74f25`); verdictul se dă cu aceeași
+`with_rows_file`, care refuză un fișier din altă rulare și rămâne NEDECIS dacă și el e tăiat.

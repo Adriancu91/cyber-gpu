@@ -7,6 +7,7 @@
 //! - [`parse_end`]: how the long run ended (all steps, the recipe's budget, an urgent stop / `ore-max`).
 //! - [`slow_quarters`]: D1–D3 on the first and the last quarter of the run, asked only when R-S2 says `No`.
 //! - [`judge`]: the whole verdict of one K1 run (1.6 or 1.7).
+//! - [`with_rows_file`]: puts the `procesorul in pasul` rows of their own small file back into a report that lost them.
 //! - [`gate_for_night`]: this crate's advice before 1.7, from the 1.6 run and G1 of the P6-470 probe.
 //! - [`predicted_steps`]: CALCUL, how many optimizer steps fit a budget at a given step time.
 //!
@@ -19,6 +20,7 @@ use crate::c197_lent::{
 use crate::c197_scurgere::{self, WARMUP_LAST_STEP};
 use crate::c197_verdict::Answer;
 use crate::c198_noapte::{self, NightVerdict};
+use alloc::string::String;
 
 /// The batch of the K1 row (lot 6 × accumulation 4 = Kronos's 24 windows per step, step 1.4).
 pub const K1_BATCH: u64 = 6;
@@ -178,6 +180,38 @@ pub fn judge(text: &str, power_after_2h_mw: Option<u64>) -> K1Verdict {
         leak: c197_scurgere::judge(text, power_after_2h_mw),
         slow,
     }
+}
+
+/// The report with its `procesorul in pasul` rows replaced by those of `rows_file` (the same rows, saved whole in a small
+/// file: copied off the stick for 1.7, written by the OS itself since P6-534). The report of a night loses its middle, so
+/// [`judge`] on the report alone says `Undecided` for R-S2. `None` when the two cannot be shown to belong to one run: no
+/// step in common, or a common step whose rows differ. Rows missing from `rows_file` too are still seen by
+/// `c197_scurgere::rows_cut` in [`judge`].
+pub fn with_rows_file(report: &str, rows_file: &str) -> Option<String> {
+    let whole = parse_cpu_rows(rows_file);
+    let mut common = 0usize;
+    for r in parse_cpu_rows(report) {
+        if let Some(w) = whole.iter().find(|w| w.step == r.step) {
+            if *w != r {
+                return None;
+            }
+            common += 1;
+        }
+    }
+    if common == 0 {
+        return None;
+    }
+    let is_row = |l: &str| !parse_cpu_rows(l).is_empty();
+    let mut text = String::with_capacity(report.len() + rows_file.len());
+    for l in report
+        .lines()
+        .filter(|l| !is_row(l))
+        .chain(rows_file.lines().filter(|l| is_row(l)))
+    {
+        text.push_str(l);
+        text.push('\n');
+    }
+    Some(text)
 }
 
 /// This crate's advice before the K1 night (rule §4): from the 1.6 run's verdict and G1 of the P6-470 probe
