@@ -97,7 +97,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `e475dbb`** (stable + nightly, citit 18 dec 00:06).
+- CI pe `g0-g2-fundatie`: **verde la `1260b76`** (stable + nightly, citit 19 dec 00:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
@@ -168,7 +168,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   MĂSURATE), T486 și testele `calc_c197*`, `calc_c198*`, `calc_c201*` PASS; biblioteca 622 PASS; fmt; clippy `-D warnings` (lib + T487); build
   `x86_64-unknown-none` PASS. Nimic nou pentru placă.
 
+- **472** (19 dec 00:06–, noaptea 2 din 7, `docs/C-198_3.8_NOPTILE.md`): CI pe `1260b76` verde. Verdict pe rânduri MĂSURATE, regula din 15 dec neschimbată:
+  **N1, N2, N3, R-S1, R-S2, R-S3: PASS** (68 °C; 66 474 / 66 474 la buget; heap +1 MiB; 273 736 → 273 095 µs = 997 ‰; 282 W după 2 h) → **2 din 7, amândouă bune**.
+  Fișierul mic de rânduri scris de OS (P6-534) merge: predicția de 95 % împlinită, predarea închisă. `e475dbb` pe placă: PASS pe drumul obișnuit (1.9, loturile pe
+  bucăți: NOT TESTED pe placă). Predicțiile pentru nopțile 3–7 scrise. Cod: doar T488 (4/4 PASS, CALCUL) și rândurile ei; nicio schimbare în bibliotecă; T467, T471,
+  T486, T487 PASS; fmt; clippy `-D warnings` (T488). Suita întreagă: CI-ul. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Verdictul pe următoarea noapte în OS (3.8, 1 din 7), cu raportul și fișierul mic de rânduri (P6-534). Nimic liber în coadă: nr. 4 și nr. 8 așteaptă
+Verdictul pe noaptea 3 (pornită 18 dec 22:43, gata ~04:30), cu `c201_k1::with_rows_file` + `judge`, apoi rândul ei în `docs/C-198_3.8_NOPTILE.md`. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă
 OS-ul, nr. 5 tag-ul (centrul), nr. 10 nopțile. F7: Adrian / centrul.

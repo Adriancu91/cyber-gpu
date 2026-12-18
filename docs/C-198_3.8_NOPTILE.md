@@ -1,0 +1,50 @@
+# C-198 pasul 3.8: verdictul fiecărei nopți în OS (registrul celor 7)
+
+Un rând pe noapte, cu regula din `C-201_P3_K1_REGULA.md` §3 (15 dec 2026), **neschimbată**. Citirea: `c201_k1::with_rows_file` + `c201_k1::judge`.
+Cifrele sunt MĂSURATE pe RTX 3070 Ti prin OS; judecata e CALCUL pe gazdă. Nimic nou pentru placă. Nota la română o judecă centrul, nu regula noastră.
+
+## 1. Registrul
+
+| Noaptea | Ce a rulat | N1 căldura | N2 memoria | N3 erorile | R-S1 heap | R-S2 viteza | R-S3 puterea | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| 1 (1.7, 17 dec, `cand-739c`) | 66 480 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, ~281 W | **bună** (`C-201_1.7_VERDICT.md`) |
+| 2 (18 dec 15:39, `cand-752b`) | 66 474 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 997 ‰ | DA, 282 W | **bună** (§2) |
+
+**Cu verdict: 2 din 7. Bune: 2.**
+
+## 2. Noaptea 2 (sesiunea 472, T488)
+
+Sursele, din hub `rezultate/os-automat/2026-12-18/`: `raport-20261218-1539.txt` (SHA-256 `4941d140…f708`) și fișierul mic scris singur de OS,
+`ciclu-auto-20261218-2115-procesorul-513.txt` (P6-534, SHA-256 `5f651669…b313`). OS `950c6d1`, rev Cyber-GPU `e475dbb`.
+
+| | Primul sfert (11–16 618) | Al doilea | Al treilea | Ultimul sfert (49 857–66 474) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 736 | 273 595 | 273 246 | **273 095** |
+| pregătirea pasului următor (µs) | 53 130 | 53 068 | 53 895 | 54 183 |
+| așteptarea plăcii (µs) | 198 324 | 198 390 | 197 284 | 196 774 |
+
+- **R-S2: DA**, 997 ‰ (pragul 1 100). D1–D3: fără obiect.
+- **R-S3: DA.** Rularea a pornit la 15:43:30; citirea din hub de la 17:45 nu are puterea, deci prima de după 2 h e cea de la 18:16: 281 990 mW.
+- **Raportul e tăiat la mijloc și acum** (80 632 de octeți), dar fișierul mic are toate cele 675 de rânduri. **Predicția „R-S2 iese DA sau NU, nu
+  NEDECIS” (95 %, sesiunea 470): împlinită.** Predarea P6-534 se închide.
+- E și prima noapte cu rev-ul `e475dbb` pe placă (doar drumul obișnuit; loturile pe bucăți, 1.9, nu au rulat). Față de noaptea 1 pasul e la fel
+  (273 095 față de 273 102 µs în ultimul sfert).
+- Nota la română, după centru: 1,2678 ≤ 1,2818.
+
+## 3. Predicțiile pentru nopțile 3–7
+
+Scrise pe 19 dec 2026, în sesiunea 472. **Noaptea 3 rula deja** (pornită 18 dec 22:43, `cand-752b`); din ea văzusem doar citirea live de la 23:47:
+65,8 °C, 280 W. Niciun pas, nicio viteză. Sunt valabile cât timp lista și rev-ul rămân cele ale nopții 2; regula rămâne cea din §3 a documentului K1.
+
+| | Pentru fiecare noapte |
+|---|---|
+| N1 DA, cel mult 72 °C | 95 % |
+| N2 DA | 95 % |
+| N3 DA (la bugetul rețetei, fără blocaj) | 90 % |
+| R-S1 DA | 95 % |
+| R-S2 DA, între 990 și 1 010 ‰ | 93 % |
+| R-S3 DA (dacă există o citire a puterii după 2 h) | 95 % |
+| pașii: 66 300–66 650 | 88 % |
+| mediana pasului în ultimul sfert: 272 500–274 000 µs | 90 % |
+
+Pentru toate cele cinci la rând „bune”: 55 %. Un NU la oricare = rândul care l-a dat merge la OS și la centru; noaptea are verdict, dar nu e bună.
