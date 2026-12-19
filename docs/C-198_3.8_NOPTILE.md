@@ -10,8 +10,9 @@ Cifrele sunt MĂSURATE pe RTX 3070 Ti prin OS; judecata e CALCUL pe gazdă. Nimi
 | 1 (1.7, 17 dec, `cand-739c`) | 66 480 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, ~281 W | **bună** (`C-201_1.7_VERDICT.md`) |
 | 2 (18 dec 15:39, `cand-752b`) | 66 474 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 997 ‰ | DA, 282 W | **bună** (§2) |
 | 3 (18 dec 22:43, `cand-752b`) | 66 544 de pași, la buget | DA, 66 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, 279 W | **bună** (§4) |
+| 4 (19 dec 04:49, `cand-752b`) | 66 472 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 1 000 ‰ | DA, 280 W | **bună** (§5) |
 
-**Cu verdict: 3 din 7. Bune: 3.**
+**Cu verdict: 4 din 7. Bune: 4.**
 
 ## 2. Noaptea 2 (sesiunea 472, T488)
 
@@ -67,3 +68,23 @@ Sursele, din hub `rezultate/os-automat/`: `2026-12-18/raport-20261218-2243.txt` 
   990–1 010). Nu se schimbă nimic la ele; rămân valabile pentru nopțile 4–7.
 - **Noaptea 4** (pornită 19 dec 04:48) are lista combinată: întâi nota română a nopții 3 pe procesor, apoi antrenarea. Regula noastră judecă doar
   antrenarea; ora de la care se numără cele 2 h (R-S3) e pornirea antrenării, nu a listei. Nota nopții 3 o judecă centrul.
+
+## 5. Noaptea 4 (sesiunea 474, T490)
+
+Sursele, din hub `rezultate/os-automat/2026-12-19/`: `raport-20261219-0449.txt` (SHA-256 `66ccc041…3d9e`) și fișierul mic scris singur de OS,
+`ciclu-auto-20261219-1105-procesorul-513.txt` (SHA-256 `e1f96ea9…974c`, toate cele 675 de rânduri). OS `950c6d1`, rev Cyber-GPU `e475dbb`.
+
+| | Primul sfert (11–16 618) | Al doilea | Al treilea | Ultimul sfert (49 855–66 472) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 372 | 273 335 | 273 547 | **273 560** |
+| pregătirea pasului următor (µs) | 52 316 | 51 270 | 51 578 | 51 691 |
+| așteptarea plăcii (µs) | 198 638 | 199 880 | 199 723 | 199 789 |
+
+- **R-S2: DA**, 1 000 ‰ (pragul 1 100). D1–D3: fără obiect.
+- **R-S3: DA.** Antrenarea a pornit la 05:29:52 (lista, la 04:49); prima citire a puterii din hub după 2 h de antrenare e cea de la 07:33: 280 067 mW
+  (ramura `os/live`, commit `8cd5ab82b`).
+- **Prima noapte cu lista combinată** (nota română a nopții 3 pe procesor, ~40 de minute, apoi antrenarea): 7 rânduri rulate, 0 refuzate. Nota dinainte nu
+  a schimbat nimic din ce judecăm; heap-ul pornește tot de la 2 400 MiB și ajunge la 353 MiB.
+- **Predicțiile din §3, față de cifre:** toate cele opt împlinite (68 °C ≤ 72; 66 472 în 66 300–66 650; 273 560 µs în 272 500–274 000; 1 000 ‰ în
+  990–1 010). Nu se schimbă nimic la ele; rămân valabile pentru nopțile 5–7.
+- Nota la română a nopții 4 vine la începutul nopții 5 și o judecă centrul (nota nopții 3, după centru: 1,2679 ≤ 1,2818).
