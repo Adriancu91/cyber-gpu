@@ -11,8 +11,9 @@ Cifrele sunt MĂSURATE pe RTX 3070 Ti prin OS; judecata e CALCUL pe gazdă. Nimi
 | 2 (18 dec 15:39, `cand-752b`) | 66 474 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 997 ‰ | DA, 282 W | **bună** (§2) |
 | 3 (18 dec 22:43, `cand-752b`) | 66 544 de pași, la buget | DA, 66 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, 279 W | **bună** (§4) |
 | 4 (19 dec 04:49, `cand-752b`) | 66 472 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 1 000 ‰ | DA, 280 W | **bună** (§5) |
+| 5 (19 dec 12:14, `cand-752b`) | 66 458 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, 282 W | **bună** (§6) |
 
-**Cu verdict: 4 din 7. Bune: 4.**
+**Cu verdict: 5 din 7. Bune: 5.**
 
 ## 2. Noaptea 2 (sesiunea 472, T488)
 
@@ -88,3 +89,34 @@ Sursele, din hub `rezultate/os-automat/2026-12-19/`: `raport-20261219-0449.txt` 
 - **Predicțiile din §3, față de cifre:** toate cele opt împlinite (68 °C ≤ 72; 66 472 în 66 300–66 650; 273 560 µs în 272 500–274 000; 1 000 ‰ în
   990–1 010). Nu se schimbă nimic la ele; rămân valabile pentru nopțile 5–7.
 - Nota la română a nopții 4 vine la începutul nopții 5 și o judecă centrul (nota nopții 3, după centru: 1,2679 ≤ 1,2818).
+
+## 6. Noaptea 5 (sesiunea 475, T491)
+
+Sursele, din hub `rezultate/os-automat/2026-12-19/`: `raport-20261219-1214.txt` (SHA-256 `499c9da7…e271`) și fișierul mic scris singur de OS,
+`ciclu-auto-20261219-1831-procesorul-513.txt` (SHA-256 `4f62bfe0…9b7e`, toate cele 675 de rânduri). OS `950c6d1`, rev Cyber-GPU `e475dbb`.
+
+| | Primul sfert (11–16 614) | Al doilea | Al treilea | Ultimul sfert (49 845–66 458) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 630 | 273 605 | 273 615 | **273 108** |
+| pregătirea pasului următor (µs) | 53 156 | 52 521 | 52 853 | 52 574 |
+| așteptarea plăcii (µs) | 198 199 | 198 895 | 198 356 | 198 361 |
+
+- **R-S2: DA**, 998 ‰ (pragul 1 100). D1–D3: fără obiect.
+- **R-S3: DA.** Antrenarea a pornit la 12:55:25 (lista, la 12:14); prima citire a puterii din hub după 2 h de antrenare e cea de la 14:55: 281 674 mW
+  (ramura `os/live`, commit `0c14d7ea7`). E la doar câteva secunde peste 2 h; următoarea, de la 15:06 (281 243 mW), dă același răspuns.
+- Lista combinată: 7 rânduri rulate, 0 refuzate; heap-ul pornește de la 2 400 MiB și ajunge la 353 MiB, ca la noaptea 4.
+- **Predicțiile din §3, față de cifre:** toate cele opt împlinite (67 °C ≤ 72; 66 458 în 66 300–66 650; 273 108 µs în 272 500–274 000; 998 ‰ în
+  990–1 010).
+- Nota la română a nopții 4, după centru: 1,2666 ≤ 1,2818. Nota nopții 5 vine la începutul nopții 6 și o judecă centrul.
+
+## 7. Nopțile 6 și 7: alt candidat, aceeași regulă
+
+Scris pe 19 dec 2026, în sesiunea 475. Nopțile 6 și 7 merg din coada hub-ului (Q-3, Q-4), pe `cand-766a` (OS `cc2afbf`), nu pe `cand-752b`. Citit în codul
+OS: rev-ul Cyber-GPU e același, `e475dbb`. **Noaptea 6 rula deja** (pornită 19:29); din ea văzusem doar starea live de la 20:56: fără erori, fără pas, fără
+viteză, fără temperatură. Regula din 15 dec nu se schimbă.
+
+- **Noaptea 6:** predicțiile din §3 rămân toate, cu aceleași benzi.
+- **Noaptea 7:** aceleași benzi. E prima dată când două antrenări lungi se fac într-o singură pornire, deci N2, N3 și R-S1 scad la 88 %, 80 % și 90 %.
+  Informativ, nu regulă: heap-ul înainte de pași, 2 400 MiB ± 20 (85 %); mai mult ar însemna memorie rămasă de la noaptea 6.
+- Cele 2 h din R-S3 se numără și acum de la pornirea antrenării fiecărei nopți, nu de la pornirea cozii.
+- O noapte trecută `ESUAT` în coadă nu se numără.
