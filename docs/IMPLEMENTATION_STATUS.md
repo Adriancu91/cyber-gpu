@@ -97,7 +97,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `1260b76`** (stable + nightly, citit 19 dec 00:06).
+- CI pe `g0-g2-fundatie`: **verde la `1796529`** (stable + nightly, citit 19 dec 06:05).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
@@ -174,7 +174,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   bucăți: NOT TESTED pe placă). Predicțiile pentru nopțile 3–7 scrise. Cod: doar T488 (4/4 PASS, CALCUL) și rândurile ei; nicio schimbare în bibliotecă; T467, T471,
   T486, T487 PASS; fmt; clippy `-D warnings` (T488). Suita întreagă: CI-ul. Nimic nou pentru placă.
 
+- **473** (19 dec 06:05–, noaptea 3 din 7, `docs/C-198_3.8_NOPTILE.md` §4): CI pe `1796529` verde. Verdict pe rânduri MĂSURATE, regula din 15 dec neschimbată:
+  **N1, N2, N3, R-S1, R-S2, R-S3: PASS** (66 °C; 66 544 / 66 544 la buget; heap +1 MiB; 273 429 → 273 023 µs = 998 ‰; 279 W după 2 h) → **3 din 7, toate bune**.
+  Predicțiile scrise în sesiunea 472: toate opt împlinite. Cod: doar T489 (4/4 PASS, CALCUL) și rândurile ei; nicio schimbare în bibliotecă; testele `calc_c197*`,
+  `calc_c198*`, `calc_c201*` PASS; fmt; clippy `-D warnings` (T489). Suita întreagă: CI-ul. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Verdictul pe noaptea 3 (pornită 18 dec 22:43, gata ~04:30), cu `c201_k1::with_rows_file` + `judge`, apoi rândul ei în `docs/C-198_3.8_NOPTILE.md`. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă
-OS-ul, nr. 5 tag-ul (centrul), nr. 10 nopțile. F7: Adrian / centrul.
+Verdictul pe noaptea 4 (pornită 19 dec 04:48, gata ~11:10; lista combinată, deci cele 2 h din R-S3 se numără de la pornirea antrenării), cu
+`c201_k1::with_rows_file` + `judge`, apoi rândul ei în `docs/C-198_3.8_NOPTILE.md`. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul
+(centrul), nr. 10 nopțile. F7: Adrian / centrul.

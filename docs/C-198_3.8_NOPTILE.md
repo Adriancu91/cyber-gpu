@@ -9,8 +9,9 @@ Cifrele sunt MĂSURATE pe RTX 3070 Ti prin OS; judecata e CALCUL pe gazdă. Nimi
 |---|---|---|---|---|---|---|---|---|
 | 1 (1.7, 17 dec, `cand-739c`) | 66 480 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, ~281 W | **bună** (`C-201_1.7_VERDICT.md`) |
 | 2 (18 dec 15:39, `cand-752b`) | 66 474 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 997 ‰ | DA, 282 W | **bună** (§2) |
+| 3 (18 dec 22:43, `cand-752b`) | 66 544 de pași, la buget | DA, 66 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, 279 W | **bună** (§4) |
 
-**Cu verdict: 2 din 7. Bune: 2.**
+**Cu verdict: 3 din 7. Bune: 3.**
 
 ## 2. Noaptea 2 (sesiunea 472, T488)
 
@@ -48,3 +49,21 @@ Scrise pe 19 dec 2026, în sesiunea 472. **Noaptea 3 rula deja** (pornită 18 de
 | mediana pasului în ultimul sfert: 272 500–274 000 µs | 90 % |
 
 Pentru toate cele cinci la rând „bune”: 55 %. Un NU la oricare = rândul care l-a dat merge la OS și la centru; noaptea are verdict, dar nu e bună.
+
+## 4. Noaptea 3 (sesiunea 473, T489)
+
+Sursele, din hub `rezultate/os-automat/`: `2026-12-18/raport-20261218-2243.txt` (SHA-256 `cc3ee6ba…85a2`) și fișierul mic scris singur de OS,
+`2026-12-19/ciclu-auto-20261219-0420-procesorul-513.txt` (SHA-256 `d441a0d2…f24a`, toate cele 676 de rânduri). OS `950c6d1`, rev Cyber-GPU `e475dbb`.
+
+| | Primul sfert (11–16 636) | Al doilea | Al treilea | Ultimul sfert (49 909–66 544) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 429 | 273 040 | 273 058 | **273 023** |
+| pregătirea pasului următor (µs) | 53 421 | 52 031 | 51 486 | 51 242 |
+| așteptarea plăcii (µs) | 197 812 | 198 926 | 199 514 | 199 587 |
+
+- **R-S2: DA**, 998 ‰ (pragul 1 100). D1–D3: fără obiect.
+- **R-S3: DA.** Rularea a pornit la 22:48:29; prima citire a puterii din hub după 2 h e cea de la 00:50: 279 245 mW.
+- **Predicțiile din §3, față de cifre:** toate cele opt împlinite (66 °C ≤ 72; 66 544 în 66 300–66 650; 273 023 µs în 272 500–274 000; 998 ‰ în
+  990–1 010). Nu se schimbă nimic la ele; rămân valabile pentru nopțile 4–7.
+- **Noaptea 4** (pornită 19 dec 04:48) are lista combinată: întâi nota română a nopții 3 pe procesor, apoi antrenarea. Regula noastră judecă doar
+  antrenarea; ora de la care se numără cele 2 h (R-S3) e pornirea antrenării, nu a listei. Nota nopții 3 o judecă centrul.
