@@ -62,7 +62,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **1 din 7: noaptea 1.7 (17 dec), N1–N3 DA (sesiunea 470).** **2 din 7: noaptea din 18 dec, toate DA (sesiunea 472, T488).**
    **3 din 7: noaptea 18→19 dec, toate DA (sesiunea 473, T489).** **4 din 7: 19 dec dimineața, toate DA (sesiunea 474, T490).**
    **5 din 7: 19 dec după-amiaza, toate DA (sesiunea 475, T491).**
-   Registrul și predicțiile 3–7: `docs/C-198_3.8_NOPTILE.md`; C-203: verdictul în aceeași zi. AȘTEAPTĂ: nopțile 6 și 7 (din coada hub-ului, Q-3 și Q-4, `cand-766a`).
+   **6 din 7: noaptea 19→20 dec, din coada hub-ului, toate DA (sesiunea 476, T492).**
+   Registrul și predicțiile 3–7: `docs/C-198_3.8_NOPTILE.md`; C-203: verdictul în aceeași zi. AȘTEAPTĂ: noaptea 7 (din coada hub-ului, Q-4, `cand-766a`).
    Nota centrului C-197 14 dec 04:50 (puterea mică a nopții 13→14): sesiunea 458, `docs/C-197_NOAPTE_1314_PUTERE_MICA.md`,
    `c197_lent`, T468 — regula D1–D3 scrisă înaintea raportului; verdictul D1–D3 odată cu verdictul nopții.
    Nota centrului 14 dec 07:40 (noaptea 13→14 oprită de mână la pasul ~220 000; pasul 71 → 379 ms, heap +75 MiB / 20 000):
