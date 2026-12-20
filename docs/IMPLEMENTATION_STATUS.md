@@ -98,7 +98,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `8cddaf3`** (stable + nightly, citit 20 dec 03:05).
+- CI pe `g0-g2-fundatie`: **verde la `72b8144`** (stable + nightly, citit 20 dec 09:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
@@ -157,8 +157,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   Predicțiile: toate opt împlinite. Raportul listei din coadă e tăiat la 400 KiB; finalul e în raportul propriu al probei (nota OS
   `integration/cyber-universe/C-198_raportul_cozii_taiat.md`). Cod: doar T492 (5/5 PASS, CALCUL) și rândurile ei. Nimic nou pentru placă.
 
+- **477** (20 dec 09:05–, noaptea 7 din 7, `docs/C-198_3.8_NOPTILE.md` §9): CI pe `72b8144` verde. Verdict pe rânduri MĂSURATE, regula din 15 dec neschimbată:
+  **N1, N2, N3, R-S1, R-S2, R-S3: PASS** (67 °C; 66 490 / 66 490 la buget; heap +1 MiB; 273 443 → 273 295 µs = 999 ‰; 279 W după 2 h) → **7 din 7, toate bune**:
+  ținta pasului 3.8 atinsă. Predicțiile: toate opt împlinite. Informativ: la a doua antrenare din aceeași pornire lista liberă a OS-ului e mai fărâmițată
+  (1 364 de blocuri față de 32), fără efect pe pas. N4 (reîncercarea E10): NOT TESTED (niciun E10 în cele 7 nopți). Cod: doar T493 (5/5 PASS, CALCUL) și
+  rândurile ei; nicio schimbare în bibliotecă; testele `calc_c197*`, `calc_c198*`, `calc_c201*` PASS; fmt; clippy `-D warnings` (T493). Suita întreagă: CI-ul.
+  Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
-Verdictul pe noaptea 7 (Q-4 din coada hub-ului, `cand-766a`; pornită 20 dec 01:54): rândurile `pe parcurs` din `ciclu-….txt`, finalul din `ciclu-auto-….txt`,
-fișierul mic; puterea de pe ramura `os/live`, la 2 h de la pornirea antrenării; `c201_k1::with_rows_file` + `judge`. Nimic liber în coadă: nr. 4 și nr. 8
-așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 noaptea 7. F7: Adrian / centrul.
+Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
+Kronos din OS (C-203 p. 5) o judecă Kronos și centrul; regula noastră de noapte nu se aplică ei fără o comandă. F7: Adrian / centrul.

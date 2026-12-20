@@ -13,8 +13,9 @@ Cifrele sunt MĂSURATE pe RTX 3070 Ti prin OS; judecata e CALCUL pe gazdă. Nimi
 | 4 (19 dec 04:49, `cand-752b`) | 66 472 de pași, la buget | DA, 68 °C | DA | DA | DA, +1 MiB | DA, 1 000 ‰ | DA, 280 W | **bună** (§5) |
 | 5 (19 dec 12:14, `cand-752b`) | 66 458 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 998 ‰ | DA, 282 W | **bună** (§6) |
 | 6 (19 dec 19:29, `cand-766a`, din coada hub-ului, Q-3) | 66 444 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 999 ‰ | DA, 280 W | **bună** (§8) |
+| 7 (20 dec 01:54, `cand-766a`, din coada hub-ului, Q-4) | 66 490 de pași, la buget | DA, 67 °C | DA | DA | DA, +1 MiB | DA, 999 ‰ | DA, 279 W | **bună** (§9) |
 
-**Cu verdict: 6 din 7. Bune: 6.**
+**Cu verdict: 7 din 7. Bune: 7.** Ținta pasului 3.8 din `PLAN-OS.md` („7 nopți cu verdict”) e atinsă. Nu e poarta 3.10 (7 zile la rând fără Windows).
 
 ## 2. Noaptea 2 (sesiunea 472, T488)
 
@@ -146,3 +147,29 @@ Că cele două rapoarte sunt ale aceleiași rulări se verifică în T492: acela
   999 ‰ în 990–1 010).
 - Nota la română a nopții 5, după centru: 1,2676 ≤ 1,2818. Nota nopții 6 vine la începutul nopții 7 (Q-4) și o judecă centrul.
 - Predicțiile nopții 7 (§7) rămân neschimbate; ea rula deja (Q-4, pornită 20 dec 01:54), fără ca vreo cifră a ei să fie citită aici.
+
+## 9. Noaptea 7 (sesiunea 477, T493)
+
+A doua antrenare lungă la rând în aceeași pornire (Q-4), pe `cand-766a` (OS `cc2afbf`, rev Cyber-GPU `e475dbb`). Sursele, din hub
+`rezultate/os-automat/2026-12-20/`, citite ca la noaptea 6:
+- `ciclu-20261220-0813.txt` (raportul listei, tăiat la 400 KiB, SHA-256 `7317fe7f…cdd6`): rândurile `pe parcurs` și capătul listei (7 rulate, 0 refuzate);
+- `ciclu-auto-20261220-0812.txt` (raportul propriu al probei, SHA-256 `f9a9ac94…319d`): finalul;
+- `ciclu-auto-20261220-0812-procesorul-513.txt` (fișierul mic, SHA-256 `8dcb0866…71d1`, toate cele 675 de rânduri).
+
+T493 verifică și aici că rapoartele sunt ale aceleiași rulări (același ultim pas, 5 864 297 de scrieri, aceeași durată a lanțului).
+
+| | Primul sfert (11–16 622) | Al doilea | Al treilea | Ultimul sfert (49 869–66 490) |
+|---|---|---|---|---|
+| pasul întreg, mediana (µs) | 273 443 | 273 375 | 273 422 | **273 295** |
+| pregătirea pasului următor (µs) | 53 007 | 53 802 | 52 443 | 52 003 |
+| așteptarea plăcii (µs) | 197 999 | 197 137 | 198 666 | 199 074 |
+
+- **R-S2: DA**, 999 ‰ (pragul 1 100). D1–D3: fără obiect.
+- **R-S3: DA.** Antrenarea a pornit la 02:35:59 (lista, la 01:54); prima citire a puterii din hub după 2 h de antrenare e cea de la 04:40: 279 151 mW
+  (ramura `os/live`, commit `8ad696c7d`).
+- **Predicțiile din §3 și §7, față de cifre:** toate cele opt împlinite (67 °C ≤ 72; 66 490 în 66 300–66 650; 273 295 µs în 272 500–274 000; 999 ‰ în
+  990–1 010). Și cea informativă: heap-ul înainte de pași, 2 416 MiB (2 400 ± 20), la fel ca la noaptea 6 → nu a rămas memorie de la ea.
+- **Informativ, nu regulă — ce diferă la a doua antrenare din aceeași pornire:** lista liberă a OS-ului e mai fărâmițată: 1 364 de blocuri libere înainte de
+  pași (noaptea 6: 32) și cel mult 74 de noduri parcurse pe pas în medie (noaptea 6: cel mult 10). Mediana rămâne 0 noduri pe pas, iar pasul nu e mai lent.
+  Cauza nu e căutată. Sunt doar două antrenări măsurate într-o pornire; pentru mai multe la rând, cifra de urmărit e `blocuri libere` din raport.
+- Nota la română, după centru: noaptea 6 = 1,2671 ≤ 1,2818. Nota nopții 7 e în raportul Q-5 (`ciclu-20261220-0900.txt`: 1,2683) și o judecă centrul.
