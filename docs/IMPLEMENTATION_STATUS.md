@@ -98,7 +98,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `72b8144`** (stable + nightly, citit 20 dec 09:06).
+- CI pe `g0-g2-fundatie`: **verde la `7eb5a21`** (stable + nightly, citit 22 dec 00:06).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
@@ -164,7 +164,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   rândurile ei; nicio schimbare în bibliotecă; testele `calc_c197*`, `calc_c198*`, `calc_c201*` PASS; fmt; clippy `-D warnings` (T493). Suita întreagă: CI-ul.
   Nimic nou pentru placă.
 
+- **478** (22 dec 00:05–, C-205 p. 2, `docs/C-205_MARIMEA_PE_PLACA.md`): CI pe `7eb5a21` verde. Comanda nouă C-205 preluată. Partea noastră: ce mărimi de
+  model Kronos încap în forma lui (lot 6 × 4) și cât ține pasul — CALCUL pe `Plan::bytes` (verificat pe arena MĂSURATĂ la lot 6 și lot 2) + zonele MĂSURATE
+  întinse (DEDUS). **Doar 12 straturi × E 768 încape azi** (~670 MiB peste rezervă); 16 straturi: −1,1 GiB; cu zonele lanțului pe rând (cod nou OS): +0,3 GiB;
+  plus 3 × 8: 20 de straturi +1,4 GiB. T494 7/7 PASS (CALCUL); fmt; clippy `-D warnings` (T494). Biblioteca neschimbată. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
+C-205 p. 2: tabelul mărimilor e la Kronos (copia din hub); o mărime nouă așteaptă alegerea lui Adrian, apoi predicția și regula înaintea probei.
+C-205 p. 3 / p. 5 (rețete, viteze) așteaptă o limită de învățare semnalată. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
 Kronos din OS (C-203 p. 5) o judecă Kronos și centrul; regula noastră de noapte nu se aplică ei fără o comandă. F7: Adrian / centrul.

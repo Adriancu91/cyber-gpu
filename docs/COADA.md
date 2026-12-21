@@ -99,6 +99,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **Verdict pe 1.7 (sesiunea 470, `docs/C-201_1.7_VERDICT.md`, T486): N1, N2, N3, R-S1, R-S3 DA; R-S2 NEDECIS** (rândurile ultimului sfert tăiate
    din raport; erau să iasă un DA fals, citirea reparată). **Sesiunea 471 (§6, T487): rândurile au venit → R-S2 DA (998 ‰); tot verdictul 1.7 e DA.**
 
+13. [x] **C-205 p. 2 (partea Cyber-GPU): ce mărime de model încape pe placă și cât ține pasul**, pentru propunerea lui Kronos.
+   Sesiunea 478 (`docs/C-205_MARIMEA_PE_PLACA.md`, T494, CALCUL): cu codul de azi doar 12 straturi × E 768 încape (16 straturi: lipsesc
+   ~1,1 GiB); cu zonele lanțului pe rând (cod nou OS) 16 straturi la limită; cu 3 × 8 în plus, 20 de straturi. Copie în hub
+   `integrare/cyber-gpu/C-205/`. Rămân, nu de lucru acum: C-205 p. 3 / p. 5 (rețete și viteze) AȘTEAPTĂ: o limită de învățare
+   semnalată de Kronos / centru; o mărime nouă AȘTEAPTĂ: alegerea lui Adrian (atunci predicția și regula, înaintea probei).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
