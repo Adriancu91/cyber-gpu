@@ -1,6 +1,6 @@
 # C-205 p. 2 — ce mărime de model Kronos încape pe placă și cât ține pasul (CALCUL, fără placă)
 
-Sesiunea Cyber-GPU 478, 22 dec 2026, ~00:15–01:30 (ora României), în cloud, **FĂRĂ placă**. Comanda: C-205 (Adrian, 21 dec 22:36),
+Sesiunea Cyber-GPU 478, 22 dec 2026, ~00:05–00:30 (ora României), în cloud, **FĂRĂ placă**. Comanda: C-205 (Adrian, 21 dec 22:36),
 punctul 2: „antrenăm Kronos direct în OS … dacă ajută, creștem parametrii (Kronos propune mărimea, cu nota și timpul estimate)”.
 Partea noastră: **ce mărimi încap în cei 8 GB ai plăcii și cât durează un pas**, ca propunerea lui Kronos să nu ceară o mărime care
 nu încape. Nota (cât de bun iese modelul) o estimează Kronos, nu noi. Testul cu toate socotelile: **T494**
