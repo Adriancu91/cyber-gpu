@@ -102,7 +102,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 13. [x] **C-205 p. 2 (partea Cyber-GPU): ce mărime de model încape pe placă și cât ține pasul**, pentru propunerea lui Kronos.
    Sesiunea 478 (`docs/C-205_MARIMEA_PE_PLACA.md`, T494, CALCUL): cu codul de azi doar 12 straturi × E 768 încape (16 straturi: lipsesc
    ~1,1 GiB); cu zonele lanțului pe rând (cod nou OS) 16 straturi la limită; cu 3 × 8 în plus, 20 de straturi. Copie în hub
-   `integrare/cyber-gpu/C-205/`. Rămân, nu de lucru acum: C-205 p. 3 / p. 5 (rețete și viteze) AȘTEAPTĂ: o limită de învățare
+   `integrare/cyber-gpu/C-205/`. Sesiunea 479 (cererea Kronos 22 dec 08:17: cât cod OS pentru 16 straturi; `docs/C-205_ZONE_COMUNE.md`, T495 SIMULARE):
+   `Accum::micro_mixed_shared` + `first_copy` → un singur set de zone ale lanțului; OS ~60–120 de rânduri; pasul ~356 ms. Rămân, nu de lucru acum: C-205 p. 3 / p. 5 (rețete și viteze) AȘTEAPTĂ: o limită de învățare
    semnalată de Kronos / centru; o mărime nouă AȘTEAPTĂ: alegerea lui Adrian (atunci predicția și regula, înaintea probei).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează

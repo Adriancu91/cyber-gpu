@@ -24,7 +24,9 @@ use alloc::vec::Vec;
 use gpu_compute::train::{AdamW, Recipe};
 use gpu_core::error::{GpuError, GpuResult};
 
+use crate::batch_ram::RamCopy;
 use crate::train_step::{Launch, MixedLaunch, Plan, RES_INV_SCALE};
+use crate::transfer::COPY_UNIT;
 
 fn bad(why: &'static str) -> GpuError {
     GpuError::InvalidArgument(why)
@@ -216,6 +218,61 @@ impl Accum {
             list.extend(after);
         }
         Ok(list)
+    }
+
+    /// C-205 p. 2, the completion Kronos asked for (`docs/C-205_ZONE_COMUNE.md`): [`Accum::micro_mixed`] with **every
+    /// micro-batch on the same plan** (`g` untouched): micro-batch 0 = the part before the cut of `plan` itself
+    /// (gradients into `g`, not into `acc`), followed by the copy [`Accum::first_copy`] (`acc = g`, bit for bit, the
+    /// copy program); 1 … n−1 = exactly [`Accum::micro_mixed`]. So the part before the cut is the same list for every
+    /// micro-batch of one plan, and the OS can run all n chains on one set of chain zones and tables, one after the
+    /// other, instead of n − 1 copies. At `n = 1` this is [`Plan::step_mixed`] (no copy). Tested only in SIMULARE
+    /// (T495, `tests/sim_c205_zone_comune.rs`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn micro_mixed_shared(
+        &self,
+        plan: &Plan,
+        i: usize,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<Vec<MixedLaunch>> {
+        if i != 0 || self.n == 1 {
+            return self.micro_mixed(plan, i, recipe, opt, step, loss_scale);
+        }
+        if step == 0 {
+            return Err(bad("adunare: pasii incep de la 1"));
+        }
+        self.opt_scale(loss_scale)?;
+        let mut list = plan.step_mixed_accum(recipe, opt, step, loss_scale, self.n)?;
+        let cut = opt_start(&list).ok_or(bad("adunare mixta: lista fara optimizator"))?;
+        list.truncate(cut);
+        Ok(list)
+    }
+
+    /// C-205 p. 2: the copy that follows micro-batch 0 of [`Accum::micro_mixed_shared`]: `g` → `acc`, `4 · n_params`
+    /// bytes, for the copy program (`transfer::copy_cbuf` / `copy_qmd`, the same program as the batch copies of 1.9).
+    /// Refuses `n = 1` (no `acc`), a size that is not a multiple of 16 bytes (the copy would write past `acc`) and
+    /// `acc` overlapping `g`.
+    pub fn first_copy(&self, plan: &Plan) -> GpuResult<RamCopy> {
+        if self.n == 1 {
+            return Err(bad("adunare: la n = 1 nu exista acc"));
+        }
+        let bytes = 4 * plan.n_params as u64;
+        if bytes == 0 || !bytes.is_multiple_of(COPY_UNIT) {
+            return Err(bad("adunare: copia g -> acc nu e multiplu de 16 octeti"));
+        }
+        if bytes != self.extra_bytes() {
+            return Err(bad("adunare: planul nu e cel al lui acc"));
+        }
+        if plan.g < self.acc + bytes && self.acc < plan.g + bytes {
+            return Err(bad("adunare: g si acc se suprapun"));
+        }
+        Ok(RamCopy {
+            src: plan.g,
+            dst: self.acc,
+            bytes,
+        })
     }
 
     /// C-170 G3 (a), CALCUL: the bytes one accumulation `vadd` moves over `n_params` f32 (reads `a` and `b`, writes

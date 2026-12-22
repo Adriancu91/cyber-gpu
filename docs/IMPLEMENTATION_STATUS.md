@@ -169,8 +169,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   întinse (DEDUS). **Doar 12 straturi × E 768 încape azi** (~670 MiB peste rezervă); 16 straturi: −1,1 GiB; cu zonele lanțului pe rând (cod nou OS): +0,3 GiB;
   plus 3 × 8: 20 de straturi +1,4 GiB. T494 7/7 PASS (CALCUL); fmt; clippy `-D warnings` (T494). Biblioteca neschimbată. Nimic nou pentru placă. NOT TESTED pe placă.
 
+- **479** (22 dec 09:05–, C-205 p. 2, completarea cerută de Kronos în `stare/kronos.md` 08:17, `docs/C-205_ZONE_COMUNE.md`): CI pe `8929894` verde.
+  Biblioteca (doar adăugări): `Accum::micro_mixed_shared` + `Accum::first_copy` — micro-lotul 0 pe același plan, apoi copia `acc = g` → aceeași listă la toate
+  micro-loturile, deci OS-ul poate folosi un singur set de zone ale lanțului (fără cele 3 copii; 16 straturi încape la limită, ~300 MiB). **T495 4/4 PASS
+  (SIMULARE)**: Z1–Z4 DA, aceleași greutăți la bit ca drumul de azi. Codul OS estimat: ~60–120 de rânduri + un scenariu QEMU; pasul la 16 straturi ~356 ms (DEDUS).
+  fmt; clippy `-D warnings`; no_std; T415, T494 PASS. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-C-205 p. 2: tabelul mărimilor e la Kronos (copia din hub); o mărime nouă așteaptă alegerea lui Adrian, apoi predicția și regula înaintea probei.
+C-205 p. 2: tabelul mărimilor și completarea „zone comune” (T495) sunt la Kronos (copii în hub); codul OS pentru 16 straturi e al OS-ului, cu „da”; o mărime nouă așteaptă alegerea lui Adrian, apoi predicția și regula înaintea probei.
 C-205 p. 3 / p. 5 (rețete, viteze) așteaptă o limită de învățare semnalată. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
 Kronos din OS (C-203 p. 5) o judecă Kronos și centrul; regula noastră de noapte nu se aplică ei fără o comandă. F7: Adrian / centrul.
