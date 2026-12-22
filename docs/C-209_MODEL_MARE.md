@@ -61,3 +61,31 @@ cu numărul de straturi schimbat unde scrie.
 ## 5. Ce e nou pentru placă
 
 Nimic: niciun program, niciun registru, nicio comandă. Socoteli și SIMULARE pe gazdă (T497).
+
+## 6. Rezultatul (după rulare)
+
+`cargo test --release -p nvidia-ga104 --test sim_c209_model_mare -- --nocapture` (sesiunea 481, 23 dec, ~229 s): **6 / 6 PASS**.
+
+| Nr. | Rezultat | Predicția |
+|---|---|---|
+| M1 | **DA** (SIMULARE) — n = 8, 2 straturi, 2 pași, `Plain` și `Fused`: pierderile, normele, greutățile și `acc` identice la bit | împlinită |
+| M2 | **DA** (SIMULARE) — 8 și 16 straturi, n = 4, 2 pași: identice la bit; pierderile finite (~9,67–9,73) | împlinită |
+| M3 | **DA** (CALCUL pe liste) — 16 × 768 la 6 × 4: 506 lansări până la tăietură, aceleași la toate micro-loturile, copia 505,5 MB; 20 × 768 la 3 × 8: 630 de lansări, copia 618,9 MB | împlinită |
+| M4 | **DA** (CALCUL / DEDUS) — 12 × 768 azi +670 MiB; 16 azi −1 091; 16 comune 6 × 4 +303; 20 comune 3 × 8 +1 382; 20 comune 6 × 4 −1 182 (aceleași cifre ca T494, la 1 MiB) | împlinită |
+| M5 | **DA** — verdictele cerute, marginile benzii (512 / 511 / 0 / −1), `may_start`, toate refuzurile | împlinită |
+| M6 | **DA** (DEDUS) — 12 → 6 × 4; 16 → 3 × 8; 20 → 3 × 8; 24 → nimic; pasul 16 × 3 × 8 = 410,7 ms, 20 × 3 × 8 = 504,1 ms | împlinită |
+
+Tabelul întreg (la liberul MĂSURAT 7 474 MiB, rezerva 256, banda 512):
+
+| Straturi | Forma | Zonele lanțului | Verdict | Marja (MiB) | Pasul (DEDUS) |
+|---|---|---|---|---|---|
+| 12 | 6 × 4 | azi (3 copii) | INCAPE | +670 | 273 ms (MĂSURAT) |
+| 12 | 6 × 4 | comune | INCAPE | +1 788 | ~275 ms |
+| 16 | 6 × 4 | comune | LA LIMITĂ | +303 | ~356 ms |
+| **16** | **3 × 8** | **comune** | **INCAPE** | **+2 424** | **~411 ms** |
+| **20** | **3 × 8** | **comune** | **INCAPE** | **+1 382** | **~504 ms** |
+| 24 | 3 × 8 | comune | LA LIMITĂ | +341 | ~597 ms |
+
+**Ce înseamnă:** dacă Kronos cere mai mult, partea noastră e gata în SIMULARE pentru **16 sau 20 de straturi la 3 × 8 cu zonele
+comune** (pasul ~1,5 × și ~1,8 × cel de azi); 16 straturi la 6 × 4 merge doar ca probă scurtă. Pe placă: NOT TESTED. Tot ce e nou
+pentru OS (zonele comune, n = 8, poarta) stă sub o opțiune oprită implicit și cere „da”.

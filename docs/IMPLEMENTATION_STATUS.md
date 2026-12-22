@@ -180,8 +180,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   TABLOU MUT, ODIHNA (temperatura de acum nu se vede), LIPSESTE. **T496 9/9 PASS (SIMULARE)**; fmt; clippy `-D warnings`; no_std; lib 622 PASS.
   Nota OS (~30–50 de rânduri, DEDUS) și P1–P3 scrise înainte. Nimic nou pentru placă. NOT TESTED pe placă.
 
+- **481** (23 dec 00:08–, C-209, comanda nouă, `docs/C-209_MODEL_MARE.md`): CI pe `2c9524d` în lucru la pornire (nu roșu). Biblioteca (doar adăugări):
+  `model_mare` — `check_shape` (doar straturile se schimbă la E 768), `budget` (memoria: arena CALCUL + zonele DEDUS, = T494 la 1 MiB), `preflight`
+  (INCAPE / LA LIMITĂ sub 512 MiB / NU ÎNCAPE), `may_start`, `choose`, `step_us`. **T497 6/6 PASS**: M1, M2 SIMULARE (zonele comune la bit la n = 8 și
+  la 8 / 16 straturi), M3 listele la 16 × 768 și 20 × 768, M4–M6 CALCUL / DEDUS (16 și 20 de straturi încap la 3 × 8 cu zonele comune: +2 424 / +1 382 MiB,
+  pas ~411 / ~504 ms). fmt; clippy `-D warnings`; no_std; lib 622 PASS; T494 PASS. Nota OS. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
 C-205 p. 2: tabelul mărimilor și completarea „zone comune” (T495) sunt la Kronos (copii în hub); codul OS pentru 16 straturi e al OS-ului, cu „da”; o mărime nouă așteaptă alegerea lui Adrian, apoi predicția și regula înaintea probei.
+C-209: partea noastră pentru modelul mare (T497) e gata în SIMULARE; așteaptă limita de învățare semnalată de Kronos și „da”-ul lui Adrian.
 C-206 p. 5: `card_view` (T496) așteaptă legarea în OS, apoi proba (P1–P3). C-205 p. 3 / p. 5 (rețete, viteze) așteaptă o limită de învățare semnalată. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
 Kronos din OS (C-203 p. 5) o judecă Kronos și centrul; regula noastră de noapte nu se aplică ei fără o comandă. F7: Adrian / centrul.

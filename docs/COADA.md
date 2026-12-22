@@ -111,6 +111,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    MASURAT doar cu valoarea de cel mult 10 s; nota OS `integration/cyber-universe/C-206_placa_in_punte.md`; P1–P3 scrise înainte.
    AȘTEAPTĂ: legarea în OS (p. 5, după p. 3 și 6), apoi proba → verdictul P1–P3.
 
+15. [x] **C-209 (partea Cyber-GPU): pregătirea din timp pentru modelul mai mare** (16–20 de straturi × E 768 pe 8 GB; zonele comune,
+   memoria, verificările), doar SIMULARE și oprit implicit. Sesiunea 481 (`docs/C-209_MODEL_MARE.md`, `model_mare`, T497 6/6): zonele comune
+   la bit și la n = 8 și la 8 / 16 straturi; memoria și poarta în bibliotecă; 16 și 20 de straturi încap la 3 × 8 cu zonele comune.
+   Nota OS `integration/cyber-universe/C-209_model_mare.md`. AȘTEAPTĂ: limita de învățare semnalată de Kronos + „da”-ul lui Adrian;
+   atunci predicția și regula probei scurte, înaintea cifrei.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
