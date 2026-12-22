@@ -98,7 +98,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - Verificarea: `sh tools/check.sh` (fmt, clippy `-D warnings`, testele pe gazdă, build `x86_64-unknown-none`); în sesiune se
   rulează doar partea atinsă, suita întreagă o rulează CI-ul (stable + nightly).
-- CI pe `g0-g2-fundatie`: **verde la `7eb5a21`** (stable + nightly, citit 22 dec 00:06).
+- CI pe `g0-g2-fundatie`: **verde la `0387067`** (stable + nightly); pe `2c9524d` în lucru, pe `151bad4` (C-209) pornit 23 dec 00:21 (citit 00:22).
 - De știut: clippy 1.97 local găsește `needless_range_loop` în `tests/sim_c183_g2_patch_step.rs:342` și
   `tests/sim_c168_p3_treapta_pe_lansare.rs:12141` (rânduri vechi; CI-ul e verde).
 
