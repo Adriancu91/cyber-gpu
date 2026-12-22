@@ -1,6 +1,6 @@
 # C-205 p. 2 — completarea cerută de Kronos: cât cod nou trebuie în OS pentru 16 straturi și cât ține pasul
 
-Sesiunea Cyber-GPU 479, 22 dec 2026, ~09:10–10:45 (ora României), în cloud, **FĂRĂ placă**. Comanda: C-205 p. 2 (Adrian, 21 dec
+Sesiunea Cyber-GPU 479, 22 dec 2026, ~09:05–09:35 (ora României), în cloud, **FĂRĂ placă**. Comanda: C-205 p. 2 (Adrian, 21 dec
 22:36), preluată de noi în sesiunea 478. Cererea: `stare/kronos.md` (22 dec 08:17), „De ce are nevoie de la ceilalți”:
 **„Cyber-GPU (C-205 p. 2): cât cod nou trebuie în OS pentru 16 straturi și ce viteză pe pas ar avea.”**
 Nota de bază (mărimile, memoria, pasul): `docs/C-205_MARIMEA_PE_PLACA.md` (T494). Testul nou: **T495**
