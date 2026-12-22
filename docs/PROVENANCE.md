@@ -1080,3 +1080,6 @@ simboluri din același crate. Din OS-ul nostru doar citite `gpu_i14.rs` și `rel
 
 `c201_k1::with_rows_file`, T487 (sesiunea 471, 18 dec 2026): scrise de noi. Cifrele: rândurile nopții 1.7, copiate neschimbate din hub ca date de test
 (`tests/date/c201_procesorul_1_7.txt`). Nimic GPL, niciun octet de firmware NVIDIA.
+
+`gsp::card_view`, T496 (sesiunea 480, 22 dec 2026, C-206 p. 5): scrise de noi, peste `rusd` / `rusd_watch` (aceleași nume de biți ale motivelor
+încetinirii, din antetele NVIDIA MIT 570.144, deja notate mai sus). Din OS-ul nostru doar citite `net/punte.rs` și `drivers/gpu_golden.rs`. Nimic GPL.

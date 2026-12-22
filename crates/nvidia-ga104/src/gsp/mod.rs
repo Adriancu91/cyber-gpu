@@ -51,6 +51,7 @@
 //! Bus Master and placing the image in system memory are not implemented
 //! here (the OS's part, in the window with Adrian).
 
+pub mod card_view;
 pub mod elf;
 pub mod falcon;
 pub mod golden;

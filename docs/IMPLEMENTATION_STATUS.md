@@ -175,8 +175,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (SIMULARE)**: Z1–Z4 DA, aceleași greutăți la bit ca drumul de azi. Codul OS estimat: ~60–120 de rânduri + un scenariu QEMU; pasul la 16 straturi ~356 ms (DEDUS).
   fmt; clippy `-D warnings`; no_std; T415, T494 PASS. Nimic nou pentru placă. NOT TESTED pe placă.
 
+- **480** (22 dec 21:10–, C-206 p. 5, comanda nouă, `docs/C-206_PLACA_PUNTE.md`): CI pe `0387067` verde. Biblioteca (doar adăugări): `gsp::card_view` —
+  ce poate spune puntea OS-ului despre placă din copia în RAM a ultimei citiri a tabloului (fără comandă, fără registru): LUCREAZA (MASURAT, ≤ 10 s),
+  TABLOU MUT, ODIHNA (temperatura de acum nu se vede), LIPSESTE. **T496 9/9 PASS (SIMULARE)**; fmt; clippy `-D warnings`; no_std; lib 622 PASS.
+  Nota OS (~30–50 de rânduri, DEDUS) și P1–P3 scrise înainte. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
 C-205 p. 2: tabelul mărimilor și completarea „zone comune” (T495) sunt la Kronos (copii în hub); codul OS pentru 16 straturi e al OS-ului, cu „da”; o mărime nouă așteaptă alegerea lui Adrian, apoi predicția și regula înaintea probei.
-C-205 p. 3 / p. 5 (rețete, viteze) așteaptă o limită de învățare semnalată. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
+C-206 p. 5: `card_view` (T496) așteaptă legarea în OS, apoi proba (P1–P3). C-205 p. 3 / p. 5 (rețete, viteze) așteaptă o limită de învățare semnalată. Nimic liber în coadă: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10 (apoi vitezele). Antrenarea K-1 a lui
 Kronos din OS (C-203 p. 5) o judecă Kronos și centrul; regula noastră de noapte nu se aplică ei fără o comandă. F7: Adrian / centrul.

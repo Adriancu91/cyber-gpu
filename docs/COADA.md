@@ -106,6 +106,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `Accum::micro_mixed_shared` + `first_copy` → un singur set de zone ale lanțului; OS ~60–120 de rânduri; pasul ~356 ms. Rămân, nu de lucru acum: C-205 p. 3 / p. 5 (rețete și viteze) AȘTEAPTĂ: o limită de învățare
    semnalată de Kronos / centru; o mărime nouă AȘTEAPTĂ: alegerea lui Adrian (atunci predicția și regula, înaintea probei).
 
+14. [x] **C-206 p. 5 (partea Cyber-GPU): ce poate spune puntea despre placa video, doar citire.** Sesiunea 480
+   (`docs/C-206_PLACA_PUNTE.md`, `gsp::card_view`, T496 9/9 SIMULARE): patru stări (LUCREAZA / TABLOU MUT / ODIHNA / LIPSESTE),
+   MASURAT doar cu valoarea de cel mult 10 s; nota OS `integration/cyber-universe/C-206_placa_in_punte.md`; P1–P3 scrise înainte.
+   AȘTEAPTĂ: legarea în OS (p. 5, după p. 3 și 6), apoi proba → verdictul P1–P3.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
