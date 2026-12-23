@@ -80,3 +80,21 @@ Forma: cele 4 produse dW ale unui strat la scară mică, cu raporturile lui #513
 
 **Pentru placă:** nimic acum (nicio listă de pas nu folosește calea nouă). Ce e nou pentru placă la pasul (4): `rs_res` rulat cu
 `res = C` — program cunoscut, folosire nouă; se probează odată cu planul fără `g`, cu predicția lui scrisă atunci.
+
+### Rezultatul pasului (2) (T506, SIMULARE / CALCUL, `tests/sim_c210_v5_dw_into_acc.rs`, sesiunea 489)
+
+**Niciun program nou:** `mm_s8_v9n_nt_rs_res` (`c55daace…`) și `mm_s8_v9n_nt_rs` (`4671a8ce…`) au rămas octet cu octet cei de azi.
+
+| # | Rezultat | Cum s-a judecat |
+|---|---|---|
+| V5-6 | **DA** — 16 scrieri în C; fiecare are înainte (fără altă scriere globală între ele) citirea de 16 B de la `res` cu același registru de deplasare, iar valoarea scrisă e `fadd.ftz(_, valoarea citită)`; baza lui `res` (de la 0x740 / 0x744) nu mai e rescrisă după ce e citită; 128 de `fmul.ftz` și aceleași `i2f` ca `rs`; fără `ffma`, fără memorie locală | listarea NAK (t506a) |
+| V5-7 | **DA** — n = 4, pe cele 4 forme: micro-lotul 0 `rs` direct în `acc`, 1–3 `rs_res` cu `res = C = acc` = drumul de azi (`rs` → `g`, `acc = g`, `vadd` × 3) la bit pe toate elementele; marginile chiar au fost margini (4 × 3·10³⁸ → ∞, scara subnormală → ±0, rândul zero → 0, rândul de ~10⁷); nimic scris după matrice; martorul: doar micro-lotul 3 ≠ rezultatul | SIMULARE (t506b) |
+| V5-8 | **DA** — biblioteca refuză `acc` nealiniat, BIAS, K prea mare, `acc` peste A; `cbuf_tail` refuză în continuare `res = C`; modelul refuză `res = C + 16 B` și `res` peste A, nimic scris; `res = C` exact e primit | SIMULARE (t506c) |
+| V5-9 | **DA** — 48 de produse, 84 934 656 de parametri, toate primite de `fits_rs_add` la t = 3 072, aceeași grilă ca `rs`; **339 738 624 B** citiți în plus pe micro-lot, niciun program nou | CALCUL (t506d) |
+
+Biblioteca (doar adăugări): `mm_s8_v9::{fits_rs_add, cbuf_rs_add, dw_into}` și modelul nou `gpu_sim::cmdproc::mm_s8_v9n_nt_rs_res_acc_on_cpu`
+(același program; primește în plus `res` exact la C, suprapunerea parțială rămâne refuzată). Modelul strict de azi,
+`mm_s8_v9n_nt_rs_res_on_cpu`, a rămas neschimbat (T327d îl fixează: el e contractul lui `cbuf_tail`); t506c verifică și că el refuză în
+continuare `res = C`. Locul unde se leagă pasul: registrul de programe al simulării folosește modelul nou acolo unde dW se adună în `acc`. **Ce rămâne program nou pentru nr. 5:**
+`colsum_tab_add` (pasul 1) și coada `cap-dW` (pasul 3) — două, nu trei. **Următorul: pasul (3)**, `cap-dW` + regula tabelului de
+simboluri, cu predicția scrisă înaintea codului.

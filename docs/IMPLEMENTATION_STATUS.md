@@ -183,9 +183,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   n = 4 micro-loturi direct în `acc` = `colsum_tab` → `g` + `vadd` de azi, la bit (SIMULARE). fmt; clippy `-D warnings` pe fișierele atinse; no_std; T378, T379b
   PASS. Nimic nou pentru placă (programul nu e în nicio listă, oprit implicit). NOT TESTED pe placă.
 
+- **489** (23 dec 23:08–, COADA nr. 21b pasul (2), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §2, predicțiile în `9d254af` înaintea codului): CI pe `05cd07d` …
+  `e163d45` în lucru (nu roșu). **Fără program nou:** coada dW pe 8 biți adună în `acc` cu `mm_s8_v9n_nt_rs_res` de azi, cu `res = C` (pe listare fiecare fir
+  citește elementul pe care apoi îl scrie). Biblioteca (doar adăugări): `mm_s8_v9::{fits_rs_add, cbuf_rs_add, dw_into}`, modelul `rs_res_acc` (primește `res` exact la C;
+  modelul strict de azi neschimbat). **T506 4/4 PASS** (V5-6…V5-9 DA): n = 4 la bit cu `rs` → `g` + `vadd` (SIMULARE), 339 738 624 B citiți în plus pe
+  micro-lot la #513 (CALCUL). fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; gpu-sim lib 19; T323–T327d (q8_pas), desparte PASS. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-La noi: COADA nr. 21b pasul (2) (coada dW pe 8 biți, „adună”; predicția înaintea codului), apoi (3) și (4).
+La noi: COADA nr. 21b pasul (3) (`cap-dW` + regula tabelului de simboluri; predicția înaintea codului), apoi (4) planul fără `g` + cererea de probă.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593).
 Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.

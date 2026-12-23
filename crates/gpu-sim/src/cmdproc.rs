@@ -6454,6 +6454,17 @@ impl RsValues {
             || over(self.sb, 4 * n)
             || (self.has_bias && over(self.bias, 4 * n))
     }
+
+    /// [`Self::overlaps`] without C (C-210 VITEZA nr. 5 step (2): `res` exactly at C).
+    fn overlaps_other_than_c(&self, va: u64, len: u64) -> bool {
+        let (m, n, k) = (self.m as u64, self.n as u64, self.k as u64);
+        let over = |x: u64, xl: u64| va < x + xl && x < va + len;
+        over(self.a, m * k)
+            || over(self.b, n * k)
+            || over(self.sa, 4 * m)
+            || over(self.sb, 4 * n)
+            || (self.has_bias && over(self.bias, 4 * n))
+    }
 }
 
 /// `mm_s8_v9_rs_on_cpu`'s checks and arithmetic, without the write (shared with the S3b tails).
@@ -6549,10 +6560,29 @@ pub const MM_S8_V9N_TAIL_NEEDS: Needs = MM_S8_V9N_NEEDS;
 /// add). `res` (f32 [m, n]) at cbuf0 0x740, a multiple of 16 (read as vec4); `res` at 0, misaligned or overlapping A,
 /// B, C, the scales or the bias is REFUSED with nothing written.
 pub fn mm_s8_v9n_nt_rs_res_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    rs_res_on_cpu(l, false)
+}
+
+/// C-210 VITEZA nr. 5 step (2) (session 489): the CPU stand-in for the same program `mm_s8_v9n_nt_rs_res` as used by
+/// `nvidia_ga104::mm_s8_v9::dw_into` — [`mm_s8_v9n_nt_rs_res_on_cpu`], but `res` exactly AT C (`C = y + C`, a dW
+/// product added into `acc`) is also accepted: on the NAK listing each thread loads the 16 bytes of `res` it then
+/// writes at C, from the same offset, before the store (T506a). A partial overlap of `res` and C (a race between
+/// threads) stays REFUSED, as everything the strict model refuses. The strict model is kept as it was (T327d): it is
+/// today's contract (`cbuf_tail`); register this one where the step adds dW into `acc`.
+pub fn mm_s8_v9n_nt_rs_res_acc_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    rs_res_on_cpu(l, true)
+}
+
+fn rs_res_on_cpu(l: &mut Launch<'_>, at_c: bool) -> GpuResult<()> {
     let r = mm_s8_v9_rs_values(l, 128, 64)?;
     let res = l.mem.read_u64(l.cbuf0 + MMA16_PUSH_BASE + 0x40)?;
     let len = 4 * (r.m * r.n) as u64;
-    if res == 0 || !res.is_multiple_of(16) || r.overlaps(res, len) {
+    let overlap = if at_c && res == r.c {
+        r.overlaps_other_than_c(res, len)
+    } else {
+        r.overlaps(res, len)
+    };
+    if res == 0 || !res.is_multiple_of(16) || overlap {
         return Err(bad(
             "SIM: mm_s8_v9n_nt_rs_res: res lipsa, nealiniat la 16 sau suprapus",
         ));

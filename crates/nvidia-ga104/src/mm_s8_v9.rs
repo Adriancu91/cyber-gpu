@@ -380,6 +380,52 @@ pub fn cbuf_tail(args: &TailArgs) -> Option<[u8; CBUF_BYTES]> {
     Some(cb)
 }
 
+// ---- C-210 VITEZA nr. 5 step (2) (session 489, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §2): dW added into `acc` ------
+// No new program: [`V9N_NT_RS_RES`] run with its tail matrix AT C (`res = C = acc`) is `acc = y + acc`. On the NAK
+// listing every one of its 16 global stores of C is preceded, with no other global store in between, by the 16-byte
+// load of `res` with the same offset register, and the stored value is the sum with the loaded one: each element of
+// C is read, then written, by the one thread that owns it, and never read after that. A PARTIAL overlap of `res` and
+// C would be a race between threads and stays refused ([`fits_tail`] still refuses `res` = C as before).
+
+/// May the micro-batches 1 … n−1 of a dW product add straight into `acc` ([`cbuf_rs_add`])? [`fits_rs`] for
+/// [`V9N_NT_RS_RES`] with `mm.c` = `acc`, no BIAS (dW has none), and `acc` overlapping neither A, B nor the scales.
+pub fn fits_rs_add(args: &RsArgs) -> bool {
+    let a = &args.mm;
+    let (m, n, k) = (u64::from(a.m), u64::from(a.n), u64::from(a.k));
+    let (va, len) = (a.c, 4 * m * n);
+    let over = |x: u64, xl: u64| va < x + xl && x < va + len;
+    fits_rs(&V9N_NT_RS_RES, args)
+        && a.flags == tc::TB
+        && a.c != 0
+        && !(over(a.a, m * k) || over(a.b, n * k) || over(args.sa, 4 * m) || over(args.sb, 4 * n))
+}
+
+/// Constant buffer 0 of [`V9N_NT_RS_RES`] for `acc = y + acc` (`acc` = `args.mm.c`, also written at [`TAIL_AT`]);
+/// `None` when it does not fit ([`fits_rs_add`]).
+pub fn cbuf_rs_add(args: &RsArgs) -> Option<[u8; CBUF_BYTES]> {
+    if !fits_rs_add(args) {
+        return None;
+    }
+    let mut cb = cbuf_rs(&V9N_NT_RS_RES, args)?;
+    cb[TAIL_AT..TAIL_AT + 8].copy_from_slice(&args.mm.c.to_le_bytes());
+    Some(cb)
+}
+
+/// One micro-batch of a dW product straight into `acc` (`args.mm.c`): [`crate::colsum_tab::SumInto::Write`] (micro-
+/// batch 0) = [`V9N_NT_RS`], `acc = y`; [`crate::colsum_tab::SumInto::Add`] (1 … n−1) = [`V9N_NT_RS_RES`] with
+/// `res = acc`, `acc = y + acc`. The program and its constant buffer, or `None` when the product does not fit.
+pub fn dw_into(
+    args: &RsArgs,
+    into: crate::colsum_tab::SumInto,
+) -> Option<(Program, [u8; CBUF_BYTES])> {
+    use crate::colsum_tab::SumInto;
+    match into {
+        SumInto::Write if fits_rs_add(args) => Some((V9N_NT_RS, cbuf_rs(&V9N_NT_RS, args)?)),
+        SumInto::Write => None,
+        SumInto::Add => Some((V9N_NT_RS_RES, cbuf_rs_add(args)?)),
+    }
+}
+
 // ---- C-169 §63 (session 359, `docs/C-169_PAS_8BITI_PLAN.md` §63–§64): the split probe's MEASURING program -----------
 /// `tools/nak/out2/mm_s8_v9n_nt_rs_ns.sm86.sass`: `mm_s8_v9.comp` with `-DV9N -DRESCALE -DNOSTORE`.
 pub const MM_S8_V9N_NT_RS_NS: &[u8] =
