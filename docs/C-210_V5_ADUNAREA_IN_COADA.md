@@ -98,3 +98,41 @@ Biblioteca (doar adăugări): `mm_s8_v9::{fits_rs_add, cbuf_rs_add, dw_into}` ș
 continuare `res = C`. Locul unde se leagă pasul: registrul de programe al simulării folosește modelul nou acolo unde dW se adună în `acc`. **Ce rămâne program nou pentru nr. 5:**
 `colsum_tab_add` (pasul 1) și coada `cap-dW` (pasul 3) — două, nu trei. **Următorul: pasul (3)**, `cap-dW` + regula tabelului de
 simboluri, cu predicția scrisă înaintea codului.
+
+## 3. Pasul (3) — `cap-dW` cu „adună” și regula tabelului de simboluri (sesiunea 490)
+
+**Ce am găsit citind codul (înaintea predicțiilor):** `inapoi:cap-dW` = `mm_tc_v10_tn` (`C[v, c] = dlogitsᵀ · hf`, ambii operanzi f16,
+coada `v = rezultat (+ bias); C = v`, fără citirea lui C). Nu există un program soră care să citească C: aici chiar trebuie un
+**program nou**, `mm_tc_v10_tn_add` = aceeași sursă `tools/nak/mm_tc_v9.comp` cu `-DOPA_T -DOPF16 -DADD`: în coadă, fiecare fir citește
+elementul pe care îl va scrie și scrie `fadd.ftz(C vechi, v)` (adunarea lui `vadd`). Fără BIAS (dW n-are bias). `mm_tc_v10_tn` de azi
+rămâne neschimbat. Apoi `emb_back simboluri` (modul `Add`, de azi) adună suma s a rândurilor dX: `s` se calculează de la 0, apoi un singur
+`fadd.ftz(g, s)`. Azi, la micro-loturile 1 … n−1: `g = cap`, `g = g + s`, `acc = acc + g` → **`acc + (cap + s)`**. Pe calea nouă:
+`acc = acc + cap`, apoi `acc = acc + s` → **`(acc + cap) + s`**: altă ordine, deci biți diferiți **doar** pe rândurile simbolurilor
+care apar în micro-lotul 1 … n−1 (s ≠ 0 doar acolo). Rândurile neatinse (sau atinse doar în micro-lotul 0, unde ambele căi scriu
+`cap + s`) rămân la bit. Mai e și o cale **fără program nou** (varianta A): `g` păstrat doar pentru tabel (cap-dW și `emb_back` ca azi,
+`vadd` doar pe tabel) — aceiași biți peste tot, dar economia scade cu mărimea tabelului.
+
+**Regula „2 ulp relativ” din sesiunea 486, făcută precisă acum (înaintea codului):** pentru o sumă, eroarea se măsoară față de mărimea
+termenilor, nu față de rezultat (la anulare, rezultatul poate fi oricât de mic). Pentru fiecare element e al tabelului:
+S_e = Σ pe micro-loturi (|cap_i,e| + |s_i,e|) (calculat în f64), ulp(x) = distanța dintre două f32 vecine la x. Ambele căi fac
+aceleași adunări, cu câte două rotunjiri pe micro-lot: marginea sigură (DEDUS, cel mai rău caz) e |Δ_e| ≤ 16 · 2⁻²⁴ · S_e
+(≤ 4u · (|acc| + |cap| + |s|) pe fiecare din cele 3 micro-loturi, |acc| ≤ S_e).
+
+### Predicțiile (scrise ÎNAINTEA codului și a testului; regula nu se schimbă după cifre)
+
+Forma (SIMULARE): tabelul legat la scară mică — v = 1 024 de simboluri × c = 128, t = 128 de simboluri pe micro-lot (cap-dW cu
+k = 128), **n = 4** micro-loturi cu dlogits, hf, dX și simboluri diferite (unele simboluri doar în micro-lotul 0, unele în mai multe),
+plus marginile în `acc` (±0, subnormale, 10⁷).
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| V5-10 | Listarea NAK a lui `mm_tc_v10_tn_add` (Mesa 26.3.1, SM 8.6) | `mm_tc_v10_tn` recompilat iese identic (SHA-256 de azi); în cel nou fiecare scriere globală în C are înainte o citire globală de la aceeași adresă (același registru și deplasare), fără altă scriere globală între ele, iar valoarea scrisă e `fadd.ftz(_, valoarea citită)`; aceleași `hmma` ca `mm_tc_v10_tn`, fără memorie locală, fără `ffma` în coadă | DA, 80 % |
+| V5-11 | n = 4, rândurile fără simbol în micro-loturile 1–3 (SIMULARE) | azi: cap-dW → `g`, `emb_back` adună în `g`, micro-lotul 0 `acc = g`, 1–2 `acc = acc + g`, 3 `g = acc + g`. Nou: micro-lotul 0 cap-dW de azi direct în `acc` + `emb_back` în `acc`; 1–3 `mm_tc_v10_tn_add` în `acc` + `emb_back` în `acc`. Pe toate rândurile fără simbol la 1–3 (și cele doar la 0): **identic la bit**, și la margini | DA, 95 % |
+| V5-12 | Aceeași rulare, rândurile cu simbol la 1–3 | pe fiecare element: \|Δ_e\| ≤ **2 ulp(S_e)** | DA, 85 % |
+| V5-13 | Aceeași, marginea sigură | pe fiecare element: \|Δ_e\| ≤ 16 · 2⁻²⁴ · S_e; și cel puțin un element cu Δ ≠ 0 (altfel testul n-a atins ordinea nouă) | DA, 95 % |
+| V5-14 | Aceeași, față de rezultat (de informare, nu oprește pasul) | cel puțin 99 % din elementele rândurilor cu simbol la 1–3 au \|Δ_e\| ≤ 2 ulp(\|rezultatul de azi\|) | DA, 75 % |
+| V5-15 | Refuzurile | biblioteca (cbuf pentru „adună”) refuză BIAS, C nealiniat, C peste A / B; modelul nou refuză C suprapus parțial peste A / B, nimic scris; modelul `mm_tc_v10_tn` de azi neschimbat; programul nou are alt SHA-256 decât cel vechi (nu se confundă în registrul simulării) | DA, 95 % |
+| V5-16 | CALCUL la #513, lot 6 | tabelul: 16 384 × 768 = 12 582 912 parametri = **50 331 648 B** citiți în plus de cap-dW „adună” pe micro-lot (1 … n−1); varianta B (programul nou): `g` dispare întreg, **−373,97 MiB**, 2 programe noi la nr. 5 (`colsum_tab_add`, `mm_tc_v10_tn_add`); varianta A (fără program nou): `g` rămâne doar pentru tabel, **−325,97 MiB**, 1 program nou | DA, 95 % (aritmetică) |
+
+**Pentru placă:** nimic acum (nicio listă de pas nu folosește programul nou). Alegerea A / B se face la pasul (4), după cât îi trebuie
+lui M-1; acolo se scriu predicția și regula probei, cu SHA-256 noi.
