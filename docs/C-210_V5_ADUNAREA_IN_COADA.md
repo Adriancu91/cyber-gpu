@@ -51,3 +51,32 @@ Mesa 26.3.1 reconstruit în cloud; `colsum_tab` din aceeași sursă, fără `-DA
 Biblioteca (doar adăugări): `colsum_tab::{COLSUM_TAB_ADD, COLSUM_TAB_ADD_SHA256, COLSUM_TAB_ADD_REGISTERS, SumInto, AddTable,
 add_read_bytes}`; `gpu_sim::cmdproc::colsum_tab_add_on_cpu` (modelul vechi și cel nou au aceeași citire a tabelului; cel vechi cere în
 continuare cuvântul 7 = 0). **Următorul: pasul (2)**, coada dW pe 8 biți, cu predicția scrisă înaintea codului.
+
+## 2. Pasul (2) — coada dW pe 8 biți cu „adună” (sesiunea 489)
+
+**Ce am găsit citind codul (înaintea predicțiilor):** cele 48 de produse dW pe 8 biți ale pasului (`qkv/out/fc/proj-dW`) se termină
+în `mm_s8_v9n_nt_rs` (scara în coadă, fără bias). Există deja programul soră `mm_s8_v9n_nt_rs_res` (S3b, sesiunea 315, SHA-256
+`c55daace…`, folosit azi la `out` / `proj` înainte): `C = y + res[r, c]`, cu un singur `fadd.ftz` (adunarea lui `vadd`). Dacă
+`res` = `C` = `acc` (aceeași adresă), programul face exact „adună în `acc`”. **Nu e nevoie de program nou** pentru pasul (2) — dacă
+programul de azi e corect când citește și scrie același loc. Pe listarea NAK (citită, nu rulată): fiecare dintre cele 16 scrieri în
+C (`st.global … [rX..+ur0..2]`, C de la 0x710) are chiar înainte citirea de 16 octeți din `res` (`ld.global.a64.constant …
+[rX..+ur8..10]`, `res` de la 0x740) **cu același registru de deplasare**, iar valoarea scrisă e suma cu valoarea citită (dependență de
+date: citirea vine înaintea scrierii). Fiecare element al lui C e scris de un singur fir, o singură dată, și citit de el înainte.
+Citirea pe calea „constant” (necoerentă) nu strică: niciun fir nu citește un element după ce a fost scris. Biblioteca și modelul
+`gpu-sim` refuză azi `res` suprapus peste C (orice suprapunere); se adaugă doar cazul exact `res = C`, iar suprapunerea parțială
+(o cursă reală) rămâne refuzată. Ce rămâne program nou pentru nr. 5: `colsum_tab_add` (pasul 1) și coada `cap-dW` (pasul 3).
+
+### Predicțiile (scrise ÎNAINTEA codului și a testului; regula nu se schimbă după cifre)
+
+Forma: cele 4 produse dW ale unui strat la scară mică, cu raporturile lui #513 (m × n × K = 384 × 128, 128 × 128, 512 × 128,
+128 × 512, K = 64), plus marginile în `acc` (±0, subnormale, ±3·10³⁸ care dau ∞, 10⁷), **n = 4** micro-loturi cu dY și X diferite.
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| V5-6 | Listarea NAK a lui `mm_s8_v9n_nt_rs_res` (neschimbat, `c55daace…`) | 16 scrieri globale; fiecare are înainte, fără altă scriere globală între ele, o citire de 16 B de la `res` (0x740) cu același registru de deplasare ca scrierea; adunările `fadd.ftz`, fără `ffma`, fără memorie locală; `y` = aceleași înmulțiri (`fmul.ftz`, 128) ca în `mm_s8_v9n_nt_rs` | DA, 90 % |
+| V5-7 | n = 4, drumul nou față de cel de azi (SIMULARE) | azi: `rs` → `g`, micro-lotul 0 `acc = g`, 1–2 `vadd` `acc = acc + g`, 3 `g = acc + g`. Nou: micro-lotul 0 `rs` direct în `acc`, 1–3 `rs_res` cu `res = C = acc`. Suma finală **identică la bit** pe toate cele 4 forme, și la margini | DA, 90 % |
+| V5-8 | Refuzurile | biblioteca (`cbuf_rs_add`) refuză: `acc` nealiniat la 16, BIAS pus (dW n-are bias), K prea mare; modelul `rs_res` refuză `res` = C + 16 B (suprapunere parțială) și `res` peste A / B / scări, **nimic scris**; `cbuf_tail` de azi refuză în continuare `res` = C (contractul vechi nu se schimbă) | DA, 95 % |
+| V5-9 | CALCUL la #513, lot 6 | 48 de produse dW, 84 934 656 de parametri; `rs_res` citește în plus 4 × 84 934 656 = **339 738 624 B pe micro-lot** (1 … n−1), cât scrierea în `g` pe care o înlocuiește; nicio lansare în plus, **niciun program nou** | DA, 95 % (aritmetică) |
+
+**Pentru placă:** nimic acum (nicio listă de pas nu folosește calea nouă). Ce e nou pentru placă la pasul (4): `rs_res` rulat cu
+`res = C` — program cunoscut, folosire nouă; se probează odată cu planul fără `g`, cu predicția lui scrisă atunci.
