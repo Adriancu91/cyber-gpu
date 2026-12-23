@@ -133,7 +133,13 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 
 19. [x] **Predarea `e25-revizie-motor` (hub, 23 dec 17:53; Echipa 25, „da”-ul lui Adrian 16:44): K1 tăierea normei la adunare, K4 copia
    `acc = g`.** Sesiunea 484 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, T501 4/4 SIMULARE): K1 real (OS taie la 0,5 / 0,25), paza `check_clip`,
-   `clip_threshold`, `micro_mixed_shared_all`. AȘTEAPTĂ: reparația în OS (`integration/cyber-universe/C-210_K1_taierea.md`) și ordinea centrului.
+   `clip_threshold`, `micro_mixed_shared_all`. Nota centrului 18:06 la C-210 („K1 pe partea ta + testul”) acoperită de aceeași lucrare.
+   AȘTEAPTĂ: reparația în OS (`integration/cyber-universe/C-210_K1_taierea.md`, sesiunea OS, înaintea următoarei antrenări).
+20. [ ] **Nota centrului 18:06 la C-210, restul (în ordine):** K2 (punct de control scris și cu NaN în m, v), K5 (reluarea fără amprenta
+   datelor) — rândurile sunt în OS (`gpu_i14.rs`); partea noastră = verificările în bibliotecă (finitudinea w / m / v, amprenta în semnătură)
+   + testele, nota OS; apoi K3 (`q8_div.glsl`, NaN prin `clamp` — doar ce se poate fără program nou pe placă, altfel predicție + cerere).
+21. [ ] **Nota centrului 18:06, `VITEZA.md` din revizie, cele două fără risc:** greutățile rotunjite o dată pe pas (aceiași biți, −2 %) și
+   adunarea în coada produselor (−1,6 %, −374 MiB, ajută M-1); întâi SIMULARE la bit, predicția înainte; restul doar cu măsurare cerută centrului.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
