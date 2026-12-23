@@ -117,6 +117,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Nota OS `integration/cyber-universe/C-209_model_mare.md`. AȘTEAPTĂ: limita de învățare semnalată de Kronos + „da”-ul lui Adrian;
    atunci predicția și regula probei scurte, înaintea cifrei.
 
+16. [x] **C-210 M-1 p. 1 (partea Cyber-GPU): starea de antrenare în RAM, ca să încapă un Kronos de ≥ 196 M pe 8 GB** (Adrian 23 dec
+   09:06 „Da”; pragurile centrului în `studiu/2026-12-23_programul-x10/PROBE-1.md`). Sesiunea 482 (`docs/C-210_M1_STAREA_IN_RAM.md`, T498 6/6
+   SIMULARE): formele V și MV, aceiași biți ca azi; 26 × 768 încape la 3 × 8 (V +523, MV +1 226 MiB). AȘTEAPTĂ: proba scurtă a OS-ului
+   (pasul 2) și rândul centrului (pasul 3) → verdictul M-1a/b/c.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
