@@ -147,16 +147,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   28 de straturi cu starea în RAM). **T498 6/6 PASS**: R1, R2 SIMULARE (aceiași biți ca azi, n = 4 / 8), R3 listele / ordinea / greșelile, R4–R5 CALCUL /
   DEDUS (26 × 768 = 197 M încape la 3 × 8: V +523, MV +1 226 MiB; viteza la 12 × 768: V 0,82, MV 0,69), R6 ratată în parte (alege V, nu MV). fmt;
   clippy `-D warnings`; no_std; lib 622; T193, T415, T494, T495, T497 PASS. Nota OS. Nou pentru placă: ordinea copiere ↔ calcul într-o trimitere. NOT TESTED pe placă.
-- **482, a doua parte** (23 dec 09:42–, C-210 G-1, nota centrului 09:13, `docs/C-210_G1_MARIREA.md`): `model_mare::grow` / `grow_map` (doar adăugări):
-  mărirea din modelul antrenat (12 → 16 × 768, sus sau printre), straturile noi = copia celui de dedesubt cu cele patru ieșiri la zero. **T499 5/5 PASS**:
-  G1 SIMULARE (pierderile pe rânduri identice la bit după mărire), G2 PROCESOR (oracolele f32 și pe 8 biți la bit), G3 (straturile noi învață), G4 CALCUL
-  (12 → 16 × 768), G5 refuzurile. fmt; clippy `-D warnings`; no_std; lib 622. Nota OS / Kronos. Nimic nou pentru placă. NOT TESTED pe placă.
-- **483** (23 dec 12:10–, C-210 / C-205 nota centrului 10:40, „drumul de mărire pe placă”, `docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md`): CI pe `1599999` /
-  `c48bad0` în lucru (nu roșu; un rând CI ține ~3 h). Biblioteca (doar adăugări): `model_mare::{ProbeRun, GrowProbe, judge_grow_probe}` + pragurile DP. **T500 5/5
-  PASS**: D1 SIMULARE (modelul mărit pe drumul cu adunare și zone comune: rândurile pasului 1 = ale celui nemărit, la bit), D2 SIMULARE (lot 1 × 8 = lot 2 × 4
-  pe fiecare rând), D3 SIMULARE (mărit, 3 × 8 comune = adunarea de azi, 3 pași, la bit), D4 CALCUL / DEDUS (16 × 768 → 3 × 8, +2 424 MiB, ~411 ms), D5 regula
-  DP. Regula măririi verificată pe `model_gpt.py` al lui Kronos (tensorii 4, 5, 10, 11). fmt; clippy `-D warnings`; no_std; lib 622; T497. Nota OS. Nou pentru
-  placă: forma de 16 straturi + copia `acc = g` (program existent). NOT TESTED pe placă.
+- **482 / 483** (23 dec, C-210 G-1 și drumul de mărire pe placă): `model_mare::grow` / `grow_map` (T499 5/5) și `model_mare::{ProbeRun, GrowProbe,
+  judge_grow_probe}` (T500 5/5), toate SIMULARE / CALCUL, la bit; notele OS / Kronos; amănuntele în `docs/C-210_G1_MARIREA.md`, `docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md` și în acest fișier la `253b531`. NOT TESTED pe placă.
 - **484** (23 dec 18:06–, predarea `e25-revizie-motor` din hub, `docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, predicțiile în `0ecbc62` înaintea codului): CI pe
   `6fd4dce` verde. **K1 confirmat în SIMULARE**: lista OS-ului (`step_mixed_accum(…, 2)` scris de mână la 4 micro-loturi) taie norma mediei la 0,5, nu la 1,0
   (la 3 × 8: 0,25); lista noastră taie la 1,0. Biblioteca (doar adăugări): `Accum::check_clip` (paza), `grad_accum::clip_threshold` (pragul pentru
@@ -184,10 +176,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (n = 4, 8), M2-S2 doar L − 1 lansări `attn_p_tile` în plus, M2-S3 și cu v / m, v în RAM, M2-S4 paginile stării la 6 / 64 / 127 GiB (SIMULARE), M2-C1 CALCUL
   26 × 768 3 × 8 cu P comun +618 MiB la 7 372 MiB (socoteala cercetașului, +720 la 7 474, confirmată la MiB). fmt; clippy `-D warnings` pe fișierele atinse; no_std;
   T498 PASS. (clippy nou, 1.97, semnalează `needless_range_loop` în `sim_c183_g2_patch_step.rs`, fișier neatins.) Nota OS. Nimic nou pentru placă. NOT TESTED pe placă.
+- **488** (23 dec 22:10–, COADA nr. 21b pasul (1), VITEZA nr. 5, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1, predicțiile în `a96baaa` înaintea codului):
+  CI pe `f4cc9ec` … `253b531` în lucru (nu roșu). Mesa 26.3.1 reconstruit în cloud: `colsum_tab` iese identic (`ae2e021d…`); programul nou `colsum_tab_add`
+  (aceeași sursă cu `-DADD`, `8620f24a…`, 24 de registre): cuvântul 7 al intrării = 0 scrie / 1 adună la `dst` (un `fadd.ftz`, ca `vadd`). Biblioteca (doar
+  adăugări): `colsum_tab::{COLSUM_TAB_ADD, SumInto, AddTable, add_read_bytes}`, `gpu_sim::cmdproc::colsum_tab_add_on_cpu`. **T505 5/5 PASS** (V5-1…V5-5 DA):
+  n = 4 micro-loturi direct în `acc` = `colsum_tab` → `g` + `vadd` de azi, la bit (SIMULARE). fmt; clippy `-D warnings` pe fișierele atinse; no_std; T378, T379b
+  PASS. Nimic nou pentru placă (programul nu e în nicio listă, oprit implicit). NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
-La noi: COADA nr. 21b (VITEZA nr. 5 în pași, predicția fiecărui pas înaintea codului).
+La noi: COADA nr. 21b pasul (2) (coada dW pe 8 biți, „adună”; predicția înaintea codului), apoi (3) și (4).
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593).
 Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.

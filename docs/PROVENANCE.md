@@ -1106,3 +1106,8 @@ SHA-256: modulul nostru `sha256`. Nimic GPL, niciun octet de firmware NVIDIA.
 noi. Ideea „P comun refăcut” = refacerea selectivă a activărilor (Korthikanti et al., „Reducing Activation Recomputation in Large Transformer Models”, arXiv
 2205.05198), adusă de cercetașul Echipei 25; citită doar ca idee (articol, nu cod). Planul `new_p_only_tiles3` și `attn_p_tile` sunt ale noastre din 24 nov.
 Nimic GPL, niciun octet de firmware NVIDIA.
+
+`colsum_tab_add` (`tools/nak/colsum_tab.comp` cu `-DADD`), `colsum_tab::{SumInto, AddTable, add_read_bytes}`, `colsum_tab_add_on_cpu`, T505 (sesiunea 488,
+23 dec 2026, C-210 VITEZA nr. 5 pasul (1), COADA nr. 21b): scrise de noi, peste `colsum_tab` al nostru (sesiunea 356) și adunarea lui `vadd.comp` (al nostru).
+Ideea (producătorii adună direct în `acc`) vine din revizia motorului (Echipa 25, `VITEZA.md` nr. 5). Compilat cu Mesa NAK 26.3.1 (MIT), unealta noastră
+`build2.sh`. Nimic GPL, niciun octet de firmware NVIDIA.

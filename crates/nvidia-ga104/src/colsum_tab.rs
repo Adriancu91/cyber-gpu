@@ -146,3 +146,103 @@ impl Args {
         [self.blocks, 1, 1]
     }
 }
+
+/// C-210 VITEZA nr. 5 step (1) (`docs/C-210_V5_ADUNAREA_IN_COADA.md`, session 488): `tools/nak/colsum_tab.comp` with
+/// `-DADD` (`sh tools/nak/build2.sh colsum_tab_add`). The same table, but word 7 of an entry is its mode ([`AddTable`]):
+/// 0 writes the sum as [`COLSUM_TAB`], 1 adds it to what is at `dst` (one `fadd.ftz`, the same add as `vadd`), so a
+/// micro-batch's sums can land straight in the accumulator. Same push constants, block and grid as [`COLSUM_TAB`]; no
+/// step list uses it yet (off by default). CPU stand-in: `gpu_sim::cmdproc::colsum_tab_add_on_cpu`. Tested **only in
+/// SIMULARE**; nothing here has run on a board.
+pub const COLSUM_TAB_ADD: Program = Program {
+    name: "colsum_tab_add",
+    code: include_bytes!("../../../tools/nak/out2/colsum_tab_add.sm86.sass"),
+    sha256: COLSUM_TAB_ADD_SHA256,
+    registers: COLSUM_TAB_ADD_REGISTERS,
+    shared: SharedMemory {
+        bytes: 0,
+        max_bytes: MAX_SHARED_BYTES,
+        barriers: 0,
+    },
+};
+
+/// What [`COLSUM_TAB_ADD`] does with one entry's sum (word 7 of the entry).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SumInto {
+    /// `dst = s` (word 7 = 0), as [`COLSUM_TAB`].
+    Write,
+    /// `dst = dst + s` (word 7 = 1).
+    Add,
+}
+
+impl SumInto {
+    /// Word 7 of the entry.
+    pub fn word(self) -> u32 {
+        match self {
+            SumInto::Write => 0,
+            SumInto::Add => 1,
+        }
+    }
+}
+
+/// The table [`COLSUM_TAB_ADD`] reads: a [`Table`] plus one [`SumInto`] per entry. The same refusals as [`Table::blocks`]
+/// (an `Add` entry also reads its `dst`, which already may not meet any partials or another sum), plus a mode list of
+/// another length.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AddTable {
+    pub table: Table,
+    pub into: alloc::vec::Vec<SumInto>,
+}
+
+impl AddTable {
+    /// Every entry in mode `into` (all [`SumInto::Write`]: the bytes of [`Table::encode`]).
+    pub fn all(table: Table, into: SumInto) -> Self {
+        let n = table.entries.len();
+        AddTable {
+            table,
+            into: alloc::vec![into; n],
+        }
+    }
+    /// The launch's blocks (`None`: as [`Table::blocks`], or a mode list of another length).
+    pub fn blocks(&self) -> Option<u32> {
+        if self.into.len() != self.table.entries.len() {
+            return None;
+        }
+        self.table.blocks()
+    }
+    /// True if at least one entry adds (such a table must never go to [`COLSUM_TAB`], which requires word 7 = 0).
+    pub fn adds(&self) -> bool {
+        self.into.contains(&SumInto::Add)
+    }
+    /// The table as [`COLSUM_TAB_ADD`] reads it (`None` as [`AddTable::blocks`]).
+    pub fn encode(&self) -> Option<alloc::vec::Vec<u8>> {
+        self.blocks()?;
+        let mut v = self.table.encode()?;
+        for (i, m) in self.into.iter().enumerate() {
+            let at = ENTRY_BYTES * i + 28;
+            v[at..at + 4].copy_from_slice(&m.word().to_le_bytes());
+        }
+        Some(v)
+    }
+    /// The push constants (the same layout as [`COLSUM_TAB`]); `None` if refused.
+    pub fn args(&self, tab: u64) -> Option<Args> {
+        self.blocks()?;
+        Args::of(&self.table, tab)
+    }
+}
+
+/// V5-5 CALCUL: the extra bytes the `Add` entries read (their `dst`, 4 bytes per column).
+pub fn add_read_bytes(t: &AddTable) -> u64 {
+    t.table
+        .entries
+        .iter()
+        .zip(&t.into)
+        .filter(|(_, m)| **m == SumInto::Add)
+        .map(|(e, _)| 4 * u64::from(e.c))
+        .sum()
+}
+/// SHA-256 of `tools/nak/out2/colsum_tab_add.sm86.sass` (Mesa 26.3.1, rebuilt in session 488; `colsum_tab` from the same
+/// source without `-DADD` came out unchanged, `ae2e021d…`).
+pub const COLSUM_TAB_ADD_SHA256: &str =
+    "8620f24a5e1493fd805f4f13aa76975ab4a01d294a7b3d7240bcd1622800908c";
+/// `Num GPRs` of the NAK dump (the same 24 as [`COLSUM_TAB`]).
+pub const COLSUM_TAB_ADD_REGISTERS: u32 = 24;

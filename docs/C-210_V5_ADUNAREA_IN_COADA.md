@@ -33,3 +33,21 @@ Forma: cele 8 sume ale T378 (G = 55 la c = 768 / 2 304 / 3 072, plus marginile G
 
 **Pentru placă:** nimic acum (programul nu e în nicio listă). Programul nou intră pe placă abia la pasul (4), cu predicția și regula
 lui scrise atunci; sumele SHA-256 noi se trec în nota pentru OS de atunci.
+
+### Rezultatul pasului (1) (T505, SIMULARE / CALCUL, `tests/sim_c210_v5_colsum_tab_add.rs`, sesiunea 488)
+
+Mesa 26.3.1 reconstruit în cloud; `colsum_tab` din aceeași sursă, fără `-DADD`, a ieșit **identic** (`ae2e021d…`, aceeași listare).
+`colsum_tab_add.sm86.sass`: SHA-256 `8620f24a5e1493fd805f4f13aa76975ab4a01d294a7b3d7240bcd1622800908c`, 1 728 B, 24 de registre,
+108 instrucțiuni (față de 95). Adunarea cea nouă e `fadd.ftz r1 r6` (valoarea veche de la `dst` + suma), doar când cuvântul 7 ≠ 0.
+
+| # | Rezultat | Cum s-a judecat |
+|---|---|---|
+| V5-1 | **DA** — `fadd.ftz`, fără `ffma`, fără memorie locală / partajată, 24 de registre (≤ 32) | listarea NAK (t505a) |
+| V5-2 | **DA** — toate semnele 0: aceiași biți ca `colsum_tab` pe cele 8 sume; tabelul = octeții lui `Table::encode` | SIMULARE (t505b) |
+| V5-3 | **DA** — n = 4: suma finală în `acc` = drumul de azi (`acc = g`, `vadd` × 3) la bit pe toate coloanele; marginile chiar au fost margini (G = 1 la 3·10³⁸ → +∞ pe ambele drumuri, subnormalele → 0); martorul: doar micro-lotul 3 ≠ rezultatul | SIMULARE (t505c) |
+| V5-4 | **DA** — lungime greșită, „adună” peste parțiale / peste altă sumă → refuzate; semnul 2 refuzat de model; tabelul „adună” trimis la `colsum_tab` refuzat; nimic scris; același tabel primit de `colsum_tab_add` | SIMULARE (t505d) |
+| V5-5 | **DA** — 474 de blocuri, 121 344 de coloane, **485 376 B** citiți în plus pe micro-lot | CALCUL (t505e) |
+
+Biblioteca (doar adăugări): `colsum_tab::{COLSUM_TAB_ADD, COLSUM_TAB_ADD_SHA256, COLSUM_TAB_ADD_REGISTERS, SumInto, AddTable,
+add_read_bytes}`; `gpu_sim::cmdproc::colsum_tab_add_on_cpu` (modelul vechi și cel nou au aceeași citire a tabelului; cel vechi cere în
+continuare cuvântul 7 = 0). **Următorul: pasul (2)**, coada dW pe 8 biți, cu predicția scrisă înaintea codului.

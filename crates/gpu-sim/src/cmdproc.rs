@@ -3910,6 +3910,18 @@ pub struct ColsumTabEntry {
 /// Each entry is `colsum`'s bias mode over its G rows (`gpu_compute::layer::colsum_gpu`, the same additions in the
 /// same order): the same bits as one `colsum` launch per entry.
 pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    colsum_tab_run(l, false)
+}
+
+/// C-210 VITEZA nr. 5 step (1) (session 488): the CPU stand-in for `colsum_tab_add.sm86.sass` (`colsum_tab.comp` with
+/// `-DADD`). The same table, checks and refusals as [`colsum_tab_on_cpu`], except word 7 of an entry is its mode: 0
+/// writes the sum, 1 adds it to what is at `dst` (`gpu_compute::math::add_f32_ftz(dst, s)`, `vadd`'s add); any other
+/// value is REFUSED, nothing written.
+pub fn colsum_tab_add_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    colsum_tab_run(l, true)
+}
+
+fn colsum_tab_run(l: &mut Launch<'_>, with_add: bool) -> GpuResult<()> {
     let base = l.cbuf0 + MMA16_PUSH_BASE;
     let tab = l.mem.read_u64(base)?;
     let count = l.mem.read_u32(base + 8)? as usize;
@@ -3919,6 +3931,7 @@ pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
         return Err(bad("SIM: colsum_tab: tabel gol sau nealiniat"));
     }
     let mut v = Vec::with_capacity(count);
+    let mut adds = Vec::with_capacity(count);
     let mut sum = 0u32;
     for e in 0..count as u64 {
         let at = tab + COLSUM_TAB_ENTRY_BYTES * e;
@@ -3929,13 +3942,15 @@ pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             c: l.mem.read_u32(at + 20)?,
             first: l.mem.read_u32(at + 24)?,
         };
+        let mode = l.mem.read_u32(at + 28)?;
+        let mode_ok = mode == 0 || (with_add && mode == 1);
         if x.rows == 0
             || x.c == 0
             || x.src == 0
             || x.dst == 0
             || !x.src.is_multiple_of(4)
             || !x.dst.is_multiple_of(4)
-            || l.mem.read_u32(at + 28)? != 0
+            || !mode_ok
         {
             return Err(bad("SIM: colsum_tab: o intrare goala sau nealiniata"));
         }
@@ -3946,6 +3961,7 @@ pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             .checked_add(x.c.div_ceil(256))
             .ok_or(bad("SIM: colsum_tab: prea multe blocuri"))?;
         v.push(x);
+        adds.push(mode == 1);
     }
     if sum != blocks {
         return Err(bad("SIM: colsum_tab: grila nu e suma blocurilor din tabel"));
@@ -3964,10 +3980,16 @@ pub fn colsum_tab_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             }
         }
     }
-    for x in v {
+    for (x, add) in v.into_iter().zip(adds) {
         let (rows, c) = (x.rows as usize, x.c as usize);
         let p = l.mem.read_f32s(x.src, rows * c)?;
-        let (s, _) = gpu_compute::layer::colsum_gpu(&p, rows, c, None);
+        let (mut s, _) = gpu_compute::layer::colsum_gpu(&p, rows, c, None);
+        if add {
+            let old = l.mem.read_f32s(x.dst, c)?;
+            for (a, o) in s.iter_mut().zip(old) {
+                *a = gpu_compute::math::add_f32_ftz(o, *a);
+            }
+        }
         l.mem.write_f32s(x.dst, &s);
     }
     Ok(())

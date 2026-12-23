@@ -8,13 +8,20 @@
 // Thread k of an entry is column k: s = 0.0, then s = s + src[r*c + k] for r = 0, 1, ..., G-1, exactly `colsum`'s
 // bias-mode loop (tools/nak/colsum.comp): the same additions in the same order, so the same bits. No shared memory,
 // no atomics, no FMA.
+// C-210 VITEZA nr. 5 step (1) (docs/C-210_V5_ADUNAREA_IN_COADA.md, session 488): with -DADD (`colsum_tab_add`) word 7 of an
+// entry is its mode: 0 = write the sum (as above), 1 = add it to what is at dst (dst = dst + s, one fadd.ftz, the same add as
+// `vadd`), so a micro-batch's sums land straight in the accumulator. Without -DADD the source is today's `colsum_tab`.
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Tab { uint v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+#ifdef ADD
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Out { float v[]; };
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#endif
 layout(push_constant) uniform Args { Tab tab; uint count; uint blocks; } args;
 
 uint64_t ct_addr(uint e, uint f) {
@@ -46,5 +53,10 @@ void main() {
         s = s + p.v[r * c + k];
     }
     Out d = Out(ct_addr(e, 2u));
+#ifdef ADD
+    if (args.tab.v[e * 8u + 7u] != 0u) {
+        s = d.v[k] + s;
+    }
+#endif
     d.v[k] = s;
 }

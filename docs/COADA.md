@@ -150,7 +150,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 21b. [ ] **VITEZA nr. 5, adunarea în coada produselor** (din nr. 21, plan în `docs/C-210_V4_GREUTATI_O_DATA.md` §3): în pași, opriți
    implicit — (1) `colsum_tab` „adună” + SIMULARE la bit; (2) coada dW pe 8 biți; (3) `cap-dW` + regula tabelului de simboluri; (4) planul
    fără `g` separat (−374 MiB), proba pe placă cerută centrului. Predicția fiecărui pas înaintea codului lui. După nr. 22, dacă centrul nu
-   schimbă ordinea (nr. 22 = M-1 / M-2, gata în sesiunea 487).
+   schimbă ordinea (nr. 22 = M-1 / M-2, gata în sesiunea 487). **Pasul (1) gata** (sesiunea 488, T505 5/5 SIMULARE, `colsum_tab_add`,
+   `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1); urmează (2).
 22. [x] **Nota centrului 18:40 la C-210 (proba M-1 NU A RULAT):** partea de motor a punctelor (1)–(3) (starea în RAM fără memoria de sub
    4 GiB; fiecare formă își cere doar memoria ei; „nu încape” în loc de „argument invalid”) — ce e în bibliotecă; apoi **M-2** de la cercetaș
    („P comun refăcut”, `new_p_only_tiles3` / `with_recompute`): verificarea socotelii (+720 MiB la 26 × 768 fără nimic în RAM) și, dacă stă,

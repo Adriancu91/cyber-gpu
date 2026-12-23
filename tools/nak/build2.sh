@@ -64,6 +64,7 @@
 #   sh tools/nak/build2.sh q8_wscale_u  # C-169 §72 (U): q8_wscale with 8 loads issued at once, same bits (session 367)
 #   sh tools/nak/build2.sh q8_wmax_sc   # C-169 §72 (F): q8_wmax.comp with -DSCALE: the scales made by the last block of each strip (tickets), no q8_wscale launch (session 367)
 #   sh tools/nak/build2.sh colsum_tab   # C-173 (1a) step 2: the second pass of all the step's split column sums in one launch (table), same bits as colsum (session 356)
+#   sh tools/nak/build2.sh colsum_tab_add # C-210 VITEZA nr. 5 step (1): colsum_tab.comp with -DADD: word 7 of an entry = 0 write / 1 add to dst (session 488)
 #   sh tools/nak/build2.sh q8_cols_t_v3  # C-169 S2c: q8_cols_t_v2 with the column-maximum prologue on all 256 threads, same bits (session 342)
 #   sh tools/nak/build2.sh mm_s8_v9r_nt / mm_s8_v9h_nt / mm_s8_v9hn_nt # C-169 I3 listing comparison only: -DREREADB (v9's wide order) / -DHOLDB (8 B fragments held), wide / narrow (session 309)
 #   sh tools/nak/build2.sh attn_back_tile_tc # C-157: attn_back_tile_3's dQ / dK / dV on the tensor cores, f16 inputs (session 243)
@@ -309,6 +310,10 @@ q8_wscale_h)
     ;;
 colsum_tab)
     exec sh "$0" kernel colsum_tab 16
+    ;;
+colsum_tab_add)
+    GLSL_DEFS=-DADD; KSRC=colsum_tab; export GLSL_DEFS KSRC
+    exec sh "$0" kernel colsum_tab_add 16
     ;;
 ln_fwd_h16)
     GLSL_DEFS=-DH16; KSRC=ln_fwd; export GLSL_DEFS KSRC
