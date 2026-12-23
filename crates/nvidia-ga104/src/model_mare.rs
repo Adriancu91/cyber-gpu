@@ -146,6 +146,17 @@ pub fn budget(a: Arch, batch: usize, n: usize, shared: bool) -> GpuResult<Budget
 }
 
 fn budget_with(a: Arch, batch: usize, n: usize, shared: bool, mv_ram: bool) -> GpuResult<Budget> {
+    budget_with_p(a, batch, n, shared, mv_ram, false)
+}
+
+fn budget_with_p(
+    a: Arch,
+    batch: usize,
+    n: usize,
+    shared: bool,
+    mv_ram: bool,
+    p_only: bool,
+) -> GpuResult<Budget> {
     if batch == 0 || !matches!(n, 1 | 2 | 4 | 8) || batch * n > WINDOWS {
         return Err(bad(
             "model mare: lot 1 ... 24, n = 1, 2, 4 sau 8, lot x n <= 24",
@@ -158,14 +169,27 @@ fn budget_with(a: Arch, batch: usize, n: usize, shared: bool, mv_ram: bool) -> G
         .map(|i| ((i * 7_919) % VOCAB) as u32)
         .collect();
     let base = crate::mmu::VA_BASE + 0x100_0000;
-    let (plan, acc) = if mv_ram {
-        let p = Plan::new_tiles3_mv_ram(a, batch, CTX, &inputs, base)?;
-        let acc = Accum::new_ram(&p, n)?;
-        (p, acc)
-    } else {
-        let p = Plan::new_tiles3(a, batch, CTX, &inputs, base)?;
-        let acc = Accum::new(&p, n)?;
-        (p, acc)
+    let (plan, acc) = match (mv_ram, p_only) {
+        (true, false) => {
+            let p = Plan::new_tiles3_mv_ram(a, batch, CTX, &inputs, base)?;
+            let acc = Accum::new_ram(&p, n)?;
+            (p, acc)
+        }
+        (true, true) => {
+            let p = Plan::new_p_only_tiles3_mv_ram(a, batch, CTX, &inputs, base)?;
+            let acc = Accum::new_ram(&p, n)?;
+            (p, acc)
+        }
+        (false, false) => {
+            let p = Plan::new_tiles3(a, batch, CTX, &inputs, base)?;
+            let acc = Accum::new(&p, n)?;
+            (p, acc)
+        }
+        (false, true) => {
+            let p = Plan::new_p_only_tiles3(a, batch, CTX, &inputs, base)?;
+            let acc = Accum::new(&p, n)?;
+            (p, acc)
+        }
     };
     let (l, e, b) = (a.layers as u128, a.n_emb as u128, batch as u64);
     let lp = l * e * e;
@@ -379,8 +403,19 @@ pub fn budget_state(
     state: State,
 ) -> GpuResult<BudgetState> {
     check_shape_state(&a, state)?;
+    budget_state_p(a, batch, n, shared, state, false)
+}
+
+fn budget_state_p(
+    a: Arch,
+    batch: usize,
+    n: usize,
+    shared: bool,
+    state: State,
+    p_only: bool,
+) -> GpuResult<BudgetState> {
     if state == State::Board {
-        let base = budget_with(a, batch, n, shared, false)?;
+        let base = budget_with_p(a, batch, n, shared, false, p_only)?;
         return Ok(BudgetState {
             base,
             state,
@@ -390,7 +425,7 @@ pub fn budget_state(
             link_down: 0,
         });
     }
-    let base = budget_with(a, batch, n, shared, true)?;
+    let base = budget_with_p(a, batch, n, shared, true, p_only)?;
     let inputs: Vec<u32> = (0..batch * CTX)
         .map(|i| ((i * 7_919) % VOCAB) as u32)
         .collect();
@@ -441,6 +476,204 @@ pub fn choose_state(layers: usize, free_mib: u64) -> GpuResult<Option<BudgetStat
         }
     }
     Ok(best.map(|(_, b)| b))
+}
+
+// ------------------------------------------------------------------ C-210 nr. 22: the gate of the M-1 probe and M-2
+
+/// C-210 nr. 22 (`docs/C-210_M2_P_COMUN.md`): one form of a probe — a shape, its split, where AdamW's state lives and
+/// whether the attention keeps **one shared P** rebuilt on the way back (M-2, [`Plan::new_p_only_tiles3`]: the same
+/// bits, `attn_p_tile` re-launched L − 1 times per micro-batch; no new program).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Form {
+    pub layers: usize,
+    pub batch: usize,
+    pub n: usize,
+    pub shared: bool,
+    pub state: State,
+    pub p_only: bool,
+}
+
+impl Form {
+    /// The words of the OS's report line, e.g. `26 x 768 la 3 x 8, v in RAM, P comun`.
+    pub fn words(&self) -> alloc::string::String {
+        alloc::format!(
+            "{} x {} la {} x {}, {}{}",
+            self.layers,
+            E,
+            self.batch,
+            self.n,
+            self.state.word(),
+            if self.p_only { ", P comun" } else { "" }
+        )
+    }
+}
+
+/// [`budget_state`] for any [`Form`], **without** the 24-layer refusal of the state on the board: every state is
+/// counted up to [`MAX_LAYERS_RAM`], so a form too large for the board comes out of [`gate`] as
+/// [`Fit::NoFit`] with the MiB missing (point (3) of the centre's 18:40 note), not as an invalid argument. The
+/// width, heads, context and vocabulary are still only today's ([`check_shape`]).
+pub fn budget_form(f: &Form) -> GpuResult<BudgetState> {
+    let a = arch(f.layers);
+    check_shape(&Arch { layers: 1, ..a })?;
+    if f.layers == 0 || f.layers > MAX_LAYERS_RAM {
+        return Err(bad("model mare: 1 ... 28 de straturi"));
+    }
+    budget_state_p(a, f.batch, f.n, f.shared, f.state, f.p_only)
+}
+
+/// The verdict of a form with `free_mib` MEASURED free before the arena (the same thresholds as [`preflight`]).
+pub fn gate(f: &Form, free_mib: u64) -> GpuResult<(BudgetState, Fit)> {
+    let b = budget_form(f)?;
+    let fit = preflight(&b.as_budget(), free_mib);
+    Ok((b, fit))
+}
+
+/// Why a form of [`admit`] does not run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skip {
+    /// Not enough board memory ([`Fit::NoFit`], or [`Fit::AtLimit`] outside a probe).
+    Board(Fit),
+    /// Its state needs this many bytes of host RAM and the OS has less (`ram_free` bytes) for it.
+    Ram { need: u64, free: u64 },
+}
+
+/// One line of [`admit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Admitted {
+    pub form: Form,
+    pub budget: BudgetState,
+    pub fit: Fit,
+    /// `None` = runs; otherwise why not.
+    pub skip: Option<Skip>,
+}
+
+/// Point (2) of the 18:40 note: each form asks **only its own** memory. Every form is judged alone — the board by
+/// [`gate`] and [`may_start`] (`probe` = the OS's probe option), host RAM by its own [`BudgetState::ram`] against
+/// `ram_free` (what the OS can give the state now) — so a small form runs even when a large one does not fit. A
+/// form the library refuses (another width, more than 28 layers) is an error, as before.
+pub fn admit(
+    forms: &[Form],
+    free_mib: u64,
+    ram_free: u64,
+    probe: bool,
+) -> GpuResult<Vec<Admitted>> {
+    let mut out = Vec::with_capacity(forms.len());
+    for f in forms {
+        let (budget, fit) = gate(f, free_mib)?;
+        let skip = if !may_start(fit, probe) {
+            Some(Skip::Board(fit))
+        } else if budget.ram > ram_free {
+            Some(Skip::Ram {
+                need: budget.ram,
+                free: ram_free,
+            })
+        } else {
+            None
+        };
+        out.push(Admitted {
+            form: *f,
+            budget,
+            fit,
+            skip,
+        });
+    }
+    Ok(out)
+}
+
+/// M-2: as [`choose_state`] but also with the shared P ([`Form::p_only`]); of everything that [`Fit::Fits`], the
+/// shortest step — [`step_us_state`] plus, for the shared P, [`P_ONLY_STEP_FRACTION`] of the step (DEDUS).
+pub fn choose_form(layers: usize, free_mib: u64) -> GpuResult<Option<(Form, BudgetState)>> {
+    let mut best: Option<(f64, Form, BudgetState)> = None;
+    for p_only in [false, true] {
+        for state in [State::Board, State::V, State::Mv] {
+            if state == State::Board && !p_only && layers > MAX_LAYERS {
+                continue;
+            }
+            for (batch, n) in [(6, 4), (3, 8)] {
+                let f = Form {
+                    layers,
+                    batch,
+                    n,
+                    shared: true,
+                    state,
+                    p_only,
+                };
+                let (b, fit) = gate(&f, free_mib)?;
+                if !matches!(fit, Fit::Fits { .. }) {
+                    continue;
+                }
+                let t = step_us_state(&b)
+                    * if p_only {
+                        1.0 + P_ONLY_STEP_FRACTION
+                    } else {
+                        1.0
+                    };
+                if best.as_ref().is_none_or(|(bt, _, _)| t < *bt) {
+                    best = Some((t, f, b));
+                }
+            }
+        }
+    }
+    Ok(best.map(|(_, f, b)| (f, b)))
+}
+
+/// DEDUS (not measured; `docs/C-210_M2_P_COMUN.md` §3): what rebuilding P costs, as a fraction of the step — phases
+/// A and B of the forward attention, L − 1 times per micro-batch. The middle of the 2–8 % band.
+pub const P_ONLY_STEP_FRACTION: f64 = 0.05;
+
+/// M-2, the board probe (the scout's thresholds, `echipa-25/e25-cercetas/fise/M-recalcul-selectiv.md`, written
+/// before any number): M2-a the loss after 200 steps at 12 × 768 bit for bit the reference's; M2-b speed ≥ 90 % of
+/// the reference; M2-c 26 × 768 at 3 × 8 with the shared P: 200 steps, ≥ 300 MiB free, the loss going down.
+pub const M2_SPEED_MIN: f64 = 0.90;
+pub const M2_FREE_MIB: u64 = 300;
+pub const M2_STEPS: usize = 200;
+
+/// The verdict of the M-2 probe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct POnlyProbe {
+    pub m2a: Answer,
+    pub m2b: Answer,
+    pub m2c: Answer,
+    /// All three DA.
+    pub passes: Answer,
+}
+
+/// The rule M2-a…M2-c read mechanically: `r` = 12 × 768 reference (6 × 4, P per layer), `p` = the same with the
+/// shared P, `big` = 26 × 768 at 3 × 8 with the shared P. A missing line is NEDECIS, never DA. "The loss going
+/// down" = every loss finite and the mean of steps 151–200 below the mean of steps 1–50.
+pub fn judge_p_only_probe(r: &ProbeRun<'_>, p: &ProbeRun<'_>, big: &ProbeRun<'_>) -> POnlyProbe {
+    let m2a = match (r.losses.get(M2_STEPS - 1), p.losses.get(M2_STEPS - 1)) {
+        _ if p.losses.iter().any(|x| !x.is_finite()) => Answer::No,
+        (Some(x), Some(y)) if x.to_bits() == y.to_bits() => Answer::Yes,
+        (Some(_), Some(_)) => Answer::No,
+        _ => Answer::Undecided,
+    };
+    let m2b = match (r.step_ms, p.step_ms) {
+        (Some(a), Some(b)) if a > 0.0 && b > 0.0 => {
+            if a / b >= M2_SPEED_MIN {
+                Answer::Yes
+            } else {
+                Answer::No
+            }
+        }
+        _ => Answer::Undecided,
+    };
+    let l = big.losses;
+    let m2c = if l.iter().any(|x| !x.is_finite()) || big.free_mib.is_some_and(|f| f < M2_FREE_MIB) {
+        Answer::No
+    } else if l.len() < M2_STEPS || big.free_mib.is_none() {
+        Answer::Undecided
+    } else if mean(&l[150..M2_STEPS]) < mean(&l[..50]) {
+        Answer::Yes
+    } else {
+        Answer::No
+    };
+    POnlyProbe {
+        m2a,
+        m2b,
+        m2c,
+        passes: and(&[m2a, m2b, m2c]),
+    }
 }
 
 // ------------------------------------------------------------------ C-210 G-1: growing a trained model

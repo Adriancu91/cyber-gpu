@@ -63,3 +63,22 @@ Pentru placă (proba M-2, după legarea în OS; **pragul cercetașului, copiat n
   DA **80 %** (marja DEDUS +618 MiB, zonele ±10 %).
 - Regula de judecată: M-2 trece doar cu M2-a, M2-b și M2-c DA; o linie lipsă = NEDECIS, niciodată DA. Regula nu se schimbă
   după cifre.
+
+## 4. Ce a ieșit (sesiunea 487; predicțiile §3 neatinse)
+
+Cod (doar adăugat, oprit implicit, nimic pe drumul de azi): `nvidia_ga104::model_mare` — `Form`, `budget_form`, `gate`,
+`admit` / `Admitted` / `Skip`, `choose_form`, `P_ONLY_STEP_FRACTION`, `judge_p_only_probe` / `POnlyProbe`, `M2_*`.
+Funcțiile vechi (`budget`, `budget_state`, `check_shape_state`, `choose_state`) dau aceleași rezultate ca ieri.
+Teste: T504 `tests/sim_c210_m2_p_comun.rs` 6/6 și `tests/sim_c210_ram_sus.rs` 2/2 (SIMULARE / CALCUL).
+
+| Predicția | Rezultat |
+|---|---|
+| M2-S1 P comun = azi la bit (n = 4, 8; 2 pași; modelul mic, 3 straturi) | **DA** — pierderi 9,6758 / 9,714764 (n = 4), 9,696178 / 9,589084 (n = 8), normele, greutățile, `acc`, m, v la bit |
+| M2-S2 listele diferă doar prin L − 1 lansări `attn_p_tile` | **DA** — +2 lansări pe micro-lot (L = 3), restul listei identic; arena −66 048 octeți (2 P-uri + alinierea la 256) |
+| M2-S3 P comun cu v în RAM (și cu m, v în RAM) = azi | **DA**, amândouă |
+| M2-S4 paginile la 6 / 64 / 127 GiB | **DA** — copia RAM → VRAM → RAM la bit, fiecare pagină la adresa ei, nimic la adresa tăiată pe 32 de biți |
+| M2-C1 26 × 768, 3 × 8, P comun, 7 372 MiB | **DA** — INCAPE, +618 MiB, 6 497 MiB pe placă, 0 în RAM; fără P comun: NU INCAPE, lipsesc 282 MiB (nu mai e „argument invalid”); `choose_form(26)` alege P comun pe placă |
+
+Punctul (2) în test (T504e), cu 500 MiB RAM pentru stare: 12 × 768 (pe placă și cu v în RAM) rulează; 26 × 768 cu v în RAM
+sare pe numele lui („îi trebuie 752 MiB RAM”); 26 × 768 pe placă sare („NU INCAPE”); 26 × 768 cu P comun rulează.
+**Pentru placă nu s-a schimbat nimic.** Proba M-2 (M2-a…M2-c) așteaptă legarea în OS și rândul centrului.

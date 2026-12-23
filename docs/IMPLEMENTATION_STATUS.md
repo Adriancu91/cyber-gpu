@@ -177,15 +177,19 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   COADA nr. 21b. fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; T416, T428d, T495, T501 PASS. Nota OS. Nimic nou pentru placă în afară
   de lansări mai puține (după legare: proba R-V4a/b, cerere). NOT TESTED pe placă.
 
+- **487** (23 dec 21:08–, COADA nr. 22, nota centrului 18:40: proba M-1 NU A RULAT; `docs/C-210_M2_P_COMUN.md`, predicțiile în `02c0955` înaintea codului):
+  CI pe `f4cc9ec` / `2a59e80` / `05cd07d` în lucru (nu roșu). **G-1a TRECE** (Kronos S221, pe procesor: Δ 0 la toate notele; predicția noastră „diferența 0”, 85 %, împlinită).
+  Biblioteca (doar adăugări): `model_mare::{Form, budget_form, gate, admit, Admitted, Skip, choose_form, judge_p_only_probe, POnlyProbe}` — (2) fiecare formă cu
+  memoria ei, (3) „NU INCAPE (lipsesc 282 MiB)” în loc de „argument invalid”, M-2 „P comun” (`new_p_only_tiles3`). **T504 8/8 PASS**: M2-S1 P comun = azi la bit
+  (n = 4, 8), M2-S2 doar L − 1 lansări `attn_p_tile` în plus, M2-S3 și cu v / m, v în RAM, M2-S4 paginile stării la 6 / 64 / 127 GiB (SIMULARE), M2-C1 CALCUL
+  26 × 768 3 × 8 cu P comun +618 MiB la 7 372 MiB (socoteala cercetașului, +720 la 7 474, confirmată la MiB). fmt; clippy `-D warnings` pe fișierele atinse; no_std;
+  T498 PASS. (clippy nou, 1.97, semnalează `needless_range_loop` în `sim_c183_g2_patch_step.rs`, fișier neatins.) Nota OS. Nimic nou pentru placă. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-VITEZA nr. 4 (486): legarea în OS (`integration/cyber-universe/C-210_V4_greutati_o_data.md`), apoi proba R-V4a/b cerută centrului. La noi urmează
-COADA nr. 22 (nota 18:40: partea de motor a M-1 și M-2 „P comun refăcut”), apoi nr. 21b (VITEZA nr. 5 în pași).
-K2 / K5 (485): legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`); K3: proba cu `q8_rows` neschimbat, cerută centrului. K1 / K4 (484): reparația în OS, înaintea următoarei antrenări.
-Drumul de mărire (483): legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`), apoi proba DP pusă de centru → verdictul cu `judge_grow_probe`.
-C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
-C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);
-apoi verdictul M-1a/b/c după pragurile din `PROBE-1.md` și toleranța noastră (|Δ| ≤ 1e-5). Dacă V și MV ies „încape, dar scump”: mecanismul (2),
-starea pe 8 / 16 biți pe placă (program nou).
-C-209 / C-205 p. 3: modelul mare (T497, T498) așteaptă limita de învățare semnalată de Kronos și „da”-ul lui Adrian; C-206 p. 5: `card_view` (T496)
-așteaptă legarea în OS, apoi P1–P3. Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.
+La noi: COADA nr. 21b (VITEZA nr. 5 în pași, predicția fiecărui pas înaintea codului).
+M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
+proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593).
+Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.
+C-209 / C-205 p. 3: peste 16 × 768 cere alt „da”; C-206 p. 5: `card_view` (T496) așteaptă legarea, apoi P1–P3.
+Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.

@@ -1101,3 +1101,8 @@ specificație). Nimic GPL, niciun octet de firmware NVIDIA.
 (sesiunea 485, 23 dec 2026, predarea e25-revizie-motor K2 / K5 / K3): scrise de noi. Comportamentul min / max cu un operand NaN: documentația
 publică NVIDIA PTX ISA (instrucțiunile `min` / `max`), citită ca specificație; restul = operațiile pe biți ale propriului `q8_div.glsl`.
 SHA-256: modulul nostru `sha256`. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`model_mare::{Form, budget_form, gate, admit, choose_form, judge_p_only_probe}`, T504 (sesiunea 487, 23 dec 2026, C-210 nota 18:40, COADA nr. 22): scrise de
+noi. Ideea „P comun refăcut” = refacerea selectivă a activărilor (Korthikanti et al., „Reducing Activation Recomputation in Large Transformer Models”, arXiv
+2205.05198), adusă de cercetașul Echipei 25; citită doar ca idee (articol, nu cod). Planul `new_p_only_tiles3` și `attn_p_tile` sunt ale noastre din 24 nov.
+Nimic GPL, niciun octet de firmware NVIDIA.
