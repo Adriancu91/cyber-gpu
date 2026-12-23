@@ -1096,3 +1096,8 @@ din literatura publică; citite doar ca idee. Nimic GPL, niciun octet de firmwar
 `Accum::check_clip`, `Accum::micro_mixed_shared_all`, `grad_accum::clip_threshold`, T501 (sesiunea 484, 23 dec 2026, predarea
 e25-revizie-motor K1 / K4): scrise de noi. Regula tăierii = `clip_grad_norm_(…, 1.0)` al lui Kronos (`module/model_gpt.py`, citit ca
 specificație). Nimic GPL, niciun octet de firmware NVIDIA.
+
+`ckpt_guard` (nou), `q8_step::{div_board, round_board, scale_board, quantize_rows_board, quantize_cols_t_board, count_nonfinite}`, T502
+(sesiunea 485, 23 dec 2026, predarea e25-revizie-motor K2 / K5 / K3): scrise de noi. Comportamentul min / max cu un operand NaN: documentația
+publică NVIDIA PTX ISA (instrucțiunile `min` / `max`), citită ca specificație; restul = operațiile pe biți ale propriului `q8_div.glsl`.
+SHA-256: modulul nostru `sha256`. Nimic GPL, niciun octet de firmware NVIDIA.

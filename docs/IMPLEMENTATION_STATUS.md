@@ -163,10 +163,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   raport), `Accum::micro_mixed_shared_all` (K4: copia `acc = g` lipită de micro-lotul 0). **T501 4/4 PASS** (K1-1…K4-2, toate DA). fmt; clippy
   `-D warnings` pe fișierele atinse; no_std; lib 622; T495, T498 PASS. Nota OS `integration/cyber-universe/C-210_K1_taierea.md`. Nimic nou pentru placă
   (reparația e în OS și schimbă drumul implicit → un singur lucru nou pe Release). NOT TESTED pe placă.
+- **485** (23 dec 19:08–, COADA nr. 20, nota centrului 18:06: K2, K5, K3, `docs/C-210_K2_K5_K3.md`, predicțiile în `fd15b3d` înaintea codului): CI pe
+  `f4cc9ec` în lucru (nu roșu). Biblioteca (doar adăugări): `nvidia_ga104::ckpt_guard` (K2: `NonFinite`, `write_target`, `resume_check`; K5:
+  `with_data`, `data_of`, `resume_data_verdict`, `sha256_hex`) și `q8_step::*_board` + `count_nonfinite` (K3: modelul programelor de azi pe
+  orice intrare). **T502 3/3 PASS** (K2-1…K3-4, toate DA): K2 real (NaN în m primit azi la reluare); K3 reprodus în MODEL (NaN și ±inf → −127,
+  ieșirea produsului 0 nefinite). fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; gpu-compute lib 97; T501 PASS. Nota OS
+  `integration/cyber-universe/C-210_K2_K5_K3.md`. Nimic nou pentru placă (K3 pe placă = cerere, cu `q8_rows` neschimbat). NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
-K1 / K4 (484): reparația în OS (`acc_n` la `gpu_i14.rs:17854/17856` + `check_clip`), înaintea următoarei antrenări (nota centrului 18:06). La noi urmează COADA nr. 20 (K2, K5, apoi K3) și nr. 21 (cele două viteze fără risc din `VITEZA.md`).
+K2 / K5 (485): legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`); K3: proba cu `q8_rows` neschimbat, cerută centrului. K1 / K4 (484): reparația în OS, înaintea următoarei antrenări. La noi urmează COADA nr. 21 (cele două viteze fără risc din `VITEZA.md`), apoi nr. 22 (nota 18:40: partea de motor a M-1 și M-2 „P comun refăcut”).
 Drumul de mărire (483): legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`), apoi proba DP pusă de centru → verdictul cu `judge_grow_probe`.
 C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
 C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);

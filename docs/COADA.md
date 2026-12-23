@@ -135,11 +135,19 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `acc = g`.** Sesiunea 484 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, T501 4/4 SIMULARE): K1 real (OS taie la 0,5 / 0,25), paza `check_clip`,
    `clip_threshold`, `micro_mixed_shared_all`. Nota centrului 18:06 la C-210 („K1 pe partea ta + testul”) acoperită de aceeași lucrare.
    AȘTEAPTĂ: reparația în OS (`integration/cyber-universe/C-210_K1_taierea.md`, sesiunea OS, înaintea următoarei antrenări).
-20. [ ] **Nota centrului 18:06 la C-210, restul (în ordine):** K2 (punct de control scris și cu NaN în m, v), K5 (reluarea fără amprenta
+20. [x] **Nota centrului 18:06 la C-210, restul (în ordine):** K2 (punct de control scris și cu NaN în m, v), K5 (reluarea fără amprenta
    datelor) — rândurile sunt în OS (`gpu_i14.rs`); partea noastră = verificările în bibliotecă (finitudinea w / m / v, amprenta în semnătură)
    + testele, nota OS; apoi K3 (`q8_div.glsl`, NaN prin `clamp` — doar ce se poate fără program nou pe placă, altfel predicție + cerere).
+   Sesiunea 485 (`docs/C-210_K2_K5_K3.md`, predicțiile în `fd15b3d`, T502 3/3 SIMULARE / MODEL): `ckpt_guard` (K2 NaN în m / v refuzat la
+   reluare, punctul stricat scris alături; K5 amprenta datelor în semnătură, strict) + modelul plăcii pentru `q8_div.glsl` (K3: NaN și ±inf
+   → −127, mascate). AȘTEAPTĂ: legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`) și proba K3 cu `q8_rows` neschimbat (cerere).
 21. [ ] **Nota centrului 18:06, `VITEZA.md` din revizie, cele două fără risc:** greutățile rotunjite o dată pe pas (aceiași biți, −2 %) și
    adunarea în coada produselor (−1,6 %, −374 MiB, ajută M-1); întâi SIMULARE la bit, predicția înainte; restul doar cu măsurare cerută centrului.
+22. [ ] **Nota centrului 18:40 la C-210 (proba M-1 NU A RULAT):** partea de motor a punctelor (1)–(3) (starea în RAM fără memoria de sub
+   4 GiB; fiecare formă își cere doar memoria ei; „nu încape” în loc de „argument invalid”) — ce e în bibliotecă; apoi **M-2** de la cercetaș
+   („P comun refăcut”, `new_p_only_tiles3` / `with_recompute`): verificarea socotelii (+720 MiB la 26 × 768 fără nimic în RAM) și, dacă stă,
+   pregătirea cu pragul cercetașului scris înainte (12 × 768: pierderea după 200 de pași la bit, viteza ≥ 90 %; 26 × 768 la 3 × 8: 200 de
+   pași cu ≥ 300 MiB liberi, pierderea în scădere).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

@@ -103,6 +103,7 @@ pub mod c201_k1;
 pub mod c201_taiat;
 pub mod chain;
 pub mod chain_log;
+pub mod ckpt_guard;
 pub mod colsum;
 pub mod colsum_part;
 pub mod colsum_probe;

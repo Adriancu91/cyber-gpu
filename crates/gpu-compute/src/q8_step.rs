@@ -226,6 +226,93 @@ pub fn quantize_cols_t_gpu_order(
     Ok(Quant { q, s })
 }
 
+// e25-revizie-motor K3 (docs/C-210_K2_K5_K3.md): what today's programs do with values that are not numbers. The
+// functions above refuse them (the oracle's domain); the board does not check. MODEL, DEDUS from the public PTX
+// documentation of min / max (a NaN operand gives the other operand) and from the bit operations of q8_div.glsl,
+// NEMASURAT on the board.
+
+/// `q8_div` of `tools/nak/q8_div.glsl` for EVERY input (NaN and ±infinity included): the same bit operations, no
+/// shortcut. On finite inputs it is [`div_gpu`]; a non-finite `a` takes exponent 128, `q8_pow2(-128)` is −infinity
+/// (the bits `0xff80_0000`), and the remainder becomes `inf − inf` = NaN, so the quotient is NaN.
+pub fn div_board(a: f32, b: f32, ulps: i32) -> f32 {
+    let (a, b) = (ftz(a), ftz(b));
+    if a == 0.0 {
+        return 0.0;
+    }
+    if a.is_finite() && b.is_finite() && b != 0.0 {
+        return div_gpu(a, b, ulps);
+    }
+    let (ea, eb) = (exponent(a), exponent(b));
+    let q = div_core(a * pow2(-ea), b * pow2(-eb), ulps, CORRECTIONS);
+    let d = ea - eb;
+    let h = d / 2;
+    ftz(q * pow2(h) * pow2(d - h))
+}
+
+/// `q8_round` as the board computes it: `clamp` = `min(max(v, −127), 127)`, and `FMNMX` with a NaN operand gives the
+/// other one, so a NaN comes out −127 (MODEL, DEDUS). Finite values: [`round_q`].
+pub fn round_board(v: f32) -> i8 {
+    if v.is_nan() {
+        -(LIMIT as i8)
+    } else {
+        round_q(v)
+    }
+}
+
+/// `q8_scale` as the board computes it: `s > 0 ? s : 1` is false for NaN too, so a NaN scale becomes 1.
+pub fn scale_board(m: f32, ulps: i32) -> f32 {
+    let s = div_board(m, LIMIT, ulps);
+    if s > 0.0 { s } else { 1.0 }
+}
+
+/// How many values of `x` are not finite numbers (the counter K3 proposes, here on the host).
+pub fn count_nonfinite(x: &[f32]) -> usize {
+    x.iter().filter(|v| !v.is_finite()).count()
+}
+
+fn check_shape(x: &[f32], rows: usize, cols: usize) -> GpuResult<()> {
+    if rows == 0 || cols == 0 || rows.checked_mul(cols) != Some(x.len()) {
+        return Err(bad("q8: marimi nepotrivite"));
+    }
+    Ok(())
+}
+
+/// [`quantize_rows_gpu_order`] for any input, as the board does it (MODEL): no finiteness check, the maximum ignores
+/// NaN (`f32::max` and `FMNMX` alike), then [`scale_board`] and [`round_board`] of [`div_board`].
+pub fn quantize_rows_board(x: &[f32], rows: usize, cols: usize, ulps: i32) -> GpuResult<Quant> {
+    check_shape(x, rows, cols)?;
+    let mut q = vec![0i8; rows * cols];
+    let mut s = vec![0f32; rows];
+    for r in 0..rows {
+        let row = &x[r * cols..(r + 1) * cols];
+        let sr = scale_board(row.iter().fold(0f32, |m, v| m.max(ftz(*v).abs())), ulps);
+        for (o, v) in q[r * cols..(r + 1) * cols].iter_mut().zip(row) {
+            *o = round_board(div_board(*v, sr, ulps));
+        }
+        s[r] = sr;
+    }
+    Ok(Quant { q, s })
+}
+
+/// [`quantize_cols_t_gpu_order`] for any input, as the board does it (MODEL; see [`quantize_rows_board`]).
+pub fn quantize_cols_t_board(x: &[f32], rows: usize, cols: usize, ulps: i32) -> GpuResult<Quant> {
+    check_shape(x, rows, cols)?;
+    let mut s = vec![0f32; cols];
+    for (c, sc) in s.iter_mut().enumerate() {
+        *sc = scale_board(
+            (0..rows).fold(0f32, |m, r| m.max(ftz(x[r * cols + c]).abs())),
+            ulps,
+        );
+    }
+    let mut q = vec![0i8; rows * cols];
+    for c in 0..cols {
+        for r in 0..rows {
+            q[c * rows + r] = round_board(div_board(x[r * cols + c], s[c], ulps));
+        }
+    }
+    Ok(Quant { q, s })
+}
+
 fn rescale_with(
     p: &[i32],
     m: usize,
