@@ -40,6 +40,7 @@
 #   sh tools/nak/build2.sh mm_tc_v9_{nn,nt,tn} / mm_tc_v9n_{nn,nt,tn} # C-168 p.3: transposes fixed, K slices of 32, no bound checks, same bits (session 296)
 #   sh tools/nak/build2.sh mm_tc_v10_nt / mm_tc_v10n_nt # C-168 p.3 v10 F1: v9 _nt with -DOPF16 (A, B read as f16, 8 halves per 128-bit load), same bits (session 313)
 #   sh tools/nak/build2.sh mm_tc_v10{,n}_{nn,tn}[_t2|_t2a] # C-168 p.3 v10 F4a: dX / dW with the transposed operands on f16 (T1 default, _t2 = T2, _t2a = T2 on A) (session 320)
+#   sh tools/nak/build2.sh mm_tc_v10_tn_add # C-210 VITEZA nr. 5 p. 3: mm_tc_v10_tn with -DADD, C = C + v in the ending (session 490)
 #   sh tools/nak/build2.sh mm_tc_d1_l1 / mm_tc_d2_nosts / mm_tc_d3_noldg # C-168 p.3 diagnostic: v9n_nt with loads from L1 only / no stores / no loads, TIME ONLY (session 301)
 #   sh tools/nak/build2.sh mm_tc_d3h / mm_tc_d3p # C-180 step 1: d3 with f16 sums for the whole K / per K slice of 32 promoted to f32, TIME ONLY (session 378)
 #   sh tools/nak/build2.sh mm_tc_d3q128 / mm_tc_d3q256 # C-180 step 1b: d3 with f16 sums promoted into f32 once every 128 / 256 of K, TIME ONLY (session 387)
@@ -248,6 +249,12 @@ mm_tc_v10_nn|mm_tc_v10n_nn|mm_tc_v10_tn|mm_tc_v10n_tn|mm_tc_v10_nn_t2|mm_tc_v10n
     case "$1" in mm_tc_v10n_*) D="-DV9N $D";; esac
     case "$1" in *_t2) D="$D -DT2";; *_t2a) D="$D -DT2A";; esac
     GLSL_DEFS=$D; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
+    exec sh "$0" kernel "$1" 48
+    ;;
+mm_tc_v10_tn_add)
+    # C-210 VITEZA nr. 5 step (3) (session 490, docs/C-210_V5_ADUNAREA_IN_COADA.md section 3): mm_tc_v10_tn with -DADD,
+    # the ending reads C and writes C + v (cap-dW added straight into the accumulator)
+    GLSL_DEFS="-DOPA_T -DOPF16 -DADD"; KSRC=mm_tc_v9; export GLSL_DEFS KSRC
     exec sh "$0" kernel "$1" 48
     ;;
 mm_tc_d1_l1|mm_tc_d2_nosts|mm_tc_d3_noldg)

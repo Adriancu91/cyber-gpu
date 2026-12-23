@@ -136,3 +136,26 @@ plus marginile în `acc` (±0, subnormale, 10⁷).
 
 **Pentru placă:** nimic acum (nicio listă de pas nu folosește programul nou). Alegerea A / B se face la pasul (4), după cât îi trebuie
 lui M-1; acolo se scriu predicția și regula probei, cu SHA-256 noi.
+
+### Rezultatul pasului (3) (T507, SIMULARE / CALCUL, `tests/sim_c210_v5_cap_dw_add.rs`, sesiunea 490)
+
+Mesa 26.3.1 reconstruit în cloud; din sursa schimbată, `mm_tc_v10_tn` (`73e5d194…`), `mm_tc_v10_nt`, `mm_tc_v10n_tn_t2` și `mm_tc_v9n_nt`
+au ieșit **identice**. `mm_tc_v10_tn_add.sm86.sass`: SHA-256 `e770b1bb0d3fa2d85c605e49a029f0f985f757e15aa7622bc0c1aa9ea8c575a7`, 26 880 B,
+112 registre (ca `mm_tc_v10_tn`). În coadă, fiecare din cele 64 de scrieri are chiar înainte `ld.global.a64.strong.gpu.b32` de la aceeași
+adresă (calea coerentă, nu „constant”) și scrie `fadd.ftz(valoarea citită, v)`.
+
+| # | Rezultat | Cum s-a judecat |
+|---|---|---|
+| V5-10 | **DA** — vechiul identic; 64 de scrieri, fiecare cu citirea lui C de la aceeași adresă înainte și `fadd.ftz` cu ea; 32 de `hmma` ca la `mm_tc_v10_tn`; fără `ffma`, fără memorie locală; 112 registre | listarea NAK (t507a) |
+| V5-11 | **DA** — toate rândurile fără simbol la micro-loturile 1–3 (și cele doar la 0) identice la bit, cu marginile (coloana 0 = ±0, coloana 1 subnormală → 0, coloana 2 ~10⁷) | SIMULARE (t507b) |
+| V5-12 | **DA, la limită** — 33 664 de elemente pe rândurile atinse, niciunul peste 2 ulp(S_e); cel mai mare: **exact 2,000 ulp(S_e)** (rândul 131, coloana 93) | SIMULARE (t507b) |
+| V5-13 | **DA** — niciunul peste 16 · 2⁻²⁴ · S_e; 9 046 de elemente cu Δ ≠ 0 (ordinea nouă chiar a fost atinsă) | SIMULARE (t507b) |
+| V5-14 | **NU** (de informare) — doar **96,12 %** (32 359 din 33 664) în 2 ulp ale rezultatului de azi, sub pragul de 99 %: la anulare rezultatul e mai mic decât termenii, deci „ulp relativ la rezultat” nu e măsura potrivită pentru o sumă; regula V5-12 rămâne cea care judecă | SIMULARE (t507b) |
+| V5-15 | **DA** — biblioteca refuză BIAS, C nealiniat, C peste A, C peste ultimul element al lui B, alt tipar; C lipit sub B e primit; modelul refuză BIAS și C peste A, nimic scris; programul nou nu e în `PROGRAMS_ALL` (`layout` = `None`), alt cod și alt SHA-256; pe zerouri, „adună” = scrierea de azi | SIMULARE (t507c) |
+| V5-16 | **DA** — 50 331 648 B citiți în plus pe micro-lot; cap-dW la #513 (16 384 × 768, k = 3 072) primit, aceeași grilă. Varianta B −373,96 MiB, varianta A −325,96 MiB (în predicție scrisesem 373,97 / 325,97: rotunjire greșită cu 0,007 MiB, aceeași ca în §3 din `C-210_V4_GREUTATI_O_DATA.md`; octeții sunt exacți) | CALCUL (t507d) |
+
+Biblioteca (doar adăugări): `mm_tc_v10::{MM_TC_V10_TN_ADD, V10_TN_ADD, fits_tn_add, cbuf_tn_add, tn_add_read_bytes}`; modelul
+`gpu_sim::cmdproc::{mm_tc_v10_tn_add_on_cpu, MM_TC_V10_TN_ADD_NEEDS}`. Nimic de azi schimbat. **Ce înseamnă pentru pasul (4):** varianta B
+(−374 MiB) costă 2 programe noi (`colsum_tab_add`, `mm_tc_v10_tn_add`) și schimbă biții doar pe rândurile tabelului de simboluri
+(în 2 ulp ale sumei termenilor); varianta A (−326 MiB) costă 1 program nou și păstrează biții peste tot. Alegerea se face la pasul (4),
+după cât îi trebuie lui M-1, cu predicția și regula probei scrise atunci. **NOT TESTED pe placă.**

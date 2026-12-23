@@ -125,6 +125,9 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 #endif
 // v10 stores each load unit with one 128-bit shared store (session 313: 4 x 32-bit stores per unit without it; the
 // listing comparison is in docs/C-168_V10_F16_PROPUNERE.md section 9).
+#if defined(ADD) && !(defined(OPF16) && defined(OPA_T))
+#error "ADD is only built for mm_tc_v10*_tn (the tied head's dW)"
+#endif
 #if defined(OPF16) && !defined(STS128)
 #define STS128
 #endif
@@ -158,7 +161,13 @@ layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In4 { vec4 v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer In { float v[]; };
+#ifdef ADD
+// C-210 VITEZA nr. 5 step (3) (session 490, mm_tc_v10_tn_add): C is read and written. Each thread reads exactly the
+// elements it writes, before writing them, and no other thread touches them: no ordering between threads is needed.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Out { float v[]; };
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Out { float v[]; };
+#endif
 #ifdef OPF16
 // v10: 8 halves per 128-bit element (element 0 in the low 16 bits of .x, as the producer stores them).
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer In8h { uvec4 v[]; };
@@ -613,6 +622,10 @@ void main() {
                 if (bias) {
                     v += args.bias.v[gc];
                 }
+#ifdef ADD
+                // C = C + v: one f32 add, the adder of vadd (acc + g).
+                v = args.c.v[gr * args.n + gc] + v;
+#endif
                 args.c.v[gr * args.n + gc] = v;
             }
             subgroupBarrier();

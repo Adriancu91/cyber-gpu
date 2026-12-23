@@ -17,6 +17,8 @@
 
 use alloc::vec::Vec;
 
+use gpu_core::error::{GpuError, GpuResult};
+
 use crate::mm_tc as tc;
 use crate::mm_tc_v9::{BLOCK, BLOCK_K, BLOCK_M, BLOCK_N, SHARED, SHARED_N};
 use crate::qmd::SharedMemory;
@@ -107,6 +109,51 @@ pub const V10N_TN: Program = Program {
 pub const PROGRAMS_DX_DW: [Program; 4] = [V10_NN, V10N_NN, V10_TN, V10N_TN];
 /// All six v10 programs: [`PROGRAMS`] then [`PROGRAMS_DX_DW`].
 pub const PROGRAMS_ALL: [Program; 6] = [V10_NT, V10N_NT, V10_NN, V10N_NN, V10_TN, V10N_TN];
+
+// C-210 VITEZA nr. 5 step (3) (session 490, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §3): the tied head's dW added
+// straight into the accumulator. `mm_tc_v10_tn` with `-DADD`: the ending reads each element of C before writing
+// `fadd.ftz(C, v)` (the adder of `vadd`). Not in [`PROGRAMS_ALL`] ([`layout`] / [`pick_layout`] never return it):
+// only [`cbuf_tn_add`] builds its constant buffer. Off by default: no step list uses it yet.
+
+/// `tools/nak/out2/mm_tc_v10_tn_add.sm86.sass` (T1): [`MM_TC_V10_TN`] with C = C + v in the ending.
+pub const MM_TC_V10_TN_ADD: &[u8] =
+    include_bytes!("../../../tools/nak/out2/mm_tc_v10_tn_add.sm86.sass");
+pub const V10_TN_ADD: Program = Program {
+    name: "mm_tc_v10_tn_add",
+    code: MM_TC_V10_TN_ADD,
+    sha256: "e770b1bb0d3fa2d85c605e49a029f0f985f757e15aa7622bc0c1aa9ea8c575a7",
+    registers: 112,
+    narrow: false,
+};
+
+/// May [`V10_TN_ADD`] add this product into C? [`fits_layout`] of [`V10_TN`] with the flags exactly TA (no BIAS:
+/// dW has none), and C (m · n f32) sharing no byte with A (k · m halves) or B (k · n halves): the blocks read A and
+/// B while other blocks already write C.
+pub fn fits_tn_add(args: &tc::Args) -> bool {
+    let (m, n, k) = (u64::from(args.m), u64::from(args.n), u64::from(args.k));
+    let c_end = args.c.saturating_add(4 * m * n);
+    let apart = |x: u64, len: u64| c_end <= x || x.saturating_add(len) <= args.c;
+    args.flags == tc::TA
+        && fits_layout(&V10_TN, args)
+        && apart(args.a, 2 * k * m)
+        && apart(args.b, 2 * k * n)
+}
+
+/// The constant buffer of [`V10_TN_ADD`] (the same layout as `mm_tc`): refused unless [`fits_tn_add`].
+pub fn cbuf_tn_add(args: &tc::Args) -> GpuResult<[u8; CBUF_BYTES]> {
+    if !fits_tn_add(args) {
+        return Err(GpuError::InvalidArgument(
+            "v10 tn_add: produsul nu incape (TA fara BIAS, aliniere, C separat de A si B)",
+        ));
+    }
+    args.cbuf()
+        .ok_or(GpuError::InvalidArgument("v10 tn_add: argumente invalide"))
+}
+
+/// Bytes [`V10_TN_ADD`] reads in addition to [`V10_TN`] for an m × n product: C once, 4 · m · n.
+pub const fn tn_add_read_bytes(m: u64, n: u64) -> u64 {
+    4 * m * n
+}
 
 /// The transposes a v10 program is built for, as `mm_tc` flags: TB (`_nt`), 0 (`_nn`), TA (`_tn`). `None` for a
 /// program that is not one of [`PROGRAMS_ALL`].

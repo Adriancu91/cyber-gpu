@@ -1111,3 +1111,8 @@ Nimic GPL, niciun octet de firmware NVIDIA.
 23 dec 2026, C-210 VITEZA nr. 5 pasul (1), COADA nr. 21b): scrise de noi, peste `colsum_tab` al nostru (sesiunea 356) și adunarea lui `vadd.comp` (al nostru).
 Ideea (producătorii adună direct în `acc`) vine din revizia motorului (Echipa 25, `VITEZA.md` nr. 5). Compilat cu Mesa NAK 26.3.1 (MIT), unealta noastră
 `build2.sh`. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`mm_tc_v10_tn_add` (`tools/nak/mm_tc_v9.comp` cu `-DOPA_T -DOPF16 -DADD`), `mm_tc_v10::{V10_TN_ADD, fits_tn_add, cbuf_tn_add, tn_add_read_bytes}`,
+`mm_tc_v10_tn_add_on_cpu`, T507 (sesiunea 490, 24 dec 2026, C-210 VITEZA nr. 5 pasul (3), COADA nr. 21b): scrise de noi, peste `mm_tc_v9.comp` al nostru
+(sesiunile 296, 313, 320) și adunarea lui `vadd.comp` (al nostru). Ideea din revizia motorului (Echipa 25, `VITEZA.md` nr. 5). Compilat cu Mesa NAK 26.3.1 (MIT),
+unealta noastră `build2.sh`. Nimic GPL, niciun octet de firmware NVIDIA.

@@ -4996,6 +4996,47 @@ pub fn mm_tc_v10n_tn_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     mm_tc_v10_arith_on_cpu(l)
 }
 
+/// C-210 VITEZA nr. 5 step (3) (session 490, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §3): what
+/// `tools/nak/out2/mm_tc_v10_tn_add.sm86.sass` needs — exactly `mm_tc_v10_tn`'s (only the ending changed).
+pub const MM_TC_V10_TN_ADD_NEEDS: Needs = MM_TC_V10_DXDW_NEEDS;
+
+/// C-210 VITEZA nr. 5 step (3) (session 490): the CPU stand-in for `mm_tc_v10_tn_add` = `mm_tc_v10_tn` whose ending
+/// reads C and writes `fadd.ftz(C, v)` (the tied head's dW added straight into the accumulator). The checks of
+/// `mm_tc_v10_tn` ([`mm_tc_v10_tn_on_cpu`]), plus: BIAS is REFUSED (dW has no bias); C (m · n f32) overlapping A
+/// (k · m halves) or B (k · n halves) in any byte is REFUSED (a thread would read an operand another block already
+/// overwrote) — nothing written. The product is [`mm_tc_v10_arith_on_cpu`]'s, then one `add_f32_ftz(old, v)` per
+/// element (each thread reads only the elements it writes, before writing them). SIMULARE only.
+pub fn mm_tc_v10_tn_add_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    use gpu_compute::math::add_f32_ftz;
+    mm_tc_v10_check_as(l, 256, 128, 1)?;
+    let base = l.cbuf0 + MMA16_PUSH_BASE;
+    let a = l.mem.read_u64(base)?;
+    let b = l.mem.read_u64(base + 0x08)?;
+    let c = l.mem.read_u64(base + 0x10)?;
+    let m = l.mem.read_u32(base + 0x20)? as u64;
+    let n = l.mem.read_u32(base + 0x24)? as u64;
+    let k = l.mem.read_u32(base + 0x28)? as u64;
+    let flags = l.mem.read_u32(base + 0x2c)?;
+    if flags & 4 != 0 {
+        return Err(bad("SIM: mm_tc_v10_tn_add: BIAS refuzat (dW nu are bias)"));
+    }
+    let hit = |x: u64, xl: u64| c < x + xl && x < c + 4 * m * n;
+    if hit(a, 2 * k * m) || hit(b, 2 * k * n) {
+        return Err(bad("SIM: mm_tc_v10_tn_add: C suprapus peste A sau B"));
+    }
+    let len = (m * n) as usize;
+    let old = l.mem.read_f32s(c, len)?;
+    mm_tc_v10_arith_on_cpu(l)?;
+    let v = l.mem.read_f32s(c, len)?;
+    let sum: Vec<f32> = old
+        .iter()
+        .zip(&v)
+        .map(|(o, x)| add_f32_ftz(*o, *x))
+        .collect();
+    l.mem.write_f32s(c, &sum);
+    Ok(())
+}
+
 /// C-168 p.3 (session 301, `docs/C-168_P3_DIAG_TIMP.md`): what the three diagnostic programs
 /// `tools/nak/out2/mm_tc_d{1_l1,2_nosts,3_noldg}.sm86.sass` need — exactly `mm_tc_v9n_nt`'s.
 pub const MM_TC_DIAG_NEEDS: Needs = MM_TC_V9N_NEEDS;
