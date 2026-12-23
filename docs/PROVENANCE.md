@@ -1088,3 +1088,7 @@ simboluri din același crate. Din OS-ul nostru doar citite `gpu_i14.rs` și `rel
 `Accum::new_ram` / `micro_mixed_shared_ram`, `Plan::new_mv_ram` / `step_mixed_accum_until_opt`, T498 (sesiunea 482, 23 dec 2026, C-210 M-1):
 scrise de noi, peste `adam_ram` (C-157). Ideea stării optimizatorului în RAM: ZeRO-Offload (Ren et al., 2021, arXiv 2101.06840), deja notată
 la C-157. Cifrele legăturii: MĂSURATE pe placă (sesiunea 207). Nimic GPL, niciun octet de firmware NVIDIA.
+
+`model_mare::{grow, grow_map, Placement, NewLayer}`, T499 (sesiunea 482, 23 dec 2026, C-210 G-1): scrise de noi. Ideea straturilor noi care pornesc
+„transparente” (ieșirile la zero, deci funcția neschimbată): Net2Net (Chen, Goodfellow, Shlens, 2015, arXiv 1511.05641) și creșterea prin stivuire
+din literatura publică; citite doar ca idee. Nimic GPL, niciun octet de firmware NVIDIA.

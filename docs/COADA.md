@@ -122,6 +122,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    SIMULARE): formele V și MV, aceiași biți ca azi; 26 × 768 încape la 3 × 8 (V +523, MV +1 226 MiB). AȘTEAPTĂ: proba scurtă a OS-ului
    (pasul 2) și rândul centrului (pasul 3) → verdictul M-1a/b/c.
 
+17. [x] **C-210 G-1 (partea Cyber-GPU): mărirea 12 → 16 × 768 din modelul antrenat păstrează notele** (nota centrului 23 dec 09:13).
+   Sesiunea 482 (`docs/C-210_G1_MARIREA.md`, T499 5/5): `model_mare::grow`, pierderile pe rânduri identice la bit după mărire (SIMULARE).
+   AȘTEAPTĂ: proba G-1a (Kronos + OS) și mărirea aprobată (C-205 p. 3, „da”-ul lui Adrian).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

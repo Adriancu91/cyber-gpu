@@ -442,3 +442,104 @@ pub fn choose_state(layers: usize, free_mib: u64) -> GpuResult<Option<BudgetStat
     }
     Ok(best.map(|(_, b)| b))
 }
+
+// ------------------------------------------------------------------ C-210 G-1: growing a trained model
+
+/// C-210 G-1 (`docs/C-210_G1_MARIREA.md`): where the new layers go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// After the last layer.
+    Top,
+    /// One after every equal group of old layers (12 → 16: after layers 2, 5, 8, 11); the old count must divide
+    /// exactly by the added count.
+    Spread,
+}
+
+/// What a new layer's tensors start as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewLayer {
+    /// The weights: a copy of the layer below it with its four outputs (`atentie.out_proj.{weight,bias}`,
+    /// `mlp.2.{weight,bias}`) at zero, so the layer adds exactly 0 to the residual stream.
+    CopyBelow,
+    /// AdamW's m and v: zeros.
+    Zeros,
+}
+
+/// Indices (inside a layer's 12 tensors) of the four outputs that a new layer starts with at zero.
+pub const ZERO_OUTPUTS: [usize; 4] = [4, 5, 10, 11];
+
+/// The grown model's layers, in order: `Ok(old)` = old layer `old`, `Err(below)` = a new layer copied from old
+/// layer `below`.
+pub fn grow_map(
+    from_layers: usize,
+    to_layers: usize,
+    placement: Placement,
+) -> GpuResult<Vec<Result<usize, usize>>> {
+    if from_layers == 0 || to_layers <= from_layers {
+        return Err(bad("marire: mai multe straturi decat azi"));
+    }
+    let k = to_layers - from_layers;
+    let mut out = Vec::with_capacity(to_layers);
+    match placement {
+        Placement::Top => {
+            out.extend((0..from_layers).map(Ok));
+            out.extend((0..k).map(|_| Err(from_layers - 1)));
+        }
+        Placement::Spread => {
+            if !from_layers.is_multiple_of(k) {
+                return Err(bad("marire: printre cere impartire exacta"));
+            }
+            let g = from_layers / k;
+            for l in 0..from_layers {
+                out.push(Ok(l));
+                if (l + 1) % g == 0 {
+                    out.push(Err(l));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `params` of `from` (the tensors in `named_parameters()` order: the two tables, 12 per layer, the final
+/// LayerNorm) grown to `to_layers` layers of the same width: the old tensors unchanged, bit for bit, the new layers
+/// where `placement` says, as `init` says. With [`NewLayer::CopyBelow`] the grown model computes exactly the old
+/// model's function (T499); use [`NewLayer::Zeros`] for AdamW's m and v. Any shape of the family (not only E 768).
+pub fn grow(
+    from: &Arch,
+    params: &[Vec<f32>],
+    to_layers: usize,
+    placement: Placement,
+    init: NewLayer,
+) -> GpuResult<Vec<Vec<f32>>> {
+    from.check_params(params)
+        .map_err(|_| bad("marire: tensorii modelului vechi"))?;
+    let map = grow_map(from.layers, to_layers, placement)?;
+    let per = gpu_compute::train::PER_LAYER;
+    let layer = |l: usize| &params[2 + per * l..2 + per * (l + 1)];
+    let mut out = Vec::with_capacity(2 + per * to_layers + 2);
+    out.extend(params[..2].iter().cloned());
+    for m in &map {
+        match *m {
+            Ok(l) => out.extend(layer(l).iter().cloned()),
+            Err(below) => {
+                for (k, t) in layer(below).iter().enumerate() {
+                    out.push(match init {
+                        NewLayer::Zeros => alloc::vec![0.0f32; t.len()],
+                        NewLayer::CopyBelow if ZERO_OUTPUTS.contains(&k) => {
+                            alloc::vec![0.0f32; t.len()]
+                        }
+                        NewLayer::CopyBelow => t.clone(),
+                    });
+                }
+            }
+        }
+    }
+    out.extend(params[2 + per * from.layers..].iter().cloned());
+    Arch {
+        layers: to_layers,
+        ..*from
+    }
+    .check_params(&out)?;
+    Ok(out)
+}

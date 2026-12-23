@@ -44,4 +44,17 @@ nemărit (diferență 0, mult sub 0,002), fiindcă fiecare pierdere de rând e a
 
 ## 4. Rezultatul (după rulare)
 
-(se completează după T499)
+`cargo test --release -p nvidia-ga104 --test sim_c210_marirea -- --nocapture` (sesiunea 482, 23 dec, ~73 s): **5 / 5 PASS**.
+
+| Nr. | Rezultat | Predicția |
+|---|---|---|
+| G1 | **DA** (SIMULARE) — 2 → 3 (sus) și 2 → 4 (printre), planurile `Plain` și `Fused`, pasul mixt: 64 de rânduri × 3 loturi ținute deoparte, pierderile identice la bit | împlinită |
+| G2 | **DA** (PROCESOR) — oracolul f32 și, în plus, oracolul pasului pe 8 biți (`loss_and_grad_q8`, lanțul de azi): pierderea identică la bit, 2 → 3 și 2 → 4 (un rând numai cu zerouri primește scara 1,0, produsul rămâne 0) | împlinită |
+| G3 | **DA** (SIMULARE) — după un pas, cele patru ieșiri ale straturilor noi nu mai sunt zero; pierderea pasului următor finită | împlinită |
+| G4 | **DA** (CALCUL) — 12 → 16 × 768: 126 383 616 greutăți; vechii neschimbați la bit; ieșirile noi zero; restul = stratul de dedesubt; m, v noi zero; harta: sus = 4 copii ale lui 11; printre = după 2, 5, 8, 11 | împlinită |
+| G5 | **DA** — refuzurile (12 → 12, 12 → 10, printre 12 → 17, tensor lipsă / scurt, altă lățime) | împlinită |
+
+**De știut, cinstit:** modelul „antrenat” al testului are doar 4 pași (pierderea ~9,72, aproape de început); identitatea la bit nu
+depinde de cât a învățat modelul (adunăm exact 0), dar pe un model adevărat se vede abia la proba pe placă. **Ce înseamnă pentru
+G-1a:** dacă placa face ce face simularea, notele modelului mărit sunt **aceleași numere** (diferența 0). Pe placă: NOT TESTED.
+Ce nu spune: dacă mărirea „sus” sau „printre” învață mai bine — asta o pre-înregistrează Kronos (C-205 p. 3), cu „da”-ul lui Adrian.

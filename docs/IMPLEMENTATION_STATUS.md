@@ -147,9 +147,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   28 de straturi cu starea în RAM). **T498 6/6 PASS**: R1, R2 SIMULARE (aceiași biți ca azi, n = 4 / 8), R3 listele / ordinea / greșelile, R4–R5 CALCUL /
   DEDUS (26 × 768 = 197 M încape la 3 × 8: V +523, MV +1 226 MiB; viteza la 12 × 768: V 0,82, MV 0,69), R6 ratată în parte (alege V, nu MV). fmt;
   clippy `-D warnings`; no_std; lib 622; T193, T415, T494, T495, T497 PASS. Nota OS. Nou pentru placă: ordinea copiere ↔ calcul într-o trimitere. NOT TESTED pe placă.
+- **482, a doua parte** (23 dec 09:42–, C-210 G-1, nota centrului 09:13, `docs/C-210_G1_MARIREA.md`): `model_mare::grow` / `grow_map` (doar adăugări):
+  mărirea din modelul antrenat (12 → 16 × 768, sus sau printre), straturile noi = copia celui de dedesubt cu cele patru ieșiri la zero. **T499 5/5 PASS**:
+  G1 SIMULARE (pierderile pe rânduri identice la bit după mărire), G2 PROCESOR (oracolele f32 și pe 8 biți la bit), G3 (straturile noi învață), G4 CALCUL
+  (12 → 16 × 768), G5 refuzurile. fmt; clippy `-D warnings`; no_std; lib 622. Nota OS / Kronos. Nimic nou pentru placă. NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
+C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
 C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);
 apoi verdictul M-1a/b/c după pragurile din `PROBE-1.md` și toleranța noastră (|Δ| ≤ 1e-5). Dacă V și MV ies „încape, dar scump”: mecanismul (2),
 starea pe 8 / 16 biți pe placă (program nou).
