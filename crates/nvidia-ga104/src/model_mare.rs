@@ -543,3 +543,135 @@ pub fn grow(
     .check_params(&out)?;
     Ok(out)
 }
+
+// ------------------------------------------------------------------ C-210: the growth path on the board
+
+/// C-210, the board probe DP (`docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md` §3, written before any board number): DP-1
+/// tolerance between the grown model at 3 × 8 and the reference at 6 × 4 (only the order of the 24 losses differs).
+pub const DP1_TOL: f64 = 1e-5;
+/// DP-2: the free board memory after the arena that the grown run must keep (the centre's M-1c threshold).
+pub const DP2_FREE_MIB: u64 = 300;
+/// DP-3: the mean of steps 151–200 may exceed the mean of steps 1–50 by at most this much.
+pub const DP3_SLACK: f64 = 0.05;
+/// DP-4 (informative): the DEDUS steps of 16 × 768 at 3 × 8 and at 6 × 4 with the shared zones (T497), ms, ± 15 %.
+pub const DP4_STEP_3X8_MS: f64 = 411.0;
+pub const DP4_STEP_6X4_MS: f64 = 356.0;
+pub const DP4_BAND: f64 = 0.15;
+/// DP-3 needs this many steps.
+pub const DP_STEPS: usize = 200;
+
+/// One run of the probe, as the OS's report gives it (`None` = the line is missing).
+#[derive(Clone, Copy, Debug)]
+pub struct ProbeRun<'a> {
+    /// The mean loss of each step, from step 1.
+    pub losses: &'a [f32],
+    /// MEASURED free board memory after the arena, MiB.
+    pub free_mib: Option<u64>,
+    /// MEASURED median step, ms.
+    pub step_ms: Option<f64>,
+}
+
+/// The verdict of the probe DP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GrowProbe {
+    /// DP-1 at (a), 3 × 8: |loss₁(a) − loss₁(r)| ≤ [`DP1_TOL`].
+    pub dp1_a: Answer,
+    /// DP-1 at (b), 6 × 4: loss₁(b) = loss₁(r), bit for bit.
+    pub dp1_b: Answer,
+    /// DP-2 at (a): free ≥ [`DP2_FREE_MIB`].
+    pub dp2: Answer,
+    /// DP-3 at (a): every loss finite, mean(151–200) ≤ mean(1–50) + [`DP3_SLACK`].
+    pub dp3: Answer,
+    /// DP-4 at (a) and (b): the median step in the band (informative only).
+    pub dp4_a: Answer,
+    pub dp4_b: Answer,
+    /// DP-1, DP-2, DP-3 at (a): the growth path works on the board.
+    pub path: Answer,
+    /// (b) may carry arm B too: DP-1 = 0, DP-3 and free ≥ [`DP2_FREE_MIB`] at (b).
+    pub b_usable: Answer,
+}
+
+pub use crate::c197_verdict::Answer;
+
+fn and(xs: &[Answer]) -> Answer {
+    if xs.contains(&Answer::No) {
+        Answer::No
+    } else if xs.iter().all(|x| *x == Answer::Yes) {
+        Answer::Yes
+    } else {
+        Answer::Undecided
+    }
+}
+
+fn mean(xs: &[f32]) -> f64 {
+    xs.iter().map(|&x| x as f64).sum::<f64>() / xs.len() as f64
+}
+
+fn dp3_of(run: &ProbeRun<'_>) -> Answer {
+    let l = run.losses;
+    if l.iter().any(|x| !x.is_finite()) {
+        return Answer::No;
+    }
+    if l.len() < DP_STEPS {
+        return Answer::Undecided;
+    }
+    if mean(&l[150..DP_STEPS]) <= mean(&l[..50]) + DP3_SLACK {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
+}
+
+fn dp4_of(run: Option<&ProbeRun<'_>>, centre_ms: f64) -> Answer {
+    match run.and_then(|r| r.step_ms) {
+        None => Answer::Undecided,
+        Some(ms) if (ms - centre_ms).abs() <= DP4_BAND * centre_ms => Answer::Yes,
+        Some(_) => Answer::No,
+    }
+}
+
+/// The rule DP-1…DP-4 of the board probe, read mechanically: `r` = the reference (12 × 768, 6 × 4, today's path),
+/// `a` = grown 16 × 768 at 3 × 8 with the shared zones, `b` = grown at 6 × 4 with the shared zones (optional).
+/// A missing line is NEDECIS, never DA. DP-4 never fails the probe.
+pub fn judge_grow_probe(r: &ProbeRun<'_>, a: &ProbeRun<'_>, b: Option<&ProbeRun<'_>>) -> GrowProbe {
+    let first = |run: &ProbeRun<'_>| run.losses.first().copied().filter(|x| x.is_finite());
+    let dp1_a = match (first(r), first(a)) {
+        (Some(x), Some(y)) if ((y as f64) - (x as f64)).abs() <= DP1_TOL => Answer::Yes,
+        (Some(_), Some(_)) => Answer::No,
+        _ if a.losses.first().is_some_and(|x| !x.is_finite()) => Answer::No,
+        _ => Answer::Undecided,
+    };
+    let dp1_b = match (first(r), b.and_then(first)) {
+        (Some(x), Some(y)) if x.to_bits() == y.to_bits() => Answer::Yes,
+        (Some(_), Some(_)) => Answer::No,
+        _ if b.is_none() => Answer::NotApplicable,
+        _ if b.is_some_and(|b| b.losses.first().is_some_and(|x| !x.is_finite())) => Answer::No,
+        _ => Answer::Undecided,
+    };
+    let free = |run: &ProbeRun<'_>| match run.free_mib {
+        None => Answer::Undecided,
+        Some(f) if f >= DP2_FREE_MIB => Answer::Yes,
+        Some(_) => Answer::No,
+    };
+    let dp2 = free(a);
+    let dp3 = dp3_of(a);
+    let path = and(&[dp1_a, dp2, dp3]);
+    let b_usable = match b {
+        None => Answer::NotApplicable,
+        Some(b) => and(&[dp1_b, free(b), dp3_of(b), path]),
+    };
+    GrowProbe {
+        dp1_a,
+        dp1_b,
+        dp2,
+        dp3,
+        dp4_a: dp4_of(Some(a), DP4_STEP_3X8_MS),
+        dp4_b: if b.is_none() {
+            Answer::NotApplicable
+        } else {
+            dp4_of(b, DP4_STEP_6X4_MS)
+        },
+        path,
+        b_usable,
+    }
+}

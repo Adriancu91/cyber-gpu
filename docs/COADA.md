@@ -126,6 +126,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 482 (`docs/C-210_G1_MARIREA.md`, T499 5/5): `model_mare::grow`, pierderile pe rânduri identice la bit după mărire (SIMULARE).
    AȘTEAPTĂ: proba G-1a (Kronos + OS) și mărirea aprobată (C-205 p. 3, „da”-ul lui Adrian).
 
+18. [x] **C-210 / C-205, nota centrului 10:40: drumul de mărire pe placă** („G-1 și drumul de mărire pe placă devin prioritare după
+   ce e în lucru M-1”; Adrian 10:40: 16 × 768 din modelul antrenat). Sesiunea 483 (`docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md`, T500 5/5
+   SIMULARE): mărirea + zonele comune + 3 × 8 + starea pe placă, la bit; `model_mare::judge_grow_probe` (DP-1…DP-4, scrisă înainte).
+   AȘTEAPTĂ: legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`) și proba DP pusă de centru → verdictul DP.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

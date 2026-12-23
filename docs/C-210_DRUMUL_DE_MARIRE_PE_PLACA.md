@@ -74,4 +74,17 @@ lui Kronos merge după pași, nu după timp, capătul ei trebuie pus la pașii b
 
 ## 5. Rezultatul (după rulare)
 
-(se completează după `cargo test`)
+`cargo test --release -p nvidia-ga104 --test sim_c210_drumul_marit -- --nocapture` (sesiunea 483, 23 dec, ~96 s): **5 / 5 PASS**.
+
+| Nr. | Rezultat | Predicția |
+|---|---|---|
+| D1 | **DA** (SIMULARE) — 2 → 4 printre și 2 → 3 sus, planurile `Plain` și `Fused`, n = 4, lot 2, zonele comune: 4 micro-loturi × 64 de rânduri identice la bit cu modelul nemărit; media pasului 1 = 9,714078 la amândouă | împlinită |
+| D2 | **DA** (SIMULARE) — lot 1 × 8 față de lot 2 × 4 pe aceleași 8 rânduri: toate cele 256 de pierderi de rând identice la bit; media pasului chiar egală (abaterea relativă 0, sub 1e-6) | împlinită |
+| D3 | **DA** (SIMULARE) — modelul mărit, lot 1 × 8, zonele comune = adunarea de azi, 3 pași: pierderile, normele, greutățile și `acc` la bit; ieșirile straturilor noi învață | împlinită |
+| D4 | **DA** (CALCUL / DEDUS) — 16 × 768 → 3 × 8 comune, INCAPE, +2 424 MiB, pasul ~410,7 ms; 6 × 4 comune LA LIMITĂ, +303 MiB, ~356,2 ms, pornește doar ca probă | împlinită |
+| D5 | **DA** — `judge_grow_probe` pe 9 cazuri inventate: DA / NU / NEDECIS cum scrie în §3; lipsa unui rând nu dă niciodată DA | împlinită |
+
+Verificări: fmt; clippy `-D warnings` (biblioteca + T500); build `x86_64-unknown-none`; lib 622 PASS; T497 PASS.
+
+**De știut, cinstit:** forma mini nu are cuantizarea pe rânduri la scara lui Kronos; dacă pe placă (a) iese cu Δ ≠ 0 dar ≤ 1e-5
+față de (r), e ordinea adunării celor 24 de pierderi (DP-1 trece); orice abatere mai mare = greșeală. Pe placă: NOT TESTED.
