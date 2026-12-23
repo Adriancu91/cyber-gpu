@@ -142,6 +142,10 @@ impl Budget {
 /// most 24 windows); `shared` = the shared chain zones (needs n > 1).
 pub fn budget(a: Arch, batch: usize, n: usize, shared: bool) -> GpuResult<Budget> {
     check_shape(&a)?;
+    budget_with(a, batch, n, shared, false)
+}
+
+fn budget_with(a: Arch, batch: usize, n: usize, shared: bool, mv_ram: bool) -> GpuResult<Budget> {
     if batch == 0 || !matches!(n, 1 | 2 | 4 | 8) || batch * n > WINDOWS {
         return Err(bad(
             "model mare: lot 1 ... 24, n = 1, 2, 4 sau 8, lot x n <= 24",
@@ -153,8 +157,16 @@ pub fn budget(a: Arch, batch: usize, n: usize, shared: bool) -> GpuResult<Budget
     let inputs: Vec<u32> = (0..batch * CTX)
         .map(|i| ((i * 7_919) % VOCAB) as u32)
         .collect();
-    let plan = Plan::new_tiles3(a, batch, CTX, &inputs, crate::mmu::VA_BASE + 0x100_0000)?;
-    let acc = Accum::new(&plan, n)?;
+    let base = crate::mmu::VA_BASE + 0x100_0000;
+    let (plan, acc) = if mv_ram {
+        let p = Plan::new_tiles3_mv_ram(a, batch, CTX, &inputs, base)?;
+        let acc = Accum::new_ram(&p, n)?;
+        (p, acc)
+    } else {
+        let p = Plan::new_tiles3(a, batch, CTX, &inputs, base)?;
+        let acc = Accum::new(&p, n)?;
+        (p, acc)
+    };
     let (l, e, b) = (a.layers as u128, a.n_emb as u128, batch as u64);
     let lp = l * e * e;
     let le = l * e;
@@ -274,4 +286,159 @@ pub fn choose(layers: usize, free_mib: u64) -> GpuResult<Option<Budget>> {
         }
     }
     Ok(None)
+}
+
+// ------------------------------------------------------------------ C-210 M-1: the training state in host RAM
+
+/// C-210 M-1 (`docs/C-210_M1_STAREA_IN_RAM.md`): with the state in RAM the same family is accepted up to this many
+/// layers (26 = the first shape with ≥ 196 M weights, twice today's 98 M); on the board it stays [`MAX_LAYERS`].
+pub const MAX_LAYERS_RAM: usize = 28;
+
+/// MEASURED on the board (session 207, slot x16, `docs/C-157_RAM_OFFLOAD.md` §6): host RAM → board and back, bytes
+/// per µs (12.4 and 13.5 GB/s).
+pub const LINK_UP_BYTES_PER_US: f64 = 12_400.0;
+pub const LINK_DOWN_BYTES_PER_US: f64 = 13_500.0;
+
+/// Where AdamW's state lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// m and v on the board (today).
+    Board,
+    /// Only v in host RAM ([`crate::adam_ram::RamV`]), m on the board.
+    V,
+    /// m and v in host RAM ([`crate::adam_ram::RamMv`]).
+    Mv,
+}
+
+impl State {
+    /// The word of the OS's report line.
+    pub fn word(&self) -> &'static str {
+        match self {
+            State::Board => "starea pe placa",
+            State::V => "v in RAM",
+            State::Mv => "m, v in RAM",
+        }
+    }
+}
+
+/// [`check_shape`] for `state`: on the board 1 … [`MAX_LAYERS`], with the state in RAM 1 … [`MAX_LAYERS_RAM`];
+/// everything else as `check_shape`.
+pub fn check_shape_state(a: &Arch, state: State) -> GpuResult<()> {
+    if state == State::Board {
+        return check_shape(a);
+    }
+    check_shape(&Arch { layers: 1, ..*a })?;
+    if a.layers == 0 || a.layers > MAX_LAYERS_RAM {
+        return Err(bad("model mare: cu starea in RAM 1 ... 28 de straturi"));
+    }
+    Ok(())
+}
+
+/// The memory of a shape with AdamW's state in `state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BudgetState {
+    /// The shape's budget: for V and MV the arena without m, v ([`Plan::new_tiles3_mv_ram`]).
+    pub base: Budget,
+    pub state: State,
+    /// Board bytes of the state besides the arena: V = m + v's staging place; MV = the staging place of m and v;
+    /// plus the copy engine's records. 0 on the board (m, v are in the arena).
+    pub state_board: u64,
+    /// Host RAM bytes of the state (DMA memory of the OS).
+    pub ram: u64,
+    /// Bytes over the link per optimizer step, up and down.
+    pub link_up: u64,
+    pub link_down: u64,
+}
+
+impl BudgetState {
+    /// Everything on the board, bytes.
+    pub fn total(&self) -> u64 {
+        self.base.total() + self.state_board
+    }
+
+    /// MiB left above the reserve with `free_mib` free before the arena (negative = does not fit).
+    pub fn margin_mib(&self, free_mib: u64) -> i64 {
+        free_mib as i64 - RESERVE_MIB as i64 - self.total().div_ceil(MIB) as i64
+    }
+
+    /// The same budget as a [`Budget`] for [`preflight`] (the state's board bytes counted in `zones`).
+    pub fn as_budget(&self) -> Budget {
+        Budget {
+            zones: self.base.zones + self.state_board,
+            ..self.base
+        }
+    }
+}
+
+/// [`budget`] with AdamW's state in `state` (CALCUL: the arena, `acc`, the staging places; DEDUS: the zones).
+pub fn budget_state(
+    a: Arch,
+    batch: usize,
+    n: usize,
+    shared: bool,
+    state: State,
+) -> GpuResult<BudgetState> {
+    check_shape_state(&a, state)?;
+    if state == State::Board {
+        let base = budget_with(a, batch, n, shared, false)?;
+        return Ok(BudgetState {
+            base,
+            state,
+            state_board: 0,
+            ram: 0,
+            link_up: 0,
+            link_down: 0,
+        });
+    }
+    let base = budget_with(a, batch, n, shared, true)?;
+    let inputs: Vec<u32> = (0..batch * CTX)
+        .map(|i| ((i * 7_919) % VOCAB) as u32)
+        .collect();
+    let plan = Plan::new_tiles3_mv_ram(a, batch, CTX, &inputs, crate::mmu::VA_BASE + 0x100_0000)?;
+    let pieces = crate::adam_ram::chunks(&plan)?;
+    let max = pieces.iter().map(|c| c.n).max().unwrap_or(0) as u64;
+    let stage = (4 * max).div_ceil(256) * 256;
+    let sync = 2 * pieces.len() as u64 * crate::launch_cost::RECORD;
+    let p4 = 4 * plan.n_params as u64;
+    let only_v = state == State::V;
+    let (up, down) = crate::adam_ram::link_bytes(plan.n_params, only_v);
+    Ok(BudgetState {
+        base,
+        state,
+        state_board: if only_v { p4 + stage } else { 2 * stage } + sync,
+        ram: if only_v { p4 } else { 2 * p4 },
+        link_up: up,
+        link_down: down,
+    })
+}
+
+/// The step of a budget with the state in RAM, µs (DEDUS): [`step_us`] plus the state's trips over the link at the
+/// MEASURED speeds, **without overlap** (the copy engine and the optimizer pieces one after the other, as
+/// [`crate::adam_ram::encode_step`] sends them).
+pub fn step_us_state(b: &BudgetState) -> f64 {
+    step_us(&b.base)
+        + b.link_up as f64 / LINK_UP_BYTES_PER_US
+        + b.link_down as f64 / LINK_DOWN_BYTES_PER_US
+}
+
+/// Of the states (board, V, MV) and the splits 6 × 4 and 3 × 8 with the shared chain zones, the [`Fit::Fits`]
+/// budget with the shortest step ([`step_us_state`]), or `None`.
+pub fn choose_state(layers: usize, free_mib: u64) -> GpuResult<Option<BudgetState>> {
+    let mut best: Option<(f64, BudgetState)> = None;
+    for state in [State::Board, State::V, State::Mv] {
+        if check_shape_state(&arch(layers), state).is_err() {
+            continue;
+        }
+        for (batch, n) in [(6, 4), (3, 8)] {
+            let b = budget_state(arch(layers), batch, n, true, state)?;
+            if !matches!(preflight(&b.as_budget(), free_mib), Fit::Fits { .. }) {
+                continue;
+            }
+            let t = step_us_state(&b);
+            if best.as_ref().is_none_or(|(bt, _)| t < *bt) {
+                best = Some((t, b));
+            }
+        }
+    }
+    Ok(best.map(|(_, b)| b))
 }

@@ -80,4 +80,38 @@ Forma mini a SIMULĂRII = cea din T495 (vocabular 16 384, context 32, E 64, 4 ca
 
 ## 6. Rezultatul (după rulare)
 
-(se completează după T498)
+`cargo test --release -p nvidia-ga104 --test sim_c210_starea_in_ram -- --nocapture` (sesiunea 482, 23 dec, ~222 s): **6 / 6 PASS**.
+Pe drum: pasul mixt pe un plan fără m, v se rupea la construirea lansării `opt:pas` (m = 0 refuzat), iar o trimitere doar cu bucățile
+optimizatorului e refuzată de `encode_sequence_fresh` („secvență fără lansări”) → lista se oprește acum înaintea lui `opt:pas`, iar
+ultimul micro-lot și bucățile pleacă **într-o singură trimitere** (`encode_step` / `encode_step_v`), cum le-ar trimite și OS-ul.
+
+| Nr. | Rezultat | Predicția |
+|---|---|---|
+| R1 | **DA** (SIMULARE) — MV, n = 4 și 8, 2 pași, `Plain` și `Fused`: pierderile, normele, greutățile, `acc`, m și v identice la bit cu azi | împlinită |
+| R2 | **DA** (SIMULARE) — V, n = 4, 2 pași, ambele planuri: identice la bit (m de pe placă, v din RAM) | împlinită |
+| R3 | **DA** — până la tăietură listele de azi; ultimul micro-lot = azi minus `opt:pas`; ordinea fiecărei bucăți (v sus, înregistrarea, așteptarea, lansarea, înregistrarea, v jos); greșelile plantate (bucată repetată, copiere jos pierdută) prinse la MV și la V; refuzurile | împlinită |
+| R4 | **DA** (CALCUL / DEDUS) — 12 × 768 6 × 4: V +324, MV +649 MiB față de azi; 26 × 768 3 × 8: pe placă −179, **V +523, MV +1 226 MiB**; RAM: V 752, MV 1 504 MiB | împlinită |
+| R5 | **DA** (DEDUS) — 12 × 768 6 × 4: pasul 275,3 ms; V +60,7 ms (**0,819**), MV +121,3 ms (**0,694**) | împlinită |
+| R6 | **NU, în parte** — poarta exact ca în predicție; dar `choose_state(26)` dă **V** la 3 × 8 (+523 MiB ≥ 512, pasul mai scurt), nu MV. Regula (cel mai scurt pas dintre formele care INCAPE, banda de 512 MiB din C-209) e cea scrisă înaintea codului; predicția mea n-a socotit că V trece de bandă cu 11 MiB | ratată |
+
+Tabelul formelor mari (la liberul MĂSURAT 7 474 MiB; pasul DEDUS, fără suprapunere; 3 × 8, zonele comune):
+
+| Straturi | Greutăți | Starea | Marja (MiB) | Verdict | Pasul |
+|---|---|---|---|---|---|
+| 24 | 183,1 M | pe placă | +341 | LA LIMITĂ | ~597 ms |
+| 24 | 183,1 M | V | +990 | INCAPE | ~711 ms |
+| **26** | **197,3 M** | **V** | **+523** | **INCAPE (la 11 MiB de bandă)** | **~766 ms** |
+| **26** | **197,3 M** | **MV** | **+1 226** | **INCAPE** | **~888 ms** |
+| 28 | 211,4 M | V | +56 | LA LIMITĂ | ~822 ms |
+| 28 | 211,4 M | MV | +813 | INCAPE | ~952 ms |
+
+**Ce înseamnă:** în SIMULARE, starea în RAM dă **aceiași biți** ca azi, în ambele forme. Un Kronos de 2 × (26 de straturi, 197 M) încape
+pe 8 GB cu starea în RAM: cu MV larg (+1,2 GiB), cu V la limită (+0,5 GiB). Prețul (DEDUS): la 12 × 768, V ~82 % din viteză, MV ~69 %.
+Pe placă: NOT TESTED.
+
+## 7. Ce cer pentru proba scurtă (pentru OS și centru; ≤ 30 min de placă)
+
+Un pachet de măsurătoare (DECIZII 10: martorul + cel mult 2 variante), toate la 6 × 4 cu zonele comune, 200 de pași, aceleași date și
+aceeași sămânță: (1) **12 × 768, starea pe placă** (referința); (2) **12 × 768, V**; (3) **12 × 768, MV**; apoi (4) **26 × 768 la 3 × 8**
+cu forma pe care o dă `choose_state` (V), și cu MV doar dacă (4) iese sub 300 MiB liberi. Timpul DEDUS: ~4 × 1–3 min + pornirile.
+Rândul de raport: simboluri pe secundă, pierderea la pasul 200 (toate cifrele), memoria liberă pe placă după arenă, ms pe pas.

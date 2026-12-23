@@ -297,3 +297,183 @@ pub fn check_sync(records: &[u8], pieces: usize, first_sync: u32) -> GpuResult<(
     }
     Ok(())
 }
+
+// ------------------------------------------------------------------ C-210 M-1: only v in host RAM
+
+/// C-210 M-1, the form **V** (`docs/C-210_M1_STAREA_IN_RAM.md` §2): AdamW's `m` stays on the board (one flat f32
+/// area the caller places after the arena, e.g. after `acc`), only `v` lives in host RAM and passes through one
+/// staging place, piece by piece — half of [`RamMv`]'s traffic over the link for half of its saving. The pieces are
+/// [`chunks`]'; `opt_step` works element by element, so the bits are the same as one launch over everything (T498).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RamV {
+    /// Board: `m`, `4·n_params` bytes.
+    pub m: u64,
+    /// Host RAM: `v`, `4·n_params` bytes.
+    pub v: u64,
+    /// Board: the staging place of `v`, `4·max piece` bytes.
+    pub stage_v: u64,
+    /// The copy engine's records, [`RamV::sync_bytes`] (16 per copy up or down).
+    pub sync: u64,
+    pub chunks: Vec<Chunk>,
+    pub n_params: usize,
+}
+
+impl RamV {
+    /// For a `_mv_ram` plan: `m` on the board at `m_board`, `v` in RAM at `ram`, the staging place at `stage`
+    /// (all three 4 KiB aligned and apart), the records at `sync` (16-aligned).
+    pub fn new(plan: &Plan, m_board: u64, ram: u64, stage: u64, sync: u64) -> GpuResult<Self> {
+        if !plan.mv_in_ram() {
+            return Err(bad("adam-ram: planul tine m, v pe placa"));
+        }
+        if !m_board.is_multiple_of(0x1000)
+            || !ram.is_multiple_of(0x1000)
+            || !stage.is_multiple_of(0x1000)
+        {
+            return Err(bad(
+                "adam-ram: m, RAM sau locul de pe placa nealiniat la 4 KiB",
+            ));
+        }
+        if !sync.is_multiple_of(RECORD) {
+            return Err(bad("adam-ram: inregistrarile nealiniate la 16"));
+        }
+        let chunks = chunks(plan)?;
+        let max = chunks.iter().map(|c| c.n).max().unwrap_or(0) as u64;
+        let (mb, sb) = (4 * plan.n_params as u64, round(4 * max, 256));
+        let apart = |a: u64, an: u64, b: u64, bn: u64| a + an <= b || b + bn <= a;
+        if !apart(m_board, mb, stage, sb)
+            || !apart(m_board, mb, ram, mb)
+            || !apart(ram, mb, stage, sb)
+        {
+            return Err(bad("adam-ram: m, v si locul de pe placa se suprapun"));
+        }
+        Ok(RamV {
+            m: m_board,
+            v: ram,
+            stage_v: stage,
+            sync,
+            chunks,
+            n_params: plan.n_params,
+        })
+    }
+
+    /// Bytes of host RAM for `v`.
+    pub fn ram_bytes(&self) -> u64 {
+        4 * self.n_params as u64
+    }
+
+    /// Bytes of board memory: `m` and the staging place of `v`.
+    pub fn board_bytes(&self) -> u64 {
+        4 * self.n_params as u64 + self.stage_bytes()
+    }
+
+    /// Bytes of the staging place.
+    pub fn stage_bytes(&self) -> u64 {
+        let max = self.chunks.iter().map(|c| c.n).max().unwrap_or(0) as u64;
+        round(4 * max, 256)
+    }
+
+    /// Bytes of the copy engine's records: two per piece.
+    pub fn sync_bytes(&self) -> u64 {
+        2 * self.chunks.len() as u64 * RECORD
+    }
+
+    /// What the CPU writes once before step 1: zeros for `m` (board), `v` (RAM) and the records.
+    pub fn uploads(&self) -> Vec<(u64, Vec<u8>)> {
+        let z = alloc::vec![0u8; 4 * self.n_params];
+        alloc::vec![
+            (self.m, z.clone()),
+            (self.v, z),
+            (self.sync, alloc::vec![0u8; self.sync_bytes() as usize]),
+        ]
+    }
+
+    /// The optimizer step `a` (m, v = 0, over the whole flat buffers) as one `opt_step` launch per piece: g, w, m =
+    /// the piece's slice, v = the staging place.
+    pub fn opt_launches(&self, a: &os::Args) -> GpuResult<Vec<Launch>> {
+        if a.mode != os::Mode::AdamW || a.n as usize != self.n_params {
+            return Err(bad("adam-ram: pasul nu e AdamW pe tot modelul"));
+        }
+        self.chunks
+            .iter()
+            .map(|c| {
+                let o = 4 * c.off as u64;
+                let x = os::Args {
+                    g: a.g + o,
+                    w: a.w + o,
+                    m: self.m + o,
+                    v: self.stage_v,
+                    n: c.n as u32,
+                    ..*a
+                };
+                Launch::new(
+                    Prog::OptStep,
+                    x.cbuf().as_ref().map(|b| &b[..]),
+                    x.grid(),
+                    TAG,
+                    c.layer,
+                )
+            })
+            .collect()
+    }
+
+    /// Record of piece `k`'s copy up (`down = false`) or down.
+    pub fn record(&self, k: usize, down: bool) -> u64 {
+        self.sync + (2 * k as u64 + down as u64) * RECORD
+    }
+}
+
+/// Words [`encode_step_v`] writes for `before` launches and `pieces` pieces.
+pub const fn step_words_v(before: usize, pieces: usize) -> usize {
+    transfer::sequence_words_fresh(before)
+        + BIND_WORDS
+        + pieces * (2 * copy_words(true) + ACQUIRE_WORDS + 2 + 4 + 6)
+        + ACQUIRE_WORDS
+}
+
+/// [`encode_step`] for the form V: per piece `v` up (record), the channel waits, the launch and its timestamp record
+/// (WFI), `v` down (record); at the end the channel waits for the last copy down. `before` may be empty (the
+/// optimizer alone, as a submission of its own after the mixed step's lists). Payloads: [`sync_payload`].
+pub fn encode_step_v(
+    p: &mut PushBuf<'_>,
+    rv: &RamV,
+    before: &[u64],
+    pieces: &[u64],
+    records_va: u64,
+    first_payload: u32,
+    first_sync: u32,
+) -> GpuResult<()> {
+    if pieces.len() != rv.chunks.len() {
+        return Err(bad("adam-ram: cate o lansare pe bucata"));
+    }
+    transfer::encode_sequence_fresh(p, before, records_va, first_payload)?;
+    encode_bind(p)?;
+    let n = before.len();
+    for (k, (c, &q)) in rv.chunks.iter().zip(pieces).enumerate() {
+        let (off, bytes) = (4 * c.off as u64, 4 * c.n as u64);
+        let up = (rv.record(k, false), sync_payload(first_sync, k, false));
+        let down = (rv.record(k, true), sync_payload(first_sync, k, true));
+        encode_copy(p, rv.v + off, rv.stage_v, bytes, false, Some(up))?;
+        acquire_geq(p, up.0, up.1)?;
+        invalidate_caches(p)?;
+        launch(p, q)?;
+        timestamp_release(
+            p,
+            records_va + (n + 1 + k) as u64 * RECORD,
+            first_payload.wrapping_add((n + 1 + k) as u32),
+        )?;
+        encode_copy(p, rv.stage_v, rv.v + off, bytes, false, Some(down))?;
+    }
+    let last = rv.chunks.len() - 1;
+    acquire_geq(
+        p,
+        rv.record(last, true),
+        sync_payload(first_sync, last, true),
+    )
+}
+
+/// C-210 M-1, DEDUS: bytes over the link per optimizer step — the form MV moves m and v up and down
+/// (`16·n_params`), the form V only v (`8·n_params`); split into (up, down).
+pub fn link_bytes(n_params: usize, only_v: bool) -> (u64, u64) {
+    let per = if only_v { 4 } else { 8 } * n_params as u64;
+    (per, per)
+}

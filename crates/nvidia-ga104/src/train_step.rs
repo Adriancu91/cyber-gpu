@@ -1071,6 +1071,18 @@ impl Plan {
         Self::build(arch, batch, len, inputs, base, false, false)
     }
 
+    /// C-210 M-1 (`docs/C-210_M1_STAREA_IN_RAM.md`): [`Plan::new`] without AdamW's m and v on the board (as
+    /// [`Plan::new_tiles_mv_ram`]); the small plan of the SIMULARE tests of the state in RAM.
+    pub fn new_mv_ram(
+        arch: Arch,
+        batch: usize,
+        len: usize,
+        inputs: &[u32],
+        base: u64,
+    ) -> GpuResult<Self> {
+        Self::build(arch, batch, len, inputs, base, false, true)
+    }
+
     /// C-183 G2 step (b) (`docs/C-183_G2_FAZA_PE_BUCATI.md` §5.5): the arena of one step of the **patch phase**
     /// (Kronos `model_trepte`, K tokens per patch) — [`Plan::new`]'s arena with T = n (the layers, the head, the norm
     /// and the optimizer unchanged), plus the windows `[batch, (n+1)·K]` (inputs **and** targets, uploaded once:
@@ -4296,6 +4308,43 @@ impl Plan {
         self.step_mixed_scales(recipe, opt, step, loss_scale, loss_scale * n as f32, false)
     }
 
+    /// C-210 M-1 (`docs/C-210_M1_STAREA_IN_RAM.md`): [`Plan::step_mixed_accum`] at `adamw_513` **without** its last
+    /// launch (`opt:pas`, the optimizer step over the whole flat buffers), and that launch's arguments with `m`, `v`
+    /// left 0 — [`crate::adam_ram`] splits them into one launch per piece on its staging place (the state in host
+    /// RAM). Everything else (the forward and backward pass, the norm, the clipping, the 1/(S·n)) is
+    /// `step_mixed_accum`'s, launch for launch. Works on every plan, and on a `_mv_ram` plan (which `step_mixed_accum`
+    /// refuses).
+    pub fn step_mixed_accum_until_opt(
+        &self,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+        n: usize,
+    ) -> GpuResult<(Vec<MixedLaunch>, os::Args)> {
+        if n == 0 || n > 64 || !n.is_power_of_two() {
+            return Err(bad("pas-mixt: adunare: n trebuie sa fie 1, 2, 4, … 64"));
+        }
+        check_scale(loss_scale)?;
+        let opt_scale = loss_scale * n as f32;
+        let list = self.step_mixed_scales_any(
+            Recipe::AdamW513,
+            opt,
+            step,
+            loss_scale,
+            opt_scale,
+            false,
+            true,
+        )?;
+        if list.iter().any(|l| l.tag() == "opt:pas") {
+            return Err(bad("pas-mixt: lista are inca opt:pas"));
+        }
+        let mut scratch = Vec::with_capacity(4);
+        let mut a = self.opt_args(&mut scratch, Recipe::AdamW513, opt, step, Some(opt_scale))?;
+        a.m = 0;
+        a.v = 0;
+        Ok((list, a))
+    }
+
     fn step_mixed_scales(
         &self,
         recipe: Recipe,
@@ -4305,12 +4354,28 @@ impl Plan {
         opt_scale: f32,
         flash_ok: bool,
     ) -> GpuResult<Vec<MixedLaunch>> {
+        self.step_mixed_scales_any(recipe, opt, step, loss_scale, opt_scale, flash_ok, false)
+    }
+
+    /// [`Plan::step_mixed_scales`]; `ram_ok` = the list stops before the optimizer's step (`opt:pas`), which the
+    /// caller sends itself (C-210 M-1), so a plan with m, v in RAM is accepted.
+    #[allow(clippy::too_many_arguments)]
+    fn step_mixed_scales_any(
+        &self,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+        opt_scale: f32,
+        flash_ok: bool,
+        ram_ok: bool,
+    ) -> GpuResult<Vec<MixedLaunch>> {
         check_scale(loss_scale)?;
         check_scale(opt_scale)?;
         if step == 0 {
             return Err(bad("pas-aur: pasii incep de la 1"));
         }
-        if self.mv_ram && recipe == Recipe::AdamW513 {
+        if self.mv_ram && recipe == Recipe::AdamW513 && !ram_ok {
             return Err(bad("pas-aur: pasul mixt cu m, v in RAM nu e facut"));
         }
         let mut list = Vec::with_capacity(32 * self.arch.layers + 16);
@@ -4319,7 +4384,13 @@ impl Plan {
         } else {
             self.forward_backward(&mut list, loss_scale)?;
         }
-        self.optimize(&mut list, recipe, opt, step, Some(opt_scale))?;
+        if ram_ok {
+            // C-210 M-1: the optimizer's launches before its step only (the norm, the clipping); the caller sends
+            // the step itself piece by piece (`adam_ram`).
+            self.opt_args(&mut list, recipe, opt, step, Some(opt_scale))?;
+        } else {
+            self.optimize(&mut list, recipe, opt, step, Some(opt_scale))?;
+        }
         let list = self.split_colsum(list)?;
         list.into_iter()
             .map(|l| {

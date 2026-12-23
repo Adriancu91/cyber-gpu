@@ -25,6 +25,7 @@ use gpu_compute::train::{AdamW, Recipe};
 use gpu_core::error::{GpuError, GpuResult};
 
 use crate::batch_ram::RamCopy;
+use crate::opt_step as os;
 use crate::train_step::{Launch, MixedLaunch, Plan, RES_INV_SCALE};
 use crate::transfer::COPY_UNIT;
 
@@ -61,6 +62,68 @@ impl Accum {
         let acc = (plan.base + plan.bytes()).div_ceil(ALIGN) * ALIGN;
         let end = acc + if n > 1 { 4 * plan.n_params as u64 } else { 0 };
         Ok(Self { n, acc, end })
+    }
+
+    /// C-210 M-1 (`docs/C-210_M1_STAREA_IN_RAM.md`): [`Accum::new`] for a plan whose AdamW m, v live in host RAM
+    /// (a `_mv_ram` plan, [`crate::adam_ram`]): `acc` right after its (smaller) arena. Refuses a plan with m, v on
+    /// the board (that one takes [`Accum::new`]).
+    pub fn new_ram(plan: &Plan, n: usize) -> GpuResult<Self> {
+        if n == 0 || n > MAX_MICRO || !n.is_power_of_two() {
+            return Err(bad("adunare: n trebuie sa fie 1, 2, 4, … 64"));
+        }
+        if !plan.mv_in_ram() {
+            return Err(bad("adunare: planul tine m, v pe placa (Accum::new)"));
+        }
+        let acc = (plan.base + plan.bytes()).div_ceil(ALIGN) * ALIGN;
+        let end = acc + if n > 1 { 4 * plan.n_params as u64 } else { 0 };
+        Ok(Self { n, acc, end })
+    }
+
+    /// C-210 M-1: [`Accum::micro_mixed_shared`] (`adamw_513`) with the optimizer step left to [`crate::adam_ram`]:
+    /// the same launches as `micro_mixed_shared` except that the last micro-batch ends **before** `opt:pas`, and the
+    /// step's arguments (m, v = 0, over the whole flat buffers) come back with it (`None` for the other
+    /// micro-batches). Built from [`Plan::step_mixed_accum_until_opt`], so it works on a plan with m, v in RAM and on
+    /// one with m, v on the board (there it is `micro_mixed_shared` minus its last launch).
+    pub fn micro_mixed_shared_ram(
+        &self,
+        plan: &Plan,
+        i: usize,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<(Vec<MixedLaunch>, Option<os::Args>)> {
+        if i >= self.n {
+            return Err(bad("adunare: micro-lotul e in afara pasului"));
+        }
+        if step == 0 {
+            return Err(bad("adunare: pasii incep de la 1"));
+        }
+        self.opt_scale(loss_scale)?;
+        let (mut list, a) = plan.step_mixed_accum_until_opt(opt, step, loss_scale, self.n)?;
+        if self.n == 1 {
+            return Ok((list, Some(a)));
+        }
+        let cut = opt_start(&list).ok_or(bad("adunare mixta: lista fara optimizator"))?;
+        let after = list.split_off(cut);
+        if i == 0 {
+            return Ok((list, None));
+        }
+        let n_params = plan.n_params;
+        if i + 1 < self.n {
+            list.push(MixedLaunch::Std(Plan::vadd_launch(
+                (self.acc, plan.g, self.acc),
+                n_params,
+                "adunare:acc",
+            )?));
+            return Ok((list, None));
+        }
+        list.push(MixedLaunch::Std(Plan::vadd_launch(
+            (self.acc, plan.g, plan.g),
+            n_params,
+            "adunare:final",
+        )?));
+        list.extend(after);
+        Ok((list, Some(a)))
     }
 
     /// Bytes of board memory the accumulation adds to the arena (0 at `n = 1`).

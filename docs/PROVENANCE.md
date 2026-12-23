@@ -1083,3 +1083,8 @@ simboluri din același crate. Din OS-ul nostru doar citite `gpu_i14.rs` și `rel
 
 `gsp::card_view`, T496 (sesiunea 480, 22 dec 2026, C-206 p. 5): scrise de noi, peste `rusd` / `rusd_watch` (aceleași nume de biți ale motivelor
 încetinirii, din antetele NVIDIA MIT 570.144, deja notate mai sus). Din OS-ul nostru doar citite `net/punte.rs` și `drivers/gpu_golden.rs`. Nimic GPL.
+
+`model_mare::{State, budget_state, step_us_state, choose_state, check_shape_state}`, `adam_ram::RamV` / `encode_step_v`,
+`Accum::new_ram` / `micro_mixed_shared_ram`, `Plan::new_mv_ram` / `step_mixed_accum_until_opt`, T498 (sesiunea 482, 23 dec 2026, C-210 M-1):
+scrise de noi, peste `adam_ram` (C-157). Ideea stării optimizatorului în RAM: ZeRO-Offload (Ren et al., 2021, arXiv 2101.06840), deja notată
+la C-157. Cifrele legăturii: MĂSURATE pe placă (sesiunea 207). Nimic GPL, niciun octet de firmware NVIDIA.
