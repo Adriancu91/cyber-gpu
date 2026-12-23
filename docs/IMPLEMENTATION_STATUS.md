@@ -7,7 +7,7 @@ versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 490). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 491). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -151,13 +151,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   judge_grow_probe}` (T500 5/5), toate SIMULARE / CALCUL, la bit; notele OS / Kronos; amănuntele în `docs/C-210_G1_MARIREA.md`, `docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md` și în acest fișier la `253b531`. NOT TESTED pe placă.
 - **484** (23 dec, K1 / K4, `docs/C-210_K1_TAIEREA_LA_ADUNARE.md`): K1 confirmat în SIMULARE (lista OS taia norma la 0,5); `Accum::check_clip`, `clip_threshold`,
   `micro_mixed_shared_all`; T501 4/4 PASS. **485** (K2 / K5 / K3, `docs/C-210_K2_K5_K3.md`): `ckpt_guard`, `q8_step::*_board`; T502 3/3 PASS. NOT TESTED pe placă.
-- **486** (23 dec 20:08–, COADA nr. 21, nota centrului 18:06: `VITEZA.md` nr. 4 și nr. 5, `docs/C-210_V4_GREUTATI_O_DATA.md`, predicțiile în `9c8a0bc`
-  înaintea codului): CI pe `f4cc9ec` / `2a59e80` în lucru (nu roșu). Biblioteca (doar adăugări): `grad_accum::weights_once` + `weight_copy_mask_q8` /
-  `weight_copy_mask_tags`, `StepProfile::tags` — la zonele comune, micro-loturile 1 … n−1 fără copiile greutăților (q8 și `f16_copy`). **T503 4/4 PASS**:
-  V4-1 SIMULARE la bit (n = 4, 3 pași, 12 loturi), V4-2 9 QMD mai puțin pe pas la modelul mic, V4-3 paza (pe drumul vechi saritul strică greutățile),
-  V4-4 refuzurile, V4-5 semnele, V4-6 CALCUL #513 6 × 4: 12 QMD, ~−5,4 ms (−2,0 %, DEDUS). Nr. 5 verificat: −374 MiB CALCUL, dar ≥ 3 programe noi →
-  COADA nr. 21b. fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; T416, T428d, T495, T501 PASS. Nota OS. Nimic nou pentru placă în afară
-  de lansări mai puține (după legare: proba R-V4a/b, cerere). NOT TESTED pe placă.
+- **486** (23 dec, COADA nr. 21, VITEZA nr. 4, `docs/C-210_V4_GREUTATI_O_DATA.md`): `grad_accum::weights_once` + semnele; T503 4/4 PASS (SIMULARE la bit, ~−5,4 ms DEDUS);
+  nr. 5 → COADA nr. 21b. Nimic nou pentru placă în afară de lansări mai puține. NOT TESTED pe placă.
 
 - **487** (23 dec 21:08–, COADA nr. 22, nota centrului 18:40: proba M-1 NU A RULAT; `docs/C-210_M2_P_COMUN.md`, predicțiile în `02c0955` înaintea codului):
   CI pe `f4cc9ec` / `2a59e80` / `05cd07d` în lucru (nu roșu). **G-1a TRECE** (Kronos S221, pe procesor: Δ 0 la toate notele; predicția noastră „diferența 0”, 85 %, împlinită).
@@ -186,11 +181,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   Tabelul de simboluri: biți diferiți doar pe rândurile cu simbol la micro-loturile 1–3; varianta A fără program nou (−326 MiB) notată. fmt; clippy `-D warnings`;
   no_std; lib 624; gpu-sim lib 19; T343, T505, T506, lint PASS. Nimic nou pentru placă (oprit implicit). NOT TESTED pe placă.
 
+- **491** (24 dec 01:09–, verdict pe placă, COADA nr. 19, `docs/C-210_K1_VERDICT_M-A.md`): CI pe `253b531` … `5717db2` în lucru (nu roșu). Raportul noii nopți M-A,
+  faza întâi (`cand-801k` = OS `36dee32`, `f4cc9ec`; MĂSURAT): **R-K1a DA** (tăierea la 1,000 pe media celor 4 micro-loturi, `check_clip: DA`, jurnalul x1000 = 1000);
+  **R-K1b NEDECIS** (K-C1 a pornit din alt `start_f32.kgr`, `c014…` ≠ `cf92…`: nu e „aceeași rulare fără reparație”). Citirea: `k1_verdict` (doar adăugare), **T508 3/3 PASS**.
+  fmt; clippy `-D warnings` pe fișierele atinse; no_std. Nimic nou pentru placă.
+
 ## 9. Următorul pas
 
 La noi: COADA nr. 21b pasul (4): alegerea A / B (după nevoia lui M-1), planul fără `g` separat, predicția și cererea de probă către centru.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
-proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593).
+proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.
 Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.
 C-209 / C-205 p. 3: peste 16 × 768 cere alt „da”; C-206 p. 5: `card_view` (T496) așteaptă legarea, apoi P1–P3.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.

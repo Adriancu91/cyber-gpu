@@ -1,0 +1,1 @@
+[ 8605.184746] gpu: valoare kt antrenare-513 taierea normei pe medie x1000 = 0x000003e8

@@ -134,6 +134,7 @@ pub mod i6_check;
 pub mod i6_log;
 pub mod ids;
 pub mod init;
+pub mod k1_verdict;
 pub mod kronos_batch;
 pub mod kronos_diag;
 pub mod kronos_diet2;

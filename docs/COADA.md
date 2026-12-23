@@ -134,7 +134,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 19. [x] **Predarea `e25-revizie-motor` (hub, 23 dec 17:53; Echipa 25, „da”-ul lui Adrian 16:44): K1 tăierea normei la adunare, K4 copia
    `acc = g`.** Sesiunea 484 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, T501 4/4 SIMULARE): K1 real (OS taie la 0,5 / 0,25), paza `check_clip`,
    `clip_threshold`, `micro_mixed_shared_all`. Nota centrului 18:06 la C-210 („K1 pe partea ta + testul”) acoperită de aceeași lucrare.
-   AȘTEAPTĂ: reparația în OS (`integration/cyber-universe/C-210_K1_taierea.md`, sesiunea OS, înaintea următoarei antrenări).
+   Reparația în OS: P6-593 `36dee32` (`cand-801k`).
+   **Verdict (sesiunea 491, `docs/C-210_K1_VERDICT_M-A.md`, T508 3/3, MĂSURAT): noaptea M-A faza întâi (`cand-801k`): R-K1a DA** (tăierea la 1,000,
+   `check_clip: DA`, jurnalul x1000 = 1000); **R-K1b NEDECIS** (K-C1 a pornit din alt model, nu e „aceeași rulare fără reparație”).
 20. [x] **Nota centrului 18:06 la C-210, restul (în ordine):** K2 (punct de control scris și cu NaN în m, v), K5 (reluarea fără amprenta
    datelor) — rândurile sunt în OS (`gpu_i14.rs`); partea noastră = verificările în bibliotecă (finitudinea w / m / v, amprenta în semnătură)
    + testele, nota OS; apoi K3 (`q8_div.glsl`, NaN prin `clamp` — doar ce se poate fără program nou pe placă, altfel predicție + cerere).

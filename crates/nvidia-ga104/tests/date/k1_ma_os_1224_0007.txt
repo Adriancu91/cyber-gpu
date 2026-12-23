@@ -1,0 +1,5 @@
+gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): startul din pachetul Kronos /disk/antrenare/pachet (--start-pachet, P6-435 b): reteta 1 (SHA-256 = SHA256SUMS), start_f32.kgr 392361792 octeti, SHA-256 cf929935833db115... = SHA256SUMS, kronos_gpt F32, 148 tensori = forma #513 si a retetei, sursa „antrenat in OS: #513 pe placa, 117204 pasi (vocabular 16384 E 768 capete 12 stra”; in locul greutatilor #513 de pe stick
+gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): pasul 1: pierderea 7.6508, norma gradientului 5.8737, rata 0.000000e0; placa 97352 us (4 trimiteri), pasul intreg 68444247 us
+gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): pasul 2: pierderea 7.4548, norma gradientului 6.8337, rata 4.498334e-5; placa 97030 us (4 trimiteri), pasul intreg 96748 us
+gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): pasul 3: pierderea 7.1828, norma gradientului 4.3251, rata 4.504822e-5; placa 95087 us (4 trimiteri), pasul intreg 91737 us
+gpu0: kronos --gpu: antrenare #513 pe placa (arena in VRAM): taierea normei la 1,000 pe media celor 4 micro-loturi (Cyber-GPU clip_threshold; Kronos: 1,0); check_clip: DA (2 lansari de norma)
