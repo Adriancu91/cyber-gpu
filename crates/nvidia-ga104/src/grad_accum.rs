@@ -26,7 +26,7 @@ use gpu_core::error::{GpuError, GpuResult};
 
 use crate::batch_ram::RamCopy;
 use crate::opt_step as os;
-use crate::train_step::{Launch, MixedLaunch, Plan, RES_INV_SCALE};
+use crate::train_step::{Launch, MAX_NORM, MixedLaunch, Plan, Prog, RES_INV_SCALE};
 use crate::transfer::COPY_UNIT;
 
 fn bad(why: &'static str) -> GpuError {
@@ -338,6 +338,59 @@ impl Accum {
         })
     }
 
+    /// e25-revizie-motor K4 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`): the whole step of [`Accum::micro_mixed_shared`]
+    /// in one call — one entry per micro-batch, in order: its list and the copy to run **right after** it. Only
+    /// micro-batch 0 carries a copy ([`Accum::first_copy`], `acc = g`), so a binding that runs the entries in order
+    /// cannot forget it (without it the accumulation would silently lose micro-batch 0 at step 1 and keep the last
+    /// step's partial sum afterwards). At `n = 1`: one entry, [`Plan::step_mixed`], no copy. The lists are exactly
+    /// `micro_mixed_shared`'s. SIMULARE only (T501).
+    #[allow(clippy::type_complexity)]
+    pub fn micro_mixed_shared_all(
+        &self,
+        plan: &Plan,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<Vec<(Vec<MixedLaunch>, Option<RamCopy>)>> {
+        let mut out = Vec::with_capacity(self.n);
+        for i in 0..self.n {
+            let list = self.micro_mixed_shared(plan, i, recipe, opt, step, loss_scale)?;
+            let copy = if i == 0 && self.n > 1 {
+                Some(self.first_copy(plan)?)
+            } else {
+                None
+            };
+            out.push((list, copy));
+        }
+        Ok(out)
+    }
+
+    /// e25-revizie-motor K1 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`): checks, on the CPU, that every norm launch of
+    /// `list` (`gnorm`, tags `opt:norma-*`) compares the norm with **S·n·[`MAX_NORM`]** for this accumulation — so the
+    /// clipping starts at a mean-gradient norm of 1.0, as Kronos's `clip_grad_norm_(…, 1.0)`. A list built with
+    /// another `n` (e.g. a hand-written 2 while `n` = 4 micro-batches are summed and 1/(S·4) is uploaded) clips at
+    /// 2/4 = 0.5 and is refused here. Returns how many norm launches were checked (0 for a list cut before the
+    /// optimizer: micro-batches 0 … n−2). Reads only the launches' arguments; nothing is sent to the board.
+    pub fn check_clip(&self, list: &[MixedLaunch], loss_scale: f32) -> GpuResult<usize> {
+        let want = MAX_NORM * self.opt_scale(loss_scale)?;
+        let mut seen = 0;
+        for l in list {
+            if let MixedLaunch::Std(x) = l
+                && x.prog == Prog::Gnorm
+                && x.tag.starts_with("opt:norma")
+            {
+                if clip_arg(x).to_bits() != want.to_bits() {
+                    return Err(bad(
+                        "adunare: taierea normei nu e la 1,0 pe media micro-lotilor (lista facuta cu alt n)",
+                    ));
+                }
+                seen += 1;
+            }
+        }
+        Ok(seen)
+    }
+
     /// C-170 G3 (a), CALCUL: the bytes one accumulation `vadd` moves over `n_params` f32 (reads `a` and `b`, writes
     /// `o`). Not measured.
     pub fn vadd_traffic(n_params: usize) -> u64 {
@@ -350,4 +403,26 @@ impl Accum {
 /// forward and backward pass. `None` for a list without an optimizer.
 pub fn opt_start(list: &[MixedLaunch]) -> Option<usize> {
     list.iter().position(|l| l.tag().starts_with("opt:"))
+}
+
+/// The `max_norm` argument of one `gnorm` launch (at 0x4c of its arguments, [`crate::gnorm::Args::cbuf`]).
+fn clip_arg(x: &Launch) -> f32 {
+    f32::from_le_bytes([x.cbuf[0x4c], x.cbuf[0x4d], x.cbuf[0x4e], x.cbuf[0x4f]])
+}
+
+/// e25-revizie-motor K1, for the report: the mean-gradient norm at which `list` starts clipping when `n`
+/// micro-batches are summed at loss scale `loss_scale` (S) — `max_norm / (S·n)` of its first norm launch. 1.0 is
+/// Kronos's rule; a list built with a hand-written 2 at n = 4 gives 0.5. `None` for a list without a norm launch or
+/// a non-positive S·n. So the OS can print the clipping it really does, instead of a fixed "taiere 1,0".
+pub fn clip_threshold(list: &[MixedLaunch], loss_scale: f32, n: usize) -> Option<f32> {
+    let sn = loss_scale * n as f32;
+    if sn.is_nan() || sn <= 0.0 {
+        return None;
+    }
+    list.iter().find_map(|l| match l {
+        MixedLaunch::Std(x) if x.prog == Prog::Gnorm && x.tag.starts_with("opt:norma") => {
+            Some(clip_arg(x) / sn)
+        }
+        _ => None,
+    })
 }

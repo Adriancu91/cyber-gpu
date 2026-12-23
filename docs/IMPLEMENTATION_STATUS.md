@@ -157,9 +157,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   pe fiecare rând), D3 SIMULARE (mărit, 3 × 8 comune = adunarea de azi, 3 pași, la bit), D4 CALCUL / DEDUS (16 × 768 → 3 × 8, +2 424 MiB, ~411 ms), D5 regula
   DP. Regula măririi verificată pe `model_gpt.py` al lui Kronos (tensorii 4, 5, 10, 11). fmt; clippy `-D warnings`; no_std; lib 622; T497. Nota OS. Nou pentru
   placă: forma de 16 straturi + copia `acc = g` (program existent). NOT TESTED pe placă.
+- **484** (23 dec 18:06–, predarea `e25-revizie-motor` din hub, `docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, predicțiile în `0ecbc62` înaintea codului): CI pe
+  `6fd4dce` verde. **K1 confirmat în SIMULARE**: lista OS-ului (`step_mixed_accum(…, 2)` scris de mână la 4 micro-loturi) taie norma mediei la 0,5, nu la 1,0
+  (la 3 × 8: 0,25); lista noastră taie la 1,0. Biblioteca (doar adăugări): `Accum::check_clip` (paza), `grad_accum::clip_threshold` (pragul pentru
+  raport), `Accum::micro_mixed_shared_all` (K4: copia `acc = g` lipită de micro-lotul 0). **T501 4/4 PASS** (K1-1…K4-2, toate DA). fmt; clippy
+  `-D warnings` pe fișierele atinse; no_std; lib 622; T495, T498 PASS. Nota OS `integration/cyber-universe/C-210_K1_taierea.md`. Nimic nou pentru placă
+  (reparația e în OS și schimbă drumul implicit → un singur lucru nou pe Release). NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
+K1 / K4 (484): reparația în OS (`acc_n` la `gpu_i14.rs:17854/17856` + `check_clip`), ordinea o pune centrul (propus: înaintea S222).
 Drumul de mărire (483): legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`), apoi proba DP pusă de centru → verdictul cu `judge_grow_probe`.
 C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
 C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);

@@ -1092,3 +1092,7 @@ la C-157. Cifrele legăturii: MĂSURATE pe placă (sesiunea 207). Nimic GPL, nic
 `model_mare::{grow, grow_map, Placement, NewLayer}`, T499 (sesiunea 482, 23 dec 2026, C-210 G-1): scrise de noi. Ideea straturilor noi care pornesc
 „transparente” (ieșirile la zero, deci funcția neschimbată): Net2Net (Chen, Goodfellow, Shlens, 2015, arXiv 1511.05641) și creșterea prin stivuire
 din literatura publică; citite doar ca idee. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`Accum::check_clip`, `Accum::micro_mixed_shared_all`, `grad_accum::clip_threshold`, T501 (sesiunea 484, 23 dec 2026, predarea
+e25-revizie-motor K1 / K4): scrise de noi. Regula tăierii = `clip_grad_norm_(…, 1.0)` al lui Kronos (`module/model_gpt.py`, citit ca
+specificație). Nimic GPL, niciun octet de firmware NVIDIA.

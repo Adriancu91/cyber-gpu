@@ -131,6 +131,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    SIMULARE): mărirea + zonele comune + 3 × 8 + starea pe placă, la bit; `model_mare::judge_grow_probe` (DP-1…DP-4, scrisă înainte).
    AȘTEAPTĂ: legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`) și proba DP pusă de centru → verdictul DP.
 
+19. [x] **Predarea `e25-revizie-motor` (hub, 23 dec 17:53; Echipa 25, „da”-ul lui Adrian 16:44): K1 tăierea normei la adunare, K4 copia
+   `acc = g`.** Sesiunea 484 (`docs/C-210_K1_TAIEREA_LA_ADUNARE.md`, T501 4/4 SIMULARE): K1 real (OS taie la 0,5 / 0,25), paza `check_clip`,
+   `clip_threshold`, `micro_mixed_shared_all`. AȘTEAPTĂ: reparația în OS (`integration/cyber-universe/C-210_K1_taierea.md`) și ordinea centrului.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

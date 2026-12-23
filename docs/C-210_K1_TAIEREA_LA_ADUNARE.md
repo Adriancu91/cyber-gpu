@@ -31,6 +31,32 @@ Forma: `antrenare mini` a OS-ului (ca T415: vocabular 16 384, context 32, E 64, 
 Ce e nou pentru placă: **nimic** — paza citește doar argumentele listei pe procesor (la 0x4c în argumentele `opt:norma-*`); nu
 există program nou, registru nou sau comandă nouă. Reparația propriu-zisă (rândul 17856 din OS) e a sesiunii OS.
 
-## 3. Rezultatul
+## 3. Rezultatul (T501 4/4 PASS, SIMULARE, `tests/sim_e25_k1_taierea.rs`)
 
-(se completează după test, fără să schimb regula de mai sus)
+| # | Cifrele (SIMULARE) | Verdict |
+|---|---|---|
+| K1-1 | lista noastră, (‖media‖, coeficientul): pas 1 (1,522; 0,657), pas 2 (1,090; 0,917), pas 3 (0,999; **1,000**) = min(1; 1/‖media‖) | **DA** |
+| K1-2 | lista ca în OS: pas 1 (1,522; 0,328), pas 2 (1,090; 0,459), pas 3 (0,999; **0,500**) = min(1; 0,5/‖media‖) | **DA — defectul K1 e real** |
+| K1-3 | abaterea greutăților de oracolul PyTorch după 3 pași: noi 4,47e-4, ca în OS 6,35e-4 | **DA** |
+| K1-4 | `check_clip` primește toate listele noastre (n = 1, 2, 4, 8; trei construcții, simplu și cu lipiri) și refuză lista cu 2 la n = 4 (prag 0,5) și n = 8 (prag 0,25); refuză și un S greșit | **DA** |
+| K4-1 | `micro_mixed_shared_all` în ordine = `micro_mixed`, la bit (pierderi, norme, greutăți; simplu și cu lipiri) | **DA** |
+| K4-2 | fără copie: pierderea pasului 1 identică la bit (9,674925), norma pasului 1 6 234,5 → 5 786,0 | **DA — și regula DP-1 (doar pierderea pasului 1) n-ar vedea uitarea** |
+
+Pasul 3 (‖media‖ = 0,999) e exact cazul din revizie: Kronos nu taie (coeficient 1), lista OS-ului de azi taie la jumătate.
+
+## 4. Ce înseamnă pentru antrenările de azi (CALCUL, nu măsurat)
+
+- AdamW e aproape orb la un factor constant: când **toți** pașii sunt tăiați (începutul) sau **niciunul** (norme sub 0,5: 0,35–0,44
+  la pașii 78 000–117 000 din 23 dec, după revizie), diferența e foarte mică. Strică doar pașii cu ‖media‖ între 0,5 și 1,0 (și vârfurile).
+- La 3 × 8 (probele M-1 și DP) cu același 2: pragul 0,25 — mai des tăiat decât la 6 × 4. **Probele M-1 / DP rămân valabile ca măsurători**
+  (toate brațele au aceeași listă; DP-1 și M-1a compară la pasul 1 sau între forme cu aceeași regulă), dar nu sunt rețeta lui Kronos.
+- Reparația e în OS: `acc_n` în loc de `2` la `gpu_i14.rs:17854` și `17856`, plus `Accum::check_clip` înaintea trimiterii (altfel
+  „NU A RULAT”) și pragul în raport din `clip_threshold` (în loc de „tăiere 1,0” scris fix). Schimbă drumul implicit al antrenării →
+  „un singur lucru nou pe Release” (REGULI §6): propun să intre **înaintea** antrenării mărite (S222), nu peste probele de acum.
+
+## 5. Celelalte constatări ale reviziei (unde sunt și ce fac)
+
+- **K2, K5, K6, K8**: în OS (`gpu_i14.rs`) — ale sesiunii OS; nu le ating. **K3** (`tools/nak/q8_div.glsl`, NaN prin `clamp`): programul
+  e al nostru, dar o schimbare = alt program pe placă (alt SHA-256) → nu fără probă; propunerea „contor de nefinite” rămâne pentru o comandă.
+- **K7** (`LOSS_SCALE_513 = 16384` la 3 072 de simboluri pe micro-lot): constanta e a noastră; schimbarea ar schimba biții de azi → rămâne
+  neschimbată; de încercat doar cu proba de 200 de pași a M-1a ca pază, la o comandă.
