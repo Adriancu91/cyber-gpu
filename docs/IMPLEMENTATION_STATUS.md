@@ -166,7 +166,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 ## 9. Următorul pas
 
-K1 / K4 (484): reparația în OS (`acc_n` la `gpu_i14.rs:17854/17856` + `check_clip`), ordinea o pune centrul (propus: înaintea S222).
+K1 / K4 (484): reparația în OS (`acc_n` la `gpu_i14.rs:17854/17856` + `check_clip`), înaintea următoarei antrenări (nota centrului 18:06). La noi urmează COADA nr. 20 (K2, K5, apoi K3) și nr. 21 (cele două viteze fără risc din `VITEZA.md`).
 Drumul de mărire (483): legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`), apoi proba DP pusă de centru → verdictul cu `judge_grow_probe`.
 C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
 C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);
