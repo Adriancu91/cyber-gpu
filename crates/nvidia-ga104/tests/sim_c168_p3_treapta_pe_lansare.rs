@@ -12138,12 +12138,11 @@ fn t428d_k4_against_oracle() {
     let (_, m) = patch_run428(4, Kind428::Mixed);
     let mut worst_mixed = 0.0f64;
     let mut mixed_losses = Vec::new();
-    for s in 0..3 {
-        let rows: Vec<f32> = m.losses[s].iter().map(|&x| f32::from_bits(x)).collect();
+    for (ml, &bl) in m.losses.iter().zip(board_losses.iter()).take(3) {
+        let rows: Vec<f32> = ml.iter().map(|&x| f32::from_bits(x)).collect();
         let x = ts::Outcome::mean_loss(&rows);
         mixed_losses.push(x);
-        worst_mixed =
-            worst_mixed.max((x as f64 - board_losses[s] as f64).abs() / board_losses[s] as f64);
+        worst_mixed = worst_mixed.max((x as f64 - bl as f64).abs() / bl as f64);
     }
     println!(
         "kt t428d K = 4, n = {T}, MINI, arena rezidenta tiles3 ({} MiB): pierderi F32 {board_losses:?} fata de procesor {worst:.2e} rel, greutati dupa 3 pasi {ww:.2e} abs (pe simboluri, acelasi LR: {tw:.2e}); mixt {mixed_losses:?} fata de F32 {worst_mixed:.2e} rel (SIMULARE)",
@@ -13737,4 +13736,451 @@ fn t453d_m4_n1_same_as_t450() {
     assert_eq!(lf(&acc.losses), ld(&t450.losses), "M-4: pierderile");
     assert_eq!(lf(&acc.norms), ld(&t450.norms), "M-4: normele");
     assert_eq!(differ, 0, "M-4: greutatile");
+}
+
+// ------------------------------------------------------------------ e25-revizie-motor VITEZA nr. 4 (session 486): T503
+// The weights rounded once per step (`grad_accum::weights_once`): on the shared zones (C-205, every micro-batch on the
+// plan with g, `acc = g` after micro-batch 0), micro-batches 1 … n−1 send their 8-bit list without the launches that
+// remake the kept int8 copies of the weights. Predictions V4-1…V4-6 written before this code:
+// `docs/C-210_V4_GREUTATI_O_DATA.md` §2. SIMULARE only; nothing here ran on a board.
+
+/// How T503 runs the accumulation.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum V4Mode {
+    /// Shared zones, every micro-batch remakes the weight copies (today's shared path).
+    Shared,
+    /// Shared zones, `weights_once` (micro-batches 1 … n−1 without the copies).
+    SharedOnce,
+    /// Today's old path (micro-batch 0 on the plan with g = acc and its own 8-bit areas) with the same skipping (V4-3).
+    OldOnce,
+}
+
+struct V4Zone {
+    zone: Vec<u8>,
+    qmds: Vec<u64>,
+    cut: usize,
+    tables: Vec<(u64, Vec<u8>)>,
+    kinds: Vec<Q8Kind>,
+    list: Vec<MixedLaunch>,
+    picks: Vec<Option<TcPick>>,
+    /// Where the kept int8 copies are, and their bytes.
+    copies: (u64, u64),
+}
+
+/// [`q8_accum_zone`] (`-wqa`) that also returns the kinds, the list, the packer's picks and the copies' place.
+fn v4_zone(plan: &Plan, opt: &AdamW, step: u32, n: usize, base: u64) -> V4Zone {
+    let list = plan
+        .step_mixed_accum(Recipe::AdamW513, opt, step, scale(), n)
+        .unwrap();
+    let list =
+        ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(list).unwrap()).unwrap()).unwrap();
+    let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let bytes = 4 * plan.n_params as u64;
+    let p = qt::plan(&list, (plan.w, bytes), (plan.g, bytes), base).unwrap();
+    let a = p
+        .wq_area(up_mib(p.base + p.bytes), (plan.w, bytes), (plan.g, bytes))
+        .unwrap();
+    let d = p
+        .dyx_area(
+            up_mib(a.table + a.bytes),
+            (plan.w, bytes),
+            (plan.g, bytes),
+            &a,
+        )
+        .unwrap();
+    let tables = vec![
+        (a.table, a.table_bytes.clone()),
+        (d.base, d.table_bytes.clone()),
+    ];
+    let mut z = zone.clone();
+    let (qo, kinds) = qt::finish_wq_dyx(
+        &mut z, ZONE, &list, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3,
+    )
+    .unwrap();
+    let at = qo
+        .iter()
+        .position(|&q| q == qmds[cut])
+        .expect("QMD-ul primei lansari opt: lipseste din lant");
+    V4Zone {
+        zone: z,
+        qmds: qo,
+        cut: at,
+        tables,
+        kinds,
+        list,
+        picks,
+        copies: (p.base, p.weight_bytes),
+    }
+}
+
+/// 12 different batches (one per micro-batch of 3 steps × 4).
+fn v4_batches() -> Vec<(Vec<u32>, Vec<u32>)> {
+    let mut g = Rng(0x5eed_0000_0000_0503);
+    (0..12)
+        .map(|_| {
+            let (mut inp, mut tgt) = (Vec::new(), Vec::new());
+            for _ in 0..B {
+                let row: Vec<u32> = (0..=T)
+                    .map(|_| (g.next() % MINI.vocab as u64) as u32)
+                    .collect();
+                inp.extend_from_slice(&row[..T]);
+                tgt.extend_from_slice(&row[1..]);
+            }
+            (inp, tgt)
+        })
+        .collect()
+}
+
+#[derive(Debug, PartialEq)]
+struct V4Run {
+    losses: Vec<u32>,
+    norms: Vec<u32>,
+    weights: Vec<u32>,
+    acc: Vec<u32>,
+    copies: Vec<u8>,
+    /// QMDs sent per step (the step's micro-batch lists, without the separate vadd / copy).
+    sent: Vec<usize>,
+    /// QMDs `weights_once` left out per step.
+    gone: Vec<usize>,
+    /// Runs of `q8_wmax` / `q8_wscale` / `q8_wq` over the whole run.
+    wq_runs: [usize; 3],
+    /// Pairs taken by `-wqa`.
+    pairs: usize,
+}
+
+fn sim_run_v4(n: usize, steps: u32, mode: V4Mode) -> V4Run {
+    use gpu_sim::cmdproc::{Q8_COLS_T_V3_NEEDS, Q8_WMAX_NEEDS, Q8_WQ_NEEDS};
+    use nvidia_ga104::grad_accum::{self as ga, Accum};
+    use nvidia_ga104::q8_step::{COLS_T_V3, WMAX, WQ, WSCALE};
+    let data = v4_batches();
+    let params = initial();
+    let one = plan_mini(&data[0].0, true).resident().unwrap();
+    let acc = Accum::new(&one, n).unwrap();
+    let mut cp = board_q8();
+    cp.register_program_with_needs(COLS_T_V3.code, c_q8_cols_t_v3, Q8_COLS_T_V3_NEEDS);
+    cp.mem.write(Q8P.cols_t, COLS_T_V3.code);
+    cp.register_program_with_needs(WMAX.code, c_wmax, Q8_WMAX_NEEDS);
+    cp.register_program_with_needs(WSCALE.code, c_wscale, Needs::default());
+    cp.register_program_with_needs(WQ.code, c_wq, Q8_WQ_NEEDS);
+    for (va, p) in [(PWQ.wmax, WMAX), (PWQ.wscale, WSCALE), (PWQ.wq, WQ)] {
+        cp.mem.write(va, p.code);
+    }
+    for (va, b) in one.uploads(&params, &data[0].0, &data[0].1).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.uploads(&one) {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.mixed_uploads(&one, scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let base_g = up_mib(acc.end.max(HEAP + one.bytes()));
+    let base_acc = base_g + 0x400_0000;
+    let put_tables = |cp: &mut CommandProcessor, t: &[(u64, Vec<u8>)]| {
+        for (va, b) in t {
+            cp.mem.write(*va, b);
+        }
+    };
+    let vadd = |o: (u64, u64, u64), tag| {
+        let l = Plan::vadd_launch(o, one.n_params, tag).unwrap();
+        ts::pack(&[l], prog_va, ZONE).unwrap()
+    };
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let w0: [usize; 3] = core::array::from_fn(|i| RUN_WQ[i].load(Ordering::SeqCst));
+    let mut first = 0x7000u32;
+    let mut out = V4Run {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        acc: Vec::new(),
+        copies: Vec::new(),
+        sent: Vec::new(),
+        gone: Vec::new(),
+        wq_runs: [0; 3],
+        pairs: 0,
+    };
+    // the board memory of the copies on the plan with g exists from the start (zeros here; on a board, whatever it
+    // held): the shared paths write it at micro-batch 0, the old path (V4-3) would read it as it is
+    let z0 = v4_zone(&one, &opt, 1, n, base_g);
+    cp.mem.write(z0.copies.0, &vec![0u8; z0.copies.1 as usize]);
+    let mut last_copies = (0u64, 0u64);
+    for step in 1..=steps {
+        let (mut sent, mut gone) = (0usize, 0usize);
+        for i in 0..n {
+            let (x, y) = &data[(step as usize - 1) * n + i];
+            let plan = one.rebatch(x).unwrap();
+            for (va, b) in plan.batch_uploads(x, y).unwrap() {
+                cp.mem.write(va, &b);
+            }
+            let old0 = mode == V4Mode::OldOnce && i == 0;
+            let zp = if old0 {
+                let mut pa = plan.clone();
+                pa.g = acc.acc;
+                v4_zone(&pa, &opt, step, n, base_acc)
+            } else {
+                v4_zone(&plan, &opt, step, n, base_g)
+            };
+            put_tables(&mut cp, &zp.tables);
+            if !old0 {
+                last_copies = zp.copies;
+            }
+            let before = &zp.qmds[..zp.cut];
+            let mask = ga::weight_copy_mask_q8(&zp.kinds[..zp.cut]);
+            let (q, g) = match mode {
+                V4Mode::Shared => (before.to_vec(), 0),
+                V4Mode::SharedOnce | V4Mode::OldOnce => {
+                    ga::weights_once(before, &mask, i, n).unwrap()
+                }
+            };
+            sent += q.len();
+            gone += g;
+            submit(&mut cp, &mut first, &zp.zone, &q).unwrap();
+            if i == 0 {
+                if mode != V4Mode::OldOnce {
+                    // the copy acc = g (by the host here: the same bytes as the copy program, T495)
+                    let mut gb = vec![0u8; 4 * one.n_params];
+                    cp.mem.read(one.g, &mut gb).unwrap();
+                    cp.mem.write(acc.acc, &gb);
+                }
+            } else {
+                let last = i + 1 == n;
+                let (vz, vq) = if last {
+                    vadd((acc.acc, one.g, one.g), "adunare:final")
+                } else {
+                    vadd((acc.acc, one.g, acc.acc), "adunare:acc")
+                };
+                submit(&mut cp, &mut first, &vz, &vq).unwrap();
+                if last {
+                    let after = &zp.qmds[zp.cut..];
+                    sent += after.len();
+                    submit(&mut cp, &mut first, &zp.zone, after).unwrap();
+                }
+            }
+            let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+            out.losses.push(ts::Outcome::mean_loss(&rows).to_bits());
+            out.pairs = zp
+                .kinds
+                .iter()
+                .filter(|k| matches!(k, Q8Kind::Round { prog } if *prog == "q8_wq"))
+                .count();
+        }
+        out.norms
+            .push(cp.mem.read_f32s(one.res, 1).unwrap()[0].to_bits());
+        out.sent.push(sent);
+        out.gone.push(gone);
+    }
+    out.weights = bits(&cp.mem.read_f32s(one.w, one.n_params).unwrap());
+    out.acc = bits(&cp.mem.read_f32s(acc.acc, one.n_params).unwrap());
+    let mut v = vec![0u8; last_copies.1 as usize];
+    cp.mem.read(last_copies.0, &mut v).unwrap();
+    out.copies = v;
+    out.wq_runs = core::array::from_fn(|i| RUN_WQ[i].load(Ordering::SeqCst) - w0[i]);
+    out
+}
+
+/// T503a (V4-1, V4-2), SIMULARE: n = 4, 3 steps, 12 different batches, shared zones — the weights rounded once per
+/// step = today's shared path bit for bit (the 12 losses, the 3 norms, the weights, acc, the kept int8 copies);
+/// 3 × (n − 1) QMDs fewer per step; the weight-rounding programs once per step.
+#[test]
+fn t503a_weights_once_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, steps) = (4usize, 3u32);
+    let a = sim_run_v4(n, steps, V4Mode::Shared);
+    let b = sim_run_v4(n, steps, V4Mode::SharedOnce);
+    eprintln!(
+        "kt c503a SIMULARE: n = {n}, {steps} pasi, 12 loturi diferite, zonele comune: QMD pe pas azi {:?}, o data {:?} (scoase {:?}); q8_wmax/q8_wscale/q8_wq rulate azi {:?}, o data {:?} ({} perechi); pierderile [{}]",
+        a.sent,
+        b.sent,
+        b.gone,
+        a.wq_runs,
+        b.wq_runs,
+        a.pairs,
+        b.losses
+            .iter()
+            .map(|x| format!("{:.6}", f32::from_bits(*x)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    // V4-1
+    assert_eq!(a.losses, b.losses, "V4-1: cele 12 pierderi");
+    assert_eq!(a.norms, b.norms, "V4-1: normele celor 3 pasi");
+    assert_eq!(a.weights, b.weights, "V4-1: greutatile dupa pasul 3");
+    assert_eq!(a.acc, b.acc, "V4-1: acc");
+    assert_eq!(a.copies, b.copies, "V4-1: copiile int8 pastrate");
+    // V4-2
+    let s = steps as usize;
+    assert_eq!(
+        b.gone,
+        vec![3 * (n - 1); s],
+        "V4-2: 3 x (n - 1) QMD mai putin pe pas"
+    );
+    for (x, y) in a.sent.iter().zip(&b.sent) {
+        assert_eq!(x - y, 3 * (n - 1), "V4-2: lansarile trimise");
+    }
+    assert_eq!(a.gone, vec![0; s]);
+    let p = a.pairs;
+    assert_eq!(
+        a.wq_runs,
+        [s * n * (1 + p); 3],
+        "azi: greutatile la fiecare micro-lot"
+    );
+    assert_eq!(
+        b.wq_runs,
+        [s * (n * p + 1); 3],
+        "V4-2: greutatile o data pe pas"
+    );
+}
+
+/// T503b (V4-3), SIMULARE: the same skipping on the old path (micro-batch 0 on its own 8-bit areas) reads stale copies —
+/// the weights after 3 steps differ from today's; why `weights_once` is only for the shared zones.
+#[test]
+fn t503b_old_path_guard() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let a = sim_run_v4(4, 3, V4Mode::Shared);
+    let c = sim_run_v4(4, 3, V4Mode::OldOnce);
+    let differ = a
+        .weights
+        .iter()
+        .zip(&c.weights)
+        .filter(|(x, y)| x != y)
+        .count();
+    let loss_differ = a
+        .losses
+        .iter()
+        .zip(&c.losses)
+        .filter(|(x, y)| x != y)
+        .count();
+    eprintln!(
+        "kt c503b SIMULARE: drumul vechi cu saritul: greutati diferite {differ} din {}, pierderi diferite {loss_differ} din 12",
+        a.weights.len()
+    );
+    assert!(
+        differ > 0,
+        "V4-3: pe drumul vechi saritul strica greutatile"
+    );
+}
+
+/// T503c (V4-4, V4-5): the refusals of `weights_once`; the mask from the profile's tags = the mask from the kinds.
+#[test]
+fn t503c_refusals_and_tags() {
+    use nvidia_ga104::grad_accum as ga;
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let q: Vec<u64> = (0..6).map(|k| 0x1000 + 0x100 * k).collect();
+    let m = [true, true, true, false, false, false];
+    // fine: i = 0 whole, i = 1 without the copies, n = 1 whole
+    assert_eq!(ga::weights_once(&q, &m, 0, 4).unwrap(), (q.clone(), 0));
+    assert_eq!(
+        ga::weights_once(&q, &m, 3, 4).unwrap(),
+        (q[3..].to_vec(), 3)
+    );
+    assert_eq!(ga::weights_once(&q, &m, 0, 1).unwrap(), (q.clone(), 0));
+    // after the batch copies (unmarked) the block is still fine
+    let mb = [false, true, true, true, false, false];
+    assert_eq!(
+        ga::weights_once(&q, &mb, 1, 2).unwrap(),
+        (vec![q[0], q[4], q[5]], 3)
+    );
+    // a list without copies: the same list, 0 left out
+    assert_eq!(
+        ga::weights_once(&q, &[false; 6], 2, 4).unwrap(),
+        (q.clone(), 0)
+    );
+    // refusals
+    assert!(ga::weights_once(&q, &m[..5], 1, 4).is_err(), "alta lungime");
+    assert!(ga::weights_once(&q, &m, 4, 4).is_err(), "i >= n");
+    assert!(
+        ga::weights_once(&q, &m, 1, 3).is_err(),
+        "n nu e putere a lui 2"
+    );
+    assert!(ga::weights_once(&q, &m, 0, 0).is_err(), "n = 0");
+    assert!(ga::weights_once(&q, &m, 1, 128).is_err(), "n > 64");
+    let split = [true, true, false, true, false, false];
+    assert!(
+        ga::weights_once(&q, &split, 1, 4).is_err(),
+        "copie dupa calcul"
+    );
+    assert!(
+        ga::weights_once(&q, &split, 0, 4).is_err(),
+        "refuzat si la i = 0"
+    );
+    // V4-5: the tags on the mini list
+    let data = v4_batches();
+    let params = initial();
+    let plan = plan_mini(&data[0].0, true);
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let acc = nvidia_ga104::grad_accum::Accum::new(&plan, 4).unwrap();
+    let base = up_mib(acc.end.max(HEAP + plan.bytes()));
+    let z = v4_zone(&plan, &opt, 1, 4, base);
+    let tags = nvidia_ga104::train_profile::StepProfile::from_mixed(&z.list, &z.picks)
+        .unwrap()
+        .with_q8(&z.kinds)
+        .unwrap()
+        .tags();
+    assert_eq!(tags.len(), z.qmds.len());
+    let from_tags = ga::weight_copy_mask_tags(&tags);
+    let from_kinds = ga::weight_copy_mask_q8(&z.kinds);
+    assert_eq!(from_tags, from_kinds, "V4-5: aceleasi semne");
+    assert_eq!(
+        from_kinds.iter().filter(|x| **x).count(),
+        3,
+        "3 lansari ale greutatilor"
+    );
+    assert!(from_kinds[..3].iter().all(|x| *x), "la inceputul pasului");
+    // the f16 copies of the weights are marked, dlogits' copy is not
+    assert_eq!(
+        ga::weight_copy_mask_tags(&[
+            nvidia_ga104::train_profile::F16_COPY_TAG,
+            nvidia_ga104::train_profile::Q8_COPY_TAG,
+            nvidia_ga104::train_profile::HEAD_COPY_TAG,
+            "inainte:qkv",
+        ]),
+        vec![true, true, false, false]
+    );
+    eprintln!(
+        "kt c503c: refuzurile DA; semnele din etichete = din Q8Kind ({} QMD, 3 copii la inceput)",
+        tags.len()
+    );
+}
+
+/// T503d (V4-6), CALCUL: #513 lot 6, the `-wqa` list — 3 weight launches at the start, `weights_once` leaves them out
+/// at micro-batches 1 … 3; with the head's `f16_copy` (1 per micro-batch, MĂSURAT in stage `f16`) 12 QMDs fewer per
+/// 6 × 4 step; the time from the MĂSURAT profile (`HARTA-PAS.md`: q8 1 632 µs, f16 169 µs; the step 273,4 ms), DEDUS.
+#[test]
+fn t503d_513_calcul() {
+    use nvidia_ga104::grad_accum as ga;
+    let (plan, l) = list_513(6, true);
+    let bytes = 4 * plan.n_params as u64;
+    let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+    let base = up_mib(VA + (1 << 30) + plan.bytes());
+    let p = qt::plan(&l, w, g, base).unwrap();
+    let a = p.wq_area(up_mib(p.base + p.bytes), w, g).unwrap();
+    let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&l, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let mut z = zone.clone();
+    let (q, k) =
+        qt::finish_wq_dyx(&mut z, ZONE, &l, &qmds, 0, &picks, &p, Q8P, &a, PWQ, &d, 3).unwrap();
+    let mask = ga::weight_copy_mask_q8(&k);
+    assert_eq!(
+        mask.iter().filter(|x| **x).count(),
+        3,
+        "3 lansari ale greutatilor"
+    );
+    let (q1, gone) = ga::weights_once(&q, &mask, 1, 4).unwrap();
+    assert_eq!((gone, q1.len() + 3), (3, q.len()));
+    let (n, q8_us, f16_us, step_us) = (4u64, 1_632u64, 169u64, 273_400u64);
+    let fewer = (n - 1) * (3 + 1);
+    let saved = (n - 1) * (q8_us + f16_us);
+    assert_eq!(fewer, 12, "V4-6: 12 QMD mai putin pe pas");
+    assert_eq!(saved, 5_403);
+    let pct = 100.0 * saved as f64 / step_us as f64;
+    assert!((1.9..=2.1).contains(&pct), "V4-6: {pct:.2} %");
+    eprintln!(
+        "kt c503d CALCUL: #513 lot 6: {} QMD pe micro-lot, {} la micro-loturile 1-3 (+ f16_copy: 12 mai putin pe pasul 6 x 4); DEDUS -{:.1} ms din 273,4 (-{pct:.2} %)",
+        q.len(),
+        q1.len(),
+        saved as f64 / 1000.0
+    );
 }

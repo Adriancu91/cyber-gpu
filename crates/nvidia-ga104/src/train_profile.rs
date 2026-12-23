@@ -736,6 +736,12 @@ impl StepProfile {
         Ok(self)
     }
 
+    /// e25-revizie-motor VITEZA nr. 4: the tag of every launch, in send order (for
+    /// [`crate::grad_accum::weight_copy_mask_tags`]).
+    pub fn tags(&self) -> Vec<&'static str> {
+        self.names.iter().map(|(t, _)| *t).collect()
+    }
+
     /// Launches per step (copies included).
     pub fn launches(&self) -> usize {
         self.names.len()

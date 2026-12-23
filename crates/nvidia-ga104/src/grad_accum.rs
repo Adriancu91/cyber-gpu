@@ -398,6 +398,78 @@ impl Accum {
     }
 }
 
+/// e25-revizie-motor VITEZA nr. 4 (`docs/C-210_V4_GREUTATI_O_DATA.md`): which QMDs of a finished 8-bit list remake the
+/// kept int8 copies of the weights ([`crate::q8_train::Q8Kind::Weight`]), one entry per QMD, for [`weights_once`].
+pub fn weight_copy_mask_q8(kinds: &[crate::q8_train::Q8Kind]) -> Vec<bool> {
+    kinds
+        .iter()
+        .map(|k| matches!(k, crate::q8_train::Q8Kind::Weight { .. }))
+        .collect()
+}
+
+/// VITEZA nr. 4: the same mask from the launch tags of the step's profile ([`crate::train_profile::StepProfile::tags`],
+/// in send order): the int8 weight copies ([`crate::train_profile::Q8_COPY_TAG`]) **and** the `f16_copy` of the
+/// weights at the start of the step ([`crate::train_profile::F16_COPY_TAG`], under `--pas-q8` the token table of the
+/// head). The `f16_copy` of `dlogits` (another tag) is not a weight copy and stays.
+pub fn weight_copy_mask_tags(tags: &[&str]) -> Vec<bool> {
+    use crate::train_profile::{F16_COPY_TAG, Q8_COPY_TAG};
+    tags.iter()
+        .map(|t| *t == Q8_COPY_TAG || *t == F16_COPY_TAG)
+        .collect()
+}
+
+/// e25-revizie-motor VITEZA nr. 4 (`docs/C-210_V4_GREUTATI_O_DATA.md`): the QMDs micro-batch `i` (0 … n−1) of an
+/// `n`-fold accumulation sends, out of one micro-batch's finished list `qmds` (`is_copy[k]` = QMD k remakes a copy of
+/// the weights: [`weight_copy_mask_q8`] / [`weight_copy_mask_tags`]). The weights change only at `opt:pas`, at the
+/// end of micro-batch n−1, so micro-batch 0 remakes the copies and micro-batches 1 … n−1 read them: those get the list
+/// **without** the copies. Returns the QMDs and how many were left out (0 at i = 0, at n = 1, or for a list without
+/// copies: then the list as it is).
+///
+/// **Only with the shared zones** ([`Accum::micro_mixed_shared`]: every micro-batch on the same plan, so on the same
+/// copy areas). On today's [`Accum::micro_mixed`] micro-batch 0 runs on a plan with its own areas and the others
+/// would read the copies of the step before (T503, V4-3). Refused: `is_copy` of another length, `n` not a power of
+/// two in 1 … [`MAX_MICRO`], `i >= n`, and copies that are not one block (a copy after a launch that is not one: the
+/// copies lead the step, after the batch copies of the RAM path if any; anything else means the mask is not this
+/// list's). Reads only the two slices; nothing is sent to the board. SIMULARE only.
+pub fn weights_once(
+    qmds: &[u64],
+    is_copy: &[bool],
+    i: usize,
+    n: usize,
+) -> GpuResult<(Vec<u64>, usize)> {
+    if is_copy.len() != qmds.len() {
+        return Err(bad("greutati o data: cate un semn pe QMD"));
+    }
+    if n == 0 || n > MAX_MICRO || !n.is_power_of_two() {
+        return Err(bad("greutati o data: n trebuie sa fie 1, 2, 4, … 64"));
+    }
+    if i >= n {
+        return Err(bad("greutati o data: micro-lotul e in afara pasului"));
+    }
+    // the copies may follow the batch copies of the RAM path (not marked); after the first marked copy, every copy
+    // must come before any other launch of the step.
+    let first = is_copy.iter().position(|c| *c);
+    if let Some(f) = first {
+        let end = f + is_copy[f..].iter().take_while(|c| **c).count();
+        if is_copy[end..].iter().any(|c| *c) {
+            return Err(bad(
+                "greutati o data: o copie a greutatilor dupa o lansare de calcul (nu la inceputul pasului)",
+            ));
+        }
+    }
+    if i == 0 || n == 1 || first.is_none() {
+        return Ok((qmds.to_vec(), 0));
+    }
+    let out: Vec<u64> = qmds
+        .iter()
+        .zip(is_copy)
+        .filter(|(_, c)| !**c)
+        .map(|(q, _)| *q)
+        .collect();
+    let gone = qmds.len() - out.len();
+    Ok((out, gone))
+}
+
 /// C-170 G3 (b) step 2: where the optimizer starts in a mixed step's list — the first launch tagged `opt:` (at
 /// `adamw_513` the norm's `opt:norma-parti`, at `sgd` the 1×1×1 `opt:descalare`). Everything before it is the
 /// forward and backward pass. `None` for a list without an optimizer.

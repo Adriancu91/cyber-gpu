@@ -169,10 +169,19 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   orice intrare). **T502 3/3 PASS** (K2-1…K3-4, toate DA): K2 real (NaN în m primit azi la reluare); K3 reprodus în MODEL (NaN și ±inf → −127,
   ieșirea produsului 0 nefinite). fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; gpu-compute lib 97; T501 PASS. Nota OS
   `integration/cyber-universe/C-210_K2_K5_K3.md`. Nimic nou pentru placă (K3 pe placă = cerere, cu `q8_rows` neschimbat). NOT TESTED pe placă.
+- **486** (23 dec 20:08–, COADA nr. 21, nota centrului 18:06: `VITEZA.md` nr. 4 și nr. 5, `docs/C-210_V4_GREUTATI_O_DATA.md`, predicțiile în `9c8a0bc`
+  înaintea codului): CI pe `f4cc9ec` / `2a59e80` în lucru (nu roșu). Biblioteca (doar adăugări): `grad_accum::weights_once` + `weight_copy_mask_q8` /
+  `weight_copy_mask_tags`, `StepProfile::tags` — la zonele comune, micro-loturile 1 … n−1 fără copiile greutăților (q8 și `f16_copy`). **T503 4/4 PASS**:
+  V4-1 SIMULARE la bit (n = 4, 3 pași, 12 loturi), V4-2 9 QMD mai puțin pe pas la modelul mic, V4-3 paza (pe drumul vechi saritul strică greutățile),
+  V4-4 refuzurile, V4-5 semnele, V4-6 CALCUL #513 6 × 4: 12 QMD, ~−5,4 ms (−2,0 %, DEDUS). Nr. 5 verificat: −374 MiB CALCUL, dar ≥ 3 programe noi →
+  COADA nr. 21b. fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; T416, T428d, T495, T501 PASS. Nota OS. Nimic nou pentru placă în afară
+  de lansări mai puține (după legare: proba R-V4a/b, cerere). NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
-K2 / K5 (485): legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`); K3: proba cu `q8_rows` neschimbat, cerută centrului. K1 / K4 (484): reparația în OS, înaintea următoarei antrenări. La noi urmează COADA nr. 21 (cele două viteze fără risc din `VITEZA.md`), apoi nr. 22 (nota 18:40: partea de motor a M-1 și M-2 „P comun refăcut”).
+VITEZA nr. 4 (486): legarea în OS (`integration/cyber-universe/C-210_V4_greutati_o_data.md`), apoi proba R-V4a/b cerută centrului. La noi urmează
+COADA nr. 22 (nota 18:40: partea de motor a M-1 și M-2 „P comun refăcut”), apoi nr. 21b (VITEZA nr. 5 în pași).
+K2 / K5 (485): legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`); K3: proba cu `q8_rows` neschimbat, cerută centrului. K1 / K4 (484): reparația în OS, înaintea următoarei antrenări.
 Drumul de mărire (483): legarea în OS (`integration/cyber-universe/C-210_drumul_marit.md`), apoi proba DP pusă de centru → verdictul cu `judge_grow_probe`.
 C-210 G-1: `grow` (T499) gata în SIMULARE; proba G-1a (notele fără niciun pas) e a lui Kronos și a OS-ului, la mărirea aprobată.
 C-210 M-1: partea noastră (pasul 1, T498) e gata în SIMULARE; pasul 2 = proba scurtă a OS-ului în `test-placa` (rândul îl pune centrul, ≤ 30 min);

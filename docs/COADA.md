@@ -141,8 +141,16 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 485 (`docs/C-210_K2_K5_K3.md`, predicțiile în `fd15b3d`, T502 3/3 SIMULARE / MODEL): `ckpt_guard` (K2 NaN în m / v refuzat la
    reluare, punctul stricat scris alături; K5 amprenta datelor în semnătură, strict) + modelul plăcii pentru `q8_div.glsl` (K3: NaN și ±inf
    → −127, mascate). AȘTEAPTĂ: legarea în OS (`integration/cyber-universe/C-210_K2_K5_K3.md`) și proba K3 cu `q8_rows` neschimbat (cerere).
-21. [ ] **Nota centrului 18:06, `VITEZA.md` din revizie, cele două fără risc:** greutățile rotunjite o dată pe pas (aceiași biți, −2 %) și
+21. [x] **Nota centrului 18:06, `VITEZA.md` din revizie, cele două fără risc:** greutățile rotunjite o dată pe pas (aceiași biți, −2 %) și
    adunarea în coada produselor (−1,6 %, −374 MiB, ajută M-1); întâi SIMULARE la bit, predicția înainte; restul doar cu măsurare cerută centrului.
+   Sesiunea 486 (`docs/C-210_V4_GREUTATI_O_DATA.md`, predicțiile în `9c8a0bc`): **nr. 4 gata în SIMULARE** — `grad_accum::weights_once`
+   (+ semnele `weight_copy_mask_q8` / `_tags`, `StepProfile::tags`), T503 la bit, 12 QMD mai puțin pe pasul 6 × 4 (~−5,4 ms DEDUS).
+   AȘTEAPTĂ: legarea în OS (`integration/cyber-universe/C-210_V4_greutati_o_data.md`), apoi proba R-V4a/b cerută centrului.
+   **Nr. 5 verificat, nu e „fără risc”:** −374 MiB CALCUL confirmat, dar cere ≥ 3 programe noi (NAK) → rândul 21b.
+21b. [ ] **VITEZA nr. 5, adunarea în coada produselor** (din nr. 21, plan în `docs/C-210_V4_GREUTATI_O_DATA.md` §3): în pași, opriți
+   implicit — (1) `colsum_tab` „adună” + SIMULARE la bit; (2) coada dW pe 8 biți; (3) `cap-dW` + regula tabelului de simboluri; (4) planul
+   fără `g` separat (−374 MiB), proba pe placă cerută centrului. Predicția fiecărui pas înaintea codului lui. După nr. 22, dacă centrul nu
+   schimbă ordinea (nr. 22 = M-1 / M-2, ce așteaptă placa).
 22. [ ] **Nota centrului 18:40 la C-210 (proba M-1 NU A RULAT):** partea de motor a punctelor (1)–(3) (starea în RAM fără memoria de sub
    4 GiB; fiecare formă își cere doar memoria ei; „nu încape” în loc de „argument invalid”) — ce e în bibliotecă; apoi **M-2** de la cercetaș
    („P comun refăcut”, `new_p_only_tiles3` / `with_recompute`): verificarea socotelii (+720 MiB la 26 × 768 fără nimic în RAM) și, dacă stă,
