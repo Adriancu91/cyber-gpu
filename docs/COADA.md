@@ -184,9 +184,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **Sesiunea 500 (`docs/C-210_M1_VERDICT.md`, T514 3/3):** M-1a DA (V, MV); M-1c NEDECIS (175 / 200, liberul lipsește); M-1b pe pasul rapid CALCUL: V 81,6 % DA, MV 68,8 % NU;
    R4, R5 DA; R-C2 NU. Pasul probei 7,2 s = `mm_tc` vechi (`pack_mixed`, 1,03 TFLOP/s), nu lanțul rapid. AȘTEAPTĂ: rândurile OS (M-1c întreg, M-1b pe drumul #513), centrul.
 
-29. [~] **Notele centrului 24 dec 21:18 și 21:27 la C-210 (ECONOMIA MOTORULUI, ordinul lui Adrian 21:14):** (1) tabelul bugetului la forma nopții
+29. [x] **Notele centrului 24 dec 21:18 și 21:27 la C-210 (ECONOMIA MOTORULUI, ordinul lui Adrian 21:14):** (1) tabelul bugetului la forma nopții
    (memoria zonă cu zonă, cu durata de viață; timpul pe feluri de lansări); (2) R-1: ce mai rămâne după zonele comune; (3) R-3; (4) R-4 la 12 / 16 / 26
-   de straturi față de mutarea în RAM; (5) R-5 (generarea); (6) aceeași matrice de vocabular. Sesiunea 501, `docs/C-210_ECONOMIA_MOTORULUI.md`, T515.
+   de straturi față de mutarea în RAM; (5) R-5 (generarea); (6) aceeași matrice de vocabular.
+   **Sesiunea 501 (`docs/C-210_ECONOMIA_MOTORULUI.md`, T515 2/2 CALCUL; B1, B3, B4 DA; B2, B5, B6 NU la literă):** socoteala centrului bună (1 964 de lansări pe pas,
+   nu 853); R-3 nou: ~390 MiB fără niciun număr schimbat (`dlogits` 192 nescris, `dwide` 36 neatins, zonele înapoi în locul lui `logits`); R-4 de 6–9 ori mai ieftin
+   pe MiB decât RAM; R-5 deja ținut pe placă (K / V 36 MiB); vocabularul: aceeași matrice. AȘTEAPTĂ: „da”-ul centrului pentru R-3 în bibliotecă (SIMULARE la bit), apoi OS.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
