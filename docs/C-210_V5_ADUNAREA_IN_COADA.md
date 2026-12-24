@@ -221,3 +221,40 @@ Biblioteca (doar adăugări): `grad_accum::{NoGRole, no_g_role, NoGMap, no_g_map
 semnul 1 (la `finish_cst`); o verificare care refuză o listă finală la care un semn n-a fost aplicat; apoi SIMULAREA pasului întreg
 (n = 4, 3 pași, la bit cu drumul de azi) și abia atunci nota pentru OS și cererea de probă (predicția R-V5a … R-V5c e scrisă mai sus).
 **NOT TESTED pe placă.**
+
+## 5. Pasul (4b) — „adună” la capătul lanțului, paza semnelor și SIMULAREA pasului întreg (sesiunea 494)
+
+**Ce am găsit citind codul (înaintea predicțiilor):**
+- OS-ul (`gpu_i14.rs`, adunarea cu `n` lanțuri) împachetează pentru **fiecare** micro-lot lista **întreagă** a pasului (cu optimizatorul)
+  și o trece prin tot lanțul `finish_*`, apoi trimite doar QMD-urile de dinaintea primului `opt:`. `colsum_tab` (de la `-cst`) stă chiar
+  înaintea primului `gnorm`, deci în partea trimisă. Lista micro-loturilor 1 … n−1 din (4a) e aceeași pentru toate trei, deci **un singur
+  lanț în plus** (nu n − 1): lista lui i = n − 1 (cu optimizatorul), tăiată pentru i = 1 … n − 2.
+- În lanțul implicit (`-wq`, A1, `-wqa`, `-cst`, `-pmax`; fără `-pp`) cele 48 de produse dW rămân pe `mm_s8_v9n_nt_rs`, cu QMD-ul și cbuf-ul
+  rescrise pe loc la adresa pe care o avea lansarea în listă; `-pmax` atinge doar producătorii maximelor (`_gelu*`, perechile), nu dW.
+  `mm_s8_v9n_nt_rs_res` e deja încărcat în lanț (`Q8Programs::rs_res`), cu aceleași registre, memorie partajată, bloc și grilă: la dW
+  se schimbă doar **adresa programului** în QMD și cbuf-ul (`cbuf_rs_add`: `res = C`).
+- Cele 98 de sume nu mai sunt lansări: sunt intrările tabelului `colsum_tab`. „Adună” = `colsum_tab_add` (programul nou din pasul 1, aceeași
+  bucată de cbuf) cu **un tabel al lui** (toate intrările cu semnul 1), pus la altă adresă decât tabelul de azi, ca cele două lanțuri să nu
+  se calce. În QMD: adresa programului; în cbuf: adresa tabelului.
+
+**Ce se face (doar adăugare, oprit implicit):** `q8_train::finish_no_g` — ultimul pas al lanțului pentru lista micro-loturilor 1 … n−1:
+găsește singur semnele (dW și sumele care scriu în `g` înaintea optimizatorului), mută cele 48 de dW pe `rs_res` cu `res = C` și
+`colsum_tab` pe `colsum_tab_add` cu tabelul „adună”; întoarce tabelul de scris o dată. `q8_train::check_no_g` — paza: citește zona
+gata de trimis și refuză dacă vreun semn n-a fost aplicat (un dW rămas pe `rs`, `colsum_tab` vechi, un tabel cu o intrare „scrie”).
+Locul greșelii K4: o listă 1 … n−1 trimisă fără (4b) ar **șterge** suma.
+
+### Predicțiile pasului (4b) (scrise ÎNAINTEA codului și a testului; regula nu se schimbă după cifre)
+
+Forma (SIMULARE): modelul mic al T417 / T419 (2 × 64, lanțul OS-ului cu capul: `cap + -wqa -cst -pmax`), **n = 4**, **3 pași**, **12 loturi
+diferite** (ca T503); martorul = calea de azi pe zonele comune (micro-lotul 0 pe `g`, `acc = g`, apoi `vadd` în `acc`, la ultimul `g = acc + g`).
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| V5-21 | Lanțul „adună” (CALCUL, modelul mic și #513 lot 6) | după `finish_no_g`: exact toate dW-urile listei pe `rs_res` cu cbuf = `cbuf_rs_add` (#513: **48**), `colsum_tab` → `colsum_tab_add` cu tabelul „adună” (#513: **98** de intrări, toate semnul 1); lista QMD-urilor, ordinea și lungimea neschimbate; în zonă nimic altceva schimbat (octet cu octet, în afara acestor QMD-uri și cbuf-uri) | DA, 80 % |
+| V5-22 | Pasul întreg (SIMULARE) | cele 12 pierderi, cele 3 norme și greutățile după pasul 3 **la bit** cu martorul; `g` (suma) = `g` martorului după fiecare pas | DA, 85 % |
+| V5-23 | Paza (`check_no_g`) | primește zona lui V5-21 (întoarce 48 + 98 = 146 la #513); refuză: lanțul fără `finish_no_g`, un dW lăsat pe `rs`, `colsum_tab` lăsat vechi, tabelul cu o intrare „scrie”, tabelul altei adrese; `finish_no_g` refuză o listă fără semne (micro-lotul 0) și o listă fără `-cst`; la refuz zona neschimbată | DA, 90 % |
+| V5-24 | Martorul greșelii (SIMULARE) | aceeași rulare cu lanțul „adună” **fără** `finish_no_g` (semnele neaplicate): greutățile după pasul 3 diferă de martor (testul chiar vede o sumă ștearsă) | DA, 95 % |
+| V5-25 | Socoteala lansărilor (CALCUL, #513 lot 6) | QMD pe micro-lot 1 … n−1: aceleași ca azi (azi `vadd` pe tot `g`, acum `vadd` doar pe tabel); octeții mutați de adunări pe micro-lot: azi 12 · 98 032 128 = **1 176 385 536 B**; acum 339 738 624 (dW, pasul 2) + 485 376 (sume, pasul 1) + 12 · 12 582 912 (`vadd` pe tabel) = **491 218 944 B** (DEDUS: fără citirile în plus ale lui cap-dW / `emb_back`, neschimbate) | DA, 95 % (aritmetică) |
+
+**Predicția probei pe placă** rămâne cea din §4 (R-V5a … R-V5c), scrisă în sesiunea 492; nu se schimbă. Proba se cere centrului abia după
+ce V5-21 … V5-24 trec, cu nota pentru OS.
