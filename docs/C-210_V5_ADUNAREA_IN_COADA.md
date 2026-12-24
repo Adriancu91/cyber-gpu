@@ -258,3 +258,18 @@ diferite** (ca T503); martorul = calea de azi pe zonele comune (micro-lotul 0 pe
 
 **Predicția probei pe placă** rămâne cea din §4 (R-V5a … R-V5c), scrisă în sesiunea 492; nu se schimbă. Proba se cere centrului abia după
 ce V5-21 … V5-24 trec, cu nota pentru OS.
+
+### Rezultatul pasului (4b) (T510, SIMULARE / CALCUL, `tests/sim_c168_p3_treapta_pe_lansare.rs` T510a / T510b, sesiunea 494)
+
+| # | Rezultat | Cum s-a judecat |
+|---|---|---|
+| V5-21 | **DA** — #513 lot 6: **48** dW pe `rs_res` cu cbuf = `cbuf_rs_add`, `colsum_tab` → `colsum_tab_add` cu tabelul „adună” (**98** de intrări, toate semnul 1); lista QMD-urilor aceeași ca a lanțului fără (4b); în zonă s-au schimbat doar cele 49 de QMD-uri și cbuf-urile lor (octet cu octet); 48 de feluri noi `Product { mm_s8_v9n_nt_rs_res }` | CALCUL (t510b) |
+| V5-22 | **DA** — n = 4, 3 pași, 12 loturi diferite, `cap + -wqa -cst -pmax`: cele 12 pierderi, cele 3 norme, suma din `g` după fiecare pas și greutățile după pasul 3 **la bit** cu calea de azi | SIMULARE (t510a) |
+| V5-23 | **DA** — paza întoarce 0 la micro-lotul 0 și 26 (modelul mic) / **146** (#513) la 1 … n−1; refuză lanțul fără `finish_no_g` („semn neaplicat”), un dW lăsat pe `rs`, `colsum_tab` vechi, o intrare „scrie”, tabelul altei adrese; `finish_no_g` refuză micro-lotul 0, lanțul fără `-cst` și tabelul peste zona `-cst` / peste `g` / nealiniat, cu zona neschimbată | CALCUL (t510b) + SIMULARE (t510a) |
+| V5-24 | **DA** — fără `finish_no_g`, după pasul 3 diferă 2 502 138 din 2 502 144 de greutăți, iar `g` diferă deja după pasul 1 (suma ștearsă) | SIMULARE (t510a) |
+| V5-25 | **DA** — #513: QMD până la tăietură 483 = 482 + 1 (`vadd` pe tabel; azi tot +1, `vadd` pe tot `g`); octeți pe micro-lot azi **1 176 385 536**, acum **491 218 944** (dW 339 738 624 + sume 485 376 + `vadd` pe tabel 150 994 944); modelul mic: 94 de QMD pe micro-lotul 1 pe ambele căi | CALCUL (t510b, t510a) |
+
+Biblioteca (doar adăugări): `q8_train::{NoGPrograms, NoGAdd, finish_no_g, check_no_g}`; `gpu_sim::cmdproc::CommandProcessor::replace_program`
+(un program deja înregistrat primește alt model: `rs_res` cu modelul care primește și `res = C`). Nimic de azi schimbat.
+**Planul fără `acc` e întreg în SIMULARE.** Nota pentru OS: `integration/cyber-universe/C-210_V5_fara_acc.md`; proba pe placă (R-V5a … R-V5c,
+§4, scrise în sesiunea 492) se cere centrului după legare. **NOT TESTED pe placă.**

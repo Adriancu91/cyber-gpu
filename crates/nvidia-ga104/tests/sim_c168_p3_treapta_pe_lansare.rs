@@ -14184,3 +14184,600 @@ fn t503d_513_calcul() {
         saved as f64 / 1000.0
     );
 }
+
+// ------------------------------------------------------------------ C-210 VITEZA nr. 5 step (4b) (session 494): T510
+// The plan without `acc` (variant A, `grad_accum::NoG`) through the whole OS chain (`cap + -wqa -cst -pmax`): the list of
+// micro-batches 1 … n−1 goes through the chain like any list, then `q8_train::finish_no_g` switches its 48 dW products to
+// `rs_res` with `res = C` and its `colsum_tab` to `colsum_tab_add` on an all-"add" table; `q8_train::check_no_g` guards the
+// zone before it is sent. Predictions V5-21 … V5-25 written before this code: `docs/C-210_V5_ADUNAREA_IN_COADA.md` §5.
+// SIMULARE / CALCUL only; nothing here ran on a board.
+
+/// Where `colsum_tab_add` is loaded on the simulated board.
+const PCSTA: u64 = PROGS + 0x1_0000 * 185;
+const NOGP: qt::NoGPrograms = qt::NoGPrograms {
+    rs: Q8P.rs,
+    rs_res: Q8P.rs_res,
+    tab: PCST,
+    tab_add: PCSTA,
+};
+
+/// One packed list through the OS chain, and what step (4b) needs to look at it.
+struct NoGZone {
+    zone: Vec<u8>,
+    /// The chain's QMDs (what is sent).
+    qmds: Vec<u64>,
+    kinds: Vec<Q8Kind>,
+    /// Index in `qmds` of the first `opt:` launch's QMD.
+    cut: usize,
+    /// (address, bytes) to write once, before the chain's first use.
+    tables: Vec<(u64, Vec<u8>)>,
+    list: Vec<MixedLaunch>,
+    /// The QMD list and the batch-copy count the 8-bit rewrites took (after the head).
+    qb: Vec<u64>,
+    n_in: usize,
+    cst: qt::CstArea,
+    /// End (exclusive) of the chain's areas.
+    end: u64,
+    /// The zone before `finish_no_g` (the chain up to `-pmax`), and what `finish_no_g` returned.
+    before: Vec<u8>,
+    add: Option<qt::NoGAdd>,
+}
+
+/// `list` through `cap + -wqa -cst [-pmax]` (`head`: the head on v10 + the f16 head first; `cst` = false: the chain stops
+/// after `-wqa`, for the refusal), its areas from `base` avoiding `arena`; `add`: then `finish_no_g` with the table
+/// right after the chain's areas.
+fn nog_chain(
+    plan: &Plan,
+    list: Vec<MixedLaunch>,
+    base: u64,
+    arena: (u64, u64),
+    head: bool,
+    add: bool,
+) -> NoGZone {
+    nog_chain_cst(plan, list, base, arena, head, add, true)
+}
+
+/// [`nog_chain`]; `cst` = false: the chain stops after `-wqa` (no `colsum_tab`), for a refusal.
+fn nog_chain_cst(
+    plan: &Plan,
+    list: Vec<MixedLaunch>,
+    base: u64,
+    arena: (u64, u64),
+    head: bool,
+    add: bool,
+    cst: bool,
+) -> NoGZone {
+    let cut = nvidia_ga104::grad_accum::opt_start(&list).unwrap();
+    let (zone, qmds, picks) =
+        pack_tiered_nt_filled(&list, Some(P8_V8N), V8R, Some(ALL9), P3P).unwrap();
+    let bytes = 4 * plan.n_params as u64;
+    let (w, g) = ((plan.w, bytes), (plan.g, bytes));
+    let p = qt::plan(&list, w, g, base).unwrap();
+    let mut z = zone.clone();
+    let f16 = up_mib(p.base + p.bytes);
+    let (qb, n_in, after) = if head {
+        let v = qt::plan_v10_head(&list, &p, w, f16).unwrap();
+        let (q1, _) = vs::finish(&mut z, ZONE, &list, &qmds, 0, &picks, &v, V10P).unwrap();
+        let first = v.copies.len();
+        let h = vh::plan(&list, &v, up_mib(f16 + v.f16_bytes), true).unwrap();
+        let (q2, kh) = vh::finish(&mut z, ZONE, &list, &q1, first, &picks, &h, HP).unwrap();
+        let (q3, _) = vx::finish(&mut z, ZONE, &list, &q2, &kh, first, &h, PXH).unwrap();
+        vo16::finish(&mut z, ZONE, &list, &q3, first, &h, PXO).unwrap();
+        (q3, first, up_mib(up_mib(f16 + v.f16_bytes) + h.f16_bytes))
+    } else {
+        (qmds.clone(), 0, f16)
+    };
+    let a = p.wq_area(after, w, g).unwrap();
+    let d = p.dyx_area(up_mib(a.table + a.bytes), w, g, &a).unwrap();
+    let mut av = vec![
+        arena,
+        (p.base, p.bytes),
+        (f16, after - f16),
+        (a.table, a.bytes),
+        (d.base, d.bytes),
+    ];
+    let c = qt::cst_area(&list, up_mib(d.base + d.bytes), &av).unwrap();
+    av.push((c.base, c.bytes));
+    let mut tables = vec![
+        (a.table, a.table_bytes.clone()),
+        (d.base, d.table_bytes.clone()),
+        (c.base, c.table_bytes.clone()),
+    ];
+    let out = qt::finish_wq_dyx(
+        &mut z, ZONE, &list, &qb, n_in, &picks, &p, Q8P, &a, PWQ, &d, 3,
+    )
+    .unwrap();
+    let out = if cst {
+        let out = qt::finish_cst(&mut z, ZONE, &list, &qb, n_in, out, &c, PCST).unwrap();
+        let end = av.iter().map(|r| r.0 + r.1).max().unwrap();
+        let m = p.pmax_area(&d, up_mib(end), w, g, &av).unwrap();
+        tables.push((m.base, m.table_bytes.clone()));
+        av.push((m.base, m.bytes));
+        qt::finish_pmax(
+            &mut z, ZONE, &list, &qb, n_in, out, &p, Q8P, PWQ, &d, &m, PMAXP,
+        )
+        .unwrap()
+    } else {
+        out
+    };
+    let before = z.clone();
+    let mut end = av[1..].iter().map(|r| r.0 + r.1).max().unwrap();
+    let (out, add) = if add {
+        let t = up_mib(end);
+        let (o, r) = qt::finish_no_g(&mut z, ZONE, &list, &qb, n_in, out, g, &c, NOGP, t).unwrap();
+        tables.push((r.table, r.table_bytes.clone()));
+        end = t + r.table_bytes.len() as u64;
+        (o, Some(r))
+    } else {
+        (out, None)
+    };
+    let at = out
+        .0
+        .iter()
+        .position(|&q| q == qmds[cut])
+        .expect("QMD-ul primei lansari opt: lipseste din lant");
+    NoGZone {
+        zone: z,
+        qmds: out.0,
+        kinds: out.1,
+        cut: at,
+        tables,
+        list,
+        qb,
+        n_in,
+        cst: c,
+        end,
+        before,
+        add,
+    }
+}
+
+/// The OS's list form of a mixed list (the attention on the tensor cores).
+fn os_list(l: Vec<MixedLaunch>) -> Vec<MixedLaunch> {
+    ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap()
+}
+
+/// How T510 runs the accumulation.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum V5Mode {
+    /// Today's shared path: every micro-batch on the plan with g, `acc = g` after micro-batch 0, `vadd` into `acc`, at
+    /// the last `g = acc + g`.
+    Today,
+    /// The plan without `acc` (variant A) with step (4b).
+    NoG,
+    /// The same without `finish_no_g` (the signs not applied): V5-24's witness.
+    NoGUnapplied,
+}
+
+#[derive(Debug, PartialEq)]
+struct V5Run {
+    losses: Vec<u32>,
+    norms: Vec<u32>,
+    weights: Vec<u32>,
+    /// `g` after each step's last micro-batch (before the next step).
+    g: Vec<Vec<u32>>,
+    /// QMDs sent per micro-batch 1 … n−1 of step 1 (with today's separate `vadd`).
+    sent_mid: usize,
+    /// What `check_no_g` returned per micro-batch of step 1 (`None` for today's path).
+    checks: Vec<Option<Result<usize, String>>>,
+}
+
+fn sim_run_v5(n: usize, steps: u32, mode: V5Mode) -> V5Run {
+    use gpu_sim::cmdproc::{
+        MM_S8_V9N_TAIL_NEEDS, colsum_tab_add_on_cpu, mm_s8_v9n_nt_rs_res_acc_on_cpu,
+    };
+    use nvidia_ga104::colsum_tab::COLSUM_TAB_ADD;
+    use nvidia_ga104::grad_accum::{self as ga, Accum, NoG};
+    use nvidia_ga104::mm_s8_v9::Tail;
+    let data = v4_batches();
+    let params = initial();
+    let one = plan_mini(&data[0].0, true).resident().unwrap();
+    let acc = Accum::new(&one, n).unwrap();
+    let mut cp = board_q8_full();
+    add_cap_programs(&mut cp);
+    // the same program `mm_s8_v9n_nt_rs_res` with the model that also takes `res = C` (step 2); out / proj forward
+    // (res ≠ C) are the strict model's bits
+    assert_eq!(
+        cp.replace_program(
+            Tail::Res.program().code,
+            mm_s8_v9n_nt_rs_res_acc_on_cpu,
+            MM_S8_V9N_TAIL_NEEDS,
+        ),
+        1
+    );
+    cp.register_program_with_needs(COLSUM_TAB_ADD.code, colsum_tab_add_on_cpu, Needs::default());
+    cp.mem.write(PCSTA, COLSUM_TAB_ADD.code);
+    for (va, b) in one.uploads(&params, &data[0].0, &data[0].1).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.uploads(&one) {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.mixed_uploads(&one, scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let arena = (HEAP, acc.end.max(HEAP + one.bytes()) - HEAP);
+    let base_g = up_mib(arena.0 + arena.1);
+    let base_add = base_g + 0x400_0000;
+    let vadd = |o: (u64, u64, u64), tag| {
+        let l = Plan::vadd_launch(o, one.n_params, tag).unwrap();
+        ts::pack(&[l], prog_va, ZONE).unwrap()
+    };
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let bytes = 4 * one.n_params as u64;
+    let mut first = 0x7000u32;
+    let mut out = V5Run {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        g: Vec::new(),
+        sent_mid: 0,
+        checks: Vec::new(),
+    };
+    for step in 1..=steps {
+        for i in 0..n {
+            let (x, y) = &data[(step as usize - 1) * n + i];
+            let plan = one.rebatch(x).unwrap();
+            for (va, b) in plan.batch_uploads(x, y).unwrap() {
+                cp.mem.write(va, &b);
+            }
+            let last = i + 1 == n;
+            let nog = mode != V5Mode::Today && i > 0;
+            let z = if nog {
+                let l0 = plan
+                    .step_mixed_accum(Recipe::AdamW513, &opt, step, scale(), n)
+                    .unwrap();
+                let c0 = ga::opt_start(&l0).unwrap();
+                let map = ga::no_g_map(&l0[..c0], plan.g, plan.n_params).unwrap();
+                let ng = NoG::new(&plan, n, &map).unwrap();
+                assert_eq!(ng.tab, acc.acc, "tab sta unde statea acc");
+                let (l, _) = ng
+                    .micro(&plan, n - 1, Recipe::AdamW513, &opt, step, scale())
+                    .unwrap();
+                nog_chain(
+                    &plan,
+                    os_list(l),
+                    base_add,
+                    arena,
+                    true,
+                    mode == V5Mode::NoG,
+                )
+            } else {
+                let l = plan
+                    .step_mixed_accum(Recipe::AdamW513, &opt, step, scale(), n)
+                    .unwrap();
+                nog_chain(&plan, os_list(l), base_g, arena, true, false)
+            };
+            for (va, b) in &z.tables {
+                cp.mem.write(*va, b);
+            }
+            let sent: &[u64] = if nog && last {
+                &z.qmds
+            } else {
+                &z.qmds[..z.cut]
+            };
+            if step == 1 && mode != V5Mode::Today {
+                let (t, tb) = match &z.add {
+                    Some(a) => (a.table, a.table_bytes.clone()),
+                    None => (up_mib(z.end), Vec::new()),
+                };
+                out.checks.push(Some(
+                    qt::check_no_g(
+                        &z.zone,
+                        ZONE,
+                        &z.list,
+                        &z.qb,
+                        z.n_in,
+                        sent,
+                        (plan.g, bytes),
+                        &z.cst,
+                        NOGP,
+                        t,
+                        &tb,
+                    )
+                    .map_err(|e| format!("{e:?}")),
+                ));
+            }
+            submit(&mut cp, &mut first, &z.zone, sent).unwrap();
+            let mut mid = sent.len();
+            if mode == V5Mode::Today {
+                if i == 0 {
+                    // the copy acc = g (by the host here: the same bytes as the copy program, T495)
+                    let mut gb = vec![0u8; bytes as usize];
+                    cp.mem.read(one.g, &mut gb).unwrap();
+                    cp.mem.write(acc.acc, &gb);
+                } else {
+                    let (vz, vq) = if last {
+                        vadd((acc.acc, one.g, one.g), "adunare:final")
+                    } else {
+                        vadd((acc.acc, one.g, acc.acc), "adunare:acc")
+                    };
+                    submit(&mut cp, &mut first, &vz, &vq).unwrap();
+                    mid += vq.len();
+                    if last {
+                        submit(&mut cp, &mut first, &z.zone, &z.qmds[z.cut..]).unwrap();
+                    }
+                }
+            }
+            if step == 1 && i == 1 {
+                out.sent_mid = mid;
+            }
+            if last {
+                out.g
+                    .push(bits(&cp.mem.read_f32s(one.g, one.n_params).unwrap()));
+            }
+            let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+            out.losses.push(ts::Outcome::mean_loss(&rows).to_bits());
+        }
+        out.norms
+            .push(cp.mem.read_f32s(one.res, 1).unwrap()[0].to_bits());
+    }
+    out.weights = bits(&cp.mem.read_f32s(one.w, one.n_params).unwrap());
+    out
+}
+
+/// T510a (V5-22, V5-24), SIMULARE: n = 4, 3 steps, 12 different batches, the OS chain with the head — the plan without
+/// `acc` with step (4b) = today's shared path bit for bit (the 12 losses, the 3 norms, the weights, the sum in `g` after
+/// every step); the same chain without `finish_no_g` erases the sum (V5-24); the guard passes the right zones and
+/// refuses the unapplied ones.
+#[test]
+fn t510a_nog_whole_step_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, steps) = (4usize, 3u32);
+    let a = sim_run_v5(n, steps, V5Mode::Today);
+    let b = sim_run_v5(n, steps, V5Mode::NoG);
+    let c = sim_run_v5(n, steps, V5Mode::NoGUnapplied);
+    let differ = |x: &[u32], y: &[u32]| x.iter().zip(y).filter(|(p, q)| p != q).count();
+    eprintln!(
+        "kt c510a SIMULARE: n = {n}, {steps} pasi, 12 loturi diferite, cap + -wqa -cst -pmax: QMD pe micro-lotul 1 azi {} (cu vadd), fara g {}; paza fara g {:?}; fara semne {:?}; pierderile [{}]; greutati diferite fara semne {} din {}",
+        a.sent_mid,
+        b.sent_mid,
+        b.checks,
+        c.checks,
+        b.losses
+            .iter()
+            .map(|x| format!("{:.6}", f32::from_bits(*x)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        differ(&c.weights, &a.weights),
+        a.weights.len()
+    );
+    // V5-22
+    assert_eq!(a.losses, b.losses, "V5-22: cele 12 pierderi");
+    assert_eq!(a.norms, b.norms, "V5-22: normele celor 3 pasi");
+    assert_eq!(a.g, b.g, "V5-22: suma din g dupa fiecare pas");
+    assert_eq!(a.weights, b.weights, "V5-22: greutatile dupa pasul 3");
+    // V5-25 on the mini model: as many QMDs per micro-batch 1 … n−1 as today (today's separate vadd counted)
+    assert_eq!(a.sent_mid, b.sent_mid, "V5-25: aceleasi QMD pe micro-lot");
+    // the guard on the run: micro-batch 0 → 0, 1 … n−1 → every sign; unapplied → refused
+    let nd = b.checks[1].clone().unwrap().unwrap();
+    assert!(nd > 0);
+    assert_eq!(b.checks[0], Some(Ok(0)), "V5-23: micro-lotul 0");
+    assert!(b.checks[1..].iter().all(|x| *x == Some(Ok(nd))), "V5-23");
+    assert_eq!(c.checks[0], Some(Ok(0)));
+    assert!(
+        c.checks[1..]
+            .iter()
+            .all(|x| matches!(x, Some(Err(e)) if e.contains("semn neaplicat"))),
+        "V5-23: lantul fara finish_no_g refuzat"
+    );
+    // V5-24
+    assert_ne!(c.weights, a.weights, "V5-24: fara semne suma se sterge");
+    assert_ne!(c.g[0], a.g[0], "V5-24: g dupa pasul 1");
+}
+
+/// T510b (V5-21, V5-23, V5-25), CALCUL on #513 lot 6 (the chain `-wqa -cst -pmax`, nothing runs): `finish_no_g` on the
+/// list of micro-batches 1 … n−1 moves exactly the 48 dW products and the one `colsum_tab` (98 entries, all "add"),
+/// nothing else in the zone; the guard and the refusals; the launches and the bytes the additions move.
+#[test]
+fn t510b_513_nog_chain() {
+    use nvidia_ga104::colsum_tab::ENTRY_BYTES;
+    use nvidia_ga104::grad_accum::{self as ga, NoG};
+    let nq = nvidia_rm570::QMD_SIZE;
+    let (plan, l1) = list_513(6, true);
+    let opt = AdamW::new(&[], 1e-3, 0.9, 0.999, 1e-8, 0.1);
+    let n = 4usize;
+    let cut1 = ga::opt_start(&l1).unwrap();
+    let map = ga::no_g_map(&l1[..cut1], plan.g, plan.n_params).unwrap();
+    let ng = NoG::new(&plan, n, &map).unwrap();
+    let arena = (VA + (1 << 30), ng.end - (VA + (1 << 30)));
+    let base = up_mib(ng.end);
+    let (la, _) = ng
+        .micro(&plan, n - 1, Recipe::AdamW513, &opt, 1, LOSS_SCALE_513)
+        .unwrap();
+    let l0 = plan
+        .step_mixed_accum(Recipe::AdamW513, &opt, 1, LOSS_SCALE_513, n)
+        .unwrap();
+    let z = nog_chain(&plan, os_list(la.clone()), base, arena, false, true);
+    let zb = nog_chain(&plan, os_list(la.clone()), base, arena, false, false);
+    let z0 = nog_chain(&plan, os_list(l0), base, arena, false, false);
+    let r = z.add.clone().unwrap();
+    let g = (plan.g, 4 * plan.n_params as u64);
+    // V5-21
+    assert_eq!(r.dw.len(), 48, "V5-21: 48 dW pe rs_res");
+    assert_eq!(r.sums, 98, "V5-21: 98 de sume");
+    assert_eq!(z.qmds, zb.qmds, "V5-21: lista QMD-urilor neschimbata");
+    assert_eq!(
+        z.before, zb.zone,
+        "V5-21: zona de dinainte = lantul fara 4b"
+    );
+    let moved: Vec<u64> = r.dw.iter().copied().chain([r.tab_qmd]).collect();
+    let inside = |o: usize| {
+        moved.iter().any(|&q| {
+            let qo = (q - ZONE) as usize;
+            o + 0x800 >= qo && o < qo + nq
+        })
+    };
+    let diff: Vec<usize> = (0..z.zone.len())
+        .filter(|&o| z.zone[o] != zb.zone[o])
+        .collect();
+    assert_eq!(z.zone.len(), zb.zone.len());
+    assert!(
+        diff.iter().all(|&o| inside(o)),
+        "V5-21: nimic altceva schimbat"
+    );
+    let touched = moved
+        .iter()
+        .filter(|&&q| {
+            let qo = (q - ZONE) as usize;
+            diff.iter().any(|&o| o + 0x800 >= qo && o < qo + nq)
+        })
+        .count();
+    assert_eq!(touched, 49, "V5-21: 48 dW + colsum_tab schimbate");
+    let tb = &r.table_bytes;
+    assert_eq!(tb.len(), ENTRY_BYTES * 98);
+    assert!(
+        tb.as_chunks::<ENTRY_BYTES>()
+            .0
+            .iter()
+            .all(|e| u32::from_le_bytes([e[28], e[29], e[30], e[31]]) == 1),
+        "V5-21: toate intrarile aduna"
+    );
+    let kinds_res = z
+        .kinds
+        .iter()
+        .filter(|k| matches!(k, Q8Kind::Product { prog } if *prog == "mm_s8_v9n_nt_rs_res"))
+        .count();
+    let kinds_res0 = zb
+        .kinds
+        .iter()
+        .filter(|k| matches!(k, Q8Kind::Product { prog } if *prog == "mm_s8_v9n_nt_rs_res"))
+        .count();
+    assert_eq!(kinds_res - kinds_res0, 48, "V5-21: felurile");
+    // V5-23
+    let chk = |zone: &[u8], zz: &NoGZone, sent: &[u64], t: u64, b: &[u8]| {
+        qt::check_no_g(
+            zone, ZONE, &zz.list, &zz.qb, zz.n_in, sent, g, &zz.cst, NOGP, t, b,
+        )
+        .map_err(|e| format!("{e:?}"))
+    };
+    let sent = &z.qmds[..z.cut];
+    assert_eq!(
+        chk(&z.zone, &z, sent, r.table, tb),
+        Ok(146),
+        "V5-23: 48 + 98"
+    );
+    assert_eq!(chk(&z.zone, &z, &z.qmds, r.table, tb), Ok(146));
+    assert_eq!(
+        chk(&z0.zone, &z0, &z0.qmds[..z0.cut], r.table, &[]),
+        Ok(0),
+        "V5-23: micro-lotul 0"
+    );
+    let e = chk(&zb.zone, &zb, &zb.qmds[..zb.cut], r.table, tb).unwrap_err();
+    assert!(e.contains("semn neaplicat"), "V5-23: fara finish_no_g: {e}");
+    let revert = |q: u64| {
+        let mut x = z.zone.clone();
+        let qo = (q - ZONE) as usize;
+        x[qo - 0x800..qo + nq].copy_from_slice(&zb.zone[qo - 0x800..qo + nq]);
+        x
+    };
+    let e = chk(&revert(r.dw[17]), &z, sent, r.table, tb).unwrap_err();
+    assert!(
+        e.contains("semn neaplicat"),
+        "V5-23: un dW lasat pe rs: {e}"
+    );
+    let e = chk(&revert(r.tab_qmd), &z, sent, r.table, tb).unwrap_err();
+    assert!(
+        e.contains("sumele nu aduna"),
+        "V5-23: colsum_tab vechi: {e}"
+    );
+    let mut tw = tb.clone();
+    tw[ENTRY_BYTES * 40 + 28] = 0;
+    let e = chk(&z.zone, &z, sent, r.table, &tw).unwrap_err();
+    assert!(e.contains("care scrie"), "V5-23: o intrare scrie: {e}");
+    let e = chk(&z.zone, &z, sent, r.table + 256, tb).unwrap_err();
+    assert!(e.contains("nu citeste tabelul"), "V5-23: alta adresa: {e}");
+    // finish_no_g's refusals leave the zone as it was
+    let t = up_mib(z.end);
+    let mut x = z0.zone.clone();
+    let e = qt::finish_no_g(
+        &mut x,
+        ZONE,
+        &z0.list,
+        &z0.qb,
+        z0.n_in,
+        (z0.qmds.clone(), z0.kinds.clone()),
+        g,
+        &z0.cst,
+        NOGP,
+        t,
+    )
+    .unwrap_err();
+    assert!(format!("{e:?}").contains("micro-lotul 0"), "V5-23: {e:?}");
+    assert_eq!(x, z0.zone);
+    let zn = nog_chain_cst(&plan, os_list(la.clone()), base, arena, false, false, false);
+    let mut x = zn.zone.clone();
+    let e = qt::finish_no_g(
+        &mut x,
+        ZONE,
+        &zn.list,
+        &zn.qb,
+        zn.n_in,
+        (zn.qmds.clone(), zn.kinds.clone()),
+        g,
+        &zn.cst,
+        NOGP,
+        t,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{e:?}").contains("colsum_tab"),
+        "V5-23: fara -cst: {e:?}"
+    );
+    assert_eq!(x, zn.zone);
+    let mut x = zb.zone.clone();
+    for bad_t in [zb.cst.base, plan.g + 4096, t + 4] {
+        let e = qt::finish_no_g(
+            &mut x,
+            ZONE,
+            &zb.list,
+            &zb.qb,
+            zb.n_in,
+            (zb.qmds.clone(), zb.kinds.clone()),
+            g,
+            &zb.cst,
+            NOGP,
+            bad_t,
+        );
+        assert!(e.is_err(), "V5-23: tabelul la {bad_t:#x}");
+    }
+    assert_eq!(x, zb.zone);
+    // V5-25
+    assert_eq!(
+        z.cut,
+        z0.cut + 1,
+        "V5-25: + vadd pe tabel (azi + vadd pe tot g)"
+    );
+    let dw_bytes: u64 = la[..ga::opt_start(&la).unwrap()]
+        .iter()
+        .filter_map(|l| match l {
+            MixedLaunch::Tc { tag, args, .. }
+                if *tag != "inapoi:cap-dW" && tag.ends_with("-dW") =>
+            {
+                Some(4 * u64::from(args.m) * u64::from(args.n))
+            }
+            _ => None,
+        })
+        .sum();
+    let sum_bytes: u64 = tb
+        .as_chunks::<ENTRY_BYTES>()
+        .0
+        .iter()
+        .map(|e| 4 * u64::from(u32::from_le_bytes([e[20], e[21], e[22], e[23]])))
+        .sum();
+    let today = ga::Accum::vadd_traffic(plan.n_params);
+    let tab_vadd = ga::Accum::vadd_traffic((ng.table.1 / 4) as usize);
+    let now = dw_bytes + sum_bytes + tab_vadd;
+    eprintln!(
+        "kt c510b CALCUL: #513 lot 6: {} dW + colsum_tab mutate ({} sume); QMD pana la taietura {} (micro-lotul 0: {}); octeti pe micro-lot azi {today}, acum {now} (dW {dw_bytes} + sume {sum_bytes} + vadd tabel {tab_vadd})",
+        r.dw.len(),
+        r.sums,
+        z.cut,
+        z0.cut
+    );
+    assert_eq!(today, 1_176_385_536, "V5-25: azi");
+    assert_eq!(dw_bytes, 339_738_624, "V5-25: dW");
+    assert_eq!(sum_bytes, 485_376, "V5-25: sume");
+    assert_eq!(tab_vadd, 150_994_944, "V5-25: vadd pe tabel");
+    assert_eq!(now, 491_218_944, "V5-25: acum");
+}

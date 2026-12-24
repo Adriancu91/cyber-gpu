@@ -475,6 +475,20 @@ impl CommandProcessor {
         self.programs.len() - 1
     }
 
+    /// C-210 VITEZA nr. 5 step (4b) (session 494): gives the program already registered with exactly `code` another
+    /// stand-in (the first registration of a code is the one a launch finds). Returns how many entries changed (0:
+    /// `code` was never registered — nothing changes). For a board where the same program is used in a new way (e.g.
+    /// `mm_s8_v9n_nt_rs_res` with `res = C`, whose model also accepts that case).
+    pub fn replace_program(&mut self, code: &[u8], run: ProgramFn, needs: Needs) -> usize {
+        let mut n = 0;
+        for p in self.programs.iter_mut().filter(|p| p.0 == code) {
+            p.1 = run;
+            p.2 = needs;
+            n += 1;
+        }
+        n
+    }
+
     /// C-139, SIMULARE of a **hypothesis** raised by os-305 (I13 passed on the
     /// board, I14 did not): the loads of a program go through a read cache of
     /// `line_bytes`-byte lines that is **not coherent** with later writes and

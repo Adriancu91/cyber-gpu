@@ -4090,3 +4090,432 @@ pub fn finish_pmax_attn(
         zone, zone_va, list, qmds, n_in, out, plan, progs, wprogs, dyx, &area.area, new, pre,
     )
 }
+
+// ---- C-210 VITEZA nr. 5 step (4b) (session 494, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §5): "add" at the end of the chain
+// The list of micro-batches 1 … n−1 of [`crate::grad_accum::NoG::micro`] (its `adunare:tabel` launch marks it) goes
+// through the whole 8-bit chain like any list; then [`finish_no_g`] switches the 48 dW products to
+// `mm_s8_v9n_nt_rs_res` with `res = C` (they add into `g`, step 2) and the one `colsum_tab` of `-cst` to
+// `colsum_tab_add` on an all-"add" table (the 98 sums add into `g`, step 1). [`check_no_g`] reads the zone about to be
+// sent and refuses one where a sign was not applied (a list 1 … n−1 without "add" would erase the sum: the K4 kind of
+// mistake) or where the list of micro-batch 0 adds. SIMULARE / CALCUL only; nothing here has run on a board.
+
+/// Where the programs [`finish_no_g`] and [`check_no_g`] look for and move to are loaded (256-byte aligned, non-zero):
+/// `rs` / `rs_res` = [`Q8Programs::rs`] / [`Q8Programs::rs_res`], `tab` = `colsum_tab` (`-cst`), `tab_add` =
+/// [`crate::colsum_tab::COLSUM_TAB_ADD`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoGPrograms {
+    pub rs: u64,
+    pub rs_res: u64,
+    pub tab: u64,
+    pub tab_add: u64,
+}
+
+/// What [`finish_no_g`] did: the QMDs it moved and the table "add" needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoGAdd {
+    /// QMD addresses of the dW products now on `mm_s8_v9n_nt_rs_res` (list order).
+    pub dw: Vec<u64>,
+    /// QMD address of the launch now on `colsum_tab_add`.
+    pub tab_qmd: u64,
+    /// Where the all-"add" table goes (16-byte aligned) and its bytes: write them there **once**, before the first
+    /// use (the table of `-cst` at `CstArea::base` stays as it is, for micro-batch 0's chain).
+    pub table: u64,
+    pub table_bytes: Vec<u8>,
+    /// Entries of the table (each one a sum that adds).
+    pub sums: usize,
+}
+
+/// The signs of `list` (a list of [`crate::grad_accum::NoG::micro`] or a whole step): the list indices, before the
+/// optimizer, of the dW products and of the column sums that write into `g` (`[g.0, g.0 + g.1)`), and whether the list
+/// is one of micro-batches 1 … n−1 (it has the `adunare:tabel` launch before the optimizer). Refuses a dW product or a
+/// sum before the optimizer that writes outside `g` (a producer the plan would not add).
+fn no_g_signs(list: &[MixedLaunch], g: (u64, u64)) -> GpuResult<(Vec<usize>, Vec<usize>, bool)> {
+    use crate::grad_accum::{NoGRole, no_g_role, opt_start};
+    use crate::train_step::Prog;
+    let cut = opt_start(list).ok_or(bad("fara g: lista fara optimizator"))?;
+    let in_g = |a: u64| a >= g.0 && a < g.0 + g.1;
+    let (mut dw, mut sums) = (Vec::new(), Vec::new());
+    let mut table = 0usize;
+    for (k, l) in list[..cut].iter().enumerate() {
+        match (no_g_role(l), l) {
+            (Some(NoGRole::Dw), MixedLaunch::Tc { args, .. }) => {
+                if !in_g(args.c) {
+                    return Err(bad("fara g: un dW scrie in afara lui g"));
+                }
+                dw.push(k);
+            }
+            (Some(NoGRole::ColSum), MixedLaunch::Std(x)) => {
+                if !in_g(cst_u64(&x.cbuf, 0x48)) {
+                    return Err(bad("fara g: o suma scrie in afara lui g"));
+                }
+                sums.push(k);
+            }
+            (_, MixedLaunch::Std(x)) if x.prog == Prog::Vadd && x.tag == "adunare:tabel" => {
+                table += 1;
+            }
+            _ => {}
+        }
+    }
+    if table > 1 {
+        return Err(bad("fara g: mai multe adunare:tabel"));
+    }
+    Ok((dw, sums, table == 1))
+}
+
+/// The QMD at `qva` in `zone`: (offset, words, program address, cbuf address, cbuf bytes).
+#[allow(clippy::type_complexity)]
+fn no_g_qmd(
+    zone: &[u8],
+    zone_va: u64,
+    qva: u64,
+) -> GpuResult<(usize, [u32; nvidia_rm570::QMD_SIZE / 4], u64, u64, usize)> {
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let n = nvidia_rm570::QMD_SIZE;
+    let off = qva
+        .checked_sub(zone_va)
+        .map(|o| o as usize)
+        .filter(|o| o.checked_add(n).is_some_and(|e| e <= zone.len()))
+        .ok_or(bad("fara g: un QMD in afara zonei"))?;
+    let w = words(zone, off);
+    let prog = u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(&w))
+        | (u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(&w)) << 32);
+    let cva = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(&w))
+        | (u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(&w)) << 32);
+    let csize = (q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_SIZE_SHIFTED4(0).get(&w) << 4) as usize;
+    Ok((off, w, prog, cva, csize))
+}
+
+/// The cbuf of `csize` bytes at `cva`, inside `zone`.
+fn no_g_cbuf(zone: &[u8], zone_va: u64, cva: u64, csize: usize) -> GpuResult<usize> {
+    cva.checked_sub(zone_va)
+        .map(|o| o as usize)
+        .filter(|o| o.checked_add(csize).is_some_and(|e| e <= zone.len()))
+        .ok_or(bad("fara g: cbuf in afara zonei"))
+}
+
+/// The arguments of a `mm_s8_v9n_nt_rs*` cbuf (as `finish_pp` reads them).
+fn no_g_rs_args(cb: &[u8]) -> RsArgs {
+    let base = tc::PUSH_BASE;
+    RsArgs {
+        mm: tc::Args {
+            a: cst_u64(cb, base),
+            b: cst_u64(cb, base + 0x08),
+            c: cst_u64(cb, base + 0x10),
+            bias: cst_u64(cb, base + 0x18),
+            m: cst_u32(cb, base + 0x20),
+            n: cst_u32(cb, base + 0x24),
+            k: cst_u32(cb, base + 0x28),
+            flags: cst_u32(cb, base + 0x2c),
+        },
+        sa: cst_u64(cb, s9::SA_AT),
+        sb: cst_u64(cb, s9::SB_AT),
+    }
+}
+
+/// The all-"add" table of `area` (its entries, word 7 = 1), after checking that every entry is a sign of the list
+/// (`sums`: list indices of the column sums that add) and every sign an entry.
+fn no_g_add_table(area: &CstArea, sums: &[usize]) -> GpuResult<crate::colsum_tab::AddTable> {
+    use crate::colsum_tab::{AddTable, ENTRY_BYTES, Entry, SumInto, Table};
+    let idx: Vec<usize> = area
+        .sums
+        .iter()
+        .flat_map(|s| s.sums.iter().flatten().copied())
+        .collect();
+    if idx.len() != sums.len() || !sums.iter().all(|k| idx.contains(k)) {
+        return Err(bad(
+            "fara g: sumele listei nu sunt exact intrarile tabelului -cst",
+        ));
+    }
+    let b = &area.table_bytes;
+    if b.len() != ENTRY_BYTES * idx.len() {
+        return Err(bad("fara g: tabelul -cst de alta lungime"));
+    }
+    let entries: Vec<Entry> = b
+        .as_chunks::<ENTRY_BYTES>()
+        .0
+        .iter()
+        .map(|e| Entry {
+            src: cst_u64(e, 0),
+            dst: cst_u64(e, 8),
+            rows: cst_u32(e, 16),
+            c: cst_u32(e, 20),
+        })
+        .collect();
+    let table = Table { entries };
+    if table.encode().as_deref() != Some(&b[..]) {
+        return Err(bad("fara g: tabelul -cst nu e cel al zonei"));
+    }
+    Ok(AddTable::all(table, SumInto::Add))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn no_g_checks(
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    g: (u64, u64),
+    area: &CstArea,
+    p: NoGPrograms,
+    table: u64,
+) -> GpuResult<(Vec<usize>, Vec<usize>, bool)> {
+    let ok = |v: u64| v != 0 && v.is_multiple_of(256);
+    if !(ok(p.rs) && ok(p.rs_res) && ok(p.tab) && ok(p.tab_add))
+        || p.rs == p.rs_res
+        || p.tab == p.tab_add
+        || !zone_va.is_multiple_of(256)
+    {
+        return Err(bad("fara g: programele lipsa, nealiniate sau aceleasi"));
+    }
+    if qmds.len() < n_in + list.len() {
+        return Err(bad("fara g: listele de alta lungime"));
+    }
+    if area.list_len != list.len() || cst_area(list, area.base, &[]).as_ref() != Ok(area) {
+        return Err(bad("fara g: zona -cst nu e a acestei liste"));
+    }
+    let tb = (crate::colsum_tab::ENTRY_BYTES * area.args.count as usize) as u64;
+    if table == 0
+        || !table.is_multiple_of(16)
+        || overlaps(table, tb, area.base, area.bytes)
+        || overlaps(table, tb, g.0, g.1)
+    {
+        return Err(bad(
+            "fara g: tabelul adunarii lipsa, nealiniat sau peste alta zona",
+        ));
+    }
+    no_g_signs(list, g)
+}
+
+/// C-210 VITEZA nr. 5 step (4b): applied as the **last** rewrite of the chain (`-wq`, `-wqa`, `-cst`, `-pmax`: after
+/// [`finish_cst`] and [`finish_pmax`], with the same `list` / `qmds` / `n_in`; `out` = what the chain returned) to the
+/// list of micro-batches 1 … n−1 of [`crate::grad_accum::NoG::micro`] (whole, with its optimizer, as the OS packs it):
+/// - every dW product of the list that writes into `g` (`(address, bytes)`), still on `mm_s8_v9n_nt_rs` (program at
+///   `p.rs`, cbuf exactly [`crate::mm_s8_v9::cbuf_rs`] of its arguments, its C the list's), moves to
+///   `mm_s8_v9n_nt_rs_res` with `res = C` ([`crate::mm_s8_v9::cbuf_rs_add`]): in its QMD only the program address
+///   changes (the same registers, shared memory, block and grid), its kind becomes `Product { prog:
+///   "mm_s8_v9n_nt_rs_res" }`;
+/// - the one `colsum_tab` launch of `-cst` (program at `p.tab`, cbuf = `area.args`) moves to `colsum_tab_add` (program
+///   address in its QMD, table address in its cbuf) reading the all-"add" table at `table` — returned in
+///   [`NoGAdd::table_bytes`], to write there once (the table of `-cst` stays for micro-batch 0's chain).
+///
+/// Every sum of the list must be an entry of the table and every entry a sum that writes `g`. Refuses: a list without
+/// `adunare:tabel` (micro-batch 0 or a whole step: nothing adds), a list without `-cst`, a QMD not as the chain built
+/// it, a product or a sum writing outside `g`, a table address over `-cst`'s area or over `g`. Everything is checked
+/// before the zone is touched; on refusal the zone is unchanged. The list of QMDs and its order do not change.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn finish_no_g(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    out: (Vec<u64>, Vec<Q8Kind>),
+    g: (u64, u64),
+    area: &CstArea,
+    p: NoGPrograms,
+    table: u64,
+) -> GpuResult<((Vec<u64>, Vec<Q8Kind>), NoGAdd)> {
+    use crate::colsum_tab::{COLSUM_TAB, COLSUM_TAB_ADD};
+    use crate::mm_s8_v9::V9N_NT_RS_RES;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let (qs, mut kinds) = out;
+    if qs.len() != kinds.len() {
+        return Err(bad("fara g: listele de alta lungime"));
+    }
+    let (dw, sums, adds) = no_g_checks(zone_va, list, qmds, n_in, g, area, p, table)?;
+    if !adds {
+        return Err(bad(
+            "fara g: lista fara adunare:tabel (micro-lotul 0): nimic de adunat",
+        ));
+    }
+    let add = no_g_add_table(area, &sums)?;
+    let set = |w: &mut [u32; nvidia_rm570::QMD_SIZE / 4], v: u64| -> GpuResult<Vec<u8>> {
+        q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER
+            .set(w, v as u32)
+            .map_err(GpuError::InvalidArgument)?;
+        q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER
+            .set(w, (v >> 32) as u32)
+            .map_err(GpuError::InvalidArgument)?;
+        Ok(w.iter().flat_map(|x| x.to_le_bytes()).collect())
+    };
+    let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut moved = Vec::with_capacity(dw.len());
+    let rs_kind = Q8Kind::Product {
+        prog: V9N_NT_RS.name,
+    };
+    for &k in &dw {
+        let MixedLaunch::Tc { args: la, .. } = &list[k] else {
+            return Err(bad("fara g: dW-ul nu e un produs"));
+        };
+        let qva = qmds[n_in + k];
+        let pos: Vec<usize> = (0..qs.len()).filter(|&i| qs[i] == qva).collect();
+        if pos.len() != 1 || kinds[pos[0]] != rs_kind {
+            return Err(bad(
+                "fara g: dW-ul nu e o singura data pe mm_s8_v9n_nt_rs in lant",
+            ));
+        }
+        let (off, mut w, prog, cva, csize) = no_g_qmd(zone, zone_va, qva)?;
+        if prog != p.rs
+            || q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&w) != V9N_NT_RS.registers
+            || csize != s9::CBUF_BYTES
+        {
+            return Err(bad("fara g: QMD-ul dW nu e al lui mm_s8_v9n_nt_rs"));
+        }
+        let coff = no_g_cbuf(zone, zone_va, cva, csize)?;
+        let cb = &zone[coff..coff + csize];
+        let rs = no_g_rs_args(cb);
+        if s9::cbuf_rs(&V9N_NT_RS, &rs).as_ref().map(|c| &c[..]) != Some(cb) || rs.mm.c != la.c {
+            return Err(bad("fara g: cbuf-ul dW nu e exact al lui _rs"));
+        }
+        let new_cb = s9::cbuf_rs_add(&rs).ok_or(bad("fara g: dW refuzat de cbuf_rs_add"))?;
+        writes.push((coff, new_cb.to_vec()));
+        writes.push((off, set(&mut w, p.rs_res)?));
+        moved.push((pos[0], qva));
+    }
+    // the one colsum_tab of -cst
+    let mut tabs = Vec::new();
+    for &qva in &qs {
+        let (off, w, prog, cva, csize) = no_g_qmd(zone, zone_va, qva)?;
+        if prog == p.tab {
+            tabs.push((qva, off, w, cva, csize));
+        }
+    }
+    let [(tq, toff, mut tw, tcva, tcs)] = tabs[..] else {
+        return Err(bad("fara g: nu exact un colsum_tab in lant (fara -cst?)"));
+    };
+    let old = area
+        .args
+        .cbuf()
+        .ok_or(bad("fara g: argumentele -cst refuzate"))?;
+    let tcoff = no_g_cbuf(zone, zone_va, tcva, tcs)?;
+    if tcs != crate::colsum_tab::CBUF_BYTES
+        || zone[tcoff..tcoff + tcs] != old[..]
+        || q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&tw) != COLSUM_TAB.registers
+        || COLSUM_TAB_ADD.registers != COLSUM_TAB.registers
+    {
+        return Err(bad("fara g: colsum_tab nu e cel construit de -cst"));
+    }
+    let new_args = add
+        .args(table)
+        .ok_or(bad("fara g: tabelul adunarii refuzat"))?;
+    let new_cb = new_args
+        .cbuf()
+        .ok_or(bad("fara g: tabelul adunarii refuzat"))?;
+    let table_bytes = add
+        .encode()
+        .ok_or(bad("fara g: tabelul adunarii refuzat"))?;
+    writes.push((tcoff, new_cb.to_vec()));
+    writes.push((toff, set(&mut tw, p.tab_add)?));
+    for (o, b) in writes {
+        zone[o..o + b.len()].copy_from_slice(&b);
+    }
+    for (i, _) in &moved {
+        kinds[*i] = Q8Kind::Product {
+            prog: V9N_NT_RS_RES.name,
+        };
+    }
+    Ok((
+        (qs, kinds),
+        NoGAdd {
+            dw: moved.iter().map(|(_, q)| *q).collect(),
+            tab_qmd: tq,
+            table,
+            table_bytes,
+            sums: sums.len(),
+        },
+    ))
+}
+
+/// C-210 VITEZA nr. 5 step (4b), the guard before sending: reads the finished `zone` (QMDs `sent`, the chain's output)
+/// of `list` and refuses it unless the signs are right. For a list of micro-batches 1 … n−1 (`adunare:tabel` in it):
+/// every dW product of the list that writes `g` on `mm_s8_v9n_nt_rs_res` with `res = C` (cbuf exactly
+/// [`crate::mm_s8_v9::cbuf_rs_add`]), exactly one `colsum_tab_add` and no `colsum_tab`, reading the table at `table`
+/// whose bytes `table_bytes` (what will be in VRAM) are `area`'s entries all in mode "add"; returns the signs applied
+/// (dW + sums: 48 + 98 = 146 at #513). For the list of micro-batch 0 (no `adunare:tabel`): no dW on `rs_res` with
+/// `res = C` and no `colsum_tab_add` (it writes the sum: an "add" there would add onto the last step's sum); returns
+/// 0. Reads only; nothing is sent.
+#[allow(clippy::too_many_arguments)]
+pub fn check_no_g(
+    zone: &[u8],
+    zone_va: u64,
+    list: &[MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    sent: &[u64],
+    g: (u64, u64),
+    area: &CstArea,
+    p: NoGPrograms,
+    table: u64,
+    table_bytes: &[u8],
+) -> GpuResult<usize> {
+    use crate::mm_s8_v9::V9N_NT_RS_RES;
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    let (dw, sums, adds) = no_g_checks(zone_va, list, qmds, n_in, g, area, p, table)?;
+    let mut n_tab = 0usize;
+    let mut n_tab_add = 0usize;
+    let mut tab_cb: Option<usize> = None;
+    for &qva in sent {
+        let (_, _, prog, cva, csize) = no_g_qmd(zone, zone_va, qva)?;
+        if prog == p.tab {
+            n_tab += 1;
+        }
+        if prog == p.tab_add {
+            n_tab_add += 1;
+            tab_cb = Some(no_g_cbuf(zone, zone_va, cva, csize)?);
+        }
+    }
+    let mut applied = 0usize;
+    for &k in &dw {
+        let MixedLaunch::Tc { args: la, .. } = &list[k] else {
+            return Err(bad("fara g: dW-ul nu e un produs"));
+        };
+        let qva = qmds[n_in + k];
+        if sent.iter().filter(|&&x| x == qva).count() != 1 {
+            return Err(bad("fara g: dW-ul lipseste din ce se trimite"));
+        }
+        let (_, w, prog, cva, csize) = no_g_qmd(zone, zone_va, qva)?;
+        let coff = no_g_cbuf(zone, zone_va, cva, csize)?;
+        let cb = &zone[coff..coff + csize];
+        let rs = no_g_rs_args(cb);
+        let on_add = prog == p.rs_res
+            && q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&w) == V9N_NT_RS_RES.registers
+            && rs.mm.c == la.c
+            && s9::cbuf_rs_add(&rs).as_ref().map(|c| &c[..]) == Some(cb);
+        match (adds, on_add) {
+            (true, true) => applied += 1,
+            (true, false) => return Err(bad("fara g: un dW nu aduna (semn neaplicat)")),
+            (false, true) => {
+                return Err(bad(
+                    "fara g: micro-lotul 0 aduna un dW (ar aduna peste pasul trecut)",
+                ));
+            }
+            (false, false) => {}
+        }
+    }
+    if !adds {
+        if n_tab_add != 0 {
+            return Err(bad(
+                "fara g: micro-lotul 0 aduna sumele (ar aduna peste pasul trecut)",
+            ));
+        }
+        return Ok(0);
+    }
+    if n_tab != 0 || n_tab_add != 1 {
+        return Err(bad(
+            "fara g: sumele nu aduna (colsum_tab vechi sau lipsa colsum_tab_add)",
+        ));
+    }
+    let add = no_g_add_table(area, &sums)?;
+    let want_cb = add
+        .args(table)
+        .and_then(|a| a.cbuf())
+        .ok_or(bad("fara g: tabelul adunarii refuzat"))?;
+    let c = tab_cb.ok_or(bad("fara g: colsum_tab_add fara cbuf"))?;
+    if zone[c..c + want_cb.len()] != want_cb[..] {
+        return Err(bad("fara g: colsum_tab_add nu citeste tabelul adunarii"));
+    }
+    if add.encode().as_deref() != Some(table_bytes) {
+        return Err(bad("fara g: tabelul adunarii are o intrare care scrie"));
+    }
+    Ok(applied + sums.len())
+}

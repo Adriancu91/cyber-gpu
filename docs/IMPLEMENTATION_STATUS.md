@@ -7,7 +7,7 @@ versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 493). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 494). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -177,11 +177,17 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **493** (24 dec 03:05–, **CI roșu pe `a94799b`**, reparat): Rust stable a trecut la 1.100, iar clippy are o regulă nouă (`chunks_exact_to_as_chunks`) care
   refuza `chunks_exact(8)` din `grad_accum::named` (singurul loc din spațiul de lucru). Înlocuit cu `as_chunks::<8>()` — aceleași cuvinte de 64 de biți, același rest
   ignorat, nicio schimbare de interfață. Cu clippy 1.100 local: `-D warnings` curat pe tot spațiul de lucru; fmt; no_std; lib 624 + T509 4/4 PASS (singurii care trec prin `named`); din suita întreagă, primele 177 de fișiere de test (1 513 teste) PASS, restul îl rulează CI-ul. NOT TESTED pe placă (nimic nou pentru placă).
+- **494** (24 dec 04:10–, COADA nr. 21b pasul (4b), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §5, predicțiile în `2edbf4c` înaintea codului): CI pe `896d974` în lucru
+  (nu roșu). Biblioteca (doar adăugări): `q8_train::{NoGPrograms, NoGAdd, finish_no_g, check_no_g}` (ultimul pas al lanțului pentru lista 1 … n−1: 48 dW → `rs_res`
+  cu `res = C`, `colsum_tab` → `colsum_tab_add` pe un tabel „adună”; paza semnelor), `gpu_sim::CommandProcessor::replace_program`. **T510 2/2 PASS** (V5-21…V5-25 DA):
+  pasul întreg n = 4, 3 pași, 12 loturi, `cap + -wqa -cst -pmax` **la bit** cu azi (SIMULARE); #513: 49 de QMD schimbate, nimic altceva, 146 de semne (CALCUL); fără (4b)
+  suma se șterge. clippy 1.100 `-D warnings`; fmt; no_std; lib 624; T505–T509 PASS. **Planul fără `acc` întreg în SIMULARE**; predat la OS
+  (`integration/cyber-universe/C-210_V5_fara_acc.md`). Nou pentru placă (la probă): `colsum_tab_add` (`8620f24a…`). NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
-La noi: COADA nr. 21b pasul (4b): „adună” la `finish_*` pentru cele 146 de semne (dW → `dw_into`, sume → `colsum_tab_add`), refuzul unei liste cu semne
-neaplicate, SIMULAREA pasului întreg (n = 4, 3 pași, la bit), apoi nota pentru OS și cererea de probă (R-V5a…c, scrise în §4).
+La noi: nimic liber în coadă. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
+R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.
 Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.
