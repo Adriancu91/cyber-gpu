@@ -3,11 +3,12 @@ versiunea întreagă din 14 dec (sesiunile 445–458): `docs/arhiva/2026-12-14/I
 versiunea întreagă din 15 dec (sesiunile 453–463): `docs/arhiva/2026-12-15/IMPLEMENTATION_STATUS.md`;
 versiunea întreagă din 17 dec (sesiunile 459–467): `docs/arhiva/2026-12-17/IMPLEMENTATION_STATUS.md`;
 versiunea întreagă din 20 dec (sesiunile 464–476): `docs/arhiva/2026-12-20/IMPLEMENTATION_STATUS.md`;
-versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/IMPLEMENTATION_STATUS.md`.
+versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/IMPLEMENTATION_STATUS.md`;
+versiunea întreagă din 24 dec (sesiunile 478–497): `docs/arhiva/2026-12-24/IMPLEMENTATION_STATUS.md`.
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 497). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 498). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -120,35 +121,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **470–477** (18–20 dec): întregi în `docs/arhiva/2026-12-23/IMPLEMENTATION_STATUS.md` (noaptea 1.7: toate DA; nopțile 3.8: **7 din 7 bune**, N1–N3,
   R-S1–R-S3 PASS pe rânduri MĂSURATE; `c201_k1::with_rows_file`, `c197_scurgere::rows_cut`; N4 NOT TESTED, niciun E10).
 
-- **478** (22 dec 00:05–, C-205 p. 2, `docs/C-205_MARIMEA_PE_PLACA.md`): CI pe `7eb5a21` verde. Comanda nouă C-205 preluată. Partea noastră: ce mărimi de
-  model Kronos încap în forma lui (lot 6 × 4) și cât ține pasul — CALCUL pe `Plan::bytes` (verificat pe arena MĂSURATĂ la lot 6 și lot 2) + zonele MĂSURATE
-  întinse (DEDUS). **Doar 12 straturi × E 768 încape azi** (~670 MiB peste rezervă); 16 straturi: −1,1 GiB; cu zonele lanțului pe rând (cod nou OS): +0,3 GiB;
-  plus 3 × 8: 20 de straturi +1,4 GiB. T494 7/7 PASS (CALCUL); fmt; clippy `-D warnings` (T494). Biblioteca neschimbată. Nimic nou pentru placă. NOT TESTED pe placă.
+- **478–483** (22–23 dec): întregi în `docs/arhiva/2026-12-24/IMPLEMENTATION_STATUS.md` (C-205 p. 2 mărimile și zonele comune; C-206 p. 5 `card_view`;
+  C-209 `model_mare`; C-210 M-1 p. 1 starea în RAM, G-1; drumul de mărire T500). Tot acolo, întregi, și sesiunile 484–497.
 
-- **479** (22 dec 09:05–, C-205 p. 2, completarea cerută de Kronos în `stare/kronos.md` 08:17, `docs/C-205_ZONE_COMUNE.md`): CI pe `8929894` verde.
-  Biblioteca (doar adăugări): `Accum::micro_mixed_shared` + `Accum::first_copy` — micro-lotul 0 pe același plan, apoi copia `acc = g` → aceeași listă la toate
-  micro-loturile, deci OS-ul poate folosi un singur set de zone ale lanțului (fără cele 3 copii; 16 straturi încape la limită, ~300 MiB). **T495 4/4 PASS
-  (SIMULARE)**: Z1–Z4 DA, aceleași greutăți la bit ca drumul de azi. Codul OS estimat: ~60–120 de rânduri + un scenariu QEMU; pasul la 16 straturi ~356 ms (DEDUS).
-  fmt; clippy `-D warnings`; no_std; T415, T494 PASS. Nimic nou pentru placă. NOT TESTED pe placă.
-
-- **480** (22 dec 21:10–, C-206 p. 5, comanda nouă, `docs/C-206_PLACA_PUNTE.md`): CI pe `0387067` verde. Biblioteca (doar adăugări): `gsp::card_view` —
-  ce poate spune puntea OS-ului despre placă din copia în RAM a ultimei citiri a tabloului (fără comandă, fără registru): LUCREAZA (MASURAT, ≤ 10 s),
-  TABLOU MUT, ODIHNA (temperatura de acum nu se vede), LIPSESTE. **T496 9/9 PASS (SIMULARE)**; fmt; clippy `-D warnings`; no_std; lib 622 PASS.
-  Nota OS (~30–50 de rânduri, DEDUS) și P1–P3 scrise înainte. Nimic nou pentru placă. NOT TESTED pe placă.
-
-- **481** (23 dec 00:08–, C-209, comanda nouă, `docs/C-209_MODEL_MARE.md`): CI pe `2c9524d` în lucru la pornire (nu roșu). Biblioteca (doar adăugări):
-  `model_mare` — `check_shape` (doar straturile se schimbă la E 768), `budget` (memoria: arena CALCUL + zonele DEDUS, = T494 la 1 MiB), `preflight`
-  (INCAPE / LA LIMITĂ sub 512 MiB / NU ÎNCAPE), `may_start`, `choose`, `step_us`. **T497 6/6 PASS**: M1, M2 SIMULARE (zonele comune la bit la n = 8 și
-  la 8 / 16 straturi), M3 listele la 16 × 768 și 20 × 768, M4–M6 CALCUL / DEDUS (16 și 20 de straturi încap la 3 × 8 cu zonele comune: +2 424 / +1 382 MiB,
-  pas ~411 / ~504 ms). fmt; clippy `-D warnings`; no_std; lib 622 PASS; T494 PASS. Nota OS. Nimic nou pentru placă. NOT TESTED pe placă.
-- **482** (23 dec 09:14–, C-210 M-1 p. 1, comanda nouă, `docs/C-210_M1_STAREA_IN_RAM.md`): CI pe `151bad4` verde. Biblioteca (doar adăugări): starea AdamW
-  în RAM pe pasul lui Kronos (pasul mixt, adunarea, zonele comune) — forma **MV** (m, v în RAM, `RamMv`) și **V** (doar v, `RamV`); `Accum::new_ram`,
-  `micro_mixed_shared_ram`, `Plan::new_mv_ram`, `step_mixed_accum_until_opt`, `model_mare::{State, budget_state, step_us_state, choose_state}` (până la
-  28 de straturi cu starea în RAM). **T498 6/6 PASS**: R1, R2 SIMULARE (aceiași biți ca azi, n = 4 / 8), R3 listele / ordinea / greșelile, R4–R5 CALCUL /
-  DEDUS (26 × 768 = 197 M încape la 3 × 8: V +523, MV +1 226 MiB; viteza la 12 × 768: V 0,82, MV 0,69), R6 ratată în parte (alege V, nu MV). fmt;
-  clippy `-D warnings`; no_std; lib 622; T193, T415, T494, T495, T497 PASS. Nota OS. Nou pentru placă: ordinea copiere ↔ calcul într-o trimitere. NOT TESTED pe placă.
-- **482 / 483** (23 dec, C-210 G-1 și drumul de mărire pe placă): `model_mare::grow` / `grow_map` (T499 5/5) și `model_mare::{ProbeRun, GrowProbe,
-  judge_grow_probe}` (T500 5/5), toate SIMULARE / CALCUL, la bit; notele OS / Kronos; amănuntele în `docs/C-210_G1_MARIREA.md`, `docs/C-210_DRUMUL_DE_MARIRE_PE_PLACA.md` și în acest fișier la `253b531`. NOT TESTED pe placă.
 - **484** (23 dec, K1 / K4, `docs/C-210_K1_TAIEREA_LA_ADUNARE.md`): K1 confirmat în SIMULARE (lista OS taia norma la 0,5); `Accum::check_clip`, `clip_threshold`,
   `micro_mixed_shared_all`; T501 4/4 PASS. **485** (K2 / K5 / K3, `docs/C-210_K2_K5_K3.md`): `ckpt_guard`, `q8_step::*_board`; T502 3/3 PASS. NOT TESTED pe placă.
 - **486** (23 dec, COADA nr. 21, VITEZA nr. 4, `docs/C-210_V4_GREUTATI_O_DATA.md`): `grad_accum::weights_once` + semnele; T503 4/4 PASS (SIMULARE la bit, ~−5,4 ms DEDUS);
@@ -189,9 +164,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **497** (24 dec 13:07–, nota centrului 12:57 la C-210, `docs/C-210_M1_RANDURI_LISTA.md`): CI verde pe `ec9ead9`. Doar documente (NOT TESTED pe placă): rândurile de listă
   pentru reluare — drumul A `cand-801n`: M-1 `ceas 120`, M-2 `ceas 120` doar după verdictul M-1 (aceeași lipsă de `pe parcurs`, CITIT `p_only_probe`), V4 `ceas 30`; drumul B `ceas 45`; R-C3 (M-2 ≤ 65 min, 70 %).
 
+- **498** (24 dec 16:10–, nota centrului 15:49 la C-210: A2 oprită la pasul 90.290 cu norma NaN, `docs/C-210_NAN_A2.md`): CI verde pe `ec9ead9`. Biblioteca (doar adăugări,
+  oprit implicit): `nefinit::{locate, backward_order, place, Located, Micro}` (unde apare primul nefinit în `g` / `acc`, în ordinea drumului înapoi) și
+  `nefinit::{opt_split, ScaleGuard, Verdict}` (pas sărit fără program nou: lista tăiată înaintea lui `opt_step`; S / 2, creștere × 2 după 2.000, plafon = S de azi).
+  **T512 2/2 PASS (SIMULARE, N1–N5 DA):** lista tăiată = cea de azi la bit (3 pași × 4); nefinitul PLANTAT (modelul plăcii refuză f16 nefinite) e găsit (tensorul,
+  micro-lotul), pasul sărit nu atinge w, m, v, pasul următor = pasul 1 al unei rulări noi la S / 2, la bit; lib `nefinit` 4/4; fmt; clippy pe partea atinsă; no_std.
+  Patch OS (NETESTAT în QEMU, `cargo check` trece): `budget_513_line` / `phase_513_line` cu pașii rulați; coada repornită prin rândul centrului `coada: REPORNITA dupa Q-<nr>`.
+  NOT TESTED pe placă. Matematica gărzii după o depășire = Kronos (regula A / B).
 ## 9. Următorul pas
 
-La noi: nimic liber în coadă. Nota 12:57 (497): rândurile de listă + ceasul date (`docs/C-210_M1_RANDURI_LISTA.md`). Nota 11:42 (496): răspunsul dat; proba M-1 se reia cu ceas 120 min sau cu propunerea OS (`integration/cyber-universe/C-210_M1_progres_si_rutina.md`). Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
+La noi: nimic liber în coadă. Nota 15:49 (498): `nefinit` + patch OS dați; dacă reluarea de la 16:03 cade iar la 90.290, rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. Nota 12:57 (497): rândurile de listă + ceasul date (`docs/C-210_M1_RANDURI_LISTA.md`). Nota 11:42 (496): răspunsul dat; proba M-1 se reia cu ceas 120 min sau cu propunerea OS (`integration/cyber-universe/C-210_M1_progres_si_rutina.md`). Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.

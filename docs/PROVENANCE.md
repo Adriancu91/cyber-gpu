@@ -1116,3 +1116,7 @@ Ideea (producătorii adună direct în `acc`) vine din revizia motorului (Echipa
 `mm_tc_v10_tn_add_on_cpu`, T507 (sesiunea 490, 24 dec 2026, C-210 VITEZA nr. 5 pasul (3), COADA nr. 21b): scrise de noi, peste `mm_tc_v9.comp` al nostru
 (sesiunile 296, 313, 320) și adunarea lui `vadd.comp` (al nostru). Ideea din revizia motorului (Echipa 25, `VITEZA.md` nr. 5). Compilat cu Mesa NAK 26.3.1 (MIT),
 unealta noastră `build2.sh`. Nimic GPL, niciun octet de firmware NVIDIA.
+
+`nefinit::{locate, backward_order, place, opt_split, ScaleGuard}`, T512 (sesiunea 498, 24 dec 2026, C-210 nota 15:49): scrise de noi. Ideea scării dinamice din
+Micikevicius et al., „Mixed Precision Training” (ICLR 2018) și comportamentul lui `torch.cuda.amp.GradScaler` (pas sărit, S / 2, creștere după un șir de pași buni),
+luate ca idee, nu ca cod. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.

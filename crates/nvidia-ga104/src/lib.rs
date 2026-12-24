@@ -183,6 +183,7 @@ pub mod mma16;
 pub mod mma16_probe;
 pub mod mmu;
 pub mod model_mare;
+pub mod nefinit;
 pub mod occupancy;
 pub mod opt_step;
 pub mod opt_step_h16;

@@ -1,0 +1,174 @@
+diff --git a/kernel/src/drivers/gpu_i14.rs b/kernel/src/drivers/gpu_i14.rs
+index 508248df..78dab870 100644
+--- a/kernel/src/drivers/gpu_i14.rs
++++ b/kernel/src/drivers/gpu_i14.rs
+@@ -20465,9 +20465,9 @@ fn train_513_resident<V: Mmio + ?Sized, K: Clock + ?Sized>(
+         if let Some(c) = lr_clock.as_ref().filter(|_| !urgent_stop.get()) {
+             if patch_k > 0 {
+                 let next = budget_last.get().and_then(|b| data.first_window(b));
+-                lines.push(phase_513_line(p, tag, budget_last.get(), steps, c.patch_s, run_secs(), budget_sim, next));
++                lines.push(phase_513_line(p, tag, budget_last.get(), steps, losses.len(), c.patch_s, run_secs(), budget_sim, next));
+             } else {
+-                lines.push(budget_513_line(p, tag, budget_last.get(), steps, c.budget_s, run_secs(), budget_sim));
++                lines.push(budget_513_line(p, tag, budget_last.get(), steps, losses.len(), c.budget_s, run_secs(), budget_sim));
+             }
+         }
+         // P6-435: the rates the recipe's clock gave (first, highest, last step of this start) and the clock at the end.
+@@ -22047,14 +22047,21 @@ const CKPT_513_PROBE_PATH_SIM: &str = "/tmp/punct-513/punct-proba.ck";
+ pub const PACHET_513_RETETA: &str = "/disk/antrenare/pachet/reteta.json";
+ 
+ /// P6-435 f: the line of the stop at the recipe's budget: after which step (of the N asked), the clock against the
+-/// budget; or that the clock did not reach it (the row asked fewer steps than the budget holds).
+-fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget_s: f64, now_s: f64, sim_step: usize) -> String {
++/// budget; or that the clock did not reach it (the row asked fewer steps than the budget holds). C-210 (centre note
++/// 24 Dec 15:49 p. 3): `ran` = the steps that really ran (`losses.len()`): a run stopped before (a norm that is not a
++/// number, an error) no longer reads "all N asked ran".
++#[allow(clippy::too_many_arguments)]
++fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, ran: usize, budget_s: f64, now_s: f64, sim_step: usize) -> String {
+     let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la buget dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s din bugetul {} s", now_s, budget_s) };
+     match last {
+         Some(b) => format!(
+             "{}: kronos --gpu: {}: oprirea la buget (P6-435 f, ca Kronos: inaintea unui pas, oprire cand ceasul >= bugetul): oprita dupa pasul {} din cei {} ceruti ({}); ultimul punct de control = dupa pasul {}, notat terminat",
+             p, tag, b, steps, clock, b
+         ),
++        None if ran < steps => format!(
++            "{}: kronos --gpu: {}: oprirea la buget (P6-435 f): bugetul NU a fost atins: rularea s-a OPRIT INAINTE, dupa pasul {} din cei {} ceruti ({}); motivul e in randul opririi de mai sus",
++            p, tag, ran, steps, clock
++        ),
+         None => format!(
+             "{}: kronos --gpu: {}: oprirea la buget (P6-435 f): bugetul NU a fost atins, toti cei {} pasi ceruti au rulat ({}); pentru o rulare cat bugetul, randul cere mai multi pasi",
+             p, tag, steps, clock
+@@ -22066,7 +22073,7 @@ fn budget_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, budget
+ /// `bucati_secunde`, and the window the token phase starts with (`next` = its index in the list and where it starts: the
+ /// index goes on past the change of phase, FAZA_PE_BUCATI_OS.md §2); or that the rows' steps ended before the phase did.
+ #[allow(clippy::too_many_arguments)]
+-fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, patch_s: f64, now_s: f64, sim_step: usize, next: Option<(usize, u64)>) -> String {
++fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, ran: usize, patch_s: f64, now_s: f64, sim_step: usize, next: Option<(usize, u64)>) -> String {
+     let clock = if sim_step > 0 { format!("SIMULARE: ceasul socotit la capatul fazei dupa pasul {}", sim_step) } else { format!("ceasul {:.1} s, faza {} s", now_s, patch_s) };
+     match last {
+         Some(b) => format!(
+@@ -22074,6 +22081,10 @@ fn phase_513_line(p: &str, tag: &str, last: Option<usize>, steps: usize, patch_s
+             p, tag, b, steps, clock, b + 1,
+             next.map_or(String::from("dupa ultima fereastra a listei"), |(i, s)| format!("prima lui fereastra = inceput[{}] = {}", i, s))
+         ),
++        None if ran < steps => format!(
++            "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): NEATINS: rularea s-a OPRIT INAINTE, dupa pasul {} din cei {} ceruti ({}); motivul e in randul opririi de mai sus",
++            p, tag, ran, steps, clock
++        ),
+         None => format!(
+             "{}: kronos --gpu: {}: capatul fazei pe bucati (P6-519 pasul 3): NEATINS: toti cei {} pasi ceruti au rulat pe bucati ({}); randul cere mai multi pasi",
+             p, tag, steps, clock
+diff --git a/kernel/src/shell/coada.rs b/kernel/src/shell/coada.rs
+index 0c1a9080..37bb9d31 100644
+--- a/kernel/src/shell/coada.rs
++++ b/kernel/src/shell/coada.rs
+@@ -33,6 +33,8 @@ const MAX_NOTES_PER_ROUND: usize = 5;
+ pub const STOP_AFTER: usize = 2;
+ /// The words of the state file's line that stops the queue.
+ const STOPPED: &str = "coada: OPRITA";
++/// C-210 (15:49 p. 4): the start of the centre's restart line in the queue ([`restarted_after`]).
++const RESTARTED: &str = "coada: REPORNITA dupa Q-";
+ 
+ /// One test row of the centre's queue.
+ #[derive(Debug, PartialEq, Eq, Clone)]
+@@ -212,14 +214,17 @@ enum End {
+     WrongRow,
+ }
+ 
+-/// The OS's state file, line by line in order: (id, what happened).
+-fn state(text: &str) -> (bool, Vec<(u32, End)>) {
++/// The OS's state file, line by line in order: (whether a stop line holds, (id, what happened)). C-210 (centre note
++/// 24 Dec 15:49 p. 4): a stop line holds only if it came after a row newer than the centre's restart line
++/// ([`restarted_after`]). Every row's end is kept (a row that ended is never started again).
++fn state(text: &str, after: u32) -> (bool, Vec<(u32, End)>) {
+     let mut stopped = false;
++    let mut newest = 0u32;
+     let mut out = Vec::new();
+     for line in text.lines() {
+         let line = line.trim().trim_start_matches("- ");
+         if line.starts_with(STOPPED) {
+-            stopped = true;
++            stopped = stopped || newest > after;
+             continue;
+         }
+         let p = parts(line);
+@@ -233,16 +238,34 @@ fn state(text: &str) -> (bool, Vec<(u32, End)>) {
+         } else {
+             continue;
+         };
++        newest = newest.max(id);
+         out.push((id, end));
+     }
+     (stopped, out)
+ }
+ 
++/// C-210 (centre note 24 Dec 15:49 p. 4): the centre's line in ITS queue `coada: REPORNITA dupa Q-<nr> · <who, when>`
++/// (written only with Adrian's "da", as a stop is lifted): the stop lines and the failures of rows up to `<nr>` no longer
++/// stop the queue. The OS's state file is never touched by anyone else. The highest such number, 0 without one.
++pub fn restarted_after(queue_text: &str) -> u32 {
++    queue_text
++        .lines()
++        .filter_map(|l| l.trim().trim_start_matches("- ").strip_prefix(RESTARTED))
++        .filter_map(|rest| row_id(&format!("Q-{}", rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""))))
++        .max()
++        .unwrap_or(0)
++}
++
+ /// Cycle failures at the end of the state file, in a row (a GATA breaks the run; wrong rows are skipped).
+ pub fn failures_in_a_row(state_text: &str) -> usize {
+-    let (_, lines) = state(state_text);
++    failures_in_a_row_after(state_text, 0)
++}
++
++/// [`failures_in_a_row`] without the rows up to `after` (the centre's restart line, [`restarted_after`]).
++pub fn failures_in_a_row_after(state_text: &str, after: u32) -> usize {
++    let (_, lines) = state(state_text, after);
+     let mut n = 0;
+-    for (_, end) in lines.iter().rev() {
++    for (_, end) in lines.iter().rev().filter(|(id, _)| *id > after) {
+         match end {
+             End::Failed => n += 1,
+             End::Done => break,
+@@ -254,11 +277,12 @@ pub fn failures_in_a_row(state_text: &str) -> usize {
+ 
+ /// The next thing to do, from the centre's queue and the OS's own state file.
+ pub fn next(queue_text: &str, state_text: &str) -> Next {
+-    let (stopped, lines) = state(state_text);
++    let after = restarted_after(queue_text);
++    let (stopped, lines) = state(state_text, after);
+     if stopped {
+         return Next::Stopped(String::from("coada e OPRITA in coada-os-stare.md (o porneste doar Adrian, prin centru)"));
+     }
+-    let failures = failures_in_a_row(state_text);
++    let failures = failures_in_a_row_after(state_text, after);
+     if failures >= STOP_AFTER {
+         return Next::Stopped(format!("{} esecuri la rand: coada se opreste, trebuie Adrian", failures));
+     }
+@@ -560,7 +584,7 @@ pub fn round() {
+         let (line, start) = match next(&queue, &state) {
+             Next::Empty => return,
+             Next::Stopped(why) => {
+-                if !state.lines().any(|l| l.trim_start_matches("- ").starts_with(STOPPED)) {
++                if !self::state(&state, restarted_after(&queue)).0 {
+                     let r = append_state(&format!("{} ({}; o porneste doar Adrian, prin centru)\n", STOPPED, why));
+                     auto::say(&format!("coada: OPRITA: {} (scris in hub: {})\n", why, if r.is_ok() { "da" } else { "NU" }));
+                 }
+@@ -671,6 +695,18 @@ pub fn self_test() {
+     assert_eq!(next(&q, &s3), Next::Empty);
+     // 8. The stop line written by the OS holds even with rows left.
+     assert!(matches!(next(&q, "coada: OPRITA (2 esecuri la rand, trebuie Adrian)\n"), Next::Stopped(_)));
++    // 8b. C-210 (15:49 p. 4): the centre's restart line in the queue lifts the stop and the two failures before it.
++    let stop = format!("{}coada: OPRITA (2 esecuri la rand: coada se opreste, trebuie Adrian)\n", s2);
++    assert!(matches!(next(&q, &stop), Next::Stopped(_)), "coada: oprita inainte");
++    let q5 = format!("{}coada: REPORNITA dupa Q-5 \u{b7} Adrian prin centru\n", q);
++    assert_eq!(restarted_after(&q5), 5);
++    assert_eq!(failures_in_a_row_after(&stop, 5), 0);
++    assert_eq!(queue(&q5).len(), 5, "coada: randul repornirii nu e un rand de test");
++    assert_eq!(next(&q5, &stop), Next::Empty, "coada: repornita, nimic ramas");
++    let q4 = format!("{}coada: REPORNITA dupa Q-4\n", q);
++    assert!(matches!(next(&q4, &stop), Next::Stopped(_)), "coada: o repornire mai veche nu ridica oprirea de dupa Q-5");
++    let again = format!("{}{}{}{}", stop, state_line(6, "ESUAT", "14:00", "x"), state_line(7, "ESUAT", "15:00", "y"), "coada: OPRITA (2)\n");
++    assert!(matches!(next(&q5, &again), Next::Stopped(_)), "coada: doua esecuri noi o opresc iar");
+     // 9. The same Q twice: the second is wrong.
+     let dup = format!("- Q-7 \u{b7} os-1 \u{b7} {t}\n- Q-7 \u{b7} os-2 \u{b7} {t}\n");
+     assert!(matches!(queue(&dup).as_slice(), [Ok(_), Err((7, _))]));

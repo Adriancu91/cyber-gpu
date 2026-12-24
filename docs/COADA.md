@@ -174,6 +174,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 25. [x] **Nota centrului 24 dec 12:57 la C-210 (revizia motorului, `M1-BLOCAT.md`):** centrul nu reia M-1, M-2, V4 până nu sunt în stare rândurile de listă + ceasul.
    **Sesiunea 497 (`docs/C-210_M1_RANDURI_LISTA.md`, CITIT / CALCUL):** drumul A (azi, `cand-801n`): M-1 `ceas 120`, M-2 `ceas 120` doar după verdictul M-1, V4 `ceas 30`;
    drumul B (cu propunerea OS): `ceas 45`; M-2 are aceeași lipsă (CITIT); R-C3 scrisă înainte. AȘTEAPTĂ: centrul pune rândurile.
+26. [x] **Nota centrului 24 dec 15:49 la C-210 (A2 oprită la pasul 90.290, norma NaN):** (1) unde apare primul nefinit, (2) paza, (3) `budget_513_line`, (4) coada după 2 ESUAT.
+   **Sesiunea 498 (`docs/C-210_NAN_A2.md`):** `nefinit::locate` + `opt_split` / `ScaleGuard` (oprite implicit), T512 2/2 SIMULARE; patch OS pentru (3) și (4) în
+   `integration/cyber-universe/C-210_nota1549/`. AȘTEAPTĂ: reluarea de la 16:03 (NaN din nou la 90.290?), legarea în OS, Kronos pentru gardă.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

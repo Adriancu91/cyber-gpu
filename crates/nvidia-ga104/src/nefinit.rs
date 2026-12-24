@@ -1,0 +1,521 @@
+//! C-210, centre note 24 Dec 15:49 (`docs/C-210_NAN_A2.md`): night A2 stopped at step 90 290 with a gradient norm that
+//! is not a number, the loss of that step a number (2.7153902). Two library pieces for the OS, both **off by default**:
+//!
+//! 1. [`locate`] — WHERE the first non-finite value appeared. After a step whose norm is not finite the OS may read
+//!    back `g` (the summed gradient the norm was taken on) and, with accumulation, `acc` (the sum of micro-batches
+//!    0 … n−2). The backward pass writes the gradients from the head down to the embeddings, and a value that is not a
+//!    number spreads downward through dX; so the first tensor *in backward order* that holds one names the sub-block
+//!    where it started. `acc` clean and `g` not = the last micro-batch did it.
+//! 2. [`opt_split`] + [`ScaleGuard`] — a guard that skips such a step instead of stopping the run: the step's list is
+//!    sent in two parts, cut before `opt_step` (the forward and backward pass, the norm and the 1/S product first; the
+//!    CPU reads the norm; `opt_step` only if it is finite). A skipped step leaves w, m, v and AdamW's step counter as
+//!    they were; S is halved and grows back (×2) after a run of good steps, never above its ceiling. With the ceiling
+//!    at today's S and no overflow, every step is the same launches in the same order: the same bits as today
+//!    (T512, SIMULARE). Lowering S changes the rounding of the f16 pieces, so the guard changes the step's math only
+//!    after an overflow — that is Kronos's decision (rule A / B), not ours.
+//!
+//! Pure functions on host memory: nothing here touches the board or a register. Idea: dynamic loss scaling as in
+//! mixed-precision training (Micikevicius et al. 2018, "Mixed Precision Training"; PyTorch's `GradScaler` as
+//! behaviour, not code). Our own code (`docs/PROVENANCE.md`).
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use gpu_compute::train::{Arch, PER_LAYER};
+use gpu_core::error::{GpuError, GpuResult};
+
+use crate::train_step::{MixedLaunch, Prog};
+
+fn bad(why: &'static str) -> GpuError {
+    GpuError::InvalidArgument(why)
+}
+
+/// How many values of one tensor's gradient are not finite numbers, and the largest finite one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TensorScan {
+    /// Index in [`Arch::tensors`] (PyTorch's `named_parameters()` order).
+    pub index: usize,
+    /// The tensor's name.
+    pub name: String,
+    /// NaN values.
+    pub nan: usize,
+    /// +infinity.
+    pub pos_inf: usize,
+    /// −infinity.
+    pub neg_inf: usize,
+    /// The largest |value| among the finite ones (0 if none).
+    pub max_abs: f32,
+}
+
+impl TensorScan {
+    /// All values that are not finite.
+    pub fn bad(&self) -> usize {
+        self.nan + self.pos_inf + self.neg_inf
+    }
+}
+
+fn scan(index: usize, name: String, x: &[f32]) -> TensorScan {
+    let mut t = TensorScan {
+        index,
+        name,
+        ..TensorScan::default()
+    };
+    for &v in x {
+        if v.is_nan() {
+            t.nan += 1;
+        } else if v == f32::INFINITY {
+            t.pos_inf += 1;
+        } else if v == f32::NEG_INFINITY {
+            t.neg_inf += 1;
+        } else if v.abs() > t.max_abs {
+            t.max_abs = v.abs();
+        }
+    }
+    t
+}
+
+/// The tensors in the order the backward pass finishes their gradients: the final LayerNorm, then the layers from
+/// the last to the first (inside a layer: MLP out, MLP in, ln2, attention out, attention in, ln1), then the position
+/// table. The tied token table (index 0) is left out: it gets the head's dW first and the embedding's last, so it is
+/// reported apart ([`Located::token_table`]).
+pub fn backward_order(arch: &Arch) -> Vec<usize> {
+    let mut out = Vec::with_capacity(arch.tensor_count());
+    let fin = 2 + PER_LAYER * arch.layers;
+    out.push(fin);
+    out.push(fin + 1);
+    for l in (0..arch.layers).rev() {
+        let base = 2 + PER_LAYER * l;
+        for pair in (0..PER_LAYER / 2).rev() {
+            out.push(base + 2 * pair);
+            out.push(base + 2 * pair + 1);
+        }
+    }
+    out.push(1);
+    out
+}
+
+/// Which micro-batches the first non-finite value can come from (with accumulation, from `acc` against `g`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Micro {
+    /// No `acc` read (n = 1, or the plan without `acc`): not known.
+    Unknown,
+    /// `acc` (micro-batches 0 … n−2) is all finite: the last micro-batch.
+    Last,
+    /// `acc` already holds a value that is not finite: one of micro-batches 0 … n−2.
+    Earlier,
+}
+
+/// What [`locate`] found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Located {
+    /// Every tensor, in [`backward_order`], then the token table last.
+    pub tensors: Vec<TensorScan>,
+    /// The first tensor in backward order (the token table not counted) holding a value that is not finite: index
+    /// into [`Located::tensors`].
+    pub first: Option<usize>,
+    /// The tied token table's scan.
+    pub token_table: TensorScan,
+    /// Tensors with a value that is not finite (the token table included).
+    pub bad_tensors: usize,
+    /// All values that are not finite.
+    pub bad_values: usize,
+    /// From `acc`.
+    pub micro: Micro,
+}
+
+/// Where in the model a tensor's gradient is made, in words the OS prints (ASCII).
+pub fn place(arch: &Arch, index: usize) -> String {
+    let fin = 2 + PER_LAYER * arch.layers;
+    match index {
+        0 => String::from("tabelul simbolurilor (legat de cap: cap-dW intai, intrarea la urma)"),
+        1 => String::from("tabelul pozitiilor (ultimul din drumul inapoi)"),
+        i if i == fin || i == fin + 1 => {
+            String::from("ultimul LayerNorm (chiar sub cap: dX al capului)")
+        }
+        i => {
+            let l = (i - 2) / PER_LAYER;
+            let what = match (i - 2) % PER_LAYER {
+                0 | 1 => "ln1",
+                2 | 3 => "atentia, intrarea (q, k, v)",
+                4 | 5 => "atentia, iesirea",
+                6 | 7 => "ln2",
+                8 | 9 => "MLP, intrarea (fc, GELU)",
+                _ => "MLP, iesirea (proj)",
+            };
+            format!("stratul {} din {}, {}", l, arch.layers, what)
+        }
+    }
+}
+
+/// Where the first non-finite value of a step's gradient appeared. `g` = the flat gradient the norm was taken on
+/// (`4 · n_params` bytes read back from `Plan::g`), `acc` = the accumulation area if the plan has one (`None`
+/// otherwise). Refuses sizes that are not the model's.
+pub fn locate(arch: &Arch, g: &[f32], acc: Option<&[f32]>) -> GpuResult<Located> {
+    let specs = arch.tensors();
+    let mut off = Vec::with_capacity(specs.len());
+    let mut at = 0usize;
+    for s in &specs {
+        off.push(at);
+        at += s.elements();
+    }
+    if g.len() != at || acc.is_some_and(|a| a.len() != at) {
+        return Err(bad("nefinit: marimea lui g / acc nu e a modelului"));
+    }
+    let one = |i: usize| {
+        scan(
+            i,
+            specs[i].name.clone(),
+            &g[off[i]..off[i] + specs[i].elements()],
+        )
+    };
+    let tensors: Vec<TensorScan> = backward_order(arch).into_iter().map(one).collect();
+    let token_table = one(0);
+    let first = tensors.iter().position(|t| t.bad() > 0);
+    let bad_tensors =
+        tensors.iter().filter(|t| t.bad() > 0).count() + usize::from(token_table.bad() > 0);
+    let bad_values = tensors.iter().map(TensorScan::bad).sum::<usize>() + token_table.bad();
+    let micro = match acc {
+        None => Micro::Unknown,
+        Some(a) if a.iter().all(|v| v.is_finite()) => Micro::Last,
+        Some(_) => Micro::Earlier,
+    };
+    Ok(Located {
+        tensors,
+        first,
+        token_table,
+        bad_tensors,
+        bad_values,
+        micro,
+    })
+}
+
+impl Located {
+    /// Nothing that is not a number in `g`.
+    pub fn clean(&self) -> bool {
+        self.bad_values == 0
+    }
+
+    /// The verdict in one line (ASCII, as the OS prints).
+    pub fn verdict(&self, arch: &Arch) -> String {
+        if self.clean() {
+            return String::from(
+                "g e tot numere: nefinitul nu e in gradient (doar in norma: cauta in gnorm / citire)",
+            );
+        }
+        let micro = match self.micro {
+            Micro::Unknown => "micro-lotul nu se stie (fara acc)",
+            Micro::Last => "in ULTIMUL micro-lot (acc curat)",
+            Micro::Earlier => "intr-unul din micro-loturile de dinainte (acc are deja nefinite)",
+        };
+        match self.first {
+            None => format!(
+                "primul nefinit: {} — restul modelului curat, deci la cap (d(logits) x iesirea ultimului LN) sau la intrare; {}",
+                place(arch, 0),
+                micro
+            ),
+            Some(k) => {
+                let t = &self.tensors[k];
+                let above = if k == 0 {
+                    String::from("nimic deasupra lui")
+                } else {
+                    format!("cei {} tensori de deasupra lui curati", k)
+                };
+                format!(
+                    "primul nefinit in ordinea drumului inapoi: {} ({}; {} NaN, {} +inf, {} -inf din el); {}; {} tensori atinsi, {} valori; {}",
+                    t.name,
+                    place(arch, t.index),
+                    t.nan,
+                    t.pos_inf,
+                    t.neg_inf,
+                    above,
+                    self.bad_tensors,
+                    self.bad_values,
+                    micro
+                )
+            }
+        }
+    }
+
+    /// One line per tensor that holds a value that is not finite, after one line on the clean part above the first
+    /// bad one (its largest |g| and where: how big the gradients arriving there were), at most `max` lines.
+    pub fn lines(&self, max: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(k) = self.first.filter(|&k| k > 0) {
+            let t = self.tensors[..k].iter().fold(&self.tensors[0], |b, t| {
+                if t.max_abs > b.max_abs { t } else { b }
+            });
+            out.push(format!(
+                "deasupra (curat, {} tensori): cel mai mare |g| {:.3e} in {}",
+                k, t.max_abs, t.name
+            ));
+        }
+        for t in self
+            .tensors
+            .iter()
+            .chain(core::iter::once(&self.token_table))
+        {
+            if out.len() >= max {
+                break;
+            }
+            if t.bad() > 0 {
+                out.push(format!(
+                    "{}: {} NaN, {} +inf, {} -inf; max |g| finit {:.3e}",
+                    t.name, t.nan, t.pos_inf, t.neg_inf, t.max_abs
+                ));
+            }
+        }
+        out
+    }
+}
+
+// ------------------------------------------------------------------ the guard: skip the step, lower S
+
+/// Where to cut a mixed step's list (the last micro-batch's, with accumulation) so the CPU can read the norm before
+/// the optimizer writes w, m, v: the index of its one `opt_step`, which must be its last launch. Everything before
+/// it (the backward pass, `acc + g`, the two norm launches, the 1/S product) runs first.
+pub fn opt_split(list: &[MixedLaunch]) -> GpuResult<usize> {
+    let is_opt = |l: &MixedLaunch| matches!(l, MixedLaunch::Std(x) if x.prog == Prog::OptStep);
+    let mut at = list
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| is_opt(l))
+        .map(|(i, _)| i);
+    match (at.next(), at.next()) {
+        (Some(i), None) if i + 1 == list.len() => Ok(i),
+        (Some(_), None) => Err(bad("garda: opt_step nu e ultima lansare")),
+        (None, _) => Err(bad("garda: lista fara opt_step")),
+        _ => Err(bad("garda: mai multe opt_step")),
+    }
+}
+
+/// What the guard says after the norm of a step was read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Verdict {
+    /// The norm is a number: send `opt_step`; the next step uses `next_s`.
+    Apply { next_s: f32 },
+    /// Not a number: do not send `opt_step` (w, m, v and the step counter stay); the next step uses `next_s`.
+    Skip { next_s: f32 },
+    /// Too many skips in a row, or S would fall under its floor: stop, as today.
+    Stop,
+}
+
+/// Dynamic loss scale: halve S at a step whose norm is not finite (the step is skipped), double it after
+/// `grow_after` good steps in a row, never above `s_max` or below `s_min`. With `s_max` = today's S the guard is the
+/// same as today until the first overflow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScaleGuard {
+    /// The S of the next step.
+    pub s: f32,
+    /// The ceiling (today: 16 384 for #513).
+    pub s_max: f32,
+    /// The floor: under it the guard stops the run.
+    pub s_min: f32,
+    /// Good steps in a row before S doubles.
+    pub grow_after: u32,
+    /// Skips in a row after which the run stops.
+    pub max_skips_in_a_row: u32,
+    /// Good steps since the last change of S.
+    pub good: u32,
+    /// Skips in a row now.
+    pub skips_in_a_row: u32,
+    /// Skipped steps in all.
+    pub skipped: u32,
+}
+
+/// The defaults proposed to Kronos (`docs/C-210_NAN_A2.md` §2): ceiling 16 384 (today's), floor 1 024, two
+/// thousand good steps before S grows back, stop after 4 skips in a row.
+pub const GROW_AFTER: u32 = 2000;
+/// See [`GROW_AFTER`].
+pub const MAX_SKIPS_IN_A_ROW: u32 = 4;
+/// See [`GROW_AFTER`].
+pub const S_MIN: f32 = 1024.0;
+
+impl ScaleGuard {
+    /// A guard starting at `s_max`. Refuses an S that is not a power of two or a floor above the ceiling.
+    pub fn new(
+        s_max: f32,
+        s_min: f32,
+        grow_after: u32,
+        max_skips_in_a_row: u32,
+    ) -> GpuResult<Self> {
+        let pow2 = |x: f32| (1.0..=16_777_216.0).contains(&x) && x.to_bits() & 0x007f_ffff == 0;
+        if !pow2(s_max)
+            || !pow2(s_min)
+            || s_min > s_max
+            || grow_after == 0
+            || max_skips_in_a_row == 0
+        {
+            return Err(bad(
+                "garda: S, plafon si podea puteri ale lui 2, podea <= plafon",
+            ));
+        }
+        Ok(ScaleGuard {
+            s: s_max,
+            s_max,
+            s_min,
+            grow_after,
+            max_skips_in_a_row,
+            good: 0,
+            skips_in_a_row: 0,
+            skipped: 0,
+        })
+    }
+
+    /// The proposal for #513: ceiling `s_max` (today's S), the defaults above.
+    pub fn proposed(s_max: f32) -> GpuResult<Self> {
+        Self::new(s_max, S_MIN, GROW_AFTER, MAX_SKIPS_IN_A_ROW)
+    }
+
+    /// After the step's norm (as read from `res[0]`, scaled by S·n) was read.
+    pub fn after_norm(&mut self, norm: f32) -> Verdict {
+        if norm.is_finite() {
+            self.skips_in_a_row = 0;
+            self.good += 1;
+            if self.good >= self.grow_after && self.s < self.s_max {
+                self.s *= 2.0;
+                self.good = 0;
+            }
+            return Verdict::Apply { next_s: self.s };
+        }
+        self.skips_in_a_row += 1;
+        self.skipped += 1;
+        self.good = 0;
+        let half = self.s / 2.0;
+        if self.skips_in_a_row > self.max_skips_in_a_row || half < self.s_min {
+            return Verdict::Stop;
+        }
+        self.s = half;
+        Verdict::Skip { next_s: half }
+    }
+
+    /// The report's line (ASCII).
+    pub fn line(&self) -> String {
+        format!(
+            "garda scarii (oprita implicit, C-210 15:49): S acum {}, plafon {}, podea {}; pasi sariti {} (la rand acum {}); {} pasi buni de la ultima schimbare (creste la {})",
+            self.s,
+            self.s_max,
+            self.s_min,
+            self.skipped,
+            self.skips_in_a_row,
+            self.good,
+            self.grow_after
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: Arch = Arch {
+        vocab: 8,
+        ctx: 4,
+        n_emb: 4,
+        heads: 2,
+        layers: 2,
+    };
+
+    fn zeros() -> Vec<f32> {
+        let n: usize = A.tensors().iter().map(|t| t.elements()).sum();
+        alloc::vec![0.0; n]
+    }
+
+    fn offset(i: usize) -> usize {
+        A.tensors()[..i].iter().map(|t| t.elements()).sum()
+    }
+
+    #[test]
+    fn order_covers_every_tensor_once() {
+        let mut o = backward_order(&A);
+        o.push(0);
+        assert_eq!(o.len(), A.tensor_count());
+        let mut s = o.clone();
+        s.sort();
+        s.dedup();
+        assert_eq!(s.len(), A.tensor_count());
+        let names = A.tensors();
+        assert_eq!(names[o[0]].name, "ln.weight");
+        assert_eq!(names[o[2]].name, "straturi.1.mlp.2.weight");
+        assert_eq!(names[o[13]].name, "straturi.1.ln1.bias");
+        assert_eq!(names[o[14]].name, "straturi.0.mlp.2.weight");
+        assert_eq!(names[o[o.len() - 2]].name, "emb_pozitie.weight");
+    }
+
+    #[test]
+    fn first_bad_in_backward_order() {
+        let mut g = zeros();
+        // layer 1 MLP in (fc weight) gets +inf, everything below it NaN, the token table NaN too
+        let fc1 = 2 + PER_LAYER + 8;
+        g[offset(fc1)] = f32::INFINITY;
+        for i in [2 + PER_LAYER + 6, 2 + 4, 1, 0] {
+            g[offset(i) + 1] = f32::NAN;
+        }
+        g[offset(2 + PER_LAYER + 10)] = 3.5; // the clean tensor above: MLP out
+        let r = locate(&A, &g, None).unwrap();
+        let k = r.first.unwrap();
+        assert_eq!(r.tensors[k].name, "straturi.1.mlp.0.weight");
+        assert_eq!(r.tensors[k].pos_inf, 1);
+        assert_eq!(r.bad_tensors, 5);
+        assert_eq!(r.micro, Micro::Unknown);
+        let v = r.verdict(&A);
+        assert!(v.contains("stratul 1 din 2, MLP, intrarea"), "{v}");
+        let l = r.lines(10);
+        assert!(
+            l[0].starts_with(
+                "deasupra (curat, 4 tensori): cel mai mare |g| 3.500e0 in straturi.1.mlp.2.weight"
+            ),
+            "{l:?}"
+        );
+        assert_eq!(l.len(), 6);
+    }
+
+    #[test]
+    fn only_the_token_table_means_the_head() {
+        let mut g = zeros();
+        g[3] = f32::NEG_INFINITY;
+        let acc = zeros();
+        let r = locate(&A, &g, Some(&acc)).unwrap();
+        assert_eq!(r.first, None);
+        assert_eq!(r.token_table.neg_inf, 1);
+        assert_eq!(r.micro, Micro::Last);
+        assert!(r.verdict(&A).contains("la cap"));
+        let mut acc2 = zeros();
+        acc2[7] = f32::NAN;
+        assert_eq!(locate(&A, &g, Some(&acc2)).unwrap().micro, Micro::Earlier);
+        assert!(locate(&A, &g[1..], None).is_err());
+        assert!(locate(&A, &zeros(), None).unwrap().clean());
+    }
+
+    #[test]
+    fn guard_halves_skips_grows_and_stops() {
+        let mut s = ScaleGuard::new(16384.0, 1024.0, 3, 2).unwrap();
+        assert_eq!(s.after_norm(0.5), Verdict::Apply { next_s: 16384.0 });
+        assert_eq!(s.after_norm(f32::NAN), Verdict::Skip { next_s: 8192.0 });
+        assert_eq!(
+            s.after_norm(f32::INFINITY),
+            Verdict::Skip { next_s: 4096.0 }
+        );
+        assert_eq!(s.after_norm(f32::NAN), Verdict::Stop);
+        let mut s = ScaleGuard::new(16384.0, 1024.0, 3, 2).unwrap();
+        s.after_norm(f32::NAN);
+        for _ in 0..2 {
+            assert_eq!(s.after_norm(1.0), Verdict::Apply { next_s: 8192.0 });
+        }
+        assert_eq!(s.after_norm(1.0), Verdict::Apply { next_s: 16384.0 });
+        for _ in 0..10 {
+            assert_eq!(
+                s.after_norm(1.0),
+                Verdict::Apply { next_s: 16384.0 },
+                "plafonul"
+            );
+        }
+        let mut f = ScaleGuard::new(2048.0, 1024.0, 3, 9).unwrap();
+        assert_eq!(f.after_norm(f32::NAN), Verdict::Skip { next_s: 1024.0 });
+        assert_eq!(f.after_norm(f32::NAN), Verdict::Stop, "podeaua");
+        assert!(ScaleGuard::new(1000.0, 1024.0, 3, 2).is_err());
+        assert!(ScaleGuard::new(1024.0, 2048.0, 3, 2).is_err());
+        let p = ScaleGuard::proposed(16384.0).unwrap();
+        assert!(p.line().contains("S acum 16384"));
+    }
+}
