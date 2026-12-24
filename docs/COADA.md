@@ -191,6 +191,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    nu 853); R-3 nou: ~390 MiB fără niciun număr schimbat (`dlogits` 192 nescris, `dwide` 36 neatins, zonele înapoi în locul lui `logits`); R-4 de 6–9 ori mai ieftin
    pe MiB decât RAM; R-5 deja ținut pe placă (K / V 36 MiB); vocabularul: aceeași matrice. AȘTEAPTĂ: „da”-ul centrului pentru R-3 în bibliotecă (SIMULARE la bit), apoi OS.
 
+30. [x] **Nota centrului 24 dec 22:05 la C-210 (proba V4 + zonele comune pe `cand-834b`, 21:33–21:51):** verdictul nostru; ce cumpărăm cu cei 1 117 MiB
+   (16 × 768 și 26 × 768 cu starea pe placă; un lot mai mare cu mai puține adunări).
+   **Sesiunea 502 (`docs/C-210_V4_ZONE_COMUNE_VERDICT.md`, T516 1/1 CALCUL, C1–C10 DA):** zonele comune DA, R-V4b DA (−5,7 ms), R-V4a NEDECIS (rata după ceas);
+   liberul ≈ 7 454 MiB; 16 × 768 6 × 4 LA LIMITĂ +283 (R-3 → +673); 26 × 768 doar 3 × 8 + P comun; 12 × 2 ~7,7 % pe simbol, nu încape fără P comun + R-3.
+   AȘTEAPTĂ: rândurile M / Z / O cu rată fixă (OS); „da”-ul centrului pentru R-3.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
