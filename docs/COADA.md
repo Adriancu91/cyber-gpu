@@ -197,6 +197,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    liberul ≈ 7 454 MiB; 16 × 768 6 × 4 LA LIMITĂ +283 (R-3 → +673); 26 × 768 doar 3 × 8 + P comun; 12 × 2 ~7,7 % pe simbol, nu încape fără P comun + R-3.
    AȘTEAPTĂ: rândurile M / Z / O cu rată fixă (OS); „da”-ul centrului pentru R-3.
 
+31. [x] **Nota centrului 24 dec 22:39 la C-210, punctul (2):** PREDARE → OS pentru R-3, întâi partea sigură (`dlogits` 192 + `dwide` 36 MiB), cu proba și predicția.
+   **Sesiunea 503 (`docs/C-210_R3_ZONE_MOARTE.md`, T517: 7 DA, R3-2 NU la literă):** `Plan::with_dead_zones_out` + `dead_zones::check`, −228 MiB (CALCUL), la bit (SIMULARE);
+   nota OS `integration/cyber-universe/C-210_R3_zone_moarte.md`. AȘTEAPTĂ: legarea în OS și proba R3a (centrul); apoi partea „probabil” (162 + 9 MiB) și punctul (5) al notei.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

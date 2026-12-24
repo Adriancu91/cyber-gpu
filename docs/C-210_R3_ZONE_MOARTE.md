@@ -57,4 +57,18 @@ antrenare (revizia: `git grep` nu găsește, o singură căutare) și Z-3 (micro
 
 ## 5. Rezultatul T517
 
-(se completează după rulare)
+Rulat în sesiunea 503 (`tests/calc_c210_r3_zone_moarte.rs` T517a/b, CALCUL; `tests/sim_c210_m2_p_comun.rs` T517c, SIMULARE). **7 DA, 1 NU la literă.**
+
+| # | Rezultat | Verdict |
+|---|---|---|
+| R3-1 | arena 4 689,9500 → 4 461,9495 MiB: −239 075 840 octeți = 228,0005 MiB (`dlogits` 201 326 848 + `dwide` 37 748 992) | **DA** |
+| R3-2 | 487 QMD-uri, aceleași programe; cuvinte mutate: 378 în zonă, 72 în tabele, toate după mutare. În fereastră: **2 cuvinte**, nu 1 — cbuf + 0x38 al erorii (QMD 115) și `src`-ul copiei f16 pe care `v10_xent16` a scos-o din listă (cbuf-ul ei rămas în zonă la 0x85200, QMD-ul ei la 0x85300, netrimis) | **NU la literă** (regula spunea „singurul”); fondul (mutare pură, aceleași programe) DA. Octeții rămași nu sunt trimiși plăcii: nicio lansare a listei finale nu-i numește |
+| R3-3 | `check`: 487 QMD-uri, 807 424 octeți de constante, 15 424 de tabel, 1 lansare tăcută | **DA** |
+| R3-4 | toate cele 9 refuzuri (fără GELU lipit, paza 0 / nealiniată, peste arenă, sub arenă, de două ori, eroarea netăcută la 0x38 → `Qmd`, tabel cu `dwide` → `Table`, QMD în afara zonei → `Outside`) | **DA** |
+| R3-5 | `xent_o16`, `xent_r`, `xent_r3`, `xent_ko16`: 0 citiri `c[0x0][0x38]` / `c[0x0][0x3c]`; `xent`: 2 | **DA** |
+| R3-6 | `resident()` înainte = după (aceleași adrese, aceeași pază), economia 228,0005 MiB | **DA** |
+| R3-7 | MINI: arena −4 260 352 octeți (= `dlogits` 4 194 560 + `dwide` 65 792); n = 4, 2 pași: la bit (pierderi 9,6758 / 9,714764, norme, greutăți, `acc`, m, v), starea pe placă și v în RAM | **DA** (SIMULARE) |
+| R3-8 | lista harnașamentului (eroarea veche `xent`): `check` refuză QMD 33, cbuf + 0x38 = paza | **DA** |
+
+Ce învățăm din R3-2: `check` se uită doar la constantele lansărilor trimise (corect: restul zonei nu se execută); o scanare a zonei întregi ar
+fi refuzat lista nopții din pricina copiei scoase. Nimic de schimbat în cod; la proba pe placă contează R3a-1…R3a-3.

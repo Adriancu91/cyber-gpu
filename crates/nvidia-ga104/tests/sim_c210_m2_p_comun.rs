@@ -213,7 +213,14 @@ enum Kind {
     Today,
     /// `Plan::new_p_only_tiles3` + `resident` (M-2: one shared P, rebuilt).
     POnly,
+    /// C-210 R-3 (T517): `Plan::new_tiles3` + `with_fused_gelu` + `resident` (the reference of R3-7).
+    Gelu,
+    /// C-210 R-3 (T517): `Kind::Gelu` + `with_dead_zones_out(GUARD3)` (`dlogits`, `dwide` out of the arena).
+    R3,
 }
+
+/// C-210 R-3 (T517): the guard window of `Kind::R3`, far from everything else of this board.
+const GUARD3: u64 = VA + 0x8000_0000;
 
 /// The copy program, after `mm_tc_gelu` (as the OS keeps it next to the step's programs, `ctx.copy_va`).
 const COPYV: u64 = PROGS + 0x1_0000 * 25;
@@ -287,9 +294,20 @@ fn plan_of(kind: Kind, ram: bool) -> Plan {
         (Kind::Today, true) => Plan::new_tiles3_mv_ram(MINI, B, T, x, HEAP),
         (Kind::POnly, false) => Plan::new_p_only_tiles3(MINI, B, T, x, HEAP),
         (Kind::POnly, true) => Plan::new_p_only_tiles3_mv_ram(MINI, B, T, x, HEAP),
+        (Kind::Gelu | Kind::R3, false) => {
+            Plan::new_tiles3(MINI, B, T, x, HEAP).map(|p| p.with_fused_gelu())
+        }
+        (Kind::Gelu | Kind::R3, true) => {
+            Plan::new_tiles3_mv_ram(MINI, B, T, x, HEAP).map(|p| p.with_fused_gelu())
+        }
     }
     .unwrap();
-    p.resident().unwrap()
+    let p = p.resident().unwrap();
+    if kind == Kind::R3 {
+        p.with_dead_zones_out(GUARD3).unwrap()
+    } else {
+        p
+    }
 }
 
 enum Opt {
@@ -818,4 +836,52 @@ fn t504f_rule_m2() {
         mm::judge_p_only_probe(&r, &ProbeRun { step_ms: None, ..p }, &big).m2b,
         Answer::Undecided
     );
+}
+
+/// C-210 R-3 (T517, `docs/C-210_R3_ZONE_MOARTE.md` §2), R3-7, SIMULARE: `dlogits` and `dwide` out of the arena =
+/// the same arena with them, bit for bit (losses, norms, weights, acc, m, v), n = 4, 2 steps, the state on the board
+/// and v in RAM; the R-3 arena smaller by exactly the two zones. R3-8: this harness's list has the old error `xent`
+/// (it loads and writes `dlogits`), so `dead_zones::check` refuses it with no quiet program — the case Z-2 the
+/// guard is for; in this model the guard window then holds pages (on the board it has none: the write faults).
+#[test]
+fn t517c_r3_same_bits_and_old_error_refused() {
+    use nvidia_ga104::dead_zones::{self as dz, Violation};
+    let (g, r) = (plan_of(Kind::Gelu, false), plan_of(Kind::R3, false));
+    let d = r.dead_zones().unwrap();
+    let r7_mem = g.bytes() - r.bytes() == d.saved()
+        && r.dlogits == GUARD3
+        && r.dwide == GUARD3 + d.dlogits_bytes;
+    println!(
+        "T517 R3-7 MINI: arena {} -> {} octeti (-{} = dlogits {} + dwide {})",
+        g.bytes(),
+        r.bytes(),
+        g.bytes() - r.bytes(),
+        d.dlogits_bytes,
+        d.dwide_bytes
+    );
+    for wh in [Where::Board, Where::V] {
+        let want = run(Kind::Gelu, 4, 2, wh, Fault::None).0;
+        let got = run(Kind::R3, 4, 2, wh, Fault::None).0;
+        assert_same(&got, &want, &format!("R3-7 {wh:?}"));
+        println!(
+            "T517 R3-7 {wh:?}: R-3 = fara R-3 la bit, pierderi {:?}",
+            floats(&want.losses)
+        );
+    }
+    // R3-8: one micro-batch's list of the R-3 plan, packed as `submit` packs it.
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let acc = Accum::new(&r, 4).unwrap();
+    let list = acc
+        .micro_mixed_shared(&r, 0, Recipe::AdamW513, &opt, 1, S)
+        .unwrap();
+    let (zone, qmds) = ts::pack_mixed_gelu(&list, prog_va, TC, TCG, ZONE).unwrap();
+    let v = dz::check(&zone, ZONE, &qmds, &[], &d, &[]);
+    println!("T517 R3-8 eroarea veche: {:?}", v.map_err(|x| x.line()));
+    let r8 = matches!(v, Err(Violation::Qmd { prog, at: 0x38, word, .. }) if prog == prog_va(Prog::Xent) && word == GUARD3);
+    println!(
+        "T517 R3-7 memoria {} | R3-7 bitii DA | R3-8 {}",
+        if r7_mem { "DA" } else { "NU" },
+        if r8 { "DA" } else { "NU" }
+    );
+    assert!(r7_mem && r8);
 }

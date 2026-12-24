@@ -1120,3 +1120,7 @@ unealta noastră `build2.sh`. Nimic GPL, niciun octet de firmware NVIDIA.
 `nefinit::{locate, backward_order, place, opt_split, ScaleGuard}`, T512 (sesiunea 498, 24 dec 2026, C-210 nota 15:49): scrise de noi. Ideea scării dinamice din
 Micikevicius et al., „Mixed Precision Training” (ICLR 2018) și comportamentul lui `torch.cuda.amp.GradScaler` (pas sărit, S / 2, creștere după un șir de pași buni),
 luate ca idee, nu ca cod. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.
+
+`train_step::{DeadZones, Plan::with_dead_zones_out, Plan::dead_zones}`, `dead_zones::{check, Scan, Violation}`, T517 (sesiunea 503, 24 dec 2026, C-210 nota 22:39 (2), R-3):
+scrise de noi, după bugetul nostru T515 și propunerea Z-2 a reviziei de motor (pagină de pază fără memorie, verificarea listei finale). Ideea paginii de pază e
+cunoscută din alocatoarele de memorie (guard pages), luată ca idee. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.

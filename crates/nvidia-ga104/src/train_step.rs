@@ -945,6 +945,35 @@ pub struct BatchVas {
     pub res: u64,
 }
 
+/// C-210 R-3, the "sure" part (`docs/C-210_R3_ZONE_MOARTE.md`, [`Plan::with_dead_zones_out`]): the two arena zones
+/// that the night's chain never writes or reads, taken out of the arena. `dlogits` (`rows · v` f32) is still an
+/// argument of the error launch (the head rewrites recognise it by this address, and `xent_o16` / `xent_r` /
+/// `xent_r3` / `xent_ko16` keep it in their constants without ever loading it); `dwide` (`rows · 4E` f32) is not
+/// named at all once GELU's backward is fused ([`Plan::with_fused_gelu`]). Both point into the guard window
+/// `[guard, guard + dlogits_bytes + dwide_bytes)`, which the OS leaves **without a page behind it**, so a launch that
+/// writes there by mistake faults instead of overwriting a live zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeadZones {
+    /// Start of the guard window (= the plan's `dlogits`).
+    pub guard: u64,
+    /// Arena bytes `dlogits` took (its 256-byte rounding and gap included).
+    pub dlogits_bytes: u64,
+    /// Arena bytes `dwide` took (the same way); `dwide` = `guard + dlogits_bytes`.
+    pub dwide_bytes: u64,
+}
+
+impl DeadZones {
+    /// The guard window `(start, bytes)`: nothing may be mapped there.
+    pub fn window(&self) -> (u64, u64) {
+        (self.guard, self.dlogits_bytes + self.dwide_bytes)
+    }
+
+    /// Arena bytes saved (= the window's length).
+    pub fn saved(&self) -> u64 {
+        self.dlogits_bytes + self.dwide_bytes
+    }
+}
+
 /// The board memory of the step: every address absolute (`base` + offset), 256-byte aligned.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -1031,6 +1060,8 @@ pub struct Plan {
     patch_k: usize,
     /// C-173 F step F-d ([`Plan::with_flash`]): `layers[l].p` holds the row log-sum-exp (B·H·T f32), not P.
     flash: bool,
+    /// C-210 R-3 ([`Plan::with_dead_zones_out`]): `dlogits` and `dwide` out of the arena; `None` = in it, as before.
+    dead: Option<DeadZones>,
     /// End of the arena (exclusive).
     pub end: u64,
 }
@@ -1869,8 +1900,125 @@ impl Plan {
             recompute,
             slots: None,
             flash,
+            dead: None,
             end: b.0,
         })
+    }
+
+    /// C-210 R-3, the "sure" part (`docs/C-210_R3_ZONE_MOARTE.md`): the same plan without room for `dlogits` and
+    /// `dwide` in the arena — 228 MiB less at #513 batch 6 (192 + 36 MiB, the same at any depth). Every zone after
+    /// `dlogits` moves down by the bytes taken out before it (order and gaps kept: a pure relocation); `dlogits`
+    /// becomes `guard` and `dwide` `guard + dlogits_bytes` ([`DeadZones`]). The launches, their order and their
+    /// numbers stay those of the plan before; only addresses change (T517, CALCUL on the night's 487 QMDs).
+    ///
+    /// Only for a chain on which nothing writes them: GELU's backward fused ([`Plan::with_fused_gelu`], else
+    /// refused here) and the error on `xent_o16` / `xent_r` / `xent_r3` / `xent_ko16` (the f16 head). The second
+    /// condition is a property of the packed list, not of the plan: the OS must run [`crate::dead_zones::check`] on
+    /// the final zone (after every rewrite) before the first step, and leave the guard window without pages. Refused:
+    /// already applied, `guard` 0 / not 256-aligned / overflowing, a window that overlaps the arena or its work zone.
+    /// Off unless asked for.
+    pub fn with_dead_zones_out(self, guard: u64) -> GpuResult<Self> {
+        if self.dead.is_some() {
+            return Err(bad("R-3: zonele moarte sunt deja scoase"));
+        }
+        if !self.fused_gelu {
+            return Err(bad(
+                "R-3: fara with_fused_gelu drumul inapoi scrie dwide; nu se scoate",
+            ));
+        }
+        if guard == 0 || !guard.is_multiple_of(256) {
+            return Err(bad("R-3: adresa de paza lipsa sau nealiniata"));
+        }
+        // The layout of `build_cap`: `loss_rows` right after `dlogits`, `dwide2` right after `dwide`.
+        let (dl, dw) = (self.dlogits, self.dwide);
+        if !(self.logits < dl && dl < self.loss_rows && self.dtmp < dw && dw < self.dwide2) {
+            return Err(bad("R-3: arena nu are asezarea asteptata"));
+        }
+        let (ld, lw) = (self.loss_rows - dl, self.dwide2 - dw);
+        let mv = |a: u64| -> u64 {
+            if a > dw {
+                a - ld - lw
+            } else if a > dl {
+                a - ld
+            } else {
+                a
+            }
+        };
+        let seg = |s: SegVas| SegVas {
+            off: mv(s.off),
+            dst: mv(s.dst),
+            rows: mv(s.rows),
+            count: s.count,
+        };
+        let bv = |b: BatchVas| BatchVas {
+            tok: mv(b.tok),
+            tgt: mv(b.tgt),
+            seg_tok: seg(b.seg_tok),
+            loss_rows: mv(b.loss_rows),
+            res: mv(b.res),
+        };
+        let ln = |l: LnSaved| LnSaved {
+            x: mv(l.x),
+            mean: mv(l.mean),
+            rstd: mv(l.rstd),
+        };
+        let mut p = self;
+        p.tok = mv(p.tok);
+        p.tgt = mv(p.tgt);
+        p.seg_tok = seg(p.seg_tok);
+        p.seg_pos = seg(p.seg_pos);
+        for l in &mut p.layers {
+            *l = LayerBufs {
+                ln1: ln(l.ln1),
+                h1: mv(l.h1),
+                qkv: mv(l.qkv),
+                p: mv(l.p),
+                att: mv(l.att),
+                ln2: ln(l.ln2),
+                h2: mv(l.h2),
+                u: mv(l.u),
+                act: mv(l.act),
+            };
+        }
+        for x in &mut p.xs {
+            *x = mv(*x);
+        }
+        p.lnf = ln(p.lnf);
+        p.hf = mv(p.hf);
+        p.logits = mv(p.logits);
+        p.loss_rows = mv(p.loss_rows);
+        p.dx = [mv(p.dx[0]), mv(p.dx[1])];
+        p.dtmp = mv(p.dtmp);
+        p.dwide2 = mv(p.dwide2);
+        p.dqkv = mv(p.dqkv);
+        p.ds = mv(p.ds);
+        p.dsum = mv(p.dsum);
+        p.part = mv(p.part);
+        p.res = mv(p.res);
+        p.slots = p.slots.map(|[a, b]| [bv(a), bv(b)]);
+        p.end = mv(p.end);
+        let d = DeadZones {
+            guard,
+            dlogits_bytes: ld,
+            dwide_bytes: lw,
+        };
+        let (g0, gl) = d.window();
+        let g1 = g0
+            .checked_add(gl)
+            .ok_or(bad("R-3: fereastra de paza trece de capatul adreselor"))?;
+        let a1 = p.base + p.bytes();
+        if g0 < a1 && p.base < g1 {
+            return Err(bad("R-3: fereastra de paza cade peste arena"));
+        }
+        p.dlogits = guard;
+        p.dwide = guard + ld;
+        p.dead = Some(d);
+        Ok(p)
+    }
+
+    /// C-210 R-3: the zones [`Plan::with_dead_zones_out`] took out; `None` for every other plan.
+    pub fn dead_zones(&self) -> Option<DeadZones> {
+        self.dead
     }
 
     /// Order 20:11 step 3 (`docs/C-160_P7_LIPIRE_INAPOI.md`): the same plan (same arena, same addresses) whose
@@ -2238,7 +2386,11 @@ impl Plan {
         p.mm_choice = self.mm_choice;
         p.mm_tile_gelu = self.mm_tile_gelu;
         p.colsum_split = self.colsum_split;
-        Ok(p)
+        // C-210 R-3: the rebuilt arena takes the two zones out again, with the same guard window.
+        match self.dead {
+            Some(d) => p.with_dead_zones_out(d.guard),
+            None => Ok(p),
+        }
     }
 
     /// True for the plans [`Plan::resident`] gives.
