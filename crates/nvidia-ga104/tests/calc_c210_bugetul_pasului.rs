@@ -493,7 +493,11 @@ fn words(b: &[u8]) -> impl Iterator<Item = u64> + '_ {
 
 fn find(zs: &[Zone], a: u64) -> Option<usize> {
     let i = zs.partition_point(|z| z.start <= a);
-    (i > 0 && a < zs[i - 1].start + zs[i - 1].len).then(|| i - 1)
+    if i > 0 && a < zs[i - 1].start + zs[i - 1].len {
+        Some(i - 1)
+    } else {
+        None
+    }
 }
 
 /// Per QMD: the zones it touches.

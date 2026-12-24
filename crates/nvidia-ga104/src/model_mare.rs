@@ -786,7 +786,7 @@ pub fn judge_state_ram_probe(
 /// is not positive.
 pub fn speed_ratio_on(fast_ms: f64, r_ms: f64, x_ms: f64) -> Option<f64> {
     let extra = x_ms - r_ms;
-    (fast_ms > 0.0 && r_ms > 0.0 && extra >= 0.0).then(|| fast_ms / (fast_ms + extra))
+    (fast_ms > 0.0 && r_ms > 0.0 && extra >= 0.0).then_some(fast_ms / (fast_ms + extra))
 }
 
 // ------------------------------------------------------------------ C-210 G-1: growing a trained model
