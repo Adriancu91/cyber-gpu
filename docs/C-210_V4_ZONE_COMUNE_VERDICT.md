@@ -50,3 +50,35 @@ la alt lot îl socotim proporțional cu lotul (DEDUS: toate cele trei piese țin
 | C10 | pasul pe simbol la 12 × 2 față de 6 × 4 (DEDUS, `step_us`, legea lanțului 11,17 + 9,88 · lot ms) | cu 4 … 10 % mai rapid | DA, 70 % |
 
 Rezultatul e la §3 (scris după rulare).
+
+## 3. Rezultatul T516 (după rulare; predicțiile de la §2 neschimbate, în `69eb29e`)
+
+`cargo test --release -p nvidia-ga104 --test calc_c210_ce_cumparam` (CALCUL, sesiunea 502): **1 / 1 PASS, C1–C10 toate DA.**
+
+| # | Cifra | Verdict |
+|---|---|---|
+| C1 | forma nopții cu zone comune ține 5 430 MiB → **liberul înaintea arenei ≈ 7 454 MiB** (cu M: 6 548 + 907 = 7 455); vechile 7 372 / 7 474 MĂSURATE | **DA** — dar M nu e o a doua dovadă: „≈ 907” e scos tot din 2 024 − 1 117; dovada e că 7 454 cade între cele două cifre vechi |
+| C2 | cele 3 copii în bibliotecă: 1 118 MiB față de 1 117,4 MĂSURAT | **DA** |
+| C3 | copia `acc = g` în `step_us`: +1,96 ms față de +2,215 MĂSURAT | **DA** (modelul pasului ține și pentru copie) |
+| C4 | 16 × 768, 6 × 4, zone comune: 6 915 MiB, marja **+283** | **DA** (LA LIMITĂ: doar probă scurtă, nu noapte) |
+| C5 | + R-3: 6 525 MiB, marja **+673** | **DA** (ÎNCAPE) |
+| C6 | 16 × 768, 3 × 8, zone comune: marja +2 404, pasul ~411 ms | **DA** |
+| C7 | 26 × 768, 3 × 8: lipsesc **200 MiB**; la 6 × 4 lipsesc 3 430 | **DA** |
+| C8 | 26 × 768, 3 × 8 + P comun: marja **+700**, pasul ~644 ms (+5 % P comun, DEDUS) | **DA** |
+| C9 | 12 × 768 la 12 × 2: lipsesc 1 589 MiB; la 24 × 1 lipsesc 7 927 | **DA** |
+| C10 | 12 × 2: ~254,2 ms față de ~275,3 la 6 × 4 → **7,7 % mai rapid pe simbol** (DEDUS) | **DA** |
+
+## 4. Răspunsurile la nota 22:05 (pe scurt)
+
+1. **Verdictul:** zonele comune DA (1 117 MiB, MĂSURAT); V4 la pas DA (−5,7 ms față de Z); V4 la pierderi NEDECIS (rata după ceas). Cu amândouă, pasul
+   e **−3,5 ms (−1,3 %) față de azi**. Niciuna nu schimbă vreun număr (SIMULARE la bit) → pentru Kronos nu e nevoie de A / B; dovada la bit vine
+   din rândurile (a) cu rată fixă.
+2. **16 × 768 cu starea pe placă:** la 6 × 4 cu zonele comune **LA LIMITĂ (+283 MiB)** — merge ca probă scurtă (DP), nu ca noapte după poarta noastră.
+   Devine ÎNCAPE cu R-3 (+673, 0 ms), cu P comun (+1 363, ~+5 % la pas) sau la 3 × 8 (+2 404, pasul ~411 în loc de ~356 ms). Calea cea mai ieftină:
+   **R-3** (încă doar propusă; aștept „da”-ul centrului ca s-o pun în bibliotecă cu SIMULARE la bit).
+3. **26 × 768 cu starea pe placă:** doar la 3 × 8 și doar cu **P comun** (+700 MiB); fără el lipsesc 200 MiB, cu R-3 singur tot lipsesc 5. Pasul ~644 ms
+   (~19 000 simb/s, DEDUS) — de 2,3 ori mai lent pe simbol decât azi; cu starea în RAM (M-1) mai lent încă.
+4. **Un lot mai mare cu mai puține adunări:** pe simbol da, mai rapid — 12 × 2 ~**7,7 %** (DEDUS, legea lanțului 11,17 + 9,88 · lot ms MĂSURATĂ doar
+   până la lot 9; la 12 e extrapolare), 24 × 1 ~12 %. Dar **nu încap** la 12 straturi: 12 × 2 cere încă ~1,6 GiB. Cu P comun + R-3 încape (+775 MiB),
+   însă P comun costă ~+5 % la pas (DEDUS) și V4 câștigă la 2 micro-loturi doar o treime din cât la 4 → câștigul net ~**2–3 %**, sub marja de eroare a
+   socotelii (±15 %). **Nu merită înaintea lui R-3 și a lui 16 × 768**; dacă se vrea, întâi o probă scurtă 12 × 2 (P comun + R-3) față de 6 × 4.
