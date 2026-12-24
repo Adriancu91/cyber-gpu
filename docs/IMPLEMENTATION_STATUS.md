@@ -7,7 +7,7 @@ versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 492). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 493). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -174,6 +174,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   de `acc`. Biblioteca (doar adăugări): `grad_accum::{NoGRole, no_g_role, NoGMap, no_g_map, NoG}`. **T509 4/4 PASS** (V5-17…V5-20 DA, CALCUL): pe #513 lot 6, 151 de
   lansări numesc `g`, toate cu rol, acoperire 100 %; listele 1 … n−1: 3 lansări schimbate + `vadd` pe tabel + 146 de semne pentru `finish`. fmt; clippy `-D warnings`;
   no_std; lib 624; T501 (K1), T495, T503, T505–T508 PASS. Planul NU e întreg până la (4b): nu se leagă, nimic nou pentru placă. NOT TESTED pe placă.
+- **493** (24 dec 03:05–, **CI roșu pe `a94799b`**, reparat): Rust stable a trecut la 1.100, iar clippy are o regulă nouă (`chunks_exact_to_as_chunks`) care
+  refuza `chunks_exact(8)` din `grad_accum::named` (singurul loc din spațiul de lucru). Înlocuit cu `as_chunks::<8>()` — aceleași cuvinte de 64 de biți, același rest
+  ignorat, nicio schimbare de interfață. Cu clippy 1.100 local: `-D warnings` curat pe tot spațiul de lucru; fmt; no_std; lib 624 + T509 4/4 PASS (singurii care trec prin `named`); din suita întreagă, primele 177 de fișiere de test (1 513 teste) PASS, restul îl rulează CI-ul. NOT TESTED pe placă (nimic nou pentru placă).
 
 ## 9. Următorul pas
 

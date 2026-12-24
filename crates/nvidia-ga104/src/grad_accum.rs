@@ -547,8 +547,10 @@ pub fn no_g_role(l: &MixedLaunch) -> Option<NoGRole> {
 fn named(l: &MixedLaunch) -> Vec<u64> {
     let words = |cb: &[u8]| -> Vec<u64> {
         cb[0x28..]
-            .chunks_exact(8)
-            .map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
             .collect()
     };
     match l {
