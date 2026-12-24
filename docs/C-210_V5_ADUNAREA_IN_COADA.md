@@ -159,3 +159,46 @@ Biblioteca (doar adăugări): `mm_tc_v10::{MM_TC_V10_TN_ADD, V10_TN_ADD, fits_tn
 (−374 MiB) costă 2 programe noi (`colsum_tab_add`, `mm_tc_v10_tn_add`) și schimbă biții doar pe rândurile tabelului de simboluri
 (în 2 ulp ale sumei termenilor); varianta A (−326 MiB) costă 1 program nou și păstrează biții peste tot. Alegerea se face la pasul (4),
 după cât îi trebuie lui M-1, cu predicția și regula probei scrise atunci. **NOT TESTED pe placă.**
+
+## 4. Pasul (4a) — alegerea A, harta producătorilor lui `g` și planul fără `g` (sesiunea 492)
+
+**Alegerea: varianta A** (−326 MiB, 1 program nou: `colsum_tab_add`; biți neschimbați peste tot). De ce, nu B:
+- **Proba se judecă la bit.** Cu A, pierderile celor 200 de pași trebuie să iasă identice cu martorul (aceeași regulă ca la VITEZA nr. 4).
+  Cu B, tabelul de simboluri iese altfel (în 2 ulp ale sumei termenilor, T507, la limită), deci proba ar avea nevoie de o regulă cu
+  toleranță, iar o abatere n-ar spune singură dacă e ordinea sumei sau o greșeală.
+- **Un singur lucru nou pe probă** (`REGULI.md` §6): A aduce pe placă 1 program nou (`colsum_tab_add`, `8620f24a…`) + o folosire nouă a
+  unui program vechi (`rs_res` cu `res = C`); B ar aduce 2 programe noi.
+- **Ajunge pentru M-1:** lui M-1 îi lipseau 282 MiB (nota 18:40, `gate`); A dă 326 MiB la 12 × 768 și, la 26 × 768, ~704 MiB (DEDUS:
+  g ~752 MiB minus tabelul de 48 MiB). Cei 48 MiB în plus ai lui B rămân o probă separată, mai târziu, dacă va fi nevoie.
+
+**Ce am găsit citind codul (înaintea predicțiilor), ideea planului:** nu e nevoie de un `acc` separat. **`g` însuși devine locul sumei**:
+micro-lotul 0 scrie gradientul în `g` (lista de azi, neschimbată), micro-loturile 1 … n−1 **adună** în `g`, iar optimizatorul rulează pe
+`g` ca azi (partea de după tăietură, neschimbată). Memoria în plus față de un pas fără adunare: doar un loc mic `tab` pentru tabelul de
+simboluri (16 384 × 768 × 4 = 48 MiB), în loc de `acc` (374 MiB). Cine scrie în `g` (lista #513 lot 6, citită cu „cine numește o adresă
+din `g`”, ca T324): 48 de produse dW (`*-dW`, pe 8 biți), 1 `cap-dW`, 98 de sume `colsum` (biasuri, γ / β), 2 `emb_back`
+(`pozitii` scrie, `simboluri` adună peste `cap-dW`); `gnorm` și `opt:pas` doar citesc. La micro-loturile 1 … n−1:
+- dW → `mm_s8_v9::dw_into(…, Add)` (`rs_res` cu `res = C = g`, pasul 2) și sumele → `colsum_tab_add` cu semnul 1 (pasul 1): **se fac la
+  `finish_*`** (acolo se nasc programele pe 8 biți și tabelul `-cst`) — **pasul (4b)**;
+- `emb_back pozitii`: modul `Add` (programul de azi, cuvântul de la 0x54 = 1): `g + s` = `acc + g` de azi, aceiași biți;
+- tabelul (varianta A): `cap-dW` scrie în `tab`, `emb_back simboluri` adună în `tab`, apoi `vadd` doar pe tabel: `g_tab = g_tab + tab`
+  = `acc + (cap + s)` de azi, aceiași biți. Lansările astea trei se schimbă **în lista dinaintea lui `finish`** — pasul (4a), acum.
+
+**Contractul (locul greșelii K4):** micro-lotul 0 trebuie să fie lista care **scrie**; o listă 1 … n−1 trimisă fără modul „adună” la dW
+și la sume ar șterge suma. De aceea (4a) întoarce lângă listă și **semnele** lansărilor pe care `finish` trebuie să le treacă la „adună”,
+iar (4b) va refuza o listă la care vreun semn n-a fost aplicat. Până la (4b) planul nu e întreg: **nu se leagă și nu merge la placă**.
+
+### Predicțiile pasului (4a) (scrise ÎNAINTEA codului și a testului; regula nu se schimbă după cifre)
+
+Numărătorile producătorilor le-am văzut deja (lista de mai sus, din citirea listei); acoperirea, octeții și rescrierea, nu.
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| V5-17 | Harta lui `g` pe #513 lot 6 (CALCUL) | fiecare lansare care numește `g` are un rol (altfel refuz); 48 dW, 98 sume, 1 `cap-dW`, 1 `pozitii`, 1 `simboluri` (în `cap-dW`), 2 cititori, toți producătorii înaintea optimizatorului, cititorii după; zonele scrise nu se suprapun și **acoperă tot `g`** (4 · 98 032 128 B) | DA, 80 % |
+| V5-18 | Memoria (CALCUL) | `tab` = 50 331 648 B; față de `Accum`: **−341 796 864 B = −325,96 MiB** la n = 4 | DA, 95 % |
+| V5-19 | Rescrierea listelor (CALCUL) | i = 0: lista = `micro_mixed_shared(0)` la octet (fără copia `acc = g`); i = 1, 2: aceeași listă cu exact 3 lansări schimbate (`cap-dW` c → `tab`, `simboluri` g → `tab`, `pozitii` modul 1) + 1 `vadd` pe tabel; semnele „adună” = 48 + 98 = 146; i = n − 1: în plus partea optimizatorului **identică** cu cea de azi; n = 1 = `step_mixed` | DA, 85 % |
+| V5-20 | Refuzurile | o lansare în plus care numește `g` fără rol; un producător după optimizator; două zone scrise care se suprapun; `simboluri` în afara `cap-dW`; n care nu e putere a lui 2; i ≥ n → refuzate | DA, 90 % |
+
+**Predicția probei pe placă (după (4b) și SIMULAREA întregului pas; scrisă acum, înaintea oricărei cifre):** forma lui Kronos 6 × 4,
+200 de pași, aceeași pornire, martor = același candidat fără opțiune. **R-V5a:** cele 200 de pierderi **la bit** cu martorul (85 %).
+**R-V5b:** memoria liberă raportată **+326 MiB ± 2 MiB** față de martor (90 %). **R-V5c** (de informare): pasul −3 … −8 ms (50 %;
+DEDUS: `vadd` pe tot `g` la 3 micro-loturi ≈ 3 × 1,18 GB mutați, înlocuit de ≈ 3 × 0,49 GB). Trece doar cu R-V5a și R-V5b DA.
