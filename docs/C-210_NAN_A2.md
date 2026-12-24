@@ -1,6 +1,6 @@
 # C-210, nota centrului 24 dec 15:49 — NaN-ul nopții A2 (pasul 90.290)
 
-Sesiunea Cyber-GPU 498, 24 dec 2026, 16:10–17:30 (ora României). Cloud, **fără placă**: nimic de aici nu a rulat pe RTX 3070 Ti.
+Sesiunea Cyber-GPU 498, 24 dec 2026, 16:10–16:40 (ora României). Cloud, **fără placă**: nimic de aici nu a rulat pe RTX 3070 Ti.
 Etichete: MĂSURAT (cifră de pe placă, din rapoartele OS), SIMULARE (`gpu-sim`), CITIT (cod citit), CALCUL / DEDUS.
 Răspunsul pentru centru și OS: hub `integrare/cyber-gpu/C-210/raspuns_C-210_nota1549_NaN_A2.md`.
 
@@ -10,6 +10,9 @@ Răspunsul pentru centru și OS: hub `integrare/cyber-gpu/C-210/raspuns_C-210_no
 - Normele de dinainte obișnuite (media 0,454, cea mai mare 0,674): oprire bruscă, nu o antrenare care fuge.
 - Pe 801k (`36dee321`), la NaN OS-ul doar oprește: **nu citește `g`**, deci din rapoartele de azi nu se poate spune unde (CITIT,
   `gpu_i14.rs` r. 20102-20104 pe `main`).
+
+- **Reluarea de la 16:03 (MĂSURAT, `ciclu-auto-20261224-1624.txt` r. 267, 1234, 1243):** din punctul 88.000, pasul 90.289 norma 0,576499 (la fel),
+  apoi **pasul 90.290 iar NaN, cu aceeași pierdere 2,7153902** → pasul e determinist, cauza e în calcul. Punctul 88.000 rămâne pe disc.
 
 ## 1. Unde apare primul nefinit — `nvidia_ga104::nefinit::locate` (nou, oprit implicit)
 - După un pas cu norma nefinită, `g` (gradientul adunat pe care s-a luat norma) e încă pe placă: `opt_step` doar îl citește
@@ -23,8 +26,9 @@ Răspunsul pentru centru și OS: hub `integrare/cyber-gpu/C-210/raspuns_C-210_no
   control de azi ~16 s fiecare, DEDUS din 990,8 s / 20 de puncte × 1,2 GiB), apoi `locate(arch, &g, Some(&acc))`, `verdict()` și
   `lines(8)` în raport. **Doar citiri de memorie deja citite la punctele de control: niciun registru, nicio comandă nouă.**
 - Rândul de listă cerut (după legarea în OS, opțiunea `--nefinit-unde`): reluarea din punctul 88.000, exact ca cea de la 16:03,
-  plus opțiunea; ceasul **30 min** (~11 min până la pasul 90.290 + citirea; CALCUL). Are rost **doar dacă reluarea de la 16:03
-  cade iar la 90.290 cu aceeași pierdere** (pas determinist); dacă trece, cauza a fost întâmplătoare și proba nu mai e nevoie.
+  plus opțiunea; ceasul **30 min** (~11 min până la pasul 90.290 + citirea; CALCUL). Are rost: reluarea de la 16:03 a căzut iar la
+  90.290 cu aceeași pierdere (§0). **Predicția (înaintea cifrei; regula = ce scrie `locate`):** primul nefinit în capul modelului (doar tabelul simbolurilor
+  sau ultimul LN) 50 %; în ultimele 2 straturi 30 %; mai jos 20 %; un singur micro-lot 80 %.
 
 ## 2. Paza propusă — `opt_split` + `ScaleGuard` (nouă, oprită implicit; matematica după o depășire = decizia lui Kronos)
 - **Pas sărit, fără program nou pe placă:** lista ultimului micro-lot se trimite în două bucăți, tăiată înaintea lui `opt_step`

@@ -176,7 +176,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    drumul B (cu propunerea OS): `ceas 45`; M-2 are aceeași lipsă (CITIT); R-C3 scrisă înainte. AȘTEAPTĂ: centrul pune rândurile.
 26. [x] **Nota centrului 24 dec 15:49 la C-210 (A2 oprită la pasul 90.290, norma NaN):** (1) unde apare primul nefinit, (2) paza, (3) `budget_513_line`, (4) coada după 2 ESUAT.
    **Sesiunea 498 (`docs/C-210_NAN_A2.md`):** `nefinit::locate` + `opt_split` / `ScaleGuard` (oprite implicit), T512 2/2 SIMULARE; patch OS pentru (3) și (4) în
-   `integration/cyber-universe/C-210_nota1549/`. AȘTEAPTĂ: reluarea de la 16:03 (NaN din nou la 90.290?), legarea în OS, Kronos pentru gardă.
+   `integration/cyber-universe/C-210_nota1549/`. Reluarea de la 16:03: NaN iar la 90.290, aceeași pierdere (MĂSURAT, determinist). AȘTEAPTĂ: legarea în OS + proba `--nefinit-unde`, Kronos pentru gardă.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
