@@ -177,6 +177,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 26. [x] **Nota centrului 24 dec 15:49 la C-210 (A2 oprită la pasul 90.290, norma NaN):** (1) unde apare primul nefinit, (2) paza, (3) `budget_513_line`, (4) coada după 2 ESUAT.
    **Sesiunea 498 (`docs/C-210_NAN_A2.md`):** `nefinit::locate` + `opt_split` / `ScaleGuard` (oprite implicit), T512 2/2 SIMULARE; patch OS pentru (3) și (4) în
    `integration/cyber-universe/C-210_nota1549/`. Reluarea de la 16:03: NaN iar la 90.290, aceeași pierdere (MĂSURAT, determinist). AȘTEAPTĂ: legarea în OS + proba `--nefinit-unde`, Kronos pentru gardă.
+27. [x] **Nota centrului 24 dec 18:01 la C-210 (NaN-ul lui A2):** „CERERE DE PROBĂ” cu rândurile de diagnostic, fără scriere peste punctul 88.000.
+   **Sesiunea 499 (`docs/C-210_NOTA1801_CERERE.md`, T513 SIMULARE: S1–S3 DA, S4 NU):** rândurile (a) `--nefinit-unde` / (b) `--scara-513 8192`, cu `--opreste-dupa-pas`;
+   `probe_scale`, `check_scale_pair`; patch OS `integration/cyber-universe/C-210_nota1801/`. AȘTEAPTĂ: legarea în OS, apoi proba (centrul).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

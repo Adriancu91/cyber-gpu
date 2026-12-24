@@ -171,9 +171,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   micro-lotul), pasul sărit nu atinge w, m, v, pasul următor = pasul 1 al unei rulări noi la S / 2, la bit; lib `nefinit` 4/4; fmt; clippy pe partea atinsă; no_std.
   Patch OS (NETESTAT în QEMU, `cargo check` trece): `budget_513_line` / `phase_513_line` cu pașii rulați; coada repornită prin rândul centrului `coada: REPORNITA dupa Q-<nr>`.
   NOT TESTED pe placă. Matematica gărzii după o depășire = Kronos (regula A / B).
+- **499** (24 dec 18:08–19:05, nota centrului 18:01 la C-210, `docs/C-210_NOTA1801_CERERE.md`): CERERE DE PROBĂ pentru NaN-ul lui A2 — rândurile (a) `--nefinit-unde`
+  și (b) `--scara-513 8192`, ambele cu `--opreste-dupa-pas` (fără nicio scriere peste punctul 88.000), predicțiile și regulile scrise înainte.
+  Nou în bibliotecă (oprit implicit): `nefinit::probe_scale`, `check_scale_pair` / `ScalePair` (PAZA-NAN §1b: pragul tăierii și 1/(S·n) din aceeași S).
+  **T513 SIMULARE:** S1 DA, S2 DA, S3 DA (norma la S / 2: 1,04e-5), **S4 NU** (‖Δw‖ / ‖w‖ 1,48e-4 > 1e-5 la bias-uri: P5 nu dă aceiași biți);
+  T512 3/3 la fel; lib `nefinit` 5/5; lib `nvidia-ga104` 629/629; fmt; clippy pe partea atinsă; no_std. Găsit (CITIT): cu `--doua-locuri`, la NaN pasul
+  următor deja trimis rescrie `g` / `acc` → `--nefinit-unde` trebuie să oprească trimiterea înainte. Patch OS: `integration/cyber-universe/C-210_nota1801/` (NETESTAT în QEMU).
+  NOT TESTED pe placă.
 ## 9. Următorul pas
 
-La noi: nimic liber în coadă. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. Nota 12:57 (497): rândurile de listă + ceasul date (`docs/C-210_M1_RANDURI_LISTA.md`). Nota 11:42 (496): răspunsul dat; proba M-1 se reia cu ceas 120 min sau cu propunerea OS (`integration/cyber-universe/C-210_M1_progres_si_rutina.md`). Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
+La noi: nimic liber în coadă. Nota 18:01 (499): CERERE DE PROBĂ (a) / (b) dată; legarea celor 3 cuvinte în OS, apoi proba (centrul). Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. Nota 12:57 (497): rândurile de listă + ceasul date (`docs/C-210_M1_RANDURI_LISTA.md`). Nota 11:42 (496): răspunsul dat; proba M-1 se reia cu ceas 120 min sau cu propunerea OS (`integration/cyber-universe/C-210_M1_progres_si_rutina.md`). Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.

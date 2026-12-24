@@ -468,3 +468,103 @@ fn t512b_planted_inf_is_located_skipped_and_leaves_nothing() {
         );
     }
 }
+
+/// C-210 note 18:01, T513 (`docs/C-210_NOTA1801_CERERE.md` §5, predictions S1-S4 written before this test ran):
+/// `PAZA-NAN.md` §1b — a run at S / 2 must change the clipping threshold and 1/(S·n) together. Here S = 2 048 and
+/// S / 2 = 1 024 (the floor of `probe_scale`), on the mini shape, three optimizer steps of 4 micro-batches each.
+#[test]
+fn t513_half_scale_keeps_the_pair_and_the_step() {
+    let hi = 2.0 * S;
+    let lo = S;
+    let one = Plan::new(MINI, B, T, &batches()[0].0, HEAP)
+        .unwrap()
+        .resident()
+        .unwrap();
+    let acc = Accum::new(&one, N).unwrap();
+    let params = initial();
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let last = |s: f32| {
+        acc.micro_mixed(&one, N - 1, Recipe::AdamW513, &opt, 1, s)
+            .unwrap()
+    };
+    let (l_hi, l_lo) = (last(hi), last(lo));
+    let (u_hi, u_lo) = (
+        acc.mixed_uploads(&one, hi).unwrap(),
+        acc.mixed_uploads(&one, lo).unwrap(),
+    );
+    // S1: the pair at S/2 passes; any mix is refused
+    let p = nefinit::check_scale_pair(&acc, &one, &l_lo, &u_lo, lo).expect("S1: perechea la S/2");
+    assert!(p.norm_launches > 0, "S1: lista are lansarile normei");
+    nefinit::check_scale_pair(&acc, &one, &l_hi, &u_hi, hi).expect("S1: perechea la S");
+    assert!(
+        nefinit::check_scale_pair(&acc, &one, &l_lo, &u_lo, hi).is_err(),
+        "S1: lista si cuvantul la S/2 verificate la S"
+    );
+    assert!(
+        nefinit::check_scale_pair(&acc, &one, &l_lo, &u_hi, lo).is_err(),
+        "S1: liste noi, cuvantul vechi"
+    );
+    assert!(
+        nefinit::check_scale_pair(&acc, &one, &l_hi, &u_lo, lo).is_err(),
+        "S1: liste vechi, cuvantul nou"
+    );
+    // S2: the threshold read back from the list at S/2 is 1.0 on the mean of the micro-batches
+    assert_eq!(p.clip_at, 1.0, "S2: taierea la 1,0");
+    eprintln!("T513 S1/S2: {}", p.line());
+    // S3 / S4: three steps at S and at S/2
+    let mut a = Rig::new();
+    let mut b = Rig::new();
+    let mut worst_norm = 0.0f64;
+    let mut same_norm_bits = true;
+    for k in 0..3 {
+        let x = a.step(k, k as u32 + 1, hi, None);
+        let y = b.step(k, k as u32 + 1, lo, None);
+        // res[0] is S·n·norm
+        let nx = f64::from(x.norm) / f64::from(hi * N as f32);
+        let ny = f64::from(y.norm) / f64::from(lo * N as f32);
+        assert!(nx.is_finite() && ny.is_finite());
+        same_norm_bits &= (nx as f32).to_bits() == (ny as f32).to_bits();
+        worst_norm = worst_norm.max(((nx - ny) / nx).abs());
+        eprintln!(
+            "T513 S3: pasul {}: norma la S {nx:.9}, la S/2 {ny:.9}",
+            k + 1
+        );
+    }
+    let read = |r: &Rig| r.cp.mem.read_f32s(r.one.w, r.one.n_params).unwrap();
+    let (wa, wb) = (read(&a), read(&b));
+    let specs = MINI.tensors();
+    let mut off = 0;
+    let mut worst_w = 0.0f64;
+    let mut worst_name = String::new();
+    for t in &specs {
+        let n = t.elements();
+        let (mut d2, mut w2) = (0.0f64, 0.0f64);
+        for i in off..off + n {
+            let d = f64::from(wa[i]) - f64::from(wb[i]);
+            d2 += d * d;
+            w2 += f64::from(wa[i]) * f64::from(wa[i]);
+        }
+        if w2 > 0.0 {
+            let r = (d2 / w2).sqrt();
+            if r > worst_w {
+                worst_w = r;
+                worst_name = t.name.clone();
+            }
+            if r > 1e-5 {
+                eprintln!("T513 S4: {} |dw|/|w| = {r:e}", t.name);
+            }
+        }
+        off += n;
+    }
+    let same_w_bits = a.state() == b.state();
+    eprintln!(
+        "T513 S3: cea mai mare diferenta relativa a normei {worst_norm:e} (biti la fel: {same_norm_bits}); S4: cel mai mare |dw|/|w| pe tensor {worst_w:e} la {worst_name} (w, m, v la bit: {same_w_bits}) (SIMULARE)"
+    );
+    assert!(worst_norm <= 1e-4, "S3: norma la S/2 = cea de la S");
+    // S4 was predicted at <= 1e-5 (85 %) and came out NO (the doc, §5): the rule is not changed after the number.
+    // Kept here as the measured fact, so a change in the rounding of the step shows: finite and under 1e-3.
+    assert!(
+        worst_w.is_finite() && worst_w < 1e-3,
+        "S4 (masurat in SIMULARE): {worst_w:e}"
+    );
+}

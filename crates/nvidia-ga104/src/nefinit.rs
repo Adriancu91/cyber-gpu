@@ -404,6 +404,90 @@ impl ScaleGuard {
     }
 }
 
+// ---- C-210, centre note 24 Dec 18:01 (`docs/C-210_NOTA1801_CERERE.md`): the S of a probe, and the pair it must keep ----
+// e25-revizie-motor `PAZA-NAN.md` §1b: the clipping threshold in the norm launches is MAX_NORM·S·n and 1/(S·n) sits
+// apart at `res + 16`. A run with another S must change BOTH; if only one follows, the clipping becomes silently 2×
+// too tight or too loose and the loss still falls. These checks read only launch arguments and the bytes the CPU is
+// about to write; nothing is sent to the board.
+
+/// The S of a probe or a run at another loss scale (`--scara-513`): a power of two between [`S_MIN`] and today's
+/// [`crate::train_step::LOSS_SCALE_513`] (16 384). Above today's S is refused (no probe asks for more headroom
+/// downward); under the floor d(logits) nears f16's smallest normal number.
+pub fn probe_scale(s: f32) -> GpuResult<f32> {
+    let top = crate::train_step::LOSS_SCALE_513;
+    if !(S_MIN..=top).contains(&s) || s.to_bits() & 0x007f_ffff != 0 {
+        return Err(bad(
+            "scara: S putere a lui 2 intre 1024 si 16384 (--scara-513)",
+        ));
+    }
+    Ok(s)
+}
+
+/// What [`check_scale_pair`] found: the same S in both places.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScalePair {
+    /// The S checked.
+    pub s: f32,
+    /// Micro-batches summed.
+    pub n: usize,
+    /// Norm launches checked in the list (0 for a list cut before the optimizer).
+    pub norm_launches: usize,
+    /// The mean-gradient norm at which the list clips (1.0 = Kronos's rule).
+    pub clip_at: f32,
+    /// The bits of the 1/(S·n) word written at `res + 16`.
+    pub inv_bits: u32,
+}
+
+impl ScalePair {
+    /// The report's line (ASCII).
+    pub fn line(&self) -> String {
+        format!(
+            "scara S = {} (--scara-513, C-210 18:01; azi 16384): taierea la {:.3} pe media celor {} micro-loturi ({} lansari ale normei) si 1/(S*n) = {:e} la res + 16 (biti 0x{:08x}), aceeasi S: DA",
+            self.s,
+            self.clip_at,
+            self.n,
+            self.norm_launches,
+            f32::from_bits(self.inv_bits),
+            self.inv_bits
+        )
+    }
+}
+
+/// `PAZA-NAN.md` §1b: checks that `list` (the last micro-batch's, with the optimizer) and `uploads` (what the CPU
+/// writes for the step, [`crate::grad_accum::Accum::mixed_uploads`]) were made with the **same** `s`: every norm
+/// launch clips at MAX_NORM·s·n ([`crate::grad_accum::Accum::check_clip`]) and the word at `plan.res + 16` is
+/// exactly 1/(s·n). A list made with one S and the word with another is refused before anything is sent.
+pub fn check_scale_pair(
+    acc: &crate::grad_accum::Accum,
+    plan: &crate::train_step::Plan,
+    list: &[MixedLaunch],
+    uploads: &[(u64, Vec<u8>)],
+    s: f32,
+) -> GpuResult<ScalePair> {
+    let s = probe_scale(s)?;
+    let norm_launches = acc.check_clip(list, s)?;
+    let sn = acc.opt_scale(s)?;
+    let at = plan.res + crate::train_step::RES_INV_SCALE;
+    let word = uploads
+        .iter()
+        .find(|(va, b)| *va == at && b.len() == 4)
+        .ok_or(bad("scara: 1/(S*n) lipseste din ce scrie procesorul"))?;
+    let inv_bits = u32::from_le_bytes([word.1[0], word.1[1], word.1[2], word.1[3]]);
+    if inv_bits != (1.0 / sn).to_bits() {
+        return Err(bad(
+            "scara: 1/(S*n) de la res + 16 e facut cu alta S decat listele (taierea ar fi gresita)",
+        ));
+    }
+    let clip_at = crate::grad_accum::clip_threshold(list, s, acc.n).unwrap_or(f32::NAN);
+    Ok(ScalePair {
+        s,
+        n: acc.n,
+        norm_launches,
+        clip_at,
+        inv_bits,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,5 +601,15 @@ mod tests {
         assert!(ScaleGuard::new(1024.0, 2048.0, 3, 2).is_err());
         let p = ScaleGuard::proposed(16384.0).unwrap();
         assert!(p.line().contains("S acum 16384"));
+    }
+
+    #[test]
+    fn probe_scale_powers_of_two_only() {
+        assert_eq!(probe_scale(8192.0).unwrap(), 8192.0);
+        assert_eq!(probe_scale(16384.0).unwrap(), 16384.0);
+        assert_eq!(probe_scale(1024.0).unwrap(), 1024.0);
+        for bad in [512.0, 32768.0, 12000.0, f32::NAN, f32::INFINITY, -8192.0] {
+            assert!(probe_scale(bad).is_err(), "{bad}");
+        }
     }
 }
