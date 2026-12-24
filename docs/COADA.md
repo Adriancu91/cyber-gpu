@@ -165,6 +165,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **Sesiunea 487 (`docs/C-210_M2_P_COMUN.md`, T504 8/8 SIMULARE / CALCUL):** biblioteca primea deja adrese peste 4 GiB (limita e în OS); `admit` (fiecare
    formă cu memoria ei), `gate` („NU INCAPE”, lipsesc 282 MiB); socoteala cercetașului confirmată (+720 / +618 MiB), P comun = azi la bit, și cu starea în RAM.
    Predat la OS. AȘTEAPTĂ: legarea în OS, apoi proba M-1 reluată și proba M-2 (centrul).
+23. [x] **Nota centrului 24 dec 07:44 la C-210 (noaptea 24 → 25):** (a) 16 × 768 la 6 × 4 pe `cand-801m` fără starea în RAM, (b) notarea de ~132 min,
+   (c) probele scurte de azi. **Sesiunea 495 (`docs/C-210_B16_6x4.md`, T511 1/1 CALCUL):** pe `cand-801m` NU; cu zonele comune LA LIMITĂ (+201 MiB la 7 372).
+   AȘTEAPTĂ: liberul MĂSURAT din proba M-1.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
