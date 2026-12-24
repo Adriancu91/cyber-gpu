@@ -7,7 +7,7 @@ versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 491). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 492). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -161,34 +161,24 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (n = 4, 8), M2-S2 doar L − 1 lansări `attn_p_tile` în plus, M2-S3 și cu v / m, v în RAM, M2-S4 paginile stării la 6 / 64 / 127 GiB (SIMULARE), M2-C1 CALCUL
   26 × 768 3 × 8 cu P comun +618 MiB la 7 372 MiB (socoteala cercetașului, +720 la 7 474, confirmată la MiB). fmt; clippy `-D warnings` pe fișierele atinse; no_std;
   T498 PASS. (clippy nou, 1.97, semnalează `needless_range_loop` în `sim_c183_g2_patch_step.rs`, fișier neatins.) Nota OS. Nimic nou pentru placă. NOT TESTED pe placă.
-- **488** (23 dec 22:10–, COADA nr. 21b pasul (1), VITEZA nr. 5, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1, predicțiile în `a96baaa` înaintea codului):
-  CI pe `f4cc9ec` … `253b531` în lucru (nu roșu). Mesa 26.3.1 reconstruit în cloud: `colsum_tab` iese identic (`ae2e021d…`); programul nou `colsum_tab_add`
-  (aceeași sursă cu `-DADD`, `8620f24a…`, 24 de registre): cuvântul 7 al intrării = 0 scrie / 1 adună la `dst` (un `fadd.ftz`, ca `vadd`). Biblioteca (doar
-  adăugări): `colsum_tab::{COLSUM_TAB_ADD, SumInto, AddTable, add_read_bytes}`, `gpu_sim::cmdproc::colsum_tab_add_on_cpu`. **T505 5/5 PASS** (V5-1…V5-5 DA):
-  n = 4 micro-loturi direct în `acc` = `colsum_tab` → `g` + `vadd` de azi, la bit (SIMULARE). fmt; clippy `-D warnings` pe fișierele atinse; no_std; T378, T379b
-  PASS. Nimic nou pentru placă (programul nu e în nicio listă, oprit implicit). NOT TESTED pe placă.
-
-- **489** (23 dec 23:08–, COADA nr. 21b pasul (2), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §2, predicțiile în `9d254af` înaintea codului): CI pe `05cd07d` …
-  `e163d45` în lucru (nu roșu). **Fără program nou:** coada dW pe 8 biți adună în `acc` cu `mm_s8_v9n_nt_rs_res` de azi, cu `res = C` (pe listare fiecare fir
-  citește elementul pe care apoi îl scrie). Biblioteca (doar adăugări): `mm_s8_v9::{fits_rs_add, cbuf_rs_add, dw_into}`, modelul `rs_res_acc` (primește `res` exact la C;
-  modelul strict de azi neschimbat). **T506 4/4 PASS** (V5-6…V5-9 DA): n = 4 la bit cu `rs` → `g` + `vadd` (SIMULARE), 339 738 624 B citiți în plus pe
-  micro-lot la #513 (CALCUL). fmt; clippy `-D warnings` pe fișierele atinse; no_std; lib 624; gpu-sim lib 19; T323–T327d (q8_pas), desparte PASS. Nimic nou pentru placă. NOT TESTED pe placă.
-
-- **490** (24 dec 00:10–, COADA nr. 21b pasul (3), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §3, predicțiile în `939b051` înaintea codului): CI pe `05cd07d` …
-  `fcab36c` în lucru (nu roșu). Mesa 26.3.1 reconstruit; `mm_tc_v10_tn` și alte 3 programe din aceeași sursă ies identice. **Program nou** `mm_tc_v10_tn_add`
-  (`-DADD`, `e770b1bb…`, 112 registre): cap-dW adună în `acc`. Biblioteca (doar adăugări): `mm_tc_v10::{V10_TN_ADD, fits_tn_add, cbuf_tn_add, tn_add_read_bytes}`,
-  modelul `mm_tc_v10_tn_add_on_cpu`. **T507 4/4 PASS** (V5-10, 11, 13, 15, 16 DA; V5-12 DA la limită, 2,000 ulp(S); V5-14 NU, de informare: 96,12 % < 99 %).
-  Tabelul de simboluri: biți diferiți doar pe rândurile cu simbol la micro-loturile 1–3; varianta A fără program nou (−326 MiB) notată. fmt; clippy `-D warnings`;
-  no_std; lib 624; gpu-sim lib 19; T343, T505, T506, lint PASS. Nimic nou pentru placă (oprit implicit). NOT TESTED pe placă.
+- **488–490** (23–24 dec, COADA nr. 21b pașii (1)–(3), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1–§3, predicțiile înaintea codului): `colsum_tab_add` (program nou,
+  `8620f24a…`, T505 5/5), coada dW cu `rs_res` și `res = C` (fără program nou, T506 4/4), `mm_tc_v10_tn_add` (program nou, `e770b1bb…`, T507 4/4; tabelul în 2 ulp ale
+  sumei termenilor, la limită). Toate SIMULARE / CALCUL, oprite implicit, doar adăugări. NOT TESTED pe placă.
 
 - **491** (24 dec 01:09–, verdict pe placă, COADA nr. 19, `docs/C-210_K1_VERDICT_M-A.md`): CI pe `253b531` … `5717db2` în lucru (nu roșu). Raportul noii nopți M-A,
   faza întâi (`cand-801k` = OS `36dee32`, `f4cc9ec`; MĂSURAT): **R-K1a DA** (tăierea la 1,000 pe media celor 4 micro-loturi, `check_clip: DA`, jurnalul x1000 = 1000);
   **R-K1b NEDECIS** (K-C1 a pornit din alt `start_f32.kgr`, `c014…` ≠ `cf92…`: nu e „aceeași rulare fără reparație”). Citirea: `k1_verdict` (doar adăugare), **T508 3/3 PASS**.
   fmt; clippy `-D warnings` pe fișierele atinse; no_std. Nimic nou pentru placă.
+- **492** (24 dec 02:10–, COADA nr. 21b pasul (4a), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §4, predicțiile în `4c637b9` înaintea codului): CI pe `e163d45` … `4d5e237`
+  în lucru (nu roșu). **Aleasă varianta A** (biți neschimbați, 1 program nou): `g` devine locul sumei, `tab` (48 MiB) doar pentru tabelul de simboluri → −325,96 MiB față
+  de `acc`. Biblioteca (doar adăugări): `grad_accum::{NoGRole, no_g_role, NoGMap, no_g_map, NoG}`. **T509 4/4 PASS** (V5-17…V5-20 DA, CALCUL): pe #513 lot 6, 151 de
+  lansări numesc `g`, toate cu rol, acoperire 100 %; listele 1 … n−1: 3 lansări schimbate + `vadd` pe tabel + 146 de semne pentru `finish`. fmt; clippy `-D warnings`;
+  no_std; lib 624; T501 (K1), T495, T503, T505–T508 PASS. Planul NU e întreg până la (4b): nu se leagă, nimic nou pentru placă. NOT TESTED pe placă.
 
 ## 9. Următorul pas
 
-La noi: COADA nr. 21b pasul (4): alegerea A / B (după nevoia lui M-1), planul fără `g` separat, predicția și cererea de probă către centru.
+La noi: COADA nr. 21b pasul (4b): „adună” la `finish_*` pentru cele 146 de semne (dW → `dw_into`, sume → `colsum_tab_add`), refuzul unei liste cu semne
+neaplicate, SIMULAREA pasului întreg (n = 4, 3 pași, la bit), apoi nota pentru OS și cererea de probă (R-V5a…c, scrise în §4).
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.
 Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.

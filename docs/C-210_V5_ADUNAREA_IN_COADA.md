@@ -202,3 +202,22 @@ Numărătorile producătorilor le-am văzut deja (lista de mai sus, din citirea 
 200 de pași, aceeași pornire, martor = același candidat fără opțiune. **R-V5a:** cele 200 de pierderi **la bit** cu martorul (85 %).
 **R-V5b:** memoria liberă raportată **+326 MiB ± 2 MiB** față de martor (90 %). **R-V5c** (de informare): pasul −3 … −8 ms (50 %;
 DEDUS: `vadd` pe tot `g` la 3 micro-loturi ≈ 3 × 1,18 GB mutați, înlocuit de ≈ 3 × 0,49 GB). Trece doar cu R-V5a și R-V5b DA.
+
+### Rezultatul pasului (4a) (T509, CALCUL, `tests/calc_c210_v5_fara_g.rs`, sesiunea 492)
+
+| # | Rezultat | Cum s-a judecat |
+|---|---|---|
+| V5-17 | **DA** — 412 lansări, 151 numesc `g`, toate cu rol: 48 dW, 98 sume, 1 `cap-dW`, 1 `pozitii`, 1 `simboluri` (în tabelul `cap-dW`), 2 cititori (după optimizator); zonele scrise nu se suprapun și acoperă **392 128 512 din 392 128 512 B (100 %)** | CALCUL (t509a) |
+| V5-18 | **DA** — `tab` = 50 331 648 B (stă unde stătea `acc`); câștigul față de `Accum` la n = 4: **341 796 864 B = 325,96 MiB**; la n = 1: 0 | CALCUL (t509b) |
+| V5-19 | **DA** — i = 0 = `micro_mixed_shared(0)` lansare cu lansare (fără copia `acc = g`); i = 1, 2, 3: exact 3 lansări schimbate (`cap-dW`, `simboluri`, `pozitii`) + `adunare:tabel`; 146 de semne „adună” pentru `finish`; la i = 3 optimizatorul identic cu cel de azi; n = 1 = `step_mixed` | CALCUL (t509c) |
+| V5-20 | **DA** — refuzate: un `vadd` în plus în `g` (fără rol), un dW mutat după optimizator, același dW de două ori (suprapunere), `simboluri` în afara tabelului, n = 0 / 3 / 128, i = 4, pasul 0 | CALCUL (t509d) |
+
+O greșeală a mea în test, nu în regulă: la prima rulare t509c compara semnele listei tăiate (408) cu harta întregii liste (412, cu
+cei 2 cititori și restul optimizatorului); comparația e acum pe primele 408. Regula V5-19 (146 de semne) n-a fost atinsă.
+
+Biblioteca (doar adăugări): `grad_accum::{NoGRole, no_g_role, NoGMap, no_g_map, NoG}` (`NoG::new`, `extra_bytes`, `saved_vs_accum`,
+`micro`). Nimic de azi schimbat. **Planul nu e încă întreg:** listele micro-loturilor 1 … n−1 sunt greșite fără pasul (4b).
+**Următorul: pasul (4b)** — la `finish_*`: dW-urile cu semn → `mm_s8_v9::dw_into(…, Add)`, sumele cu semn → `colsum_tab_add` cu
+semnul 1 (la `finish_cst`); o verificare care refuză o listă finală la care un semn n-a fost aplicat; apoi SIMULAREA pasului întreg
+(n = 4, 3 pași, la bit cu drumul de azi) și abia atunci nota pentru OS și cererea de probă (predicția R-V5a … R-V5c e scrisă mai sus).
+**NOT TESTED pe placă.**

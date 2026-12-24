@@ -498,3 +498,338 @@ pub fn clip_threshold(list: &[MixedLaunch], loss_scale: f32, n: usize) -> Option
         _ => None,
     })
 }
+
+// ---- C-210 VITEZA nr. 5 step (4a) (session 492, `docs/C-210_V5_ADUNAREA_IN_COADA.md` §4): the plan without `acc` ----
+// Variant A: `g` itself holds the sum. Micro-batch 0 writes the gradients into `g` (today's list); micro-batches
+// 1 … n−1 ADD into `g`; the optimizer runs on `g` as today. The tied token table is summed in a small area `tab`:
+// `cap-dW` writes `tab`, `emb_back simboluri` adds into `tab`, one `vadd` adds `tab` into the table's rows of `g` —
+// `acc + (cap + s)`, today's order. The 8-bit dW products and the column sums switch to "add" in the `finish_*`
+// stages (step 4b: `mm_s8_v9::dw_into`, `colsum_tab_add`); this step returns which launches those are.
+
+/// What one launch that names an address of `g` does with it ([`no_g_role`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoGRole {
+    /// An 8-bit dW product (`inapoi:*-dW`, not the head): adds through `dw_into` at `finish` (step 4b).
+    Dw,
+    /// A column sum (bias, γ / β: `colsum`): adds through `colsum_tab_add` at `finish` (step 4b).
+    ColSum,
+    /// `emb_back inapoi:pozitii` (writes the position table): mode `Add` at micro-batches 1 … n−1.
+    EmbPos,
+    /// `inapoi:cap-dW` (the tied head's dW, the token table): into `tab` at micro-batches 1 … n−1.
+    HeadDw,
+    /// `emb_back inapoi:simboluri` (adds onto the head's dW): into `tab` at micro-batches 1 … n−1.
+    EmbTok,
+    /// `gnorm` / `opt_step` of the optimizer: read `g` (unchanged).
+    Reader,
+}
+
+/// The role of `l` in the plan without `acc`, from its program and tag; `None` for a launch that has no role (one
+/// that names `g` without a role makes [`no_g_map`] refuse the list).
+pub fn no_g_role(l: &MixedLaunch) -> Option<NoGRole> {
+    match l {
+        MixedLaunch::Tc { tag, .. } if *tag == "inapoi:cap-dW" => Some(NoGRole::HeadDw),
+        MixedLaunch::Tc { tag, .. } if tag.starts_with("inapoi:") && tag.ends_with("-dW") => {
+            Some(NoGRole::Dw)
+        }
+        MixedLaunch::Std(x) => match (x.prog, x.tag) {
+            (Prog::Colsum, t) if t.starts_with("inapoi:") => Some(NoGRole::ColSum),
+            (Prog::EmbBack, "inapoi:pozitii") => Some(NoGRole::EmbPos),
+            (Prog::EmbBack, "inapoi:simboluri") => Some(NoGRole::EmbTok),
+            (Prog::Gnorm | Prog::OptStep, t) if t.starts_with("opt:") => Some(NoGRole::Reader),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Every address a launch names: the 64-bit words of the arguments (from 0x28) for a plain launch, the four
+/// operands of a tensor-core product, the operands of the other kinds.
+fn named(l: &MixedLaunch) -> Vec<u64> {
+    let words = |cb: &[u8]| -> Vec<u64> {
+        cb[0x28..]
+            .chunks_exact(8)
+            .map(|c| u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+            .collect()
+    };
+    match l {
+        MixedLaunch::Std(x)
+        | MixedLaunch::AttnTc(x)
+        | MixedLaunch::Attn0Tc(x)
+        | MixedLaunch::AttnFwdTc(x) => words(&x.cbuf),
+        MixedLaunch::Tc { args, .. } => alloc::vec![args.a, args.b, args.c, args.bias],
+        MixedLaunch::TcGelu { args, .. } => alloc::vec![args.a, args.b, args.c, args.u],
+        MixedLaunch::TcGeluFwd { args, .. } => {
+            alloc::vec![args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.act]
+        }
+        MixedLaunch::TcRes { args, .. } => {
+            alloc::vec![args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.res]
+        }
+    }
+}
+
+fn u32_at(cb: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([cb[at], cb[at + 1], cb[at + 2], cb[at + 3]])
+}
+
+fn u64_at(cb: &[u8], at: usize) -> u64 {
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&cb[at..at + 8]);
+    u64::from_le_bytes(b)
+}
+
+/// The byte ranges of `g` a producer writes (`[start, end)`); empty for a reader.
+fn written(l: &MixedLaunch, role: NoGRole) -> Vec<(u64, u64)> {
+    match (l, role) {
+        (MixedLaunch::Tc { args, .. }, NoGRole::Dw | NoGRole::HeadDw) => {
+            alloc::vec![(args.c, args.c + 4 * u64::from(args.m) * u64::from(args.n))]
+        }
+        (MixedLaunch::Std(x), NoGRole::ColSum) => {
+            // crate::colsum::Args::cbuf: s0 / s1 at 0x48 / 0x50, c at 0x5c, the mode at 0x60 (1 = LayerNorm: s1 too)
+            let (s0, s1, c) = (
+                u64_at(&x.cbuf, 0x48),
+                u64_at(&x.cbuf, 0x50),
+                u32_at(&x.cbuf, 0x5c),
+            );
+            let len = 4 * u64::from(c);
+            let mut v = alloc::vec![(s0, s0 + len)];
+            if u32_at(&x.cbuf, 0x60) == 1 {
+                v.push((s1, s1 + len));
+            }
+            v
+        }
+        (MixedLaunch::Std(x), NoGRole::EmbPos) => {
+            // crate::emb_back::Args::cbuf: g at 0x48, C at 0x50; one row per segment (the grid's y), rows 0 … T−1
+            let (g, c) = (u64_at(&x.cbuf, 0x48), u64::from(u32_at(&x.cbuf, 0x50)));
+            alloc::vec![(g, g + 4 * c * u64::from(x.grid[1]))]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The map of `g` in one micro-batch's list (CALCUL on the host; nothing is sent to the board).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoGMap {
+    /// Per launch of the list: its role, or `None` (the launch does not name `g`).
+    pub roles: Vec<Option<NoGRole>>,
+    /// Bytes of `g` written by the producers (disjoint ranges; `emb_back simboluri` is inside `cap-dW`).
+    pub covered: u64,
+    /// The token table = the range `cap-dW` writes: (address in `g`, bytes).
+    pub table: (u64, u64),
+}
+
+impl NoGMap {
+    /// How many launches have role `r`.
+    pub fn count(&self, r: NoGRole) -> usize {
+        self.roles.iter().filter(|x| **x == Some(r)).count()
+    }
+
+    /// The launches the `finish_*` stages must switch to "add" at micro-batches 1 … n−1 (step 4b): dW and sums.
+    pub fn add_mask(&self) -> Vec<bool> {
+        self.roles
+            .iter()
+            .map(|r| matches!(r, Some(NoGRole::Dw | NoGRole::ColSum)))
+            .collect()
+    }
+}
+
+/// VITEZA nr. 5 step (4a): who writes and who reads `g` (`[g, g + 4 · n_params)`) in `list` (a whole mixed step, or
+/// its part before the optimizer). Refuses: a launch that names `g` without a role (a producer the plan would forget
+/// — the K4 kind of mistake), a producer after the optimizer or a reader before it, a written range outside `g`, two
+/// written ranges that overlap, not exactly one `cap-dW` / `simboluri` / `pozitii`, and `simboluri` outside the
+/// head's range. Reads only the launches' arguments.
+pub fn no_g_map(list: &[MixedLaunch], g: u64, n_params: usize) -> GpuResult<NoGMap> {
+    let end = g + 4 * n_params as u64;
+    let cut = opt_start(list).unwrap_or(list.len());
+    let mut roles = Vec::with_capacity(list.len());
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut table = None;
+    let mut tok = None;
+    for (k, l) in list.iter().enumerate() {
+        let names_g = named(l).iter().any(|&a| a >= g && a < end);
+        let role = no_g_role(l);
+        match (names_g, role) {
+            (false, _) => {
+                roles.push(None);
+                continue;
+            }
+            (true, None) => return Err(bad("fara g: o lansare atinge g si nu are rol")),
+            (true, Some(r)) => {
+                if (r == NoGRole::Reader) != (k >= cut) {
+                    return Err(bad(
+                        "fara g: producator dupa optimizator sau cititor inainte",
+                    ));
+                }
+                roles.push(Some(r));
+                match r {
+                    NoGRole::EmbTok => {
+                        if tok.is_some() {
+                            return Err(bad("fara g: mai multe emb_back simboluri"));
+                        }
+                        let MixedLaunch::Std(x) = l else {
+                            return Err(bad("fara g: simboluri"));
+                        };
+                        tok = Some(u64_at(&x.cbuf, 0x48));
+                    }
+                    NoGRole::HeadDw => {
+                        if table.is_some() {
+                            return Err(bad("fara g: mai multe cap-dW"));
+                        }
+                        let w = written(l, r);
+                        table = Some((w[0].0, w[0].1 - w[0].0));
+                        ranges.extend(w);
+                    }
+                    _ => ranges.extend(written(l, r)),
+                }
+            }
+        }
+    }
+    let table = table.ok_or(bad("fara g: lipseste cap-dW"))?;
+    let tok = tok.ok_or(bad("fara g: lipseste emb_back simboluri"))?;
+    if tok < table.0 || tok >= table.0 + table.1 {
+        return Err(bad("fara g: simboluri in afara tabelului cap-dW"));
+    }
+    let pos = roles
+        .iter()
+        .filter(|r| **r == Some(NoGRole::EmbPos))
+        .count();
+    if pos != 1 {
+        return Err(bad("fara g: nu exact un emb_back pozitii"));
+    }
+    ranges.sort_unstable();
+    let mut covered = 0;
+    for (k, &(a, b)) in ranges.iter().enumerate() {
+        if a < g || b > end || b <= a {
+            return Err(bad("fara g: o zona scrisa in afara lui g"));
+        }
+        if k > 0 && ranges[k - 1].1 > a {
+            return Err(bad("fara g: doua zone scrise se suprapun"));
+        }
+        covered += b - a;
+    }
+    Ok(NoGMap {
+        roles,
+        covered,
+        table,
+    })
+}
+
+/// VITEZA nr. 5 step (4a), variant A: gradient accumulation over `n` micro-batches with `g` as the sum and a small
+/// area `tab` for the token table, instead of [`Accum`]'s `acc`. SIMULARE / CALCUL only; **not complete** until step
+/// (4b) switches the dW products and the column sums to "add" at `finish` — until then nothing here goes to a board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoG {
+    /// Micro-batches per optimizer step (a power of two, 1 … [`MAX_MICRO`]).
+    pub n: usize,
+    /// Board address of `tab` (right after the plan's arena, aligned; unused at `n = 1`).
+    pub tab: u64,
+    /// End of the arena with `tab` (exclusive).
+    pub end: u64,
+    /// The token table's rows of `g`: (address, bytes), from [`NoGMap::table`].
+    pub table: (u64, u64),
+}
+
+impl NoG {
+    /// `n` micro-batches on `plan`'s arena with the table of `map` (the map of this plan's list).
+    pub fn new(plan: &Plan, n: usize, map: &NoGMap) -> GpuResult<Self> {
+        if n == 0 || n > MAX_MICRO || !n.is_power_of_two() {
+            return Err(bad("fara g: n trebuie sa fie 1, 2, 4, … 64"));
+        }
+        let (t, tb) = map.table;
+        if tb == 0 || tb % 4 != 0 || t < plan.g || t + tb > plan.g + 4 * plan.n_params as u64 {
+            return Err(bad("fara g: tabelul nu e in g-ul planului"));
+        }
+        let tab = (plan.base + plan.bytes()).div_ceil(ALIGN) * ALIGN;
+        let end = tab + if n > 1 { tb } else { 0 };
+        Ok(Self {
+            n,
+            tab,
+            end,
+            table: map.table,
+        })
+    }
+
+    /// Bytes the plan adds to the arena (0 at `n = 1`).
+    pub fn extra_bytes(&self) -> u64 {
+        self.end - self.tab
+    }
+
+    /// CALCUL: bytes saved against [`Accum`] (`4 · n_params` of `acc`) for the same plan and `n`.
+    pub fn saved_vs_accum(&self, plan: &Plan) -> u64 {
+        if self.n == 1 {
+            return 0;
+        }
+        4 * plan.n_params as u64 - self.extra_bytes()
+    }
+
+    /// The launches of micro-batch `i` (0 … n−1), before `finish`, and the mask of the launches `finish` must switch
+    /// to "add" (all `false` at i = 0). i = 0: the part before the optimizer of [`Plan::step_mixed_accum`], unchanged
+    /// (it writes `g`; no copy). i ≥ 1: the same part with `cap-dW` → `tab`, `simboluri` → `tab`, `pozitii` in mode
+    /// `Add`, then `vadd` (table of `g`, `tab`, table of `g`); at i = n − 1 followed by the optimizer as today. At
+    /// n = 1: [`Plan::step_mixed`]. The list of i ≥ 1 is **wrong without step (4b)** (dW and sums would overwrite the sum).
+    #[allow(clippy::too_many_arguments)]
+    pub fn micro(
+        &self,
+        plan: &Plan,
+        i: usize,
+        recipe: Recipe,
+        opt: &AdamW,
+        step: u32,
+        loss_scale: f32,
+    ) -> GpuResult<(Vec<MixedLaunch>, Vec<bool>)> {
+        if i >= self.n {
+            return Err(bad("fara g: micro-lotul e in afara pasului"));
+        }
+        if step == 0 {
+            return Err(bad("adunare: pasii incep de la 1"));
+        }
+        let acc = Accum {
+            n: self.n,
+            acc: self.tab,
+            end: self.end,
+        };
+        acc.opt_scale(loss_scale)?;
+        if self.n == 1 {
+            let l = plan.step_mixed(recipe, opt, step, loss_scale)?;
+            let k = l.len();
+            return Ok((l, alloc::vec![false; k]));
+        }
+        let mut list = plan.step_mixed_accum(recipe, opt, step, loss_scale, self.n)?;
+        let cut = opt_start(&list).ok_or(bad("adunare mixta: lista fara optimizator"))?;
+        let after = list.split_off(cut);
+        let map = no_g_map(&list, plan.g, plan.n_params)?;
+        if map.table != self.table {
+            return Err(bad("fara g: tabelul listei nu e cel al planului"));
+        }
+        if i == 0 {
+            let k = list.len();
+            return Ok((list, alloc::vec![false; k]));
+        }
+        let mask = map.add_mask();
+        let (t0, tb) = self.table;
+        for (l, r) in list.iter_mut().zip(&map.roles) {
+            match (l, r) {
+                (MixedLaunch::Tc { args, .. }, Some(NoGRole::HeadDw)) => args.c = self.tab,
+                (MixedLaunch::Std(x), Some(NoGRole::EmbTok)) => {
+                    let at = u64_at(&x.cbuf, 0x48) - t0 + self.tab;
+                    x.cbuf[0x48..0x50].copy_from_slice(&at.to_le_bytes());
+                }
+                (MixedLaunch::Std(x), Some(NoGRole::EmbPos)) => {
+                    x.cbuf[0x54..0x58].copy_from_slice(&1u32.to_le_bytes());
+                }
+                _ => {}
+            }
+        }
+        let mut mask = mask;
+        list.push(MixedLaunch::Std(Plan::vadd_launch(
+            (t0, self.tab, t0),
+            (tb / 4) as usize,
+            "adunare:tabel",
+        )?));
+        mask.push(false);
+        if i + 1 == self.n {
+            mask.extend(core::iter::repeat_n(false, after.len()));
+            list.extend(after);
+        }
+        Ok((list, mask))
+    }
+}

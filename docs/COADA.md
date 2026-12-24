@@ -156,7 +156,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1). **Pasul (2) gata** (sesiunea 489, T506 4/4 SIMULARE / CALCUL, §2): coada dW
    adună în `acc` cu `mm_s8_v9n_nt_rs_res` de azi (`res = C`), **fără program nou**. **Pasul (3) gata** (sesiunea 490, T507 4/4
    SIMULARE / CALCUL, §3): `mm_tc_v10_tn_add` (program nou, `e770b1bb…`); tabelul de simboluri în 2 ulp ale sumei termenilor (la limită), restul la bit;
-   varianta A fără program nou (−326 MiB) notată; urmează (4): alegerea A / B, planul fără `g` și cererea de probă.
+   varianta A fără program nou (−326 MiB) notată; **Pasul (4a) gata** (sesiunea 492, T509 4/4 CALCUL, §4): **varianta A** aleasă (biți neschimbați, 1 program nou); `g` devine locul sumei, `tab` 48 MiB pentru tabel (−325,96 MiB); harta lui `g` acoperă 100 %; listele dinaintea lui `finish` + 146 de semne. Urmează **(4b)**: „adună” la `finish_*` (dW, sume), refuzul semnelor neaplicate, SIMULAREA pasului întreg, apoi nota pentru OS și cererea de probă.
 22. [x] **Nota centrului 18:40 la C-210 (proba M-1 NU A RULAT):** partea de motor a punctelor (1)–(3) (starea în RAM fără memoria de sub
    4 GiB; fiecare formă își cere doar memoria ei; „nu încape” în loc de „argument invalid”) — ce e în bibliotecă; apoi **M-2** de la cercetaș
    („P comun refăcut”, `new_p_only_tiles3` / `with_recompute`): verificarea socotelii (+720 MiB la 26 × 768 fără nimic în RAM) și, dacă stă,
