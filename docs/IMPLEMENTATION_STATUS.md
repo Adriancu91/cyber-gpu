@@ -7,7 +7,7 @@ versiunea întreagă din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 495). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 24 dec 2026 (sesiunea 496). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -153,7 +153,6 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `micro_mixed_shared_all`; T501 4/4 PASS. **485** (K2 / K5 / K3, `docs/C-210_K2_K5_K3.md`): `ckpt_guard`, `q8_step::*_board`; T502 3/3 PASS. NOT TESTED pe placă.
 - **486** (23 dec, COADA nr. 21, VITEZA nr. 4, `docs/C-210_V4_GREUTATI_O_DATA.md`): `grad_accum::weights_once` + semnele; T503 4/4 PASS (SIMULARE la bit, ~−5,4 ms DEDUS);
   nr. 5 → COADA nr. 21b. Nimic nou pentru placă în afară de lansări mai puține. NOT TESTED pe placă.
-
 - **487** (23 dec 21:08–, COADA nr. 22, nota centrului 18:40: proba M-1 NU A RULAT; `docs/C-210_M2_P_COMUN.md`, predicțiile în `02c0955` înaintea codului):
   CI pe `f4cc9ec` / `2a59e80` / `05cd07d` în lucru (nu roșu). **G-1a TRECE** (Kronos S221, pe procesor: Δ 0 la toate notele; predicția noastră „diferența 0”, 85 %, împlinită).
   Biblioteca (doar adăugări): `model_mare::{Form, budget_form, gate, admit, Admitted, Skip, choose_form, judge_p_only_probe, POnlyProbe}` — (2) fiecare formă cu
@@ -164,7 +163,6 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **488–490** (23–24 dec, COADA nr. 21b pașii (1)–(3), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §1–§3, predicțiile înaintea codului): `colsum_tab_add` (program nou,
   `8620f24a…`, T505 5/5), coada dW cu `rs_res` și `res = C` (fără program nou, T506 4/4), `mm_tc_v10_tn_add` (program nou, `e770b1bb…`, T507 4/4; tabelul în 2 ulp ale
   sumei termenilor, la limită). Toate SIMULARE / CALCUL, oprite implicit, doar adăugări. NOT TESTED pe placă.
-
 - **491** (24 dec 01:09–, verdict pe placă, COADA nr. 19, `docs/C-210_K1_VERDICT_M-A.md`): CI pe `253b531` … `5717db2` în lucru (nu roșu). Raportul noii nopți M-A,
   faza întâi (`cand-801k` = OS `36dee32`, `f4cc9ec`; MĂSURAT): **R-K1a DA** (tăierea la 1,000 pe media celor 4 micro-loturi, `check_clip: DA`, jurnalul x1000 = 1000);
   **R-K1b NEDECIS** (K-C1 a pornit din alt `start_f32.kgr`, `c014…` ≠ `cf92…`: nu e „aceeași rulare fără reparație”). Citirea: `k1_verdict` (doar adăugare), **T508 3/3 PASS**.
@@ -186,10 +184,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **495** (24 dec 08:15–, nota centrului 07:44 la C-210 (a)–(c), `docs/C-210_B16_6x4.md`, predicțiile în `e99f9b9` înaintea testului): CI pe `e90974f` în lucru (stable verde, nightly în lucru;
   nu roșu). **T511 1/1 PASS (CALCUL, B16-1…B16-7 DA):** 16 × 768 la 6 × 4, starea pe placă, la 7 372 MiB liberi: ca azi −1 193 (NU ÎNCAPE), zonele comune +201 (LA LIMITĂ),
   + P comun +1 281, + fără `acc` +635, 3 × 8 comune +2 322 (ÎNCAPE). Pe `cand-801m`: NU (L2 + fără zone comune). Doar un test nou; fmt; clippy `-D warnings`. NOT TESTED pe placă.
+- **496** (24 dec 12:08–, nota centrului 11:42 la C-210: M-1 pe `cand-801n` OPRIT DE CEAS, `docs/C-210_M1_CEAS.md`): CI verde pe `ec9ead9`. Doar documente (BLOCKED de nimic, NOT TESTED pe placă):
+  la ~42 min proba încă trimitea lucru (MĂSURAT, agentul); fără `pe parcurs` și fără rutina jurnalului (DEDUS, cod OS `1017dd3`) → ~30–55 min (CALCUL) > ceas 60; propunerea OS + R-C1 / R-C2; brațul B: 3 × 8 + zone comune.
 
 ## 9. Următorul pas
 
-La noi: nimic liber în coadă. Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
+La noi: nimic liber în coadă. Nota 11:42 (496): răspunsul dat; proba M-1 se reia cu ceas 120 min sau cu propunerea OS (`integration/cyber-universe/C-210_M1_progres_si_rutina.md`). Nota 07:44 (495): răspunsul dat; cifra liberului vine din proba M-1. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.

@@ -168,6 +168,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 23. [x] **Nota centrului 24 dec 07:44 la C-210 (noaptea 24 → 25):** (a) 16 × 768 la 6 × 4 pe `cand-801m` fără starea în RAM, (b) notarea de ~132 min,
    (c) probele scurte de azi. **Sesiunea 495 (`docs/C-210_B16_6x4.md`, T511 1/1 CALCUL):** pe `cand-801m` NU; cu zonele comune LA LIMITĂ (+201 MiB la 7 372).
    AȘTEAPTĂ: liberul MĂSURAT din proba M-1.
+24. [x] **Nota centrului 24 dec 11:42 la C-210:** M-1 pe `cand-801n` (Q-23) oprit de ceas — (1) blocată?, (2) de ce fără `pe parcurs`, (3) ce ceas.
+   **Sesiunea 496 (`docs/C-210_M1_CEAS.md`, DEDUS / CALCUL):** nu se vede blocare (lucra la ~42 min); proba nu scrie `pe parcurs` și nu are rutina jurnalului
+   (~16,7 ms pe rând, os-386) → ~30–55 min; ceas 120 min sau propunerea OS (45 min); R-C1 / R-C2 scrise înainte. AȘTEAPTĂ: proba M-1 reluată (centrul).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
