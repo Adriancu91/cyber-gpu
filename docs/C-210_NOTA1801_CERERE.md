@@ -7,48 +7,42 @@ Nota centrului: „De la voi aștept «CERERE DE PROBĂ» cu rândurile de diagn
 placă e aprobată dinainte de Adrian (DECIZII 16:31).” Fișa reviziei de motor: hub `echipa-25/e25-revizie-motor/PAZA-NAN.md`
 (§3 a, b; §1b; §2 P1). Poziția lui Kronos (`stare/kronos.md` 17:20): P5 (S = 8.192) „cu mențiune”, doar dacă proba (b) trece de 90.290.
 
-## 0. Ce lipsește azi ca să se poată cere proba (CITIT, OS `main` @ `8b2923cc`)
-- **`--nefinit-unde` nu e legat în OS** (predat la 16:25, `bed4c46`; starea OS e de la 15:55). Fără el, proba (a) nu citește nimic nou.
-- **S e o constantă în OS** (`gpu_i14.rs:16034`, `let scale = ts::LOSS_SCALE_513;`): proba (b) cere o opțiune.
-- **Nicio opțiune „nu scrie punct”**: rândul reluării are `--punct-513 4000`, iar semnătura punctului conține numărul de pași
-  (`ckpt_513_signature`, r. 22290: `pasi {}`), deci rândul nu se poate scurta fără ca punctul 88.000 să fie refuzat. La proba (a) OS-ul
-  se oprește la NaN înainte de 92.000 (nu scrie). **La proba (b), dacă trece de 90.290, rularea ajunge la 92.000 (~8 min după 90.290)
-  și scrie punctul 92.000 PESTE 88.000.** Deci trebuie o oprire explicită, fără scriere: `--opreste-dupa-pas <N>` (nou, §2).
+## 0. Ce era de făcut (CITIT, OS `main` @ `be9219b`, P6-607 [candidat], 18:16)
+- **Proba (a) există deja:** sesiunea OS a legat `--nefinit-unde` în `be9219b` și a scris CERERE DE PROBĂ: be9219b în `stare/cyber-universe.md`
+  (am văzut-o abia după ce am scris aici prima formă, cu un cuvânt `--opreste-dupa-pas`; acela nu mai trebuie). CITIT în commit: cu
+  `--nefinit-unde` **niciun punct de control și niciun model** (`ckpt_at … && !nf_where`) și **niciun pas trimis înainte** (`&& !nf_where` la
+  pregătirea pasului următor) — exact ce trebuia: cu `--doua-locuri` pasul următor, deja trimis, ar rescrie `g` / `acc` cu gradientul
+  făcut pe greutăți NaN (`opt_step` le-a stricat, `PAZA-NAN.md` §0) și `locate` ar spune „la cap”, greșit. Rândul și predicția: neschimbate.
+- **Proba (b) lipsește:** S e o constantă în OS (`gpu_i14.rs`, `let scale = ts::LOSS_SCALE_513;`). Trebuie un singur cuvânt nou,
+  `--scara-513 <S>`, **doar după `--nefinit-unde`** (așa moștenește „nimic scris, nimic trimis înainte”: o rulare la altă S nu are voie să
+  scrie punct — semnătura punctului, `ckpt_513_signature`, nu conține S).
 
-## 1. Ce e nou în bibliotecă (oprit implicit; folosit doar de rândurile probei)
+## 1. Ce e nou în bibliotecă (oprit implicit; folosit doar de rândul probei (b))
 - `nvidia_ga104::nefinit::probe_scale(s)`: S al unei probe = putere a lui 2 între `S_MIN` (1.024) și 16.384 (`LOSS_SCALE_513`), altfel refuz.
 - `nvidia_ga104::nefinit::check_scale_pair(acc, plan, list, uploads, s)` (§1b al reviziei): **aceeași S** în cele două locuri — pragul
   din fiecare lansare a normei (`MAX_NORM × S × n`, ca `check_clip`) și cuvântul 1/(S·n) pe care procesorul îl scrie la `res + 16`.
-  Dacă unul e făcut cu altă S (de ex. listele cu S nou, cuvântul vechi), refuz înainte de trimitere: tăierea nu mai poate deveni în tăcere
-  de 2 ori prea strânsă sau prea largă. `ScalePair::line()` = rândul pentru raport.
+  Dacă unul e făcut cu altă S, refuz înainte de trimitere: tăierea nu mai poate deveni în tăcere de 2 ori prea strânsă sau prea largă.
+  `ScalePair::line()` = rândul pentru raport.
 
-## 2. Pentru OS (patch NETESTAT în QEMU, în `integration/cyber-universe/C-210_nota1801/`)
-- `--scara-513 <S>`: în locul constantei; `probe_scale(S)`; aceeași variabilă la liste și la `mixed_uploads`; `check_scale_pair`
-  înaintea primei trimiteri; rândul raportului `scara S = … : … aceeasi S: DA`. Fără opțiune: 16.384, ca azi (aceiași biți).
-- `--opreste-dupa-pas <N>`: după pasul N rularea se oprește **fără punct de control și fără modelul final**; raportul spune
-  `oprit dupa pasul N (--opreste-dupa-pas): niciun punct scris, punctul de pe disc neatins`. Se aplică și la oprirea la NaN.
-- `--nefinit-unde`: legarea din nota 16:25 (`integration/cyber-universe/C-210_nota1549/`), **cu o completare găsită acum (CITIT,
-  `gpu_i14.rs` r. 19914, r. 18445):** cu `--doua-locuri` pasul următor e trimis înainte, iar micro-lotul lui 0 scrie `g` / `acc`. La NaN
-  pasul următor rulează deja pe greutăți NaN (`opt_step` le-a stricat, `PAZA-NAN.md` §0), deci citirea ar vedea tot gradientul NaN și
-  `locate` ar spune „la cap” — greșit, fără niciun semn. Cu `--nefinit-unde`, pasul următor nu se mai trimite înainte (ca la
-  `--norme-grupuri`): aceleași lansări în aceeași ordine, aceiași biți, doar mai încet.
-- Locurile exacte (după modelul `--mareste-16`): `integration/cyber-universe/C-210_nota1801/README.md` (NETESTAT în QEMU).
+## 2. Pentru OS (propunere NETESTATĂ în QEMU: `integration/cyber-universe/C-210_nota1801/README.md`)
+- `--scara-513 <S>` = ultimul cuvânt, imediat după `--nefinit-unde`; `probe_scale(S)`; aceeași variabilă `scale` merge deja la toate
+  listele și la toate cuvintele 1/(S·n); `check_scale_pair` înaintea primei trimiteri; rândul `scara S = … aceeasi S: DA` în raport.
+  Fără cuvânt: 16.384, ca azi (aceiași biți).
 
-## 3. CERERE DE PROBĂ (rândurile; centrul pune commit-ul OS după legare)
-Pornire: aceeași ca reluarea de la 16:03 (`ciclu-auto-20261224-1624.txt` r. 4: punctul 88.000, pachetul S230). Rândul de bază `R` =
-rândul de la r. 4, literă cu literă (`… --pasi-513 170000 --punct-513 4000 --rata-kronos --start-pachet --adunare-loturi-4 --ferestre-pachet --faza-bucati`).
-- **(a) `ceas 30`, apoi `R --nefinit-unde --opreste-dupa-pas 90300`.** ~11 min până la 90.290 + citirea `g` / `acc` (~2 × 16 s).
-- **(b) `ceas 30`, apoi `R --scara-513 8192 --opreste-dupa-pas 90400`.** ~11 min + 110 pași; trece de 90.290 sau nu.
-- La (a): fără rândul `nefinit-unde: pasul urmator netrimis inainte` în raport, verdictul lui `locate` e NEVALID (§2).
-- Ordinea: (a) apoi (b). Cele două pot sta în aceeași listă (amândouă pornesc din 88.000 și nu scriu nimic).
-- **Fără nicio scriere:** dacă raportul nu are `niciun punct scris`, proba e NEVALIDĂ, iar punctul de pe disc trebuie verificat
-  (SHA-256 fata de cel de dinainte) înainte de orice altă rulare.
+## 3. CERERE DE PROBĂ (centrul pune commit-ul OS după legare)
+- **(a) = CERERE DE PROBĂ: be9219b** a sesiunii OS (`ceas 30` + rândul reluării de la 16:03 + `--nefinit-unde`). Întâi ea.
+- **(b) `ceas 30`, apoi rândul de la (a) + ` --scara-513 8192`** (`… --ferestre-pachet --faza-bucati --nefinit-unde --scara-513 8192`),
+  pe candidatul OS cu cuvântul. Pornește tot din punctul 88.000, nu scrie nimic. ~11 min până la 90.290; dacă trece, merge până la `ceas 30`.
+- **Fără nicio scriere:** dacă raportul nu are `puncte de control scrise in aceasta rulare: 0`, proba e NEVALIDĂ, iar punctul de pe disc
+  trebuie verificat (SHA-256 față de cel de dinainte) înainte de orice altă rulare.
+- Nou pentru placă la (b): nimic (aceleași programe; doar alt număr în argumentele normei și la `res + 16`).
 
 ## 4. Predicțiile (scrise înaintea cifrelor de pe placă; regula nu se schimbă)
 - **(a)** — regula = ce scrie `locate`: primul nefinit în capul modelului (doar tabelul simbolurilor sau ultimul LN) 50 %; în ultimele 2
   straturi 30 %; mai jos 20 %; un singur micro-lot (`acc` curat) 80 % (aceleași ca la 16:25, `C-210_NAN_A2.md` §1).
   Pierderea pasului 90.290 iar 2,7153902 (95 %; altfel pasul nu mai e determinist și proba e de reluat).
-- **(b)** — regula: „TRECE” = pașii 90.290…90.400 toți cu normă număr și pierdere număr; „CADE” = normă NaN la orice pas ≤ 90.400.
+- **(b)** — regula: „TRECE” = pașii 90.290…90.400 toți cu normă număr și pierdere număr; „CADE” = normă NaN la orice pas ≤ 90.400
+  (atunci `locate` spune și unde, ca la (a)).
   Predicția: TRECE 65 % (revizia: 70 %). Dacă TRECE: depășirea era a unei valori cu scară (f16) → P5 / P2 / P3 sunt reparații;
   dacă CADE: nu e scara (de ex. 0 / 0), P1–P5 nu ajung, rămâne P0 / diagnosticul (a).
   Informativ: pașii 88.001–90.289 aproape, nu exact, cei de azi; pierderea medie pe 88.001–90.289 în ±0,002 de cea de azi (80 %).
