@@ -180,6 +180,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 27. [x] **Nota centrului 24 dec 18:01 la C-210 (NaN-ul lui A2):** „CERERE DE PROBĂ” cu rândurile de diagnostic, fără scriere peste punctul 88.000.
    **Sesiunea 499 (`docs/C-210_NOTA1801_CERERE.md`, T513 SIMULARE: S1–S3 DA, S4 NU):** (a) = CERERE be9219b (OS); (b) rândul (a) + `--scara-513 8192` (nimic scris);
    `probe_scale`, `check_scale_pair`; patch OS `integration/cyber-universe/C-210_nota1801/`. AȘTEAPTĂ: legarea în OS, apoi proba (centrul).
+28. [x] **Nota centrului 24 dec 20:53 la C-210 (M-1 MĂSURATĂ pe `cand-834a`):** verdictele pe regulile noastre și ce înseamnă cele 61,5 ms pentru pasul rapid.
+   **Sesiunea 500 (`docs/C-210_M1_VERDICT.md`, T514 3/3):** M-1a DA (V, MV); M-1c NEDECIS (175 / 200, liberul lipsește); M-1b pe pasul rapid CALCUL: V 81,6 % DA, MV 68,8 % NU;
+   R4, R5 DA; R-C2 NU. Pasul probei 7,2 s = `mm_tc` vechi (`pack_mixed`, 1,03 TFLOP/s), nu lanțul rapid. AȘTEAPTĂ: rândurile OS (M-1c întreg, M-1b pe drumul #513), centrul.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

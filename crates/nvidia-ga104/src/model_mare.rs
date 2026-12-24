@@ -676,6 +676,119 @@ pub fn judge_p_only_probe(r: &ProbeRun<'_>, p: &ProbeRun<'_>, big: &ProbeRun<'_>
     }
 }
 
+// ------------------------------------------------------------------ C-210 M-1: the verdict of the board probe
+
+/// M-1 (`studiu/2026-12-23_programul-x10/PROBE-1.md` in the hub, the centre's thresholds, written before the probe):
+/// M-1a the loss after 200 steps at 12 × 768 within 0.002 of the reference — our stricter tolerance, written before
+/// the probe (`docs/C-210_M1_STAREA_IN_RAM.md` §5), is [`M1A_TOL`]; M-1b speed ≥ 75 % of the reference; M-1c the form
+/// of ≥ 196 M weights makes 200 steps with ≥ 300 MiB free and the loss going down.
+pub const M1A_TOL: f32 = 1e-5;
+/// The centre's own M-1a threshold: beyond it the probe is a bug and stops.
+pub const M1A_TOL_CENTRE: f32 = 0.002;
+pub const M1B_SPEED_MIN: f64 = 0.75;
+pub const M1C_FREE_MIB: u64 = 300;
+pub const M1_STEPS: usize = 200;
+
+/// One form of the M-1 probe, as the OS's report gives it (`None` = the line is missing).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StateRamRun {
+    /// Steps the board finished (a probe cut by the clock gives fewer than [`M1_STEPS`]).
+    pub steps_done: usize,
+    /// The loss at step 1 and at the last finished step.
+    pub loss_first: Option<f32>,
+    pub loss_last: Option<f32>,
+    /// A non-finite loss or norm was reported.
+    pub nonfinite: bool,
+    /// MEASURED free board memory after the arena, MiB.
+    pub free_mib: Option<u64>,
+    /// MEASURED median board step, ms.
+    pub step_ms: Option<f64>,
+}
+
+/// The verdict of M-1 for one state form in RAM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateRamProbe {
+    /// M-1a with [`M1A_TOL`].
+    pub m1a: Answer,
+    /// M-1a beyond [`M1A_TOL_CENTRE`]: the probe has a bug (Yes = stop).
+    pub m1a_bug: Answer,
+    /// M-1b on the probe's own step (the reference and the form, same probe).
+    pub m1b_probe: Answer,
+    /// M-1c on the large form (None given = Undecided).
+    pub m1c: Answer,
+}
+
+/// The rule M-1a…M-1c read mechanically: `r` = 12 × 768 with the state on the board, `x` = 12 × 768 with the state
+/// in RAM (V or MV), `big` = the form of ≥ 196 M weights. A missing line or a run cut short is NEDECIS, never DA.
+/// "The loss going down" = every reported value finite and the last loss below the first.
+pub fn judge_state_ram_probe(
+    r: &StateRamRun,
+    x: &StateRamRun,
+    big: Option<&StateRamRun>,
+) -> StateRamProbe {
+    let done = |k: &StateRamRun| k.steps_done >= M1_STEPS;
+    let delta = match (r.loss_last, x.loss_last) {
+        (Some(a), Some(b)) if done(r) && done(x) && a.is_finite() && b.is_finite() => {
+            Some((a - b).abs())
+        }
+        _ => None,
+    };
+    let (m1a, m1a_bug) = if x.nonfinite {
+        (Answer::No, Answer::Yes)
+    } else {
+        match delta {
+            Some(d) => (
+                if d <= M1A_TOL {
+                    Answer::Yes
+                } else {
+                    Answer::No
+                },
+                if d > M1A_TOL_CENTRE {
+                    Answer::Yes
+                } else {
+                    Answer::No
+                },
+            ),
+            None => (Answer::Undecided, Answer::Undecided),
+        }
+    };
+    let m1b_probe = match (r.step_ms, x.step_ms) {
+        (Some(a), Some(b)) if a > 0.0 && b > 0.0 => {
+            if a / b >= M1B_SPEED_MIN {
+                Answer::Yes
+            } else {
+                Answer::No
+            }
+        }
+        _ => Answer::Undecided,
+    };
+    let m1c = match big {
+        None => Answer::Undecided,
+        Some(b) if b.nonfinite || b.free_mib.is_some_and(|f| f < M1C_FREE_MIB) => Answer::No,
+        Some(b) if !done(b) || b.free_mib.is_none() => Answer::Undecided,
+        Some(b) => match (b.loss_first, b.loss_last) {
+            (Some(f), Some(l)) if l < f => Answer::Yes,
+            (Some(_), Some(_)) => Answer::No,
+            _ => Answer::Undecided,
+        },
+    };
+    StateRamProbe {
+        m1a,
+        m1a_bug,
+        m1b_probe,
+        m1c,
+    }
+}
+
+/// CALCUL (`docs/C-210_M1_VERDICT.md` §3): the speed ratio on another step when the state's link time is added to it
+/// with no overlap, as on the board today: `fast_ms / (fast_ms + (x_ms − r_ms))`, where `r_ms` / `x_ms` are the
+/// MEASURED steps of the same probe without / with the state in RAM. `None` if the extra time is negative or a time
+/// is not positive.
+pub fn speed_ratio_on(fast_ms: f64, r_ms: f64, x_ms: f64) -> Option<f64> {
+    let extra = x_ms - r_ms;
+    (fast_ms > 0.0 && r_ms > 0.0 && extra >= 0.0).then(|| fast_ms / (fast_ms + extra))
+}
+
 // ------------------------------------------------------------------ C-210 G-1: growing a trained model
 
 /// C-210 G-1 (`docs/C-210_G1_MARIREA.md`): where the new layers go.
