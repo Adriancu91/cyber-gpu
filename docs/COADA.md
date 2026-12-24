@@ -171,6 +171,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 24. [x] **Nota centrului 24 dec 11:42 la C-210:** M-1 pe `cand-801n` (Q-23) oprit de ceas — (1) blocată?, (2) de ce fără `pe parcurs`, (3) ce ceas.
    **Sesiunea 496 (`docs/C-210_M1_CEAS.md`, DEDUS / CALCUL):** nu se vede blocare (lucra la ~42 min); proba nu scrie `pe parcurs` și nu are rutina jurnalului
    (~16,7 ms pe rând, os-386) → ~30–55 min; ceas 120 min sau propunerea OS (45 min); R-C1 / R-C2 scrise înainte. AȘTEAPTĂ: proba M-1 reluată (centrul).
+25. [x] **Nota centrului 24 dec 12:57 la C-210 (revizia motorului, `M1-BLOCAT.md`):** centrul nu reia M-1, M-2, V4 până nu sunt în stare rândurile de listă + ceasul.
+   **Sesiunea 497 (`docs/C-210_M1_RANDURI_LISTA.md`, CITIT / CALCUL):** drumul A (azi, `cand-801n`): M-1 `ceas 120`, M-2 `ceas 120` doar după verdictul M-1, V4 `ceas 30`;
+   drumul B (cu propunerea OS): `ceas 45`; M-2 are aceeași lipsă (CITIT); R-C3 scrisă înainte. AȘTEAPTĂ: centrul pune rândurile.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

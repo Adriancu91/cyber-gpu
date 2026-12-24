@@ -19,3 +19,8 @@ Locurile de mai jos sunt la `1017dd3` (`kernel/src/drivers/gpu_i14.rs`); codul �
 **Testul QEMU propus:** scenariul `kronos-gpu-stare-ram` cu raportul listei citit: există rândurile `pe parcurs` ale porților și cel puțin
 un rând de pas pe formă; jurnalul gpu fără scrieri pe stick în pași (contorul `HELD_WRITES` ca la P6-174); aceleași biți ca azi.
 **Predicția pe placă (R-C2, scrisă înainte):** primul `pe parcurs` ≤ 10 s (95 %); toată proba ≤ 30 min (70 %); biții la fel (95 %).
+
+**Adaos (sesiunea 497, nota centrului 12:57, după revizia `e25-revizie-motor/M1-BLOCAT.md` P1):** în rândul de la 25 de pași, două timpuri:
+`perete … ms` (ceasul procesorului, de la începutul pasului la sfârșitul lui) și `asteptare placa … ms` (suma așteptărilor după trimiteri,
+din bucla care așteaptă terminarea). Diferența arată cât se pierde pe procesor (jurnal, trimiteri, citiri). Ceasul listei **nu** se împinge
+din probă: rămâne plafonul. Predicțiile R-C1 / R-C2 rămân neschimbate.
