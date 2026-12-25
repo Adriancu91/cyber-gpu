@@ -8,7 +8,7 @@ versiunea întreagă din 24 dec (sesiunile 478–497): `docs/arhiva/2026-12-24/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 25 dec 2026 (sesiunea 504). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 25 dec 2026 (sesiunea 505). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -126,31 +126,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - **484–490** (23–24 dec; întregi în `docs/arhiva/2026-12-24/IMPLEMENTATION_STATUS.md`): K1 / K4 (T501), K2 / K5 / K3 (T502), VITEZA nr. 4 `weights_once` (T503),
   M-1 / M-2 `admit`, `gate`, P comun (T504), G-1a TRECE (Kronos), VITEZA nr. 5 pașii (1)–(3) (T505–T507). Toate SIMULARE / CALCUL, oprite implicit.
-- **491** (24 dec 01:09–, verdict pe placă, COADA nr. 19, `docs/C-210_K1_VERDICT_M-A.md`): CI pe `253b531` … `5717db2` în lucru (nu roșu). Raportul noii nopți M-A,
-  faza întâi (`cand-801k` = OS `36dee32`, `f4cc9ec`; MĂSURAT): **R-K1a DA** (tăierea la 1,000 pe media celor 4 micro-loturi, `check_clip: DA`, jurnalul x1000 = 1000);
-  **R-K1b NEDECIS** (K-C1 a pornit din alt `start_f32.kgr`, `c014…` ≠ `cf92…`: nu e „aceeași rulare fără reparație”). Citirea: `k1_verdict` (doar adăugare), **T508 3/3 PASS**.
-  fmt; clippy `-D warnings` pe fișierele atinse; no_std. Nimic nou pentru placă.
-- **492** (24 dec 02:10–, COADA nr. 21b pasul (4a), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §4, predicțiile în `4c637b9` înaintea codului): CI pe `e163d45` … `4d5e237`
-  în lucru (nu roșu). **Aleasă varianta A** (biți neschimbați, 1 program nou): `g` devine locul sumei, `tab` (48 MiB) doar pentru tabelul de simboluri → −325,96 MiB față
-  de `acc`. Biblioteca (doar adăugări): `grad_accum::{NoGRole, no_g_role, NoGMap, no_g_map, NoG}`. **T509 4/4 PASS** (V5-17…V5-20 DA, CALCUL): pe #513 lot 6, 151 de
-  lansări numesc `g`, toate cu rol, acoperire 100 %; listele 1 … n−1: 3 lansări schimbate + `vadd` pe tabel + 146 de semne pentru `finish`. fmt; clippy `-D warnings`;
-  no_std; lib 624; T501 (K1), T495, T503, T505–T508 PASS. Planul NU e întreg până la (4b): nu se leagă, nimic nou pentru placă. NOT TESTED pe placă.
-- **493** (24 dec 03:05–, **CI roșu pe `a94799b`**, reparat): Rust stable a trecut la 1.100, iar clippy are o regulă nouă (`chunks_exact_to_as_chunks`) care
-  refuza `chunks_exact(8)` din `grad_accum::named` (singurul loc din spațiul de lucru). Înlocuit cu `as_chunks::<8>()` — aceleași cuvinte de 64 de biți, același rest
-  ignorat, nicio schimbare de interfață. Cu clippy 1.100 local: `-D warnings` curat pe tot spațiul de lucru; fmt; no_std; lib 624 + T509 4/4 PASS (singurii care trec prin `named`); din suita întreagă, primele 177 de fișiere de test (1 513 teste) PASS, restul îl rulează CI-ul. NOT TESTED pe placă (nimic nou pentru placă).
-- **494** (24 dec 04:10–, COADA nr. 21b pasul (4b), `docs/C-210_V5_ADUNAREA_IN_COADA.md` §5, predicțiile în `2edbf4c` înaintea codului): CI pe `896d974` în lucru
-  (nu roșu). Biblioteca (doar adăugări): `q8_train::{NoGPrograms, NoGAdd, finish_no_g, check_no_g}` (ultimul pas al lanțului pentru lista 1 … n−1: 48 dW → `rs_res`
-  cu `res = C`, `colsum_tab` → `colsum_tab_add` pe un tabel „adună”; paza semnelor), `gpu_sim::CommandProcessor::replace_program`. **T510 2/2 PASS** (V5-21…V5-25 DA):
-  pasul întreg n = 4, 3 pași, 12 loturi, `cap + -wqa -cst -pmax` **la bit** cu azi (SIMULARE); #513: 49 de QMD schimbate, nimic altceva, 146 de semne (CALCUL); fără (4b)
-  suma se șterge. clippy 1.100 `-D warnings`; fmt; no_std; lib 624; T505–T509 PASS. **Planul fără `acc` întreg în SIMULARE**; predat la OS
-  (`integration/cyber-universe/C-210_V5_fara_acc.md`). Nou pentru placă (la probă): `colsum_tab_add` (`8620f24a…`). NOT TESTED pe placă.
-- **495** (24 dec 08:15–, nota centrului 07:44 la C-210 (a)–(c), `docs/C-210_B16_6x4.md`, predicțiile în `e99f9b9` înaintea testului): CI pe `e90974f` în lucru (stable verde, nightly în lucru;
-  nu roșu). **T511 1/1 PASS (CALCUL, B16-1…B16-7 DA):** 16 × 768 la 6 × 4, starea pe placă, la 7 372 MiB liberi: ca azi −1 193 (NU ÎNCAPE), zonele comune +201 (LA LIMITĂ),
-  + P comun +1 281, + fără `acc` +635, 3 × 8 comune +2 322 (ÎNCAPE). Pe `cand-801m`: NU (L2 + fără zone comune). Doar un test nou; fmt; clippy `-D warnings`. NOT TESTED pe placă.
-- **496** (24 dec 12:08–, nota centrului 11:42 la C-210: M-1 pe `cand-801n` OPRIT DE CEAS, `docs/C-210_M1_CEAS.md`): CI verde pe `ec9ead9`. Doar documente (BLOCKED de nimic, NOT TESTED pe placă):
-  la ~42 min proba încă trimitea lucru (MĂSURAT, agentul); fără `pe parcurs` și fără rutina jurnalului (DEDUS, cod OS `1017dd3`) → ~30–55 min (CALCUL) > ceas 60; propunerea OS + R-C1 / R-C2; brațul B: 3 × 8 + zone comune.
-- **497** (24 dec 13:07–, nota centrului 12:57 la C-210, `docs/C-210_M1_RANDURI_LISTA.md`): CI verde pe `ec9ead9`. Doar documente (NOT TESTED pe placă): rândurile de listă
-  pentru reluare — drumul A `cand-801n`: M-1 `ceas 120`, M-2 `ceas 120` doar după verdictul M-1 (aceeași lipsă de `pe parcurs`, CITIT `p_only_probe`), V4 `ceas 30`; drumul B `ceas 45`; R-C3 (M-2 ≤ 65 min, 70 %).
+- **491–497** (24 dec; întregi în `docs/arhiva/2026-12-24/IMPLEMENTATION_STATUS.md`): K1 pe placă R-K1a DA / R-K1b NEDECIS (T508); VITEZA nr. 5 (4a) + (4b) fără `acc`
+  −325,96 MiB, la bit (T509, T510, SIMULARE); CI roșu clippy 1.100 reparat (493); 16 × 768 6 × 4 (T511); M-1 oprit de ceas + rândurile de listă (496, 497, doar documente).
 
 - **498** (24 dec 16:10–, nota centrului 15:49 la C-210: A2 oprită la pasul 90.290 cu norma NaN, `docs/C-210_NAN_A2.md`): CI verde pe `ec9ead9`. Biblioteca (doar adăugări,
   oprit implicit): `nefinit::{locate, backward_order, place, Located, Micro}` (unde apare primul nefinit în `g` / `acc`, în ordinea drumului înapoi) și
@@ -189,6 +166,10 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **504** (25 dec 08:10–, nota centrului 07:51 la C-210: verdictul probei (a) `--nefinit-unde`; `docs/C-210_NAN_VERDICT_A.md`, predicțiile în `935645f` înaintea codului): „mai jos” **DA** (straturile 1 și 0, `in_proj_bias`), capul **NU**, un singur micro-lot **NEDECIS** (unul din 0…2). Bănuiala centrului (suma pe coloane) **NU** (CITIT: `Colsum` e f32; CALCUL: ar trebui > 1,1e35). Probabil dS f16 într-un cap al stratului 1 (128 = q + k), stratul 0 prin K3.
   Nou, oprit implicit, doar adăugat: `nefinit::qkv_columns` (capul și partea q / k / v → dS sau dO) și `ScaleGuard::after_norm_redo` (P3: pasul refăcut de la micro-lotul 0 la S / 2). **T518 2 / 2 PASS (PROCESOR): Q1–Q4, R1–R4 DA**; T512 3 / 3; fmt, clippy `-D warnings`, no_std.
   Proba (b) `--scara-513 8192` rămâne următoarea (gata pe `3955688`). Nota OS: `integration/cyber-universe/C-210_nota0751/README.md`. NOT TESTED pe placă.
+- **505** (25 dec 09:10–, PREDAREA e25-revizie-motor `R3-LEGAT-OS.md`, `docs/C-210_R3_ZONE_MOARTE.md` §6): CI nu e roșu (`43c9d92`, `c90ad41` în lucru). Doar adăugat:
+  `with_dead_zones_out` cere și `loss_rows <= dtmp` (toată zona `dlogits` sub `dwide`) → refuz, nu mutare greșită; drumul nopții neschimbat (228,0005 MiB). **T517 2/2 PASS (PROCESOR)**, caz nou
+  „dwide sub dlogits” DA (fără îndreptare pică — verificat); T504 7/7, T512 / T518 la fel; fmt, clippy `-D warnings`, no_std. §3 = verdictul 504; L-1 / L-2 = cod OS (observația în
+  `integration/cyber-universe/C-210_R3_zone_moarte.md`); L-3 (R-3 pe bucăți) AȘTEAPTĂ nota centrului. NOT TESTED pe placă (nimic nou pentru placă). Proba (b): încă fără raport.
 ## 9. Următorul pas
 
 NaN (504): proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3) și proba ei G1–G4. R-3 sigur (503): legarea în OS (`--fara-zone-moarte` propus), apoi proba R3a (rândul Z / O cu rată fixă ± cuvântul; R3a-1 / R3a-2) cerută centrului; partea „probabil” (162 + 9 MiB) după verdict. V4 + zonele comune (502): R-V4a după rândurile M / Z / O cu rată fixă (OS, cererea centrului (a)); 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
