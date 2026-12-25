@@ -200,6 +200,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 31. [x] **Nota centrului 24 dec 22:39 la C-210, punctul (2):** PREDARE → OS pentru R-3, întâi partea sigură (`dlogits` 192 + `dwide` 36 MiB), cu proba și predicția.
    **Sesiunea 503 (`docs/C-210_R3_ZONE_MOARTE.md`, T517: 7 DA, R3-2 NU la literă):** `Plan::with_dead_zones_out` + `dead_zones::check`, −228 MiB (CALCUL), la bit (SIMULARE);
    nota OS `integration/cyber-universe/C-210_R3_zone_moarte.md`. AȘTEAPTĂ: legarea în OS și proba R3a (centrul); apoi partea „probabil” (162 + 9 MiB) și punctul (5) al notei.
+32. [x] **Nota centrului 25 dec 07:51 la C-210 (locul NaN-ului găsit pe placă, `cand-834c`):** verdictul față de predicția noastră, pricina, paza
+   potrivită cu proba și predicția scrise înainte; dacă proba (b) mai are rost. Sesiunea 504 (`docs/C-210_NAN_VERDICT_A.md`, predicțiile în `935645f`,
+   cod în `43c9d92`, T518 2/2 PROCESOR): „mai jos” DA, capul NU, micro-lotul NEDECIS; suma f32 a deplasărilor NU e pricina (e plasa); probabil dS f16;
+   paza P3 (`after_norm_redo`) + `qkv_columns`; (b) DA, următoarea. AȘTEAPTĂ: proba (b) (centrul), apoi A / B-ul lui Kronos.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
@@ -211,7 +215,3 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
   Nicio sarcină vie nu lipsește din coada de mai sus. De semnalat (nu sunt sarcini fără comandă): suita întreagă de teste a
   lui `nvidia-ga104` (~270 de fișiere) nu mai încape într-o sesiune — o rulează doar CI-ul.
-32. [x] **Nota centrului 25 dec 07:51 la C-210 (locul NaN-ului găsit pe placă, `cand-834c`):** verdictul față de predicția noastră, pricina, paza
-   potrivită cu proba și predicția scrise înainte; dacă proba (b) mai are rost. Sesiunea 504 (`docs/C-210_NAN_VERDICT_A.md`, predicțiile în `935645f`,
-   cod în `43c9d92`, T518 2/2 PROCESOR): „mai jos” DA, capul NU, micro-lotul NEDECIS; suma f32 a deplasărilor NU e pricina (e plasa); probabil dS f16;
-   paza P3 (`after_norm_redo`) + `qkv_columns`; (b) DA, următoarea. AȘTEAPTĂ: proba (b) (centrul), apoi A / B-ul lui Kronos.
