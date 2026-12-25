@@ -1062,6 +1062,8 @@ pub struct Plan {
     flash: bool,
     /// C-210 R-3 ([`Plan::with_dead_zones_out`]): `dlogits` and `dwide` out of the arena; `None` = in it, as before.
     dead: Option<DeadZones>,
+    /// C-210 R-8 ([`Plan::with_folded_p`]): arena bytes the folded P zones gave back; `None` = P whole, as before.
+    folded: Option<u64>,
     /// End of the arena (exclusive).
     pub end: u64,
 }
@@ -1573,6 +1575,9 @@ impl Plan {
     /// re-launch is no longer needed. No new GPU program. A plan that already recomputes comes back unchanged.
     pub fn with_recompute(self) -> GpuResult<Self> {
         self.token_plan_only("pas-bucati: recalcularea nu e inca pe bucati")?;
+        if self.folded.is_some() {
+            return Err(bad("R-8: recalcularea are un P comun; planul e impaturit"));
+        }
         if self.recompute {
             return Ok(self);
         }
@@ -1617,6 +1622,9 @@ impl Plan {
     /// flash plan. Only the arena: CALCUL (T448); nothing here has run on a board. A flash plan comes back unchanged.
     pub fn with_flash(self) -> GpuResult<Self> {
         self.token_plan_only("pas-bucati: FlashAttention nu e inca pe bucati")?;
+        if self.folded.is_some() {
+            return Err(bad("R-8: FlashAttention nu are P; planul e impaturit"));
+        }
         if self.flash {
             return Ok(self);
         }
@@ -1901,6 +1909,7 @@ impl Plan {
             slots: None,
             flash,
             dead: None,
+            folded: None,
             end: b.0,
         })
     }
@@ -2026,6 +2035,139 @@ impl Plan {
     /// C-210 R-3: the zones [`Plan::with_dead_zones_out`] took out; `None` for every other plan.
     pub fn dead_zones(&self) -> Option<DeadZones> {
         self.dead
+    }
+
+    /// C-210 R-8 step 2, COADA nr. 39 (`docs/C-210_R8_TRIUNGHI.md` §6; predictions R8T-15…R8T-20 pushed before this
+    /// code, `11f5e29`): the same plan with **every layer's P zone at its folded size** ([`gpu_compute::p_fold`]:
+    /// `B·H·64⌈nt/2⌉·64(nt+1)` f32 instead of `B·H·T·T`; 40.5 instead of 72 MiB per layer at #513 lot 6). Every address
+    /// of the arena past a P zone moves down by the bytes taken out of the P zones before it (order and gaps kept: a
+    /// pure relocation, as [`Plan::with_dead_zones_out`]); `layers[l].p` keeps pointing at its (smaller) zone. The
+    /// launches, their order and their arguments stay those of the plan before, only addresses change.
+    ///
+    /// Only the three folded programs ([`crate::attn_fold`]) read and write such a zone: after packing (and after every
+    /// rewrite) the OS must run [`crate::attn_fold::finish_folded`] on the final zone, which puts them in place of
+    /// `attn_fwd_tc`, `attn_back_tile0_tc_v5` and `attn_back_tile_tc16_v4` and refuses a list in which anything else
+    /// still names a P zone. Refused: already folded, a patch plan, a plan that is not `_3` (tiles3), FlashAttention, a
+    /// P shared between layers or rebuilt in the backward pass (recompute included), d ≠ 64, T not a multiple of 64 or
+    /// T = 64 (one tile: the folded zone would be larger). Composes with R-3 in either order. Off unless asked for.
+    /// CALCUL / SIMULARE only (T525); nothing here has run on the board.
+    pub fn with_folded_p(self) -> GpuResult<Self> {
+        if self.folded.is_some() {
+            return Err(bad("R-8: P e deja impaturit"));
+        }
+        self.token_plan_only("R-8: P impaturit nu e inca pe bucati")?;
+        if !self.tiles3 || self.flash {
+            return Err(bad(
+                "R-8: P impaturit cere un plan _3 fara FlashAttention (atentia pe attn_fwd_tc / tile0_tc_v5 / tc16_v4)",
+            ));
+        }
+        let shared = self.layers.len() > 1 && self.layers[1].p == self.layers[0].p;
+        if shared || self.recompute || self.p_relaunches() > 0 {
+            return Err(bad(
+                "R-8: un P comun sau refacut e scris de alte programe; nu se impatureste",
+            ));
+        }
+        let (cc, h, t) = (self.arch.n_emb, self.arch.heads, self.len);
+        if h == 0 || cc != 64 * h || !t.is_multiple_of(64) || t < 128 {
+            return Err(bad(
+                "R-8: forma atentiei (d = 64, T multiplu de 64, T >= 128)",
+            ));
+        }
+        let full = (4 * (self.batch * h * t * t) as u64).div_ceil(256) * 256;
+        let zone = gpu_compute::p_fold::zone_bytes(self.batch, h, t)
+            .ok_or(bad("R-8: zona impaturita"))?
+            .div_ceil(256)
+            * 256;
+        let cut = full - zone;
+        // the P zones, low to high; everything above `ps[i]` moves down by (i + 1) · cut
+        let mut ps: Vec<u64> = self.layers.iter().map(|l| l.p).collect();
+        ps.sort_unstable();
+        ps.dedup();
+        if ps.len() != self.layers.len() || ps.windows(2).any(|w| w[1] - w[0] < full) {
+            return Err(bad("R-8: arena nu are asezarea asteptata"));
+        }
+        let (lo, hi) = (self.base, self.end);
+        let mv = |a: u64| -> u64 {
+            if a < lo || a > hi {
+                return a;
+            }
+            let below = ps.iter().filter(|&&p| p < a).count() as u64;
+            a - below * cut
+        };
+        let seg = |s: SegVas| SegVas {
+            off: mv(s.off),
+            dst: mv(s.dst),
+            rows: mv(s.rows),
+            count: s.count,
+        };
+        let bv = |b: BatchVas| BatchVas {
+            tok: mv(b.tok),
+            tgt: mv(b.tgt),
+            seg_tok: seg(b.seg_tok),
+            loss_rows: mv(b.loss_rows),
+            res: mv(b.res),
+        };
+        let ln = |l: LnSaved| LnSaved {
+            x: mv(l.x),
+            mean: mv(l.mean),
+            rstd: mv(l.rstd),
+        };
+        let mut p = self;
+        p.w = mv(p.w);
+        p.g = mv(p.g);
+        p.m = mv(p.m);
+        p.v = mv(p.v);
+        p.tok = mv(p.tok);
+        p.tgt = mv(p.tgt);
+        p.seg_tok = seg(p.seg_tok);
+        p.seg_pos = seg(p.seg_pos);
+        for l in &mut p.layers {
+            *l = LayerBufs {
+                ln1: ln(l.ln1),
+                h1: mv(l.h1),
+                qkv: mv(l.qkv),
+                p: mv(l.p),
+                att: mv(l.att),
+                ln2: ln(l.ln2),
+                h2: mv(l.h2),
+                u: mv(l.u),
+                act: mv(l.act),
+            };
+        }
+        for x in &mut p.xs {
+            *x = mv(*x);
+        }
+        p.lnf = ln(p.lnf);
+        p.hf = mv(p.hf);
+        p.logits = mv(p.logits);
+        // R-3 first: `dlogits` and `dwide` sit in the guard window, outside the arena, and stay there
+        if p.dead.is_none() {
+            p.dlogits = mv(p.dlogits);
+            p.dwide = mv(p.dwide);
+        }
+        p.loss_rows = mv(p.loss_rows);
+        p.dx = [mv(p.dx[0]), mv(p.dx[1])];
+        p.dtmp = mv(p.dtmp);
+        p.dwide2 = mv(p.dwide2);
+        p.dqkv = mv(p.dqkv);
+        p.ds = mv(p.ds);
+        p.dsum = mv(p.dsum);
+        p.part = mv(p.part);
+        p.res = mv(p.res);
+        p.slots = p.slots.map(|[a, b]| [bv(a), bv(b)]);
+        p.end = mv(p.end);
+        p.folded = Some(ps.len() as u64 * cut);
+        Ok(p)
+    }
+
+    /// C-210 R-8: true after [`Plan::with_folded_p`].
+    pub fn folded_p(&self) -> bool {
+        self.folded.is_some()
+    }
+
+    /// C-210 R-8: arena bytes [`Plan::with_folded_p`] gave back (0 for every other plan).
+    pub fn folded_p_saved(&self) -> u64 {
+        self.folded.unwrap_or(0)
     }
 
     /// Order 20:11 step 3 (`docs/C-160_P7_LIPIRE_INAPOI.md`): the same plan (same arena, same addresses) whose
@@ -2393,6 +2535,10 @@ impl Plan {
         p.mm_choice = self.mm_choice;
         p.mm_tile_gelu = self.mm_tile_gelu;
         p.colsum_split = self.colsum_split;
+        // C-210 R-8: the rebuilt arena folds its P zones again (before R-3: the two relocations commute).
+        if self.folded.is_some() {
+            p = p.with_folded_p()?;
+        }
         // C-210 R-3: the rebuilt arena takes the two zones out again, with the same guard window.
         match self.dead {
             Some(d) => p.with_dead_zones_out(d.guard),

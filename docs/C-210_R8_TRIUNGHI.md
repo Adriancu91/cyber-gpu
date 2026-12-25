@@ -133,3 +133,23 @@ registre (120 → 128). Refuză, fără să schimbe nimic, dacă vreo altă lans
 R8T-18 e SIMULARE pe lista mixtă: rescrierile de 8 biți (`-wqa -cst -pmax`) schimbă doar produsele, nu atenția — asta o arată R8T-16 / R8T-17
 (CALCUL) pe lista întreagă a nopții. Proba pe placă (prin centru, după PREDARE): pierderi + norme la bit 200 de pași față de lanțul de azi;
 liberul +378 ± 4 MiB la 12 straturi; pasul ± 1 % (predicțiile și regula probei vor sta în nota pentru OS).
+
+### 6.1 Rezultatul pasului 2 (sesiunea 513; T525, `calc_c210_r8_plan_impaturit.rs` 3 / 3 + `sim_c210_r8_pas_intreg.rs` 3 / 3 PASS)
+
+Codul (doar adăugat, oprit implicit): `Plan::with_folded_p`, `Plan::folded_p`, `Plan::folded_p_saved` (`train_step.rs`; `resident()` îl păstrează,
+`with_flash` / `with_recompute` îl refuză după împăturire) și `attn_fold::finish_folded` + `FoldPrograms` / `FoldReport` (`attn_fold.rs`).
+
+| # | Cifrele | Verdict |
+|---|---|---|
+| R8T-15 | #513 lot 6: arena 4 689,95 → 4 311,95 MiB, **−396 361 728 octeți = 378,0000 MiB**; `folded_p_saved` = la fel; w, g, m, v, tok, tgt, listele, `xs[0]` și stratul 0 până la `p` inclusiv la aceleași adrese | **DA** |
+| R8T-16 | lista nopții (T517): **487** de QMD-uri la aceleași adrese în ambele planuri; 898 de cuvinte ale zonei și 143 ale tabelelor diferă, toate = mutarea (harta); nimic altceva | **DA** |
+| R8T-17 | `finish_folded`: 12 + 12 + 12 = **36** de QMD-uri rescrise, 0 cuvinte schimbate în afara lor; programele de azi 12 / 12 / 12 → 0, cele împăturite 12 / 12 / 12; înainte **128** de registre, cele 24 înapoi cu registrele de azi; 585 de QMD-uri cercetate (lista trimisă + cea în forma listei), niciunul nu mai numește o zonă `p`; și tabelele curate | **DA** |
+| R8T-18 | SIMULARE, pasul întreg (lista mixtă), mini T 128 / C 128 / H 2 / 2 straturi / B 2, 5 pași: pierderile pe rânduri (9,727522 … 8,259448 în medie), normele (6 835,007 … 7 195,375) și toate cele 2 510 336 de greutăți **la bit**; arena −131 072 octeți (2 × 65 536) | **DA** |
+| R8T-19 | `with_folded_p().with_dead_zones_out(G)` = `with_dead_zones_out(G).with_folded_p()`; economia 606,0005 MiB (378 + 228,0005: golurile lui R-3, ca în 510); `resident()` le păstrează pe amândouă | **DA** |
+| R8T-20 | planul: deja împăturit, FlashAttention, recalculare, P comun (`new_p_recalc`), `Plan::new` (fără `_3`), pe bucăți, T = 64, d = 32, `with_flash` / `with_recompute` după → refuzate; `finish_folded`: plan neîmpăturit, adresă 0 / nealiniată / aceeași, `tc16` fără `_v4`, `tile0_tc` în loc de v5, atenție F32 rămasă, lista planului de azi, un tabel spre P, liste de altă lungime → refuzate, **zona neschimbată** | **DA** |
+
+În plus (T525c, SIMULARE): planul împăturit **fără** `finish_folded` (programele de azi pe zonele mici) nu iese la bit — rescrierea e cea care
+face pasul corect. Cele 6 predicții DA, regula neschimbată. Pe placă nu s-a încercat nimic; nicio cifră de aici nu e MĂSURATĂ.
+
+**Ce rămâne pentru OS (nota `integration/cyber-universe/C-210_R8_P_impaturit.md`):** încărcarea celor 3 programe, `with_folded_p()` pe planul pe
+simboluri, `finish_folded` pe fiecare listă finală, apoi proba (R8P-1…3, scrise în notă înaintea cifrei).

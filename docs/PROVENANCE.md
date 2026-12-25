@@ -1141,3 +1141,6 @@ rândul n − 1 − i) e o idee publică veche (stocarea „rectangular full pac
 
 `attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (aceleași surse cu `-DFOLD` fără `-DPMAX`), `attn_fold::*_plain`, `gpu-sim` `attn_fwd_tc_fold_on_cpu` /
 `attn_back_tile_tc16_v4_fold_on_cpu`, T524 (sesiunea 512, 25 dec 2026, COADA nr. 39 pasul 1b): scrise de noi, aceeași idee ca la 511. Niciun cod copiat, nimic GPL.
+
+`Plan::with_folded_p`, `attn_fold::finish_folded`, T525 (sesiunea 513, 26 dec 2026, COADA nr. 39 pasul 2): scrise de noi; mutarea arenei urmează `with_dead_zones_out`
+(R-3, tot al nostru), rescrierea în loc a QMD-urilor urmează `flash_step::finish_flash` (al nostru). Niciun cod copiat, nimic GPL, niciun octet de firmware NVIDIA.

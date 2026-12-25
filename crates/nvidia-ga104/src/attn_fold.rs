@@ -18,6 +18,7 @@
 
 use crate::attn_back::Args as BArgs;
 use crate::attn_fwd::Args as FArgs;
+use alloc::vec::Vec;
 
 /// `tools/nak/out2/attn_fwd_tc_pm_fold.sm86.sass` (Mesa NAK 26.3.1, SM 8.6).
 pub const ATTN_FWD_TC_PM_FOLD: &[u8] =
@@ -235,6 +236,325 @@ pub fn cbuf_back16_plain(a: &BArgs) -> Option<[u8; crate::attn_back_tile_tc16_v4
         return None;
     }
     crate::attn_back_tile_tc16_v4::cbuf(a)
+}
+
+// ------------------------------------------------------------------ step 2 (session 513): the night's list
+
+/// C-210 R-8 step 2 (`docs/C-210_R8_TRIUNGHI.md` §6): three program addresses — the attention programs of the night's
+/// chain as the OS loaded them today (`fwd` = `attn_fwd_tc`, `back0` = `attn_back_tile0_tc_v5` at the packer's
+/// `Attn0Programs::v4` slot, `back16` = `attn_back_tile_tc16_v4`), or the three folded ones
+/// ([`ATTN_FWD_TC_FOLD`], [`ATTN_BACK_TILE0_TC_V5_FOLD`], [`ATTN_BACK_TILE_TC16_V4_FOLD`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FoldPrograms {
+    pub fwd: u64,
+    pub back0: u64,
+    pub back16: u64,
+}
+
+impl FoldPrograms {
+    fn all(&self) -> [u64; 3] {
+        [self.fwd, self.back0, self.back16]
+    }
+}
+
+/// What [`finish_folded`] rewrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FoldReport {
+    /// QMDs moved to `attn_fwd_tc_fold` (registers set to [`FWD_PLAIN_REGISTERS`]).
+    pub fwd: usize,
+    /// QMDs moved to `attn_back_tile0_tc_v5_fold`.
+    pub back0: usize,
+    /// QMDs moved to `attn_back_tile_tc16_v4_fold`.
+    pub back16: usize,
+    /// QMDs whose constant buffer was scanned for a P address.
+    pub scanned: usize,
+}
+
+fn bad(why: &'static str) -> gpu_core::error::GpuError {
+    gpu_core::error::GpuError::InvalidArgument(why)
+}
+
+fn le64(b: &[u8], o: usize) -> u64 {
+    b.get(o..o + 8)
+        .and_then(|x| x.try_into().ok())
+        .map_or(0, u64::from_le_bytes)
+}
+
+fn le32(b: &[u8], o: usize) -> u32 {
+    b.get(o..o + 4)
+        .and_then(|x| x.try_into().ok())
+        .map_or(0, u32::from_le_bytes)
+}
+
+fn qmd_words(zone: &[u8], off: usize) -> [u32; nvidia_rm570::QMD_SIZE / 4] {
+    let mut w = [0u32; nvidia_rm570::QMD_SIZE / 4];
+    for (i, x) in w.iter_mut().enumerate() {
+        *x = le32(zone, off + 4 * i);
+    }
+    w
+}
+
+/// The arguments of an `attn_fwd`-shaped F32 launch (its 0x100-byte cbuf; the batch = grid z).
+fn f_args(x: &crate::train_step::Launch) -> FArgs {
+    let cb = &x.cbuf;
+    FArgs {
+        qkv: le64(cb, 0x28),
+        p: le64(cb, 0x30),
+        att: le64(cb, 0x38),
+        batch: x.grid[2],
+        t: le32(cb, 0x40),
+        c: le32(cb, 0x44),
+        heads: le32(cb, 0x48),
+        scale: f32::from_bits(le32(cb, 0x50)),
+    }
+}
+
+/// The arguments of an `attn_back`-shaped F32 launch.
+fn b_args(x: &crate::train_step::Launch) -> BArgs {
+    let cb = &x.cbuf;
+    BArgs {
+        qkv: le64(cb, 0x28),
+        p: le64(cb, 0x30),
+        dout: le64(cb, 0x38),
+        ds: le64(cb, 0x40),
+        dqkv: le64(cb, 0x48),
+        batch: x.grid[2],
+        t: le32(cb, 0x50),
+        c: le32(cb, 0x54),
+        heads: le32(cb, 0x58),
+        scale: f32::from_bits(le32(cb, 0x64)),
+        mode: if le32(cb, 0x60) == 1 {
+            crate::attn_back::Mode::Columns
+        } else {
+            crate::attn_back::Mode::Rows
+        },
+    }
+}
+
+/// C-210 R-8 step 2 (`docs/C-210_R8_TRIUNGHI.md` §6; predictions R8T-15…R8T-20 pushed before this code): puts the
+/// three folded programs in the night's finished list of a [`crate::train_step::Plan::with_folded_p`] plan. `zone` at
+/// `zone_va` is the control zone after the packer **and every later rewrite** (v10, the f16 head, `-wqa`, `-cst`,
+/// `-pmax`, …); `qmds` = the QMDs in the list's shape (`n_in` before the list's, then one per launch of `list`, in
+/// order — the list the packer was given, after the head's rewrites, as [`crate::flash_step::finish_flash`] takes it);
+/// `send` = the QMDs the OS will send (after the 8-bit rewrites; scanned with `qmds`); `tables` = `(va, bytes)` of
+/// every table the list points into.
+///
+/// In every attention slot it changes, in place, **only the program address** (`today` → `fold`) and, for the
+/// forward program, the register count (120 → [`FWD_PLAIN_REGISTERS`]); the two backward QMDs keep their registers
+/// (≥ the folded programs'). Before changing anything it checks that each slot is today's: the program at `today`,
+/// the constant buffer exactly the folded program's ([`cbuf_fwd_plain`], [`cbuf_back0`], [`cbuf_back16_plain`]: the
+/// same bytes as today's, `p` = the layer's folded zone), its layer's `p` / `qkv` / `att` and the plan's dS. Then it
+/// scans every constant buffer of `qmds` and every table: no other word may point into a folded P zone.
+///
+/// Refused, with `zone` unchanged: a plan without `with_folded_p`, an address 0 / not 256-aligned / shared between
+/// the two sets, lists of other lengths, an attention launch left on an F32 program, an attention slot on another
+/// program (e.g. `attn_back_tile_tc16` without `_v4`, or `attn_back_tile0_tc` instead of v5), a slot whose constant
+/// buffer is not the folded program's, not one launch of each per layer, a QMD or a constant buffer outside the zone,
+/// any other word inside a folded zone. SIMULARE / CALCUL only (T525); nothing here has run on the board.
+#[allow(clippy::too_many_arguments)]
+pub fn finish_folded(
+    zone: &mut [u8],
+    zone_va: u64,
+    list: &[crate::train_step::MixedLaunch],
+    qmds: &[u64],
+    n_in: usize,
+    send: &[u64],
+    tables: &[(u64, &[u8])],
+    plan: &crate::train_step::Plan,
+    today: FoldPrograms,
+    fold: FoldPrograms,
+) -> gpu_core::error::GpuResult<FoldReport> {
+    use crate::train_step::{MixedLaunch, Prog};
+    use nvidia_rm570::regs::qmd_v03_00 as q;
+    if !plan.folded_p() {
+        return Err(bad("R-8: planul nu e with_folded_p"));
+    }
+    let both = [today.all(), fold.all()].concat();
+    if both.iter().any(|&v| v == 0 || !v.is_multiple_of(256))
+        || today.all().iter().any(|v| fold.all().contains(v))
+    {
+        return Err(bad(
+            "R-8: un program lipsa, nealiniat sau acelasi azi si impaturit",
+        ));
+    }
+    if qmds.len() < n_in + list.len() || !zone_va.is_multiple_of(256) {
+        return Err(bad("R-8: listele de alta lungime"));
+    }
+    let qn = nvidia_rm570::QMD_SIZE;
+    let at_zone = |va: u64, len: usize| -> gpu_core::error::GpuResult<usize> {
+        va.checked_sub(zone_va)
+            .and_then(|o| usize::try_from(o).ok())
+            .filter(|o| o.checked_add(len).is_some_and(|e| e <= zone.len()))
+            .ok_or(bad("R-8: un QMD sau un cbuf in afara zonei"))
+    };
+    let cbuf_of = |w: &[u32; nvidia_rm570::QMD_SIZE / 4]| -> (u64, usize) {
+        let va = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(w))
+            | u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(w)) << 32;
+        let size = (q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_SIZE_SHIFTED4(0).get(w) as usize) << 4;
+        (va, size)
+    };
+    let prog_of = |w: &[u32; nvidia_rm570::QMD_SIZE / 4]| -> u64 {
+        u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER.get(w))
+            | u64::from(q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER.get(w)) << 32
+    };
+    let (b, h, t) = (plan.batch as u32, plan.arch.heads as u32, plan.len as u32);
+    let zbytes = zone_bytes(b, h, t).ok_or(bad("R-8: forma atentiei"))?;
+    let zones: Vec<u64> = plan.layers.iter().map(|l| l.p).collect();
+    let inside = |x: u64| zones.iter().any(|&p| x >= p && x < p + zbytes);
+    // (QMD offset, new words) and the QMD indices already checked
+    let mut new_qmds: Vec<(usize, [u32; nvidia_rm570::QMD_SIZE / 4])> = Vec::new();
+    let mut done: Vec<usize> = Vec::new();
+    let mut per_layer = alloc::vec![[0usize; 3]; plan.layers.len()];
+    let mut rep = FoldReport::default();
+    for (k, l) in list.iter().enumerate() {
+        let (x, kind) = match l {
+            MixedLaunch::Std(x)
+                if matches!(
+                    x.prog,
+                    Prog::AttnFwd
+                        | Prog::AttnBack
+                        | Prog::AttnP
+                        | Prog::AttnPTile
+                        | Prog::AttnFwdTile2
+                        | Prog::AttnFwdTile3
+                        | Prog::AttnBackTile0_2
+                        | Prog::AttnBackTile0_3
+                        | Prog::AttnBackTile2
+                        | Prog::AttnBackTile3
+                ) =>
+            {
+                return Err(bad(
+                    "R-8: o atentie a ramas pe programele F32 (nu citesc P impaturit)",
+                ));
+            }
+            MixedLaunch::AttnFwdTc(x) => (x, 0usize),
+            MixedLaunch::Attn0Tc(x) => (x, 1),
+            MixedLaunch::AttnTc(x) => (x, 2),
+            _ => continue,
+        };
+        let li = x
+            .layer
+            .map(usize::from)
+            .filter(|&i| i < plan.layers.len())
+            .ok_or(bad("R-8: lansarea atentiei fara strat"))?;
+        let ly = plan.layers[li];
+        let want: Vec<u8> = match kind {
+            0 => {
+                let a = f_args(x);
+                if a.p != ly.p || a.qkv != ly.qkv || a.att != ly.att {
+                    return Err(bad("R-8: atentia inainte nu e pe zonele stratului"));
+                }
+                cbuf_fwd_plain(&a)
+                    .ok_or(bad("R-8: attn_fwd_tc_fold refuza lansarea"))?
+                    .to_vec()
+            }
+            _ => {
+                let a = b_args(x);
+                let mode = if kind == 1 {
+                    crate::attn_back::Mode::Rows
+                } else {
+                    crate::attn_back::Mode::Columns
+                };
+                if a.mode != mode || a.p != ly.p || a.qkv != ly.qkv || a.ds != plan.ds {
+                    return Err(bad(
+                        "R-8: atentia inapoi nu e pe zonele stratului / dS-ul planului",
+                    ));
+                }
+                if kind == 1 {
+                    cbuf_back0(&a)
+                        .ok_or(bad("R-8: attn_back_tile0_tc_v5_fold refuza lansarea"))?
+                        .to_vec()
+                } else {
+                    cbuf_back16_plain(&a)
+                        .ok_or(bad("R-8: attn_back_tile_tc16_v4_fold refuza lansarea"))?
+                        .to_vec()
+                }
+            }
+        };
+        let qo = at_zone(qmds[n_in + k], qn)?;
+        let mut w = qmd_words(zone, qo);
+        let (from, to) = match kind {
+            0 => (today.fwd, fold.fwd),
+            1 => (today.back0, fold.back0),
+            _ => (today.back16, fold.back16),
+        };
+        if prog_of(&w) != from {
+            return Err(bad(
+                "R-8: un QMD al atentiei are alt program decat cel de azi (attn_fwd_tc / tile0_tc_v5 / tc16_v4)",
+            ));
+        }
+        let (cva, size) = cbuf_of(&w);
+        let co = at_zone(cva, size)?;
+        if size != want.len() || zone[co..co + size] != want[..] {
+            return Err(bad("R-8: cbuf-ul atentiei nu e al programului impaturit"));
+        }
+        q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER
+            .set(&mut w, to as u32)
+            .map_err(bad)?;
+        q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER
+            .set(&mut w, (to >> 32) as u32)
+            .map_err(bad)?;
+        let need = [FWD_PLAIN_REGISTERS, BACK0_REGISTERS, BACK16_PLAIN_REGISTERS][kind];
+        if q::NVC6C0_QMDV03_00_REGISTER_COUNT_V.get(&w) < need {
+            q::NVC6C0_QMDV03_00_REGISTER_COUNT_V
+                .set(&mut w, need)
+                .map_err(bad)?;
+        }
+        new_qmds.push((qo, w));
+        done.push(n_in + k);
+        per_layer[li][kind] += 1;
+        match kind {
+            0 => rep.fwd += 1,
+            1 => rep.back0 += 1,
+            _ => rep.back16 += 1,
+        }
+    }
+    if per_layer.iter().any(|c| *c != [1, 1, 1]) {
+        return Err(bad(
+            "R-8: lista nu are atentia intreaga (cate una din fiecare pe strat)",
+        ));
+    }
+    // every rewritten QMD is sent
+    if done.iter().any(|&k| !send.contains(&qmds[k])) {
+        return Err(bad("R-8: un QMD al atentiei nu e in lista trimisa"));
+    }
+    // nothing else may name a folded zone
+    let ours_va: Vec<u64> = done.iter().map(|&k| qmds[k]).collect();
+    let mut all: Vec<u64> = qmds.iter().chain(send).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    for &qva in &all {
+        let qo = at_zone(qva, qn)?;
+        let w = qmd_words(zone, qo);
+        let (cva, size) = cbuf_of(&w);
+        let co = at_zone(cva, size)?;
+        let ours = ours_va.contains(&qva);
+        let mut i = 0;
+        while i + 8 <= size {
+            let x = le64(zone, co + i);
+            // the folded programs' own `p` (at 0x700 + 8, as today's)
+            if inside(x) && !(ours && i == 0x708) {
+                return Err(bad("R-8: o alta lansare numeste o zona P impaturita"));
+            }
+            i += 4;
+        }
+        rep.scanned += 1;
+    }
+    for &(_, tb) in tables {
+        let mut i = 0;
+        while i + 8 <= tb.len() {
+            if inside(le64(tb, i)) {
+                return Err(bad("R-8: un tabel numeste o zona P impaturita"));
+            }
+            i += 4;
+        }
+    }
+    for (qo, w) in new_qmds {
+        for (i, x) in w.iter().enumerate() {
+            zone[qo + 4 * i..qo + 4 * i + 4].copy_from_slice(&x.to_le_bytes());
+        }
+    }
+    Ok(rep)
 }
 
 // Still 2 blocks per SM for the forward program (registers), 3 for tc16 and as today for tile0.
