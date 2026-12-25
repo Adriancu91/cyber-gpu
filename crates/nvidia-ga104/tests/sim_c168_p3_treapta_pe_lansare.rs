@@ -11161,6 +11161,8 @@ struct Q8XZone {
     end: u64,
     /// C-173 F-d 2d (T450): what each QMD runs, when F7 is in (else empty).
     flash_kinds: Vec<nvidia_ga104::flash_step::FlashKind>,
+    /// C-210 L-3 (T522): the 8-bit kind of every QMD of `qmds` (for `weights_once`); empty when F7 is in.
+    kinds: Vec<Q8Kind>,
 }
 
 fn q8x_accum_zone(
@@ -11346,7 +11348,7 @@ fn q8x_zone_ram(
         out
     };
     let mut wsf_counter = None;
-    let (qo, _k) = match x.ws {
+    let (qo, q8_kinds) = match x.ws {
         WsLast::No => out,
         WsLast::U => qt::finish_wsu(&mut z, ZONE, out, [PWQ.wscale, PWSU]).unwrap(),
         WsLast::F => {
@@ -11367,6 +11369,11 @@ fn q8x_zone_ram(
                 .unwrap(),
         );
     }
+    let kinds = if flash_out.is_some() {
+        Vec::new()
+    } else {
+        q8_kinds
+    };
     let (qo, flash_kinds) = match &flash_out {
         Some(f) => {
             let (q, k) = nvidia_ga104::flash_step::splice_dsum(&qo, f).unwrap();
@@ -11387,6 +11394,7 @@ fn q8x_zone_ram(
         wsf_counter,
         end,
         flash_kinds,
+        kinds,
     }
 }
 
@@ -14780,4 +14788,315 @@ fn t510b_513_nog_chain() {
     assert_eq!(sum_bytes, 485_376, "V5-25: sume");
     assert_eq!(tab_vadd, 150_994_944, "V5-25: vadd pe tabel");
     assert_eq!(now, 491_218_944, "V5-25: acum");
+}
+
+// ------------------------------------------------------------------ C-210 L-3 (session 510): T522
+// R-3 (`dlogits` and `dwide` out of the arena, `Plan::with_dead_zones_out`) on the patch plan: the night's row has
+// `--faza-bucati`, and the R-3 arena was only built and tested on the token plan. Here: the patch arena of #513 and
+// the switch to tokens (CALCUL), then the OS's patch chain (head v10 + f16, `xent_ko16`, `-wqa -cst -pmax`) with the
+// shared zones and `weights_once`, with and without R-3 (SIMULARE). Predictions L3-1…L3-6 written before this code:
+// `docs/C-210_L3_R3_PE_BUCATI.md` §2. Nothing here ran on a board.
+
+/// The guard window of T522: the OS's (`DEAD_GUARD_513` = `VA_BASE + VA_SIZE` = 0x101000000000, P6-613), far from every zone and area of this board. A
+/// first try at `VA + 4 GiB` (0x11_0000_0000) was refused by `check` on the `-cst` table: two neighbouring u32 there,
+/// 0x80 and 0x11, read as one 4-aligned 64-bit word, look like `guard + 0x80` — the check fails closed, as written
+/// (`dead_zones.rs`); the OS's address, with 0x1010 in the high half, does not meet such small pairs here.
+const GUARD_L3: u64 = VA + nvidia_ga104::mmu::VA_SIZE;
+const _: () = assert!(GUARD_L3 == 0x1010_0000_0000);
+
+/// T522a (L3-1, L3-2), CALCUL: the #513 patch arena (batch 6, n = 128, K = 4) and MINI's, with R-3; the switch
+/// patches → tokens keeps w, g, m, v at the same addresses with R-3 on both plans.
+#[test]
+fn t522a_patch_arena_and_switch() {
+    let mut g = Rng(0x0522_0000_2026_1225);
+    let mut toks = |n: usize| -> Vec<u32> {
+        (0..n)
+            .map(|_| (g.next() % train::M513.vocab as u64) as u32)
+            .collect()
+    };
+    let w513 = toks(6 * 129 * 4);
+    let i513 = toks(6 * 512);
+    let opts = |p: Plan| {
+        p.with_colsum_split()
+            .with_fused_back()
+            .with_fused_gelu()
+            .with_fused_gelu_fwd()
+            .with_fused_res_fwd()
+    };
+    let pp = opts(Plan::new_patches_resident_tiles3(train::M513, 6, 128, 4, &w513, HEAP).unwrap());
+    let tp = opts(Plan::new_tiles3(train::M513, 6, 512, &i513, HEAP).unwrap());
+    let pr = pp.clone().with_dead_zones_out(GUARD_L3).unwrap();
+    let tr = tp.clone().with_dead_zones_out(GUARD_L3).unwrap();
+    let (dp, dt) = (pr.dead_zones().unwrap(), tr.dead_zones().unwrap());
+    // L3-1
+    let saved = pp.bytes() - pr.bytes();
+    let w = MINI_PATCH_K;
+    let wnd = patch_windows(w);
+    let mp = patch_plan_mini(w, &wnd, true);
+    let mr = mp.clone().with_dead_zones_out(GUARD_L3).unwrap();
+    let md = mr.dead_zones().unwrap();
+    println!(
+        "kt t522a L3-1 CALCUL #513 pe bucati: arena {:.4} -> {:.4} MiB (-{saved} octeti = {:.4} MiB: dlogits {} + dwide {}); pe simboluri -{} octeti; MINI pe bucati -{} (dlogits {} + dwide {})",
+        pp.bytes() as f64 / (1u64 << 20) as f64,
+        pr.bytes() as f64 / (1u64 << 20) as f64,
+        saved as f64 / (1u64 << 20) as f64,
+        dp.dlogits_bytes,
+        dp.dwide_bytes,
+        tp.bytes() - tr.bytes(),
+        mp.bytes() - mr.bytes(),
+        md.dlogits_bytes,
+        md.dwide_bytes
+    );
+    // L3-1 as written (§2): 59 768 832 bytes — the two zones without their 256-byte gaps. Measured here: 512 more
+    // (50 331 648 + 256 and 9 437 184 + 256, as R3-1 counted them on tokens): the written rule says NU (our arithmetic).
+    let l1_rule = saved == 59_768_832;
+    let l1 = saved == (50_331_648 + 256) + (9_437_184 + 256)
+        && dp.saved() == saved
+        && pr.dlogits == GUARD_L3
+        && pr.dwide == GUARD_L3 + dp.dlogits_bytes
+        && pr.patch_k() == 4
+        && mp.bytes() - mr.bytes() == md.saved();
+    // L3-2
+    let st = |p: &Plan| (p.w, p.g, p.m, p.v);
+    let (g0, gl) = dp.window();
+    let (h0, hl) = dt.window();
+    let l2 = st(&pr) == st(&tr) && st(&pr) == st(&pp) && st(&tr) == st(&tp) && g0 == h0 && gl <= hl;
+    println!(
+        "kt t522a L3-2 CALCUL: w, g, m, v la aceleasi adrese (R-3 pe ambele: {}); fereastra pe bucati {:#x} + {gl}, pe simboluri {:#x} + {hl} | L3-1 dupa regula scrisa {} (cu golurile de 256: {}) | L3-2 {}",
+        st(&pr) == st(&tr),
+        g0,
+        h0,
+        if l1_rule { "DA" } else { "NU" },
+        if l1 { "DA" } else { "NU" },
+        if l2 { "DA" } else { "NU" }
+    );
+    assert!(!l1_rule && l1, "L3-1: -57,0005 MiB, cu cele doua goluri");
+    assert!(l2, "L3-2");
+}
+
+/// K of T522's MINI patch plan (the night's K).
+const MINI_PATCH_K: usize = 4;
+
+/// The windows of micro-batch `j` of T522 (12 different sets: 3 steps × 4).
+fn l3_windows(j: usize) -> Vec<u32> {
+    let mut g = Rng(0x0522_0000_0000_0000 + j as u64);
+    (0..B * (T + 1) * MINI_PATCH_K)
+        .map(|_| (g.next() % MINI.vocab as u64) as u32)
+        .collect()
+}
+
+#[derive(Debug, PartialEq)]
+struct L3Run {
+    losses: Vec<u32>,
+    norms: Vec<u32>,
+    weights: Vec<u32>,
+    acc: Vec<u32>,
+    m: Vec<u32>,
+    v: Vec<u32>,
+    /// QMDs `weights_once` left out, per step.
+    gone: Vec<usize>,
+}
+
+/// What T522 saw of the guard window (R-3 runs only).
+#[derive(Debug, Default)]
+struct L3Guard {
+    /// `dead_zones::check` passed on every micro-batch's final list.
+    checks_ok: usize,
+    /// Quiet launches counted per list (each should be 1: `xent_ko16`).
+    quiet: Vec<usize>,
+    /// Pages of the guard window the model holds after the run (0 = nothing wrote there).
+    pages: usize,
+}
+
+/// The OS's patch chain on MINI (K = 4), `n`-fold accumulation on the shared zones (every micro-batch on the plan with
+/// g; `acc = g` after micro-batch 0), 3 steps, 12 window sets; `once` = `weights_once`, `r3` = R-3 on the plan.
+fn sim_run_l3(n: usize, steps: u32, once: bool, r3: bool, head: bool) -> (L3Run, L3Guard) {
+    use nvidia_ga104::dead_zones as dz;
+    use nvidia_ga104::grad_accum::{self as ga, Accum};
+    let x = os_chain(head);
+    let params = initial();
+    let w0 = l3_windows(0);
+    let base = patch_plan_mini(MINI_PATCH_K, &w0, true);
+    let one = if r3 {
+        base.with_dead_zones_out(GUARD_L3).unwrap()
+    } else {
+        base
+    };
+    let acc = Accum::new(&one, n).unwrap();
+    let mut cp = board_q8_full_patch_head();
+    for (va, b) in one.uploads_patches(&params, &w0).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.uploads(&one) {
+        cp.mem.write(va, &b);
+    }
+    for (va, b) in acc.mixed_uploads(&one, scale()).unwrap() {
+        cp.mem.write(va, &b);
+    }
+    let arena_end = acc.end.max(HEAP + one.bytes());
+    let base_g = up_mib(arena_end);
+    let vadd = |o: (u64, u64, u64), tag| {
+        let l = Plan::vadd_launch(o, one.n_params, tag).unwrap();
+        ts::pack(&[l], prog_va, ZONE).unwrap()
+    };
+    let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
+    let mut first = 0x7000u32;
+    let mut out = L3Run {
+        losses: Vec::new(),
+        norms: Vec::new(),
+        weights: Vec::new(),
+        acc: Vec::new(),
+        m: Vec::new(),
+        v: Vec::new(),
+        gone: Vec::new(),
+    };
+    let mut guard = L3Guard::default();
+    for step in 1..=steps {
+        let mut gone = 0usize;
+        for i in 0..n {
+            let wnd = l3_windows((step as usize - 1) * n + i);
+            let plan = one.rebatch_patches(&wnd).unwrap();
+            for (va, b) in plan.batch_uploads_patches(&wnd).unwrap() {
+                cp.mem.write(va, &b);
+            }
+            let z = q8x_accum_zone(&plan, &opt, step, n, base_g, arena_end, &x);
+            for (va, b) in &z.tables {
+                cp.mem.write(*va, b);
+            }
+            if let Some(d) = plan.dead_zones() {
+                let t: Vec<(u64, &[u8])> = z.tables.iter().map(|(a, b)| (*a, &b[..])).collect();
+                match dz::check(&z.zone, ZONE, &z.qmds, &t, &d, &[PXKO]) {
+                    Ok(s) => {
+                        guard.checks_ok += 1;
+                        guard.quiet.push(s.quiet);
+                    }
+                    Err(e) => panic!("pasul {step}, micro-lotul {i}: {}", e.line()),
+                }
+            }
+            let before = &z.qmds[..z.cut];
+            let (q, g) = if once {
+                let mask = ga::weight_copy_mask_q8(&z.kinds[..z.cut]);
+                ga::weights_once(before, &mask, i, n).unwrap()
+            } else {
+                (before.to_vec(), 0)
+            };
+            gone += g;
+            submit(&mut cp, &mut first, &z.zone, &q)
+                .unwrap_or_else(|e| panic!("pasul {step}, micro-lotul {i}: {e}"));
+            if i == 0 {
+                // acc = g (by the host here: the same bytes as the copy program, T495)
+                let mut gb = vec![0u8; 4 * one.n_params];
+                cp.mem.read(one.g, &mut gb).unwrap();
+                cp.mem.write(acc.acc, &gb);
+            } else {
+                let last = i + 1 == n;
+                let (vz, vq) = if last {
+                    vadd((acc.acc, one.g, one.g), "adunare:final")
+                } else {
+                    vadd((acc.acc, one.g, acc.acc), "adunare:acc")
+                };
+                submit(&mut cp, &mut first, &vz, &vq).unwrap();
+                if last {
+                    submit(&mut cp, &mut first, &z.zone, &z.qmds[z.cut..])
+                        .unwrap_or_else(|e| panic!("pasul {step}, optimizatorul: {e}"));
+                }
+            }
+            let rows = cp.mem.read_f32s(plan.loss_rows, B * T).unwrap();
+            out.losses.push(ts::Outcome::mean_loss(&rows).to_bits());
+        }
+        out.norms
+            .push(cp.mem.read_f32s(one.res, 1).unwrap()[0].to_bits());
+        out.gone.push(gone);
+    }
+    out.weights = bits(&cp.mem.read_f32s(one.w, one.n_params).unwrap());
+    out.acc = bits(&cp.mem.read_f32s(acc.acc, one.n_params).unwrap());
+    out.m = bits(&cp.mem.read_f32s(one.m, one.n_params).unwrap());
+    out.v = bits(&cp.mem.read_f32s(one.v, one.n_params).unwrap());
+    if let Some(d) = one.dead_zones() {
+        let (g0, gl) = d.window();
+        let page = 4096u64;
+        let mut a = g0 - g0 % page;
+        while a < g0 + gl {
+            if cp.mem.read(a, &mut [0u8; 1]).is_ok() {
+                guard.pages += 1;
+            }
+            a += page;
+        }
+    }
+    (out, guard)
+}
+
+/// T522b (L3-3, L3-4, L3-5), SIMULARE: the OS's patch chain with the shared zones + `weights_once`, n = 4, 3 steps,
+/// 12 window sets: R-3 = without R-3 bit for bit; `weights_once` = the shared zones without it; `check` passes on
+/// every final list with one quiet launch (`xent_ko16`), and the guard window has no page after the run.
+#[test]
+fn t522b_patch_chain_shared_once_r3_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, steps) = (4usize, 3u32);
+    let (want, _) = sim_run_l3(n, steps, true, false, true);
+    let (got, gd) = sim_run_l3(n, steps, true, true, true);
+    let (plain, _) = sim_run_l3(n, steps, false, false, true);
+    println!(
+        "kt t522b SIMULARE K = 4, n = {n}, {steps} pasi, 12 seturi de ferestre, zone comune + weights_once: pierderi [{}]; scoase pe pas {:?} (R-3) / {:?} (martor); check {} liste, tacute {:?}; pagini in fereastra dupa rulare {}",
+        got.losses
+            .iter()
+            .map(|x| format!("{:.6}", f32::from_bits(*x)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        got.gone,
+        want.gone,
+        gd.checks_ok,
+        gd.quiet,
+        gd.pages
+    );
+    let l3 = got.losses == want.losses
+        && got.norms == want.norms
+        && got.weights == want.weights
+        && got.acc == want.acc
+        && got.m == want.m
+        && got.v == want.v;
+    let l4 = got.gone == want.gone
+        && want.gone.iter().all(|g| *g > 0)
+        && plain.gone == vec![0; steps as usize]
+        && plain.losses == want.losses
+        && plain.norms == want.norms
+        && plain.weights == want.weights
+        && plain.acc == want.acc
+        && plain.m == want.m
+        && plain.v == want.v;
+    let l5 =
+        gd.checks_ok == n * steps as usize && gd.quiet.iter().all(|q| *q == 1) && gd.pages == 0;
+    println!(
+        "kt t522b L3-3 {} | L3-4 {} | L3-5 {}",
+        if l3 { "DA" } else { "NU" },
+        if l4 { "DA" } else { "NU" },
+        if l5 { "DA" } else { "NU" }
+    );
+    assert_eq!(got, want, "L3-3: R-3 = fara R-3 la bit");
+    assert!(l4, "L3-4");
+    assert!(l5, "L3-5");
+}
+
+/// T522c (L3-6), CALCUL on the packed list: the R-3 patch plan without the f16 head (the error stays `xent_k`, which
+/// loads and writes `dlogits`): `check` refuses the list at cbuf + 0x38 of `xent_k` with the guard — Z-2 on patches.
+#[test]
+fn t522c_patch_old_error_refused() {
+    use nvidia_ga104::dead_zones::{self as dz, Violation};
+    let w0 = l3_windows(0);
+    let plan = patch_plan_mini(MINI_PATCH_K, &w0, true)
+        .with_dead_zones_out(GUARD_L3)
+        .unwrap();
+    let d = plan.dead_zones().unwrap();
+    let opt = AdamW::new(&initial(), LR, 0.9, 0.999, 1e-8, 0.1);
+    let end = HEAP + plan.bytes();
+    let z = q8x_accum_zone(&plan, &opt, 1, 1, up_mib(end), end, &os_chain(false));
+    let t: Vec<(u64, &[u8])> = z.tables.iter().map(|(a, b)| (*a, &b[..])).collect();
+    let v = dz::check(&z.zone, ZONE, &z.qmds, &t, &d, &[PXKO]);
+    println!(
+        "kt t522c L3-6 fara capul f16: {:?}",
+        v.map_err(|x| x.line())
+    );
+    let l6 = matches!(v, Err(Violation::Qmd { prog, at: 0x38, word, .. }) if prog == prog_va(Prog::XentK) && word == GUARD_L3);
+    println!("kt t522c L3-6 {}", if l6 { "DA" } else { "NU" });
+    assert!(l6, "L3-6");
 }

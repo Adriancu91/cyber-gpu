@@ -216,8 +216,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Gata (sesiunea 508, `docs/C-210_K3_CONTOR_R8_TRIUNGHI.md`, T520 2/2 CALCUL): contorul +0,042 ms (K3C-3 NU), propus K3-N / K3-Z; triunghiul pe plăci −378 MiB la 12 straturi, înaintea „P comun”.
 36. [x] **Notele centrului 25 dec 10:37 / 11:54 la C-210 (proba M / Z / O / Z-R3 pe `cand-834e`):** verdictele R-V4a DA, R-V4b DA, R3a-1 DA, R3a-2 DA (+228 MiB) —
    R-3 sigur și VITEZA nr. 4 TREC; răspunsul despre `--faza-bucati` (sigur / probabil). `docs/C-210_R3_V4A_VERDICT.md`, sesiunea 507.
-37. [~] **L-3 (nota 10:37: „DA, fă R-3 și pe planurile de bucăți”):** `with_dead_zones_out` pe planul pe bucăți + un test SIMULARE (zone comune + `weights_once` + R-3 pe
+37. [x] **L-3 (nota 10:37: „DA, fă R-3 și pe planurile de bucăți”):** `with_dead_zones_out` pe planul pe bucăți + un test SIMULARE (zone comune + `weights_once` + R-3 pe
    `new_patches_resident_tiles3`, la bit cu martorul), predicțiile scrise înainte. Ordinea centrului: după paza NaN și R25-1 (OS).
+   Gata (sesiunea 510, `docs/C-210_L3_R3_PE_BUCATI.md`, T522 3/3): biblioteca merge neschimbată pe bucăți (−57,0005 MiB la #513; L3-1 NU la literă, +512 = golurile),
+   L3-2…L3-6 DA (SIMULARE la bit, `check` DA, fereastra fără pagini); nota OS `integration/cyber-universe/C-210_L3_R3_pe_bucati.md`.
+39. [ ] **Nota centrului 16:11 la C-210: R-8 triunghiul pe plăci 256 × 576** — cele 3 programe + SIMULARE la bit, predicția înainte; apoi predarea către OS
+   (după L-3, în ordinea notei).
 38. [x] **PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` §3 (GG-1…GG-5) + `PROBA-MZO-R3.md` RP-7 (prin centru → cyber-gpu, `stare/e25-revizie-motor.md`):**
    locurile unde S intră în OS în afară de cuvânt și normă, înaintea legării `--garda-scara`. Sesiunea 509 (`docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617`, T521 4/4 PROCESOR):
    `require_step_scales` (GG-1), `confirm_at` (GG-2), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: paza cu plafonul = S-ul lui `--scara-513`); GG-3 și RP-7 = cod OS,
