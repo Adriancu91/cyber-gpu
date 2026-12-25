@@ -488,6 +488,129 @@ pub fn check_scale_pair(
     })
 }
 
+// ---- C-210, centre note 25 Dec 07:51 (`docs/C-210_NAN_VERDICT_A.md`): probe (a) found the first non-finite value in
+// `straturi.1.atentie.in_proj_bias` (128 NaN + 1 −inf) and `straturi.0.atentie.in_proj_bias` (1 460). Two additions,
+// both pure host functions, off by default:
+//   1. `qkv_columns` — which head and which part (q, k, v) of an attention input bias holds the non-finite values. dQ and
+//      dK are made from dS, dV from dO: q and k without v points at dS, v at dO (or at a spoiled input).
+//   2. `ScaleGuard::after_norm_redo` — the review's P3: at a non-finite norm the SAME step is redone from its first
+//      micro-batch at S / 2 (the culprit may be any of micro-batches 0 … n−2, so redoing only the last is not enough),
+//      instead of being skipped. With no overflow it says `Apply` at today's S at every step: today's step.
+
+/// The part of an attention input (`in_proj`, PyTorch order q | k | v, head `h` = columns `h·d … h·d + d − 1` inside
+/// each part).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QkvPattern {
+    /// No value that is not finite.
+    Clean,
+    /// Only q and / or k columns: the gradient of the scores (dS) went non-finite (probably its f16 rounding).
+    QkOnly,
+    /// At least one v column: dO (dV = Pᵀ·dO), or the input of the attention was already spoiled.
+    WithV,
+}
+
+/// Non-finite values of one layer's attention input bias gradient, per head and part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QkvColumns {
+    /// The layer.
+    pub layer: usize,
+    /// Per head: the non-finite values among its q, k, v columns.
+    pub per_head: Vec<[usize; 3]>,
+}
+
+/// Which heads and parts of layer `layer`'s `atentie.in_proj_bias` gradient are not finite. `g` = the flat gradient
+/// (as for [`locate`]). Refuses a `g` that is not the model's size or a layer the model does not have.
+pub fn qkv_columns(arch: &Arch, g: &[f32], layer: usize) -> GpuResult<QkvColumns> {
+    if layer >= arch.layers {
+        return Err(bad("nefinit: stratul nu exista"));
+    }
+    let specs = arch.tensors();
+    let total: usize = specs.iter().map(|s| s.elements()).sum();
+    if g.len() != total {
+        return Err(bad("nefinit: marimea lui g nu e a modelului"));
+    }
+    let idx = 2 + PER_LAYER * layer + 3;
+    let off: usize = specs[..idx].iter().map(|s| s.elements()).sum();
+    let (e, d) = (arch.n_emb, arch.head_dim());
+    if specs[idx].elements() != 3 * e {
+        return Err(bad("nefinit: in_proj_bias nu are 3 E valori"));
+    }
+    let bias = &g[off..off + 3 * e];
+    let mut per_head = alloc::vec![[0usize; 3]; arch.heads];
+    for (i, v) in bias.iter().enumerate() {
+        if !v.is_finite() {
+            per_head[(i % e) / d][i / e] += 1;
+        }
+    }
+    Ok(QkvColumns { layer, per_head })
+}
+
+impl QkvColumns {
+    /// The pattern over all heads.
+    pub fn pattern(&self) -> QkvPattern {
+        if self.per_head.iter().any(|h| h[2] > 0) {
+            QkvPattern::WithV
+        } else if self.per_head.iter().any(|h| h[0] + h[1] > 0) {
+            QkvPattern::QkOnly
+        } else {
+            QkvPattern::Clean
+        }
+    }
+
+    /// The report's line (ASCII): the touched heads with their q / k / v counts, then the reading.
+    pub fn line(&self) -> String {
+        let mut heads = String::new();
+        for (h, c) in self.per_head.iter().enumerate() {
+            if c.iter().sum::<usize>() > 0 {
+                if !heads.is_empty() {
+                    heads.push_str(", ");
+                }
+                heads.push_str(&format!("capul {} (q {}, k {}, v {})", h, c[0], c[1], c[2]));
+            }
+        }
+        let reading = match self.pattern() {
+            QkvPattern::Clean => "curat",
+            QkvPattern::QkOnly => {
+                "doar q / k: dS (scorurile) a iesit nefinit, probabil la rotunjirea f16"
+            }
+            QkvPattern::WithV => "si v: dO (dV = P^T dO) sau intrarea atentiei era deja stricata",
+        };
+        if heads.is_empty() {
+            format!("coloanele qkv ale stratului {}: {}", self.layer, reading)
+        } else {
+            format!(
+                "coloanele qkv ale stratului {}: {}; {}",
+                self.layer, heads, reading
+            )
+        }
+    }
+}
+
+/// What the guard says after the norm of a step was read, in the form that redoes the step ([`ScaleGuard::after_norm_redo`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RedoVerdict {
+    /// The norm is a number: send `opt_step`; the next step uses `next_s`.
+    Apply { next_s: f32 },
+    /// Not a number: do not send `opt_step` (w, m, v and the step counter stay) and redo THE SAME step, from its
+    /// first micro-batch (the same windows, `acc` built anew), at `s`.
+    Redo { s: f32 },
+    /// Too many redos in a row, or S would fall under its floor: stop, as today.
+    Stop,
+}
+
+impl ScaleGuard {
+    /// The review's P3 (`docs/C-210_NAN_VERDICT_A.md` §3): like [`ScaleGuard::after_norm`], but a step whose norm is not
+    /// finite is redone at S / 2 instead of skipped; `max_skips_in_a_row` bounds the redos of one step. The batch is not
+    /// lost and the order of the data stays. `skipped` counts the redos.
+    pub fn after_norm_redo(&mut self, norm: f32) -> RedoVerdict {
+        match self.after_norm(norm) {
+            Verdict::Apply { next_s } => RedoVerdict::Apply { next_s },
+            Verdict::Skip { next_s } => RedoVerdict::Redo { s: next_s },
+            Verdict::Stop => RedoVerdict::Stop,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

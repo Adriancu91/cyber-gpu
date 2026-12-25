@@ -87,3 +87,18 @@ Rândul (a) + `--garda-scara` (cuvântul OS, de numit la legare), S de pornire 1
 | R2 | NaN → `Redo { s: 8192 }` (același pas), apoi număr → `Apply`; după 2.000 buni S = 16.384 | secvența exactă | 99 % |
 | R3 | 5 NaN la rând → a cincea `Stop`; de la S = podea, un NaN → `Stop` | `Stop` | 99 % |
 | R4 | `after_norm` (pasul sărit, 498) neschimbat de adăugare | testele T512 trec neatinse | 99 % |
+
+**Ce a ieșit (T518, PROCESOR, `crates/nvidia-ga104/tests/calc_c210_nefinit_coloane.rs`): 2 / 2 PASS, Q1–Q4 DA, R1–R4 DA.**
+- Q1: `coloanele qkv ale stratului 1: capul 3 (q 64, k 64, v 0); doar q / k: dS (scorurile) a iesit nefinit, probabil la rotunjirea f16`.
+- Q2: același + o coloană v → `capul 3 (q 64, k 64, v 1); si v: dO (dV = P^T dO) sau intrarea atentiei era deja stricata`.
+- R2: `Redo { s: 8192 }` → `Apply { 8192 }` → după 2.000 de pași buni `Apply { 16384 }`. R4: T512 (SIMULARE) trece neatins (3 / 3).
+- Verificat local: `cargo fmt --check`, `clippy -D warnings` (nvidia-ga104 + T518), build `no_std` x86_64, T512 + T518. Doar adăugat:
+  `qkv_columns`, `QkvColumns`, `QkvPattern`, `RedoVerdict`, `ScaleGuard::after_norm_redo`; nimic redenumit sau șters.
+
+## 6. Pentru OS (propunere, NETESTATĂ în QEMU): `integration/cyber-universe/C-210_nota0751/README.md`
+1. **Acum, nimic nou de legat pentru (b):** proba (b) rulează pe `3955688` așa cum e.
+2. **La (b) și la orice probă `--nefinit-unde`:** după rândurile lui `locate`, un rând `qkv_columns(arch, &g, l)` pentru stratul primului
+   nefinit, dacă e `atentie.in_proj_bias` (aceeași citire a lui `g`; nimic nou pentru placă).
+3. **Paza (după A / B-ul lui Kronos):** `--garda-scara` = lista ultimului micro-lot tăiată la `opt_split`; după citirea normei,
+   `after_norm_redo`: `Apply` → `opt_step`; `Redo { s }` → listele refăcute toate cu `s` (`check_scale_pair` înaintea trimiterii) și
+   același pas de la micro-lotul 0, `acc` refăcut; `Stop` → oprire ca azi. Rândul `ScaleGuard::line()` la `pas-lung`.
