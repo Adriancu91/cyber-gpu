@@ -8,7 +8,7 @@ versiunea întreagă din 24 dec (sesiunile 478–497): `docs/arhiva/2026-12-24/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 25 dec 2026 (sesiunea 505). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 25 dec 2026 (sesiunea 506). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -170,9 +170,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `with_dead_zones_out` cere și `loss_rows <= dtmp` (toată zona `dlogits` sub `dwide`) → refuz, nu mutare greșită; drumul nopții neschimbat (228,0005 MiB). **T517 2/2 PASS (PROCESOR)**, caz nou
   „dwide sub dlogits” DA (fără îndreptare pică — verificat); T504 7/7, T512 / T518 la fel; fmt, clippy `-D warnings`, no_std. §3 = verdictul 504; L-1 / L-2 = cod OS (observația în
   `integration/cyber-universe/C-210_R3_zone_moarte.md`); L-3 (R-3 pe bucăți) AȘTEAPTĂ nota centrului. NOT TESTED pe placă (nimic nou pentru placă). Proba (b): încă fără raport.
+- **506** (25 dec 10:09–, nota centrului 10:05 la C-210: trei predări ale reviziilor; `docs/C-210_GARDA_REFACERE.md`, predicțiile în `101b718` înaintea codului): CI nu e roșu
+  (`43c9d92`, `c90ad41` în lucru). Doar adăugat, oprit implicit, în `nefinit`: **GR-1** `InvScaleWord` + `check_scale_pair_read_back` (1/(S·n) rescris la fiecare S, confirmat din
+  octeții citiți), **GR-2 / GR-6** `ScaleGuard::after_step` (norma pe S-ul pasului; pierdere nefinită = NaN), **GR-3** `meta` / `resumed` (`scara`, `garda_buni`, `garda_refaceri`),
+  **GR-7 / 8** `guard_flags_ok`. **T519 G1–G6 PASS** (G1–G3 SIMULARE, G4–G6 PROCESOR; G2: fără rescriere 1 149 727 / 1 150 720 valori w greșite, în tăcere). G5 a picat la
+  prima rulare din vina codului (refuz greșit la plafon) — cod îndreptat, regula neschimbată. T512 / T513 5/5, T518 2/2, `--lib nefinit`; fmt, clippy `-D warnings`, no_std.
+  R25-1 / L-1 = cod OS. NOT TESTED pe placă (nimic nou pentru placă). Nota OS: `integration/cyber-universe/C-210_nota1005/README.md`.
 ## 9. Următorul pas
 
-NaN (504): proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3) și proba ei G1–G4. R-3 sigur (503): legarea în OS (`--fara-zone-moarte` propus), apoi proba R3a (rândul Z / O cu rată fixă ± cuvântul; R3a-1 / R3a-2) cerută centrului; partea „probabil” (162 + 9 MiB) după verdict. V4 + zonele comune (502): R-V4a după rândurile M / Z / O cu rată fixă (OS, cererea centrului (a)); 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
+NaN (504, 506): proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3), legarea OS cu GR-1…GR-8 (`C-210_nota1005`) și proba G1–G4 (fără `--zone-comune --greutati-o-data --fara-zone-moarte` până la R25-1). Coada nr. 35: NEFINIT-A §5.4 și R-8 (socoteala). R-3 sigur (503): legarea în OS (`--fara-zone-moarte` propus), apoi proba R3a (rândul Z / O cu rată fixă ± cuvântul; R3a-1 / R3a-2) cerută centrului; partea „probabil” (162 + 9 MiB) după verdict. V4 + zonele comune (502): R-V4a după rândurile M / Z / O cu rată fixă (OS, cererea centrului (a)); 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
 proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.
