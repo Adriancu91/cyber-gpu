@@ -1138,3 +1138,6 @@ aceeași în toate locurile unde intră, ca starea lui `GradScaler` din PyTorch)
 împăturit”, ideea din fișa lui Adrian `idei/2026-12-25-adrian-tokenizare-cuantizare-fuziune.md` §6): scrise de noi. Împăturirea unei matrice triunghiulare (rândul i lipit de
 rândul n − 1 − i) e o idee publică veche (stocarea „rectangular full packed”, LAPACK, Gustavson et al.), luată ca idee; perechile de rânduri de plăci erau deja în
 `attn_fwd_tc` (sesiunea 282). Niciun cod copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+`attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (aceleași surse cu `-DFOLD` fără `-DPMAX`), `attn_fold::*_plain`, `gpu-sim` `attn_fwd_tc_fold_on_cpu` /
+`attn_back_tile_tc16_v4_fold_on_cpu`, T524 (sesiunea 512, 25 dec 2026, COADA nr. 39 pasul 1b): scrise de noi, aceeași idee ca la 511. Niciun cod copiat, nimic GPL.

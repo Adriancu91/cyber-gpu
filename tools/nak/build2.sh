@@ -92,6 +92,8 @@
 #   sh tools/nak/build2.sh attn_fwd_tc_pm_fold            # C-210 R-8: attn_fwd_tc.comp with -DPMAX -DFOLD: P written folded (session 511)
 #   sh tools/nak/build2.sh attn_back_tile_tc16_v4_pm_fold # C-210 R-8: attn_back_tile_tc16_v4.comp with -DPMAX -DFOLD (session 511)
 #   sh tools/nak/build2.sh attn_back_tile0_tc_v5_fold     # C-210 R-8: attn_back_tile0_tc_v4.comp with -DV5 -DFOLD (session 511)
+#   sh tools/nak/build2.sh attn_fwd_tc_fold               # C-210 R-8 step 1b: attn_fwd_tc.comp with -DFOLD (the night chain, no -DPMAX) (session 512)
+#   sh tools/nak/build2.sh attn_back_tile_tc16_v4_fold    # C-210 R-8 step 1b: attn_back_tile_tc16_v4.comp with -DFOLD (session 512)
 #   sh tools/nak/build2.sh kernel <name> <push-constant bytes>
 #
 # Needs (Ubuntu 24.04): the apt packages listed in build.sh, plus
@@ -526,6 +528,14 @@ attn_back_tile_tc16_v4_pm_fold)
 attn_back_tile0_tc_v5_fold)
     GLSL_DEFS="-DV5 -DFOLD"; KSRC=attn_back_tile0_tc_v4; export GLSL_DEFS KSRC
     exec sh "$0" kernel attn_back_tile0_tc_v5_fold 64
+    ;;
+attn_fwd_tc_fold)
+    GLSL_DEFS=-DFOLD; KSRC=attn_fwd_tc; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_fwd_tc_fold 44
+    ;;
+attn_back_tile_tc16_v4_fold)
+    GLSL_DEFS=-DFOLD; KSRC=attn_back_tile_tc16_v4; export GLSL_DEFS KSRC
+    exec sh "$0" kernel attn_back_tile_tc16_v4_fold 64
     ;;
 kernel)
     NAME=${2:?nume}; PUSH=${3:?octeti push constants}

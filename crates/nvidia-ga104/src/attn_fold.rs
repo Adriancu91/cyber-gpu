@@ -170,10 +170,79 @@ pub fn cbuf_back0(a: &BArgs) -> Option<[u8; crate::attn_back_tile0_tc_v5::CBUF_B
     crate::attn_back_tile0_tc_v5::cbuf(a)
 }
 
+// ---- R-8 step 1b (session 512, `docs/C-210_R8_TRIUNGHI.md` §5): the night chain's programs (`--pas-q8-pmax`, not
+// `-pmax2`): the same sources with `-DFOLD` and without `-DPMAX`. The two `_pm_fold` programs above stay (off, for
+// `-pmax2` only).
+
+/// `tools/nak/out2/attn_fwd_tc_fold.sm86.sass` (`attn_fwd_tc.comp -DFOLD`; Mesa NAK 26.3.1, SM 8.6): `attn_fwd_tc` with
+/// P written folded; att as today.
+pub const ATTN_FWD_TC_FOLD: &[u8] =
+    include_bytes!("../../../tools/nak/out2/attn_fwd_tc_fold.sm86.sass");
+/// SHA-256 of [`ATTN_FWD_TC_FOLD`] (`sh tools/nak/build2.sh attn_fwd_tc_fold`; checked by a test).
+pub const ATTN_FWD_TC_FOLD_SHA256: &str =
+    "b12b875ddfee8c717ffad20ca1d7aba18011182f4d81aef079a68d4fc4d42b13";
+/// Registers per thread of [`ATTN_FWD_TC_FOLD`] (NAK dump; `attn_fwd_tc`: 120).
+pub const FWD_PLAIN_REGISTERS: u32 = 128;
+
+/// `tools/nak/out2/attn_back_tile_tc16_v4_fold.sm86.sass` (`attn_back_tile_tc16_v4.comp -DFOLD`): `_v4` reading P
+/// folded in pass 2; dS as today.
+pub const ATTN_BACK_TILE_TC16_V4_FOLD: &[u8] =
+    include_bytes!("../../../tools/nak/out2/attn_back_tile_tc16_v4_fold.sm86.sass");
+/// SHA-256 of [`ATTN_BACK_TILE_TC16_V4_FOLD`] (`sh tools/nak/build2.sh attn_back_tile_tc16_v4_fold`).
+pub const ATTN_BACK_TILE_TC16_V4_FOLD_SHA256: &str =
+    "924589fc8da4fef8a4a28734181ed0ff83e2b07d8e3a75153fe61db545a35082";
+/// Registers per thread of [`ATTN_BACK_TILE_TC16_V4_FOLD`] (NAK dump; `_v4`: 72).
+pub const BACK16_PLAIN_REGISTERS: u32 = 64;
+
+/// May `attn_fwd_tc_fold` run this launch? `attn_fwd_tc`'s shape rule ([`crate::attn_fwd_tc::fits`]), T a positive
+/// multiple of 64, and the folded zone at `p` apart from qkv and att.
+pub fn fits_fwd_plain(a: &FArgs) -> bool {
+    let Some(zone) = zone_bytes(a.batch, a.heads, a.t) else {
+        return false;
+    };
+    let m = u64::from(a.batch) * u64::from(a.t);
+    let c = u64::from(a.c);
+    crate::attn_fwd_tc::fits(a)
+        && zone_alone(a.p, zone, &[(a.qkv, 4 * m * 3 * c), (a.att, 4 * m * c)])
+}
+
+/// Constant buffer 0 of `attn_fwd_tc_fold`: today's `attn_fwd_tc` cbuf, `p` = the folded zone. `None` unless
+/// [`fits_fwd_plain`].
+pub fn cbuf_fwd_plain(a: &FArgs) -> Option<[u8; crate::attn_fwd_tc::CBUF_BYTES]> {
+    if !fits_fwd_plain(a) {
+        return None;
+    }
+    crate::attn_fwd_tc::cbuf(a)
+}
+
+/// May `attn_back_tile_tc16_v4_fold` run this launch? Mode 1, `_v4`'s rule ([`crate::attn_back_tile_tc16_v4::fits`]),
+/// d = 64, T a positive multiple of 64, and the folded zone apart from qkv, dout, dS, dqkv.
+pub fn fits_back16_plain(a: &BArgs) -> bool {
+    let Some(zone) = zone_bytes(a.batch, a.heads, a.t) else {
+        return false;
+    };
+    crate::attn_back_tile_tc16_v4::fits(a)
+        && a.mode == crate::attn_back::Mode::Columns
+        && a.heads != 0
+        && a.c == 64 * a.heads
+        && zone_alone(a.p, zone, &back_others(a))
+}
+
+/// Constant buffer 0 of `attn_back_tile_tc16_v4_fold`: today's `_v4` cbuf, `p` = the folded zone. `None` unless
+/// [`fits_back16_plain`].
+pub fn cbuf_back16_plain(a: &BArgs) -> Option<[u8; crate::attn_back_tile_tc16_v4::CBUF_BYTES]> {
+    if !fits_back16_plain(a) {
+        return None;
+    }
+    crate::attn_back_tile_tc16_v4::cbuf(a)
+}
+
 // Still 2 blocks per SM for the forward program (registers), 3 for tc16 and as today for tile0.
 const _: () = assert!(crate::attn_fwd_tc::BLOCKS_PER_SM * 256 * FWD_REGISTERS <= 65_536);
 const _: () = assert!(BACK16_REGISTERS <= crate::attn_back_tile_tc16_v4::PM_REGISTERS);
 const _: () = assert!(BACK0_REGISTERS <= crate::attn_back_tile0_tc_v5::REGISTERS);
+const _: () = assert!(crate::attn_fwd_tc::BLOCKS_PER_SM * 256 * FWD_PLAIN_REGISTERS <= 65_536);
+const _: () = assert!(BACK16_PLAIN_REGISTERS <= crate::attn_back_tile_tc16_v4::REGISTERS);
 
 #[cfg(test)]
 mod tests {
@@ -207,6 +276,22 @@ mod tests {
             assert_eq!(code.len() % 16, 0);
         }
         assert_ne!(ATTN_FWD_TC_PM_FOLD, crate::attn_fwd_tc::ATTN_FWD_TC_PM);
+        // step 1b: the night chain's two
+        for (code, sum) in [
+            (ATTN_FWD_TC_FOLD, ATTN_FWD_TC_FOLD_SHA256),
+            (
+                ATTN_BACK_TILE_TC16_V4_FOLD,
+                ATTN_BACK_TILE_TC16_V4_FOLD_SHA256,
+            ),
+        ] {
+            assert_eq!(hex(&sha256(code)), sum);
+            assert_eq!(code.len() % 16, 0);
+        }
+        assert_ne!(ATTN_FWD_TC_FOLD, crate::attn_fwd_tc::ATTN_FWD_TC);
+        assert_ne!(
+            ATTN_BACK_TILE_TC16_V4_FOLD,
+            crate::attn_back_tile_tc16_v4::ATTN_BACK_TILE_TC16_V4
+        );
     }
 
     fn b513(mode: Mode) -> BArgs {
@@ -274,5 +359,30 @@ mod tests {
         assert!(!fits_back0(&o));
         o.ds = o.p + zone;
         assert!(fits_back0(&o));
+    }
+
+    /// Step 1b: the plain cbufs are today's `attn_fwd_tc` / `_v4` ones; the folded rule takes dS right after the zone.
+    #[test]
+    fn plain_cbufs_are_todays() {
+        assert_eq!(cbuf_fwd_plain(&f513()), crate::attn_fwd_tc::cbuf(&f513()));
+        let a1 = b513(Mode::Columns);
+        assert_eq!(
+            cbuf_back16_plain(&a1),
+            crate::attn_back_tile_tc16_v4::cbuf(&a1)
+        );
+        assert!(!fits_back16_plain(&b513(Mode::Rows)));
+        let zone = zone_bytes(6, 12, 512).unwrap();
+        let mut o = b513(Mode::Columns);
+        o.ds = o.p + zone - 16;
+        assert!(!fits_back16_plain(&o));
+        o.ds = o.p + zone;
+        assert!(fits_back16_plain(&o));
+        let mut f = f513();
+        f.att = f.p + zone - 16;
+        assert!(!fits_fwd_plain(&f));
+        f.att = f.p + zone;
+        assert!(fits_fwd_plain(&f));
+        f.t = 500;
+        assert!(!fits_fwd_plain(&f));
     }
 }

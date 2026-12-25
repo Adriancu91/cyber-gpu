@@ -6971,22 +6971,57 @@ pub const ATTN_FWD_TC_PM_FOLD_NEEDS: Needs = ATTN_FWD_TC_PM_NEEDS;
 /// unfolded into the model's scratch range; the tiles are then copied. Refused, nothing written: T not a positive
 /// multiple of 64, `p` not 16-byte aligned, the folded zone overlapping qkv / att / pm, or the scratch range in use.
 pub fn attn_fwd_tc_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
-    const WHAT: &str =
-        "SIM: attn_fwd_tc_pm_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa";
+    attn_fwd_fold_body(
+        l,
+        true,
+        attn_fwd_tc_pm_on_cpu,
+        "SIM: attn_fwd_tc_pm_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
+    )
+}
+
+/// C-210 R-8 pasul 1b (session 512): what `tools/nak/out2/attn_fwd_tc_fold.sm86.sass` needs — `attn_fwd_tc`'s (only
+/// the address of P's store changes).
+pub const ATTN_FWD_TC_FOLD_NEEDS: Needs = ATTN_FWD_TC_NEEDS;
+
+/// C-210 R-8 pasul 1b (`docs/C-210_R8_TRIUNGHI.md` §5, session 512): the CPU stand-in for `attn_fwd_tc_fold`
+/// (`attn_fwd_tc.comp -DFOLD`, the night chain's program, no partial maxima) — [`attn_fwd_tc_on_cpu`] (the same att,
+/// the same refusals) with P written FOLDED at `p`, as [`attn_fwd_tc_pm_fold_on_cpu`]. Refused, nothing written: T
+/// not a positive multiple of 64, `p` not 16-byte aligned, the folded zone overlapping qkv / att, or the scratch range
+/// in use.
+pub fn attn_fwd_tc_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_fwd_fold_body(
+        l,
+        false,
+        attn_fwd_tc_on_cpu,
+        "SIM: attn_fwd_tc_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
+    )
+}
+
+/// The common part of the two forward `_fold` stand-ins (with and without the partial maxima at cbuf + 0x30).
+fn attn_fwd_fold_body(
+    l: &mut Launch<'_>,
+    with_pm: bool,
+    inner: fn(&mut Launch<'_>) -> GpuResult<()>,
+    what: &'static str,
+) -> GpuResult<()> {
     let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
-    let (qkv, p, att, pm) = (
+    let (qkv, p, att) = (
         l.mem.read_u64(base)?,
         l.mem.read_u64(base + 0x08)?,
         l.mem.read_u64(base + 0x10)?,
-        l.mem.read_u64(base + 0x30)?,
     );
+    let pm = if with_pm {
+        l.mem.read_u64(base + 0x30)?
+    } else {
+        0
+    };
     let (t, c, heads) = (
         l.mem.read_u32(base + 0x18)? as usize,
         l.mem.read_u32(base + 0x1c)? as usize,
         l.mem.read_u32(base + 0x20)? as usize,
     );
     let [gx, gy, gz] = l.grid.map(|g| g as usize);
-    let zone = gpu_compute::p_fold::zone_bytes(gz, heads, t).ok_or(bad(WHAT))?;
+    let zone = gpu_compute::p_fold::zone_bytes(gz, heads, t).ok_or(bad(what))?;
     let rows = gz * t;
     let full = gpu_compute::p_fold::full_bytes(gz, heads, t);
     if !p.is_multiple_of(16)
@@ -6996,14 +7031,14 @@ pub fn attn_fwd_tc_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
             &[
                 (qkv, 4 * (rows * 3 * c) as u64),
                 (att, 4 * (rows * c) as u64),
-                (pm, fold_pm_bytes(rows, c)),
+                (pm, if with_pm { fold_pm_bytes(rows, c) } else { 0 }),
             ],
         )
         || l.mem.any_page(FOLD_SCRATCH, full)
     {
-        return Err(bad(WHAT));
+        return Err(bad(what));
     }
-    let r = fold_with_scratch_p(l, base, attn_fwd_tc_pm_on_cpu);
+    let r = fold_with_scratch_p(l, base, inner);
     if r.is_ok() {
         let nt = t / 64;
         for b in 0..gz {
@@ -7017,7 +7052,7 @@ pub fn attn_fwd_tc_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
                             let n = 64 * (rt + 1);
                             let from = FOLD_SCRATCH + 4 * (((b * heads + h) * t + i) * t) as u64;
                             let to = gpu_compute::p_fold::index(t, heads, b, h, i, 0)
-                                .ok_or(bad(WHAT))?;
+                                .ok_or(bad(what))?;
                             let v = l.mem.read_f32s(from, n)?;
                             l.mem.write_f32s(p + 4 * to as u64, &v);
                         }
@@ -7113,6 +7148,24 @@ pub fn attn_back_tile_tc16_v4_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()
         true,
         attn_back_tile_tc16_v4_pm_on_cpu,
         "SIM: attn_back_tile_tc16_v4_pm_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
+    )
+}
+
+/// C-210 R-8 pasul 1b (session 512): what `tools/nak/out2/attn_back_tile_tc16_v4_fold.sm86.sass` needs — `_v4`'s.
+pub const ATTN_BACK_TILE_TC16_V4_FOLD_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_NEEDS;
+
+/// C-210 R-8 pasul 1b (`docs/C-210_R8_TRIUNGHI.md` §5, session 512): the CPU stand-in for `attn_back_tile_tc16_v4_fold`
+/// (`attn_back_tile_tc16_v4.comp -DFOLD`, the night chain's program, no partial maxima) —
+/// [`attn_back_tile_tc16_v4_on_cpu`] with P (pass 2) read FOLDED at `p`; dS as today. Mode ≠ 1: exits at once.
+/// Refused, nothing written: T not a positive multiple of 64, `p` not 16-byte aligned, the folded zone overlapping
+/// qkv / dout / dS / dqkv, or the scratch range in use; and all of today's refusals.
+pub fn attn_back_tile_tc16_v4_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_fold_body(
+        l,
+        1,
+        false,
+        attn_back_tile_tc16_v4_on_cpu,
+        "SIM: attn_back_tile_tc16_v4_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
     )
 }
 
