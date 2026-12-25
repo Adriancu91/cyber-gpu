@@ -51,3 +51,28 @@ programul compilat face exact ce face modelul se sprijină pe R8T-2 (aceleași o
 Memoria se câștigă abia când planul pune zonele `p` mai strâns: `Plan::with_folded_p` (zona fiecărui strat la mărimea împăturită,
 restul arenei mutat în jos, ca la R-3) și legarea în OS (cele 3 programe la adresele de azi, dacă R8T-3 e DA). Proba pe placă:
 prin centru, cu predicția și regula scrise în nota pentru OS.
+
+## 4. Rezultatul (sesiunea 511; T523 + testele lui `gpu_compute::p_fold` și `nvidia_ga104::attn_fold`)
+
+Mesa 26.3.1 reconstruit în cloud. Sursele: `tools/nak/attn_fwd_tc.comp`, `attn_back_tile_tc16_v4.comp`, `attn_back_tile0_tc_v4.comp` cu `-DFOLD`
+(intrările noi în `tools/nak/build2.sh`). Modelul: `gpu_compute::p_fold` (harta), `gpu-sim` (`attn_*_fold_on_cpu`: modelul de azi rulat pe P
+desfăcut într-o zonă de lucru a modelului, apoi plăcile copiate în / din zona împăturită; deasupra diagonalei NaN — programele nu-l citesc).
+Driverul: `nvidia_ga104::attn_fold` (octeții, SHA-256, registrele, `fits_*` / `cbuf_*` cu mărimea împăturită).
+
+| # | Cifrele | Verdict |
+|---|---|---|
+| R8T-1 | `attn_fwd_tc_pm` `8794e57b…`, `attn_back_tile_tc16_v4_pm` `7985df42…`, `attn_back_tile0_tc_v5` `3dd861fd…` ies **identice** din sursele noi (și listările); SPIR-V identic și pentru `attn_fwd_tc`, `-DF1 -DPMAX`, `-DH16`, `-DH16 -DDQ_ONLY` | **DA** |
+| R8T-2 | aceleași `hmma` (48 / 4 / 16), `ldsm` (56 / 1 / 12), `ffma` (0 / 0 / 8), `bar.sync` (14 / 5 / 6), `mufu` (38 / 0 / 0), citiri (20 / 8 / 28) și scrieri globale (13 / 18 / 12), aceleași `.b128` (41 / 8 / 44); 0 memorie locală, 0 vărsări; aceeași memorie partajată (27 648 / 17 920 / 33 792); argumentele citite doar la 0x700… (T523a) | **DA** |
+| R8T-3 | registre: înainte **128** (azi 120), tc16 64 (azi 72), tile0 56 (= azi) | **NU** (doar înainte) — QMD-ul lui `attn_fwd_tc_pm_fold` trebuie să spună 128; tot 2 blocuri pe SM (2 × 256 × 128 = 65 536). Cele două programe înapoi merg cu QMD-ul de azi |
+| R8T-4 | T = 64, 128, 448, 512, 576: bijecție, 0 suprapuneri; nt par fără goluri, nt impar exact ⌈nt/2⌉ plăci goale pe cap; rândul `256·(nt + 1)` octeți; coloanele unui rând de plăci la rând | **DA** |
+| R8T-5 | SIMULARE, B 1–2, T 64 / 128 / 192 / 256, H 1–2 și **#513 (B 1, T 512, C 768, H 12)**: `att`, maximele `pm` la bit; P împăturit = P de azi pe toate plăcile `kt ≤ rt`; golurile și cele 64 de valori de după zonă neatinse | **DA** |
+| R8T-6 | SIMULARE, același set: lanțul înainte → dS (tile0) → dqkv (tc16) împăturit = cel de azi la bit: dS (tot bufferul), `dqkv`, maximele `pm` | **DA** |
+| R8T-7 | T 100, zona peste `att`, `p` + 4, zona peste dS → refuzat, **nimic scris** (toate ieșirile rămân santinela); modul celălalt → lansarea se termină, nimic scris; zona de lucru a modelului goală după rulare | **DA** |
+| R8T-8 | 72,0 → 40,5 MiB pe strat; −31,5; **−378 / −504 / −819 MiB** la 12 / 16 / 26 | **DA** (aritmetică) |
+
+**Ce înseamnă:** cele trei programe sunt gata, compilate, cu aceleași operații ca azi; modelul lor dă aceiași biți. **Memoria nu e încă
+câștigată:** cu zonele de azi programele folosesc doar primele 56,25 % din fiecare zonă `p`. Pasul 2 (tot din nota 16:11): `Plan::with_folded_p`
+(zonele `p` la mărimea împăturită, arena mutată în jos ca la R-3) și legarea: înlocuirea celor trei programe în lista împachetată, cu QMD-ul de
+128 de registre pentru cel înainte și refuzul dacă vreun alt program al atenției (`attn_fwd_tc`, `attn_back_tile0_tc`, `_v4`, `attn_p*`) mai
+atinge P. Abia atunci predarea către OS, cu proba (pierderi + norme la bit 200 de pași; liberul +378 ± 4 MiB la 12 straturi; pasul ± 1 %).
+Pe placă nu s-a încercat nimic; nicio cifră de aici nu e MĂSURATĂ.

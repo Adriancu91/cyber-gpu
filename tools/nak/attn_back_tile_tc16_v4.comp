@@ -33,7 +33,16 @@
 //   session 433): -DDQ_ONLY (only with -DH16) runs pass 0 alone: dQ = dS K from the f16 half rows that
 //   attn_back_kv_fa wrote (dK and dV come from that program). p and dout are never read; the dK / dV columns of dqkv
 //   are never written. Without -DDQ_ONLY nothing changes.
+// C-210 R-8, COADA nr. 39 (docs/C-210_R8_TRIUNGHI.md; predictions pushed before this code, 0424037; session 511):
+//   -DFOLD reads P (pass 2) from the FOLDED layout attn_fwd_tc -DFOLD writes: P (b, h, i, j) at float
+//   ((b H + h) 64 ceil(nt / 2) + 64 x + i % 64) W + 64 ct + j % 64, x = min(rt, nt - 1 - rt), ct = kt (rt = x) or
+//   x + 1 + kt, W = 64 (nt + 1), rt = i / 64, kt = j / 64. Pass 2 reads row tile kt (>= bx), key tile bx: the tile's
+//   start and its row stride are chosen once per tile (W for P, T for dS), the loads keep today's form
+//   start + r stride + x. dS stays [B, H, T, T]. Only T a multiple of 64; not with -DH16. Without -DFOLD nothing changes.
 #version 460
+#if defined(FOLD) && defined(H16)
+#error FOLD has no H16 form
+#endif
 #if defined(DQ_ONLY) && !defined(H16)
 #error DQ_ONLY needs H16
 #endif
@@ -93,6 +102,16 @@ void load_tile(uint pass, uint kt, uint t0, uint lid, uint base, uint b, uint h,
     // load in flight at a branch)
     uint row0 = (pass == 0u) ? t0 : kt * 64u;
     uint col0 = (pass == 0u) ? kt * 64u : t0;
+#ifdef FOLD
+    // R-8: the start of this tile and its row stride, P folded (pass 2) or dS as today (passes 0, 1)
+    uint nt = T >> 6u;
+    uint fx = min(kt, nt - 1u - kt);
+    uint fct = ((kt == fx) ? 0u : fx + 1u) + (t0 >> 6u);
+    uint fw = (nt + 1u) * 64u;
+    uint fstart = ((b * args.heads + h) * (((nt + 1u) >> 1u) * 64u) + fx * 64u) * fw + fct * 64u;
+    uint tstart = (pass == 2u) ? fstart : base + row0 * T + col0;
+    uint tstride = (pass == 2u) ? fw : T;
+#endif
     keep = 0u;
 #ifdef H16
     // dS (passes 0, 1) as half rows: 4 halves per vector, widened to f32 (exact); P (pass 2) as today
@@ -124,7 +143,9 @@ void load_tile(uint pass, uint kt, uint t0, uint lid, uint base, uint b, uint h,
         uint row = row0 + r;
         uint col = col0 + x;
         uint ina = uint(row < T) & uint(col <= row);
-#ifndef H16
+#ifdef FOLD
+        ra[s] = srcs.v[((tstart + r * tstride + x) >> 2u) * ina];
+#elif !defined(H16)
         ra[s] = srcs.v[((base + row * T + col) >> 2u) * ina];
 #endif
         // sb: row kt*64 + r, columns x < d of head h

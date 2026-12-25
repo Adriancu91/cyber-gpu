@@ -48,6 +48,7 @@ pub mod mma;
 pub mod mma_s8;
 pub mod model;
 pub mod op;
+pub mod p_fold;
 pub mod q8;
 pub mod q8_step;
 pub mod reference;

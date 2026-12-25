@@ -154,6 +154,31 @@ impl GpuMem {
         self.stale.borrow_mut().lines.clear();
     }
 
+    /// C-210 R-8 (session 511): does any page of `[va, va + len)` exist? (A scratch range of the model must be empty.)
+    pub fn any_page(&self, va: u64, len: u64) -> bool {
+        len != 0
+            && self
+                .pages
+                .range(va / PAGE..=(va + len - 1) / PAGE)
+                .next()
+                .is_some()
+    }
+
+    /// C-210 R-8 (session 511): forgets every page of `[va, va + len)` (the model's own scratch range, emptied again).
+    pub fn forget(&mut self, va: u64, len: u64) {
+        if len == 0 {
+            return;
+        }
+        let keys: Vec<u64> = self
+            .pages
+            .range(va / PAGE..=(va + len - 1) / PAGE)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in keys {
+            self.pages.remove(&k);
+        }
+    }
+
     pub fn read_u32(&self, va: u64) -> GpuResult<u32> {
         let mut b = [0; 4];
         self.read(va, &mut b)?;
@@ -6902,6 +6927,210 @@ pub const ATTN_BACK_TILE_TC16_V4_PM_NEEDS: Needs = Needs {
 /// overlapping qkv / p / dout / dS / dqkv, or `pm_rows` ≠ B·T is REFUSED, nothing written.
 pub fn attn_back_tile_tc16_v4_pm_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
     attn_back_tile_tc16_pm_body(l, attn_back_tile_tc16_v4_on_cpu)
+}
+
+/// C-210 R-8 (`docs/C-210_R8_TRIUNGHI.md`, session 511): the model's scratch range for P unfolded (a stand-in of a
+/// `_fold` program runs today's stand-in on it). Never a real address: the model refuses a launch if any page of it
+/// exists, and forgets it again before it returns.
+const FOLD_SCRATCH: u64 = 0x7f00_0000_0000;
+
+/// The folded P zone `[p, p + zone)` must not overlap any other buffer of the launch (`(address, bytes)`).
+fn fold_disjoint(p: u64, zone: u64, others: &[(u64, u64)]) -> bool {
+    others
+        .iter()
+        .all(|&(a, n)| n == 0 || p.saturating_add(zone) <= a || a.saturating_add(n) <= p)
+}
+
+/// The partial-maxima area of a `-DPMAX` launch: `rows · n / 64 + rows / 64 · n` floats at `pm`.
+fn fold_pm_bytes(rows: usize, n: usize) -> u64 {
+    4 * (rows * (n / 64) + (rows / 64) * n) as u64
+}
+
+/// Runs `inner` (today's stand-in) with cbuf0's `p` (at `base + 8`) pointing at the scratch range, puts the address
+/// back whatever happened, and returns `inner`'s result.
+fn fold_with_scratch_p(
+    l: &mut Launch<'_>,
+    base: u64,
+    inner: fn(&mut Launch<'_>) -> GpuResult<()>,
+) -> GpuResult<()> {
+    let p = l.mem.read_u64(base + 0x08)?;
+    l.mem.write(base + 0x08, &FOLD_SCRATCH.to_le_bytes());
+    let r = inner(l);
+    l.mem.write(base + 0x08, &p.to_le_bytes());
+    r
+}
+
+/// C-210 R-8 (session 511): what `tools/nak/out2/attn_fwd_tc_pm_fold.sm86.sass` needs — `attn_fwd_tc_pm`'s (only the
+/// address of P's store changes).
+pub const ATTN_FWD_TC_PM_FOLD_NEEDS: Needs = ATTN_FWD_TC_PM_NEEDS;
+
+/// C-210 R-8 (`docs/C-210_R8_TRIUNGHI.md`, session 511): the CPU stand-in for `attn_fwd_tc_pm_fold`
+/// (`attn_fwd_tc.comp -DPMAX -DFOLD`) — [`attn_fwd_tc_pm_on_cpu`] (the same att, the same partial maxima, the same
+/// refusals) with P written FOLDED at `p` ([`gpu_compute::p_fold`]): every tile `kt ≤ rt` of the row tiles the grid
+/// covers, nothing else of the zone (the empty tiles of an odd `nt` are left as they were). Today's stand-in writes P
+/// unfolded into the model's scratch range; the tiles are then copied. Refused, nothing written: T not a positive
+/// multiple of 64, `p` not 16-byte aligned, the folded zone overlapping qkv / att / pm, or the scratch range in use.
+pub fn attn_fwd_tc_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    const WHAT: &str =
+        "SIM: attn_fwd_tc_pm_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa";
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    let (qkv, p, att, pm) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 0x08)?,
+        l.mem.read_u64(base + 0x10)?,
+        l.mem.read_u64(base + 0x30)?,
+    );
+    let (t, c, heads) = (
+        l.mem.read_u32(base + 0x18)? as usize,
+        l.mem.read_u32(base + 0x1c)? as usize,
+        l.mem.read_u32(base + 0x20)? as usize,
+    );
+    let [gx, gy, gz] = l.grid.map(|g| g as usize);
+    let zone = gpu_compute::p_fold::zone_bytes(gz, heads, t).ok_or(bad(WHAT))?;
+    let rows = gz * t;
+    let full = gpu_compute::p_fold::full_bytes(gz, heads, t);
+    if !p.is_multiple_of(16)
+        || !fold_disjoint(
+            p,
+            zone,
+            &[
+                (qkv, 4 * (rows * 3 * c) as u64),
+                (att, 4 * (rows * c) as u64),
+                (pm, fold_pm_bytes(rows, c)),
+            ],
+        )
+        || l.mem.any_page(FOLD_SCRATCH, full)
+    {
+        return Err(bad(WHAT));
+    }
+    let r = fold_with_scratch_p(l, base, attn_fwd_tc_pm_on_cpu);
+    if r.is_ok() {
+        let nt = t / 64;
+        for b in 0..gz {
+            for h in 0..gy.min(heads) {
+                for x in 0..gx {
+                    for rt in [x, nt - 1 - x] {
+                        if rt < x {
+                            continue;
+                        }
+                        for i in 64 * rt..64 * (rt + 1) {
+                            let n = 64 * (rt + 1);
+                            let from = FOLD_SCRATCH + 4 * (((b * heads + h) * t + i) * t) as u64;
+                            let to = gpu_compute::p_fold::index(t, heads, b, h, i, 0)
+                                .ok_or(bad(WHAT))?;
+                            let v = l.mem.read_f32s(from, n)?;
+                            l.mem.write_f32s(p + 4 * to as u64, &v);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    l.mem.forget(FOLD_SCRATCH, full);
+    r
+}
+
+/// The common part of the two backward `_fold` stand-ins: P read FOLDED at `p` and unfolded into the scratch range
+/// (every float of a tile above the diagonal tile = NaN: the programs never read those), today's stand-in run on it.
+/// `writes` = the buffers the program writes besides nothing else; the folded zone must not overlap them nor qkv /
+/// dout. A launch whose mode is not `mode` exits at once (nothing read or written, as the program).
+fn attn_back_fold_body(
+    l: &mut Launch<'_>,
+    mode: u32,
+    with_pm: bool,
+    inner: fn(&mut Launch<'_>) -> GpuResult<()>,
+    what: &'static str,
+) -> GpuResult<()> {
+    let base = l.cbuf0 + ATTN_TC_PUSH_BASE;
+    if l.mem.read_u32(base + 0x38)? != mode {
+        return Ok(());
+    }
+    let (qkv, p, dout, ds, dqkv) = (
+        l.mem.read_u64(base)?,
+        l.mem.read_u64(base + 0x08)?,
+        l.mem.read_u64(base + 0x10)?,
+        l.mem.read_u64(base + 0x18)?,
+        l.mem.read_u64(base + 0x20)?,
+    );
+    let (t, c, heads) = (
+        l.mem.read_u32(base + 0x28)? as usize,
+        l.mem.read_u32(base + 0x2c)? as usize,
+        l.mem.read_u32(base + 0x30)? as usize,
+    );
+    let [_, gy, gz] = l.grid.map(|g| g as usize);
+    let zone = gpu_compute::p_fold::zone_bytes(gz, heads, t).ok_or(bad(what))?;
+    let rows = gz * t;
+    let full = gpu_compute::p_fold::full_bytes(gz, heads, t);
+    let pm = if with_pm {
+        l.mem.read_u64(base + 0x40)?
+    } else {
+        0
+    };
+    if !p.is_multiple_of(16)
+        || gy > heads
+        || !fold_disjoint(
+            p,
+            zone,
+            &[
+                (qkv, 4 * (rows * 3 * c) as u64),
+                (dout, 4 * (rows * c) as u64),
+                (ds, full),
+                (dqkv, 4 * (rows * 3 * c) as u64),
+                (
+                    pm,
+                    if with_pm {
+                        fold_pm_bytes(rows, 3 * c)
+                    } else {
+                        0
+                    },
+                ),
+            ],
+        )
+        || l.mem.any_page(FOLD_SCRATCH, full)
+    {
+        return Err(bad(what));
+    }
+    let z = l.mem.read_f32s(p, (zone / 4) as usize)?;
+    let un = gpu_compute::p_fold::unfold(&z, gz, heads, t, f32::NAN).ok_or(bad(what))?;
+    l.mem.write_f32s(FOLD_SCRATCH, &un);
+    let r = fold_with_scratch_p(l, base, inner);
+    l.mem.forget(FOLD_SCRATCH, full);
+    r
+}
+
+/// C-210 R-8 (session 511): what `tools/nak/out2/attn_back_tile_tc16_v4_pm_fold.sm86.sass` needs — `_v4_pm`'s.
+pub const ATTN_BACK_TILE_TC16_V4_PM_FOLD_NEEDS: Needs = ATTN_BACK_TILE_TC16_V4_PM_NEEDS;
+
+/// C-210 R-8 (`docs/C-210_R8_TRIUNGHI.md`, session 511): the CPU stand-in for `attn_back_tile_tc16_v4_pm_fold`
+/// (`attn_back_tile_tc16_v4.comp -DPMAX -DFOLD`) — [`attn_back_tile_tc16_v4_pm_on_cpu`] with P (pass 2) read FOLDED
+/// at `p`; dS as today. Mode ≠ 1: exits at once. Refused, nothing written: T not a positive multiple of 64, `p` not
+/// 16-byte aligned, the folded zone overlapping qkv / dout / dS / dqkv / pm, or the scratch range in use; and all of
+/// today's refusals.
+pub fn attn_back_tile_tc16_v4_pm_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_fold_body(
+        l,
+        1,
+        true,
+        attn_back_tile_tc16_v4_pm_on_cpu,
+        "SIM: attn_back_tile_tc16_v4_pm_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
+    )
+}
+
+/// C-210 R-8 (session 511): what `tools/nak/out2/attn_back_tile0_tc_v5_fold.sm86.sass` needs — v5's.
+pub const ATTN_BACK_TILE0_TC_V5_FOLD_NEEDS: Needs = ATTN_BACK_TILE0_TC_V5_NEEDS;
+
+/// C-210 R-8 (`docs/C-210_R8_TRIUNGHI.md`, session 511): the CPU stand-in for `attn_back_tile0_tc_v5_fold`
+/// (`attn_back_tile0_tc_v4.comp -DV5 -DFOLD`) — [`attn_back_tile0_tc_v5_on_cpu`] with P read FOLDED at `p`; dP / dS
+/// [B, H, T, T] as today (v5: the tiles right of the diagonal tile left as they were). Mode ≠ 0: exits at once.
+/// Refused, nothing written: as [`attn_back_tile_tc16_v4_pm_fold_on_cpu`] (no pm), and all of v5's refusals.
+pub fn attn_back_tile0_tc_v5_fold_on_cpu(l: &mut Launch<'_>) -> GpuResult<()> {
+    attn_back_fold_body(
+        l,
+        0,
+        false,
+        attn_back_tile0_tc_v5_on_cpu,
+        "SIM: attn_back_tile0_tc_v5_fold: T nemultiplu de 64, p nealiniat sau zona impaturita suprapusa",
+    )
 }
 
 /// [`attn_back_tile_tc16_v4_pm_on_cpu`]'s checks, then `inner` (the dqkv program), then the partials of dqkv.

@@ -1133,3 +1133,8 @@ Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.
 `nefinit::{ScaleGuard::require_step_scales, InvScaleWord::confirm_at, scale_key_without_guard, guard_start}`, T521 (sesiunea 509, 25 dec 2026, predarea
 e25-revizie-motor `GARDA-GR-CITIRE.md` GG-1…GG-5): scrise de noi, după constatările reviziei; verificări pe gazdă ale aceleiași idei ca GR-1…GR-3 (scara pierderii
 aceeași în toate locurile unde intră, ca starea lui `GradScaler` din PyTorch), luată ca idee, nu ca cod. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.
+
+`tools/nak/*.comp -DFOLD`, `gpu_compute::p_fold`, `nvidia_ga104::attn_fold`, `gpu-sim` `attn_*_fold_on_cpu`, T523 (sesiunea 511, 25 dec 2026, COADA nr. 39, R-8 „triunghiul
+împăturit”, ideea din fișa lui Adrian `idei/2026-12-25-adrian-tokenizare-cuantizare-fuziune.md` §6): scrise de noi. Împăturirea unei matrice triunghiulare (rândul i lipit de
+rândul n − 1 − i) e o idee publică veche (stocarea „rectangular full packed”, LAPACK, Gustavson et al.), luată ca idee; perechile de rânduri de plăci erau deja în
+`attn_fwd_tc` (sesiunea 282). Niciun cod copiat, nimic GPL, niciun octet de firmware NVIDIA.

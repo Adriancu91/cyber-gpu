@@ -220,8 +220,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `new_patches_resident_tiles3`, la bit cu martorul), predicțiile scrise înainte. Ordinea centrului: după paza NaN și R25-1 (OS).
    Gata (sesiunea 510, `docs/C-210_L3_R3_PE_BUCATI.md`, T522 3/3): biblioteca merge neschimbată pe bucăți (−57,0005 MiB la #513; L3-1 NU la literă, +512 = golurile),
    L3-2…L3-6 DA (SIMULARE la bit, `check` DA, fereastra fără pagini); nota OS `integration/cyber-universe/C-210_L3_R3_pe_bucati.md`.
-39. [ ] **Nota centrului 16:11 la C-210: R-8 triunghiul pe plăci 256 × 576** — cele 3 programe + SIMULARE la bit, predicția înainte; apoi predarea către OS
+39. [~] **Nota centrului 16:11 la C-210: R-8 triunghiul pe plăci 256 × 576** — cele 3 programe + SIMULARE la bit, predicția înainte; apoi predarea către OS
    (după L-3, în ordinea notei).
+   Pasul 1 gata (sesiunea 511, `docs/C-210_R8_TRIUNGHI.md`, predicțiile în `0424037`, T523 4/4 SIMULARE): `attn_fwd_tc_pm_fold`, `attn_back_tile_tc16_v4_pm_fold`,
+   `attn_back_tile0_tc_v5_fold`; R8T-1, 2, 4–8 DA, **R8T-3 NU** (înainte: 128 de registre, nu ≤ 120). **Pasul 2 (următorul):** `Plan::with_folded_p` (zonele `p`
+   împăturite, arena mutată ca la R-3) + înlocuirea celor 3 programe în lista împachetată (QMD-ul de 128 la cel înainte; refuz dacă alt program al atenției atinge P),
+   SIMULARE pe pasul întreg la bit; apoi nota OS și PREDAREA.
 38. [x] **PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` §3 (GG-1…GG-5) + `PROBA-MZO-R3.md` RP-7 (prin centru → cyber-gpu, `stare/e25-revizie-motor.md`):**
    locurile unde S intră în OS în afară de cuvânt și normă, înaintea legării `--garda-scara`. Sesiunea 509 (`docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617`, T521 4/4 PROCESOR):
    `require_step_scales` (GG-1), `confirm_at` (GG-2), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: paza cu plafonul = S-ul lui `--scara-513`); GG-3 și RP-7 = cod OS,

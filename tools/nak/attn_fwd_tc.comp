@@ -47,7 +47,18 @@
 //   operation after it is today's, so p and att keep the same bits. One product less per key tile; 85 MB per layer
 //   more written and read back by the same block at #513 lot 6 (the A2 lesson: such bytes mostly stay in L2).
 //   Without -DF1 the source compiles to the same bytes as before.
+// C-210 R-8, COADA nr. 39 (docs/C-210_R8_TRIUNGHI.md; plan and predictions R8T-1..R8T-8 pushed before this code,
+//   0424037; session 511): -DFOLD writes P FOLDED. Row tile rt of a head sits beside row tile nt - 1 - rt (the pair
+//   block x already does): x = min(rt, nt - 1 - rt), folded column tile ct = kt (rt = x) or x + 1 + kt (otherwise),
+//   folded row 64 x + i % 64 of width W = 64 (nt + 1), 64 ceil(nt / 2) rows per head, i.e. P (b, h, i, j) at float
+//   ((b H + h) 64 ceil(nt / 2) + 64 x + i % 64) W + 64 ct + j % 64. Only the tiles kt <= rt exist (the diagonal one
+//   whole, zeros above its diagonal, as today); at #513 (nt = 8) 256 x 576 per head instead of 512 x 512. Every folded
+//   row is 256 (nt + 1) bytes (a multiple of 16) and a vec4 never crosses a tile, so the stores stay 128-bit aligned.
+//   Only the store's address changes (the same values, the same order). Not with -DF1. Without -DFOLD nothing changes.
 #version 460
+#if defined(FOLD) && defined(F1)
+#error FOLD has no F1 form
+#endif
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
@@ -170,6 +181,13 @@ void main() {
         }
         uint i0 = rt * 64u;
         uint brow = b * T;
+#ifdef FOLD
+        // R-8: row r of this row tile in the folded P, and the folded column tile of key tile 0 (see the head comment)
+        uint fx = min(rt, nt - 1u - rt);
+        uint fct0 = (rt == fx) ? 0u : fx + 1u;
+        uint fw = (nt + 1u) * 64u;
+        uint frow = ((b * args.heads + h) * (((nt + 1u) >> 1u) * 64u) + fx * 64u + r) * fw;
+#endif
         barrier();   // the previous row tile's O copy-out read Z + X
         {
             vec4 vq[4];
@@ -324,7 +342,11 @@ void main() {
                     float pe = exp2((x - M) * LOG2E) * inv;
                     pv[i] = mix(0.0, pe, live);
                 }
+#ifdef FOLD
+                args.p.v[(frow + (fct0 + kt) * 64u + col) >> 2u] = pv;
+#else
                 args.p.v[((prow + i0 + r) * T + kt * 64u + col) >> 2u] = pv;
+#endif
                 uint po = YW + r * RW + (col >> 1u);
                 sm[po] = packFloat2x16(f16vec2(pv.xy));
                 sm[po + 1u] = packFloat2x16(f16vec2(pv.zw));

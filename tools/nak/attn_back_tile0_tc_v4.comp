@@ -34,7 +34,15 @@
 // thread as today, then a block barrier that also orders buffer memory (every thread has loaded dP of tile jt before
 // anyone overwrites its first half), then one 64-bit store of 4 halves per row. Only T a multiple of 64
 // (nvidia_ga104::attn_back_tile0_tc_h16::fits). The f32 dS of today is never written. Without -DH16 nothing changes.
+// C-210 R-8, COADA nr. 39 (docs/C-210_R8_TRIUNGHI.md; predictions pushed before this code, 0424037; session 511):
+//   -DFOLD (only with -DV5, not -DV6 / -DH16) reads P from the FOLDED layout attn_fwd_tc -DFOLD writes: row tile bx of
+//   a head sits at folded rows 64 fx .. (fx = min(bx, nt - 1 - bx)), its key tile jt at folded column tile c0 + jt
+//   (c0 = 0 if bx = fx, else fx + 1), rows of W = 64 (nt + 1) floats. Only the P loads change their address (passes
+//   1 and 2); dP / dS stay [B, H, T, T]. Only T a multiple of 64. Without -DFOLD nothing changes.
 #version 460
+#if defined(FOLD) && (!defined(V5) || defined(V6) || defined(H16))
+#error FOLD only with V5 (not V6, not H16)
+#endif
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
@@ -93,6 +101,14 @@ void main() {
     uint row3 = 3u * C;
     uint base = (b * args.heads + h) * T * T;
     uint x4 = tx * 4u;  // this thread's 4 columns in every tile (vector s: row ty + 16 s)
+#ifdef FOLD
+    // R-8: row 0 of this block's row tile in the folded P, and the folded column tile of key tile 0
+    uint fnt = T >> 6u;
+    uint fx = min(bx, fnt - 1u - bx);
+    uint fc0 = (bx == fx) ? 0u : fx + 1u;
+    uint fw = (fnt + 1u) * 64u;
+    uint frow0 = ((b * args.heads + h) * (((fnt + 1u) >> 1u) * 64u) + fx * 64u) * fw;
+#endif
 
     float dot = 0.0;  // thread lid < 64: the chain of row i0 + lid
     for (uint jt = 0u; jt <= bx; jt++) {
@@ -150,7 +166,11 @@ void main() {
             uint i = i0 + ty + 16u * s;
             uint j = jt * 64u + x4;
             uint inp = uint(i < T) & uint(j <= i);
+#ifdef FOLD
+            rp[s] = args.p.v[((frow0 + (ty + 16u * s) * fw + (fc0 + jt) * 64u + x4) >> 2u) * inp];
+#else
             rp[s] = args.p.v[((base + i * T + j) >> 2u) * inp];
+#endif
             kp |= inp << s;
         }
 #ifndef V6
@@ -332,7 +352,11 @@ void main() {
             uint ic = min(i0 + ty + 16u * a, T - 1u);
             uint o = (base + ic * T + jt * 64u + x4) >> 2u;
             lds_[a] = args.ds.v[o];
+#ifdef FOLD
+            lps[a] = args.p.v[(frow0 + (ic - i0) * fw + (fc0 + jt) * 64u + x4) >> 2u];
+#else
             lps[a] = args.p.v[o];
+#endif
         }
         [[unroll]] for (uint a = 0u; a < 4u; a++) {
             uint i = i0 + ty + 16u * a;
@@ -352,7 +376,11 @@ void main() {
             uint ic = min(i0 + ty + 16u * a, T - 1u);
             uint o = ((base + ic * T + j) >> 2u) * uint(j < T);
             lds_[a] = args.ds.v[o];
+#ifdef FOLD
+            lps[a] = args.p.v[((frow0 + (ic - i0) * fw + (fc0 + jt) * 64u + x4) >> 2u) * uint(j < T)];
+#else
             lps[a] = args.p.v[o];
+#endif
         }
         [[unroll]] for (uint a = 0u; a < 4u; a++) {
             uint i = i0 + ty + 16u * a;
