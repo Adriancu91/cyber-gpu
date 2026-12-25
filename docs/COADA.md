@@ -213,6 +213,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `--zone-comune --greutati-o-data --fara-zone-moarte` până la reparație; (3) NEFINIT-A §2–§5 erau în verdictul 504, afară de §5.4. Nota OS: `integration/cyber-universe/C-210_nota1005/README.md`.
 35. [ ] **NEFINIT-A §5.4 (din aceeași notă, punctul 3):** contorul pe pas al scărilor pe 8 biți căzute la 1,0 de la un maxim nefinit (K3, gunoi finit neprins de pază) — pe placă,
    nu pe gazdă: întâi socoteala cât costă (o adunare în programul scării), apoi cererea către centru. Și **R-8 „Triunghiul împăturit”** (nota 09:56, doar socoteala).
+36. [x] **Notele centrului 25 dec 10:37 / 11:54 la C-210 (proba M / Z / O / Z-R3 pe `cand-834e`):** verdictele R-V4a DA, R-V4b DA, R3a-1 DA, R3a-2 DA (+228 MiB) —
+   R-3 sigur și VITEZA nr. 4 TREC; răspunsul despre `--faza-bucati` (sigur / probabil). `docs/C-210_R3_V4A_VERDICT.md`, sesiunea 507.
+37. [ ] **L-3 (nota 10:37: „DA, fă R-3 și pe planurile de bucăți”):** `with_dead_zones_out` pe planul pe bucăți + un test SIMULARE (zone comune + `weights_once` + R-3 pe
+   `new_patches_resident_tiles3`, la bit cu martorul), predicțiile scrise înainte. Ordinea centrului: după paza NaN și R25-1 (OS).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
