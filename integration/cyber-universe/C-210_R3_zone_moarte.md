@@ -39,3 +39,13 @@ Rândul Z / O cu rată fixă al centrului (ordinea 22:39 punctul 1), 6 × 4, 200
 ## Ce mai rămâne (separat, „probabil”)
 Ciornele drumului înapoi (162 MiB) în locul lui `logits` și `hf` (9 MiB): după verdictul R3a. Pentru ele întrebarea către voi: citește
 OS-ul `logits` sau `hf` în timpul antrenării (nu la generare)? Revizia n-a găsit nicio citire (o singură căutare).
+
+## Sesiunea 505 (25 dec 2026) — după revizia e25 `R3-LEGAT-OS.md`
+
+- Cyber-GPU `with_dead_zones_out` verifică acum și ordinea `dlogits` < `dwide` (refuz, nu mutare greșită). Drumul nopții: aceleași adrese, aceleași 228,0005 MiB;
+  OS-ul nu are nimic de schimbat pentru asta.
+- **Observație pentru OS (nu patch; codul e al vostru):** revizia L-1 — `dead_now` folosește `k` din toată rularea, deci la o reluare din punct `check`
+  nu rulează, iar rândul de pornire scrie „verificata”. Din partea bibliotecii, `dead_zones::check` poate fi chemat pe lista oricărui loc, la orice pas;
+  varianta propusă de revizie (`k < start + locuri`, `dead_seen` la primul pas al rulării, „va fi verificata”) nu cere nimic nou de la noi.
+  L-2 (`--doua-locuri`): verificarea ambelor locuri înaintea pasului 1 e tot doar chemarea lui `check` de două ori, pe liste deja construite.
+- L-3: R-3 pe planurile de bucăți nu există în bibliotecă; până atunci `--fara-zone-moarte` rămâne doar pentru rulări fără `--faza-bucati`.

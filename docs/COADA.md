@@ -204,6 +204,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    potrivită cu proba și predicția scrise înainte; dacă proba (b) mai are rost. Sesiunea 504 (`docs/C-210_NAN_VERDICT_A.md`, predicțiile în `935645f`,
    cod în `43c9d92`, T518 2/2 PROCESOR): „mai jos” DA, capul NU, micro-lotul NEDECIS; suma f32 a deplasărilor NU e pricina (e plasa); probabil dS f16;
    paza P3 (`after_norm_redo`) + `qkv_columns`; (b) DA, următoarea. AȘTEAPTĂ: proba (b) (centrul), apoi A / B-ul lui Kronos.
+33. [x] **PREDAREA e25-revizie-motor `R3-LEGAT-OS.md` (25 dec 08:50, prin centru → cyber-gpu):** L-1 + §3 + observația mică.
+   Sesiunea 505 (`docs/C-210_R3_ZONE_MOARTE.md` §6, T517 2/2 PROCESOR): paza ordinii `dlogits` < `dwide` în `with_dead_zones_out` (refuz nou, drumul bun neschimbat);
+   §3 = verdictul nostru; L-1 / L-2 = cod OS (observația în `integration/cyber-universe/C-210_R3_zone_moarte.md`); L-3 (R-3 pe bucăți) AȘTEAPTĂ nota centrului.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

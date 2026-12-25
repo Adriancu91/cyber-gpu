@@ -72,3 +72,18 @@ Rulat în sesiunea 503 (`tests/calc_c210_r3_zone_moarte.rs` T517a/b, CALCUL; `te
 
 Ce învățăm din R3-2: `check` se uită doar la constantele lansărilor trimise (corect: restul zonei nu se execută); o scanare a zonei întregi ar
 fi refuzat lista nopții din pricina copiei scoase. Nimic de schimbat în cod; la proba pe placă contează R3a-1…R3a-3.
+
+## 6. Sesiunea 505 (25 dec 2026): PREDAREA e25-revizie-motor `R3-LEGAT-OS.md`
+
+Citită la `d52979c` (Cyber-GPU) și la OS `017a301b` (P6-613), doar citire în OS.
+- **Observația „mică” (§2, sigur) — îndreptată la noi.** `with_dead_zones_out` muta adresele presupunând `dlogits` sub `dwide`, fără să verifice.
+  Acum cere și `loss_rows <= dtmp` (deci toată zona `dlogits` sub `dwide`); altfel refuz „arena nu are asezarea asteptata”, nimic mutat.
+  `build_cap` le pune deja așa: pe drumul bun nimic schimbat (T517 R3-1…R3-6 aceleași cifre, 228,0005 MiB). Caz nou în T517b: „dwide sub dlogits” → refuz
+  (DA; fără îndreptare testul pică — verificat). PROCESOR.
+- **§3 (suma deplasărilor f32 pe noapte):** se potrivește cu verdictul nostru (`docs/C-210_NAN_VERDICT_A.md`, sesiunea 504): suma e plasa, nu pricina.
+  Nimic de schimbat.
+- **L-1 / L-2 (verificarea la o rulare reluată, a doua verificare după pasul 1):** sunt în codul OS-ului (`gpu_i14.rs`), nu la noi. Biblioteca dă
+  `dead_zones::check` pe orice listă primită; când și de câte ori se cheamă hotărăște OS-ul. Observația noastră pentru OS:
+  `integration/cyber-universe/C-210_R3_zone_moarte.md` §„Sesiunea 505”.
+- **L-3 (R-3 refuzat în faza pe bucăți):** adevărat — `with_dead_zones_out` e scris și probat doar pe planul nopții întreg, nu pe planurile de bucăți.
+  R-3 pe bucăți ar fi o sarcină nouă a noastră; **n-o începem fără nota centrului** (coada primește doar ce vine dintr-o comandă sau un verdict).

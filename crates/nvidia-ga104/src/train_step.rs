@@ -1929,9 +1929,16 @@ impl Plan {
         if guard == 0 || !guard.is_multiple_of(256) {
             return Err(bad("R-3: adresa de paza lipsa sau nealiniata"));
         }
-        // The layout of `build_cap`: `loss_rows` right after `dlogits`, `dwide2` right after `dwide`.
+        // The layout of `build_cap`: `loss_rows` right after `dlogits`, `dwide2` right after `dwide`,
+        // and the whole `dlogits` zone below `dwide` (`mv` below subtracts `ld` for every address past
+        // `dlogits`, so `dwide` must come later; e25-revizie-motor R3-LEGAT-OS §2, the small finding).
         let (dl, dw) = (self.dlogits, self.dwide);
-        if !(self.logits < dl && dl < self.loss_rows && self.dtmp < dw && dw < self.dwide2) {
+        if !(self.logits < dl
+            && dl < self.loss_rows
+            && self.loss_rows <= self.dtmp
+            && self.dtmp < dw
+            && dw < self.dwide2)
+        {
             return Err(bad("R-3: arena nu are asezarea asteptata"));
         }
         let (ld, lw) = (self.loss_rows - dl, self.dwide2 - dw);

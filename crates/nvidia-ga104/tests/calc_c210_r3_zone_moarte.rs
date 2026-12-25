@@ -457,6 +457,18 @@ fn t517b_refusals_and_resident() {
             .with_dead_zones_out(GUARD)
             .is_err(),
     ));
+    // Session 505 (e25 R3-LEGAT-OS §2, small): `dwide` placed below `dlogits` → refused, not moved wrong.
+    let mut swapped = f.clone();
+    let (dl, lr) = (swapped.dlogits, swapped.loss_rows);
+    let (dt, dw, dw2) = (swapped.dtmp, swapped.dwide, swapped.dwide2);
+    swapped.dtmp = dl - (dw2 - dt) - 256;
+    swapped.dwide = swapped.dtmp + (dw - dt);
+    swapped.dwide2 = swapped.dtmp + (dw2 - dt);
+    let order_ok = swapped.dwide2 < dl && lr > swapped.dtmp;
+    ok.push((
+        "dwide sub dlogits",
+        order_ok && swapped.with_dead_zones_out(GUARD).is_err(),
+    ));
     // check: the error not listed as quiet → refused at its 0x38; a table word in dwide → refused.
     let b = plan_513().with_dead_zones_out(GUARD).unwrap();
     let d = b.dead_zones().unwrap();
