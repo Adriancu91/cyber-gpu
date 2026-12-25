@@ -835,3 +835,227 @@ fn t515_r4_refac_in_loc_sa_tin() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// T520 (CALCUL, host only; `docs/C-210_K3_CONTOR_R8_TRIUNGHI.md`, COADA nr. 35): (a) what an on-board counter of the
+// 8-bit scales that fell to 1.0 from a non-finite maximum (K3, NEFINIT-A §5.4) would cost, counted on the same 487 QMDs
+// of one micro-batch; (b) R-8 "the folded triangle": P [B, H, T, T] kept only on and below the diagonal. Predictions
+// K3C-1..3 and R8-1..4 were written before this code (§1 of the note). Nothing here runs on (or simulates) the board.
+
+/// The program slot of a QMD (the made-up addresses of `at`), or None for an address `at` never makes.
+fn slot_of(qm: &[u8]) -> Option<u64> {
+    let lo = qmd_field(qm, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_LOWER);
+    let hi = qmd_field(qm, q::NVC6C0_QMDV03_00_PROGRAM_ADDRESS_UPPER);
+    let a = lo | hi << 32;
+    let b = VA + 0x40_0000;
+    if a >= b && (a - b).is_multiple_of(0x2_0000) {
+        Some((a - b) / 0x2_0000)
+    } else {
+        None
+    }
+}
+
+/// The programs of the step that call `q8_scale` (tools/nak/q8_div.glsl), by slot, and how many scales one CTA makes.
+/// `Rows`: one scale per CTA (q8_rows, ln_fwd_q8: grid x = rows). `Cols64`: 64 column scales per CTA, computed by every
+/// row block (q8_cols_t: grid x = cols/64, y = rows/64). `Threads`: at most one scale per thread (q8_wscale*).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Scales {
+    Rows,
+    Cols64,
+    Threads,
+}
+
+fn scale_program(slot: u64) -> Option<(&'static str, Scales)> {
+    match slot {
+        96 => Some(("q8_rows", Scales::Rows)),
+        98 => Some(("q8_cols_t", Scales::Cols64)),
+        99 => Some(("ln_fwd_q8", Scales::Rows)),
+        105 => Some(("q8_wscale", Scales::Threads)),
+        110 => Some(("q8_wscale_g", Scales::Threads)),
+        _ => None,
+    }
+}
+
+#[test]
+fn t520_k3_contorul_scarilor() {
+    let plan = plan_513();
+    let s = step(&plan);
+    let n = s.qmds.len();
+    assert_eq!(n, 487, "the same 487 QMDs as T515 / T473");
+    let mut per: std::collections::BTreeMap<u64, (usize, u64, u64, u64)> = Default::default();
+    let (mut launches, mut scales, mut warps) = (0usize, 0u64, 0u64);
+    for &qva in &s.qmds {
+        let qm = &s.zone[(qva - ZONE) as usize..][..0x100];
+        let slot = slot_of(qm).expect("every QMD carries one of the made-up program addresses");
+        let gx = qmd_field(qm, q::NVC6C0_QMDV03_00_CTA_RASTER_WIDTH);
+        let gy = qmd_field(qm, q::NVC6C0_QMDV03_00_CTA_RASTER_HEIGHT).max(1);
+        let gz = qmd_field(qm, q::NVC6C0_QMDV03_00_CTA_RASTER_DEPTH).max(1);
+        let tx = qmd_field(qm, q::NVC6C0_QMDV03_00_CTA_THREAD_DIMENSION0).max(1);
+        let ty = qmd_field(qm, q::NVC6C0_QMDV03_00_CTA_THREAD_DIMENSION1).max(1);
+        let ctas = gx * gy * gz;
+        let threads = tx * ty;
+        let e = per.entry(slot).or_default();
+        e.0 += 1;
+        e.1 += ctas;
+        e.2 += ctas * threads;
+        if let Some((_, how)) = scale_program(slot) {
+            let k = match how {
+                Scales::Rows => ctas,
+                Scales::Cols64 => 64 * ctas,
+                Scales::Threads => ctas * threads,
+            };
+            e.3 += k;
+            launches += 1;
+            scales += k;
+            // Every thread of the CTA runs q8_scale (q8_rows: all 256 compute the same s): the counter adds one compare
+            // and one predicated branch per warp, and the atomic add only on a bad scale (never on a good step).
+            warps += ctas * threads.div_ceil(32);
+        }
+    }
+    for (slot, (k, ctas, _, _)) in per.range(96..) {
+        println!("T520-K3 slot {slot}: {k} lansari, {ctas} blocuri");
+    }
+    for (slot, (k, ctas, thr, sc)) in &per {
+        if let Some((name, _)) = scale_program(*slot) {
+            println!(
+                "T520-K3 {name} (slot {slot}): {k} lansari, {ctas} blocuri, {thr} fire, {sc} scari pe micro-lot"
+            );
+        }
+    }
+    // SM86 (RTX 3070 Ti): 48 SMs x 4 schedulers x 1 warp instruction per clock at ~1.77 GHz (the public figures).
+    let warp_instr_per_s = 48.0 * 4.0 * 1.77e9;
+    let extra_ms_step = 4.0 * 3.0 * warps as f64 / warp_instr_per_s * 1e3;
+    println!(
+        "T520-K3 pe micro-lot: {launches} lansari cu q8_scale, {scales} scari (Threads = margine de sus), {warps} warp-uri care o fac; contorul pe scara: +{extra_ms_step:.5} ms pe pas de 4 micro-loturi (3 instructiuni pe warp, CALCUL la debit, fara acces la memorie in plus)"
+    );
+    assert!(launches > 0 && scales > 0);
+    // K3C-1, K3C-2, K3C-3: the rules of §1, printed as DA / NU (not asserted: a prediction may fail).
+    let da = |b: bool| if b { "DA" } else { "NU" };
+    println!(
+        "T520 K3C-1 {} ({launches} in 60..=200); K3C-2 {} ({scales} in 100k..=2M); K3C-3 {} ({extra_ms_step:.5} < 0,01 ms)",
+        da((60..=200).contains(&launches)),
+        da((100_000..=2_000_000).contains(&scales)),
+        da(extra_ms_step < 0.01)
+    );
+}
+
+/// The tile fold: row tile `rt` (of `nt`, even) goes to band min(rt, nt-1-rt); the band holds row tile b (b + 1 key
+/// tiles) and then row tile nt-1-b (nt - b key tiles): nt + 1 tiles. Returns the (band row, column) of P[i, j], j <= i.
+fn fold_tile(i: usize, j: usize, nt: usize) -> (usize, usize) {
+    let rt = i / 64;
+    let b = rt.min(nt - 1 - rt);
+    let col0 = if rt == b { 0 } else { 64 * (b + 1) };
+    (b * 64 + i % 64, col0 + j)
+}
+
+/// The fold by 4 columns: row i keeps up4(i + 1) values, row T-1-i follows it in the same band row.
+fn fold_4(i: usize, j: usize, t: usize) -> (usize, usize) {
+    let up4 = |x: usize| x.div_ceil(4) * 4;
+    let b = i.min(t - 1 - i);
+    let col0 = if i == b { 0 } else { up4(b + 1) };
+    (b, col0 + j)
+}
+
+#[test]
+fn t520_r8_triunghiul_impaturit() {
+    let plan = plan_513();
+    let (bsz, h, t) = (plan.batch, plan.arch.heads, plan.len);
+    assert_eq!((bsz, t), (6, 512));
+    let l0 = plan.layers[0];
+    let p_layer = 4 * (bsz * h * t * t) as u64;
+    let arena = l0.att - l0.p;
+    println!(
+        "T520-R8 P pe strat: B {bsz} x H {h} x T {t} x T f32 = {:.1} MiB (in arena {:.1} MiB); {} straturi = {:.1} MiB",
+        p_layer as f64 / MIB,
+        arena as f64 / MIB,
+        plan.layers.len(),
+        plan.layers.len() as f64 * p_layer as f64 / MIB
+    );
+    let full = t * t;
+    let below = t * (t + 1) / 2;
+    let nt = t / 64;
+    // R8-2: the tile fold is a bijection of the lower tiles onto (T/2) x (T + 64), every row at 16 bytes.
+    let (rows2, cols2) = (t / 2, t + 64);
+    let mut seen = vec![false; rows2 * cols2];
+    let mut kept_tiles = 0usize;
+    for rt in 0..nt {
+        for kt in 0..=rt {
+            kept_tiles += 1;
+            for r in 0..64 {
+                for c in 0..64 {
+                    let (i, j) = (rt * 64 + r, kt * 64 + c);
+                    let (y, x) = fold_tile(i, j, nt);
+                    assert!(
+                        y < rows2 && x < cols2,
+                        "tile fold out of the rectangle at ({i}, {j})"
+                    );
+                    assert!(!seen[y * cols2 + x], "tile fold overlap at ({i}, {j})");
+                    seen[y * cols2 + x] = true;
+                    // A 64-wide tile row starts at a multiple of 64 values: 16-byte (128-bit) stores stay aligned.
+                    if c == 0 {
+                        assert_eq!((4 * (y * cols2 + x)) % 16, 0);
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen.iter().all(|&b| b), "the tile fold leaves no hole");
+    let r82_kept = rows2 * cols2;
+    assert_eq!(r82_kept, kept_tiles * 64 * 64);
+    // R8-3: the fold by 4 columns, (T/2) x (T + 4), every row start at 16 bytes; holes only in the padding.
+    let (rows3, cols3) = (t / 2, t + 4);
+    let mut seen3 = vec![false; rows3 * cols3];
+    let mut aligned = true;
+    for i in 0..t {
+        for j in 0..=i {
+            let (y, x) = fold_4(i, j, t);
+            assert!(
+                y < rows3 && x < cols3,
+                "4-column fold out of the rectangle at ({i}, {j})"
+            );
+            assert!(!seen3[y * cols3 + x], "4-column fold overlap at ({i}, {j})");
+            seen3[y * cols3 + x] = true;
+            if j == 0 {
+                aligned &= (4 * (y * cols3 + x)) % 16 == 0;
+            }
+        }
+    }
+    let r83_kept = rows3 * cols3;
+    let holes3 = seen3.iter().filter(|&&b| !b).count();
+    // R8-4: the form of the idea sheet, (T/2) x (T + 1).
+    let r84_row_bytes = 4 * (t + 1);
+    let mib_saved = |kept: usize| (full - kept) as f64 / full as f64 * p_layer as f64 / MIB;
+    let layers = [12usize, 16, 26];
+    for (name, kept) in [
+        ("exact (fisa, 256 x 513)", below),
+        ("pe placi 64 x 64 (256 x 576)", r82_kept),
+        ("pe 4 coloane (256 x 516)", r83_kept),
+    ] {
+        let per = mib_saved(kept);
+        let all: Vec<String> = layers
+            .iter()
+            .map(|&n| format!("{n} straturi -{:.1} MiB", per * n as f64))
+            .collect();
+        println!(
+            "T520-R8 {name}: pastreaza {kept} din {full} ({:.2} %), elibereaza {per:.2} MiB pe strat; {}",
+            100.0 * kept as f64 / full as f64,
+            all.join(", ")
+        );
+    }
+    println!(
+        "T520-R8 pe 4 coloane: {holes3} goluri (doar rotunjirea la 4), randurile la 16 octeti: {aligned}; fisa: randul are {r84_row_bytes} octeti ({} mod 16)",
+        r84_row_bytes % 16
+    );
+    let da = |b: bool| if b { "DA" } else { "NU" };
+    let p12 = 12.0 * p_layer as f64 / MIB;
+    println!(
+        "T520 R8-1 {} ({:.1} MiB pe strat, {p12:.1} la 12); R8-2 {} ({:.1} MiB la 12); R8-3 {} ({:.1} MiB la 12); R8-4 {}",
+        da((p_layer as f64 / MIB - 72.0).abs() < 0.05 && (p12 - 864.0).abs() < 0.5),
+        p_layer as f64 / MIB,
+        da((12.0 * mib_saved(r82_kept) - 378.0).abs() < 0.5),
+        12.0 * mib_saved(r82_kept),
+        da(aligned && 12.0 * mib_saved(r83_kept) >= 425.0),
+        12.0 * mib_saved(r83_kept),
+        da(r84_row_bytes % 16 != 0)
+    );
+}
