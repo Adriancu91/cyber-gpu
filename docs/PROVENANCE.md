@@ -1124,3 +1124,8 @@ luate ca idee, nu ca cod. Niciun program nou pe placă, nimic GPL, niciun octet 
 `train_step::{DeadZones, Plan::with_dead_zones_out, Plan::dead_zones}`, `dead_zones::{check, Scan, Violation}`, T517 (sesiunea 503, 24 dec 2026, C-210 nota 22:39 (2), R-3):
 scrise de noi, după bugetul nostru T515 și propunerea Z-2 a reviziei de motor (pagină de pază fără memorie, verificarea listei finale). Ideea paginii de pază e
 cunoscută din alocatoarele de memorie (guard pages), luată ca idee. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.
+
+`nefinit::{InvScaleWord, check_scale_pair_read_back, ScaleGuard::after_step, ScaleGuard::meta, ScaleGuard::resumed, guard_flags_ok, Judged}`, T519 (sesiunea 506,
+25 dec 2026, C-210 nota 10:05): scrise de noi, după constatările GR-1…GR-8 ale reviziei de motor (`GARDA-REFACERE.md`). Ideea (scara pierderii ținută în punctul
+de control și cuvântul verificat după citire înapoi) e cunoscută din antrenarea mixtă (starea lui `GradScaler` din PyTorch salvată cu modelul), luată ca idee, nu ca cod.
+Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.

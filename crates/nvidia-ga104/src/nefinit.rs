@@ -611,6 +611,215 @@ impl ScaleGuard {
     }
 }
 
+// ---- C-210, centre note 25 Dec 10:05 (`docs/C-210_GARDA_REFACERE.md`): the review `GARDA-REFACERE.md` found three
+// places where a guard that changes S would spoil the run silently if only the lists followed S. Library pieces for
+// them, pure host functions, off by default (nothing is used unless the OS asks for the guard):
+//   GR-1 `InvScaleWord`: the 1/(S·n) word at `res + 16` follows every change of S and is confirmed from the bytes READ
+//        BACK from the board, not from what the CPU meant to write.
+//   GR-2 + GR-6 `ScaleGuard::after_step`: the reported norm divided by the S of the step (not the run's first S); a loss
+//        that is not finite makes the norm NaN, as today's stop.
+//   GR-3 `ScaleGuard::meta` / `ScaleGuard::resumed`: S and the guard's counters in the checkpoint, so a resumed run
+//        takes the same path as the uninterrupted one.
+//   GR-7 / GR-8 `guard_flags_ok`: the guard refused before the run with two slots or the rewritten optimizer.
+
+/// `check_scale_pair` on the 4 bytes READ BACK from the board at `plan.res + 16` (GR-1): the word on the board, not the
+/// one the CPU meant to write, must be 1/(s·n).
+pub fn check_scale_pair_read_back(
+    acc: &crate::grad_accum::Accum,
+    plan: &crate::train_step::Plan,
+    list: &[MixedLaunch],
+    read_back: [u8; 4],
+    s: f32,
+) -> GpuResult<ScalePair> {
+    let at = plan.res + crate::train_step::RES_INV_SCALE;
+    check_scale_pair(acc, plan, list, &[(at, read_back.to_vec())], s)
+}
+
+/// What the CPU writes to the board: (virtual address, bytes).
+pub type Uploads = Vec<(u64, Vec<u8>)>;
+
+/// GR-1: which S the 1/(S·n) word at `res + 16` was last written AND confirmed (read back) with. Today's OS writes it
+/// once before the loop; with the guard it must be written again at every change of S (halving and doubling).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InvScaleWord {
+    /// The S the word on the board was confirmed for (`None`: not yet).
+    pub confirmed: Option<f32>,
+    /// Times it was written (1 = only before the loop, as today).
+    pub writes: u32,
+}
+
+impl Default for InvScaleWord {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InvScaleWord {
+    /// Nothing written yet.
+    pub fn new() -> Self {
+        InvScaleWord {
+            confirmed: None,
+            writes: 0,
+        }
+    }
+
+    /// The bytes to write before the step that runs at `s`: `None` if the word on the board is already confirmed for
+    /// `s`. Counts a write when it gives bytes.
+    pub fn to_write(
+        &mut self,
+        acc: &crate::grad_accum::Accum,
+        plan: &crate::train_step::Plan,
+        s: f32,
+    ) -> GpuResult<Option<Uploads>> {
+        let s = probe_scale(s)?;
+        if self.confirmed == Some(s) {
+            return Ok(None);
+        }
+        self.confirmed = None;
+        self.writes += 1;
+        Ok(Some(acc.mixed_uploads(plan, s)?))
+    }
+
+    /// After the 4 bytes at `res + 16` (of the plan whose optimizer runs) were read back from the board: they must be exactly 1/(s·n). Remembers `s`
+    /// only then; a stale word (another S) is refused and leaves the word unconfirmed.
+    pub fn confirm(
+        &mut self,
+        acc: &crate::grad_accum::Accum,
+        read_back: [u8; 4],
+        s: f32,
+    ) -> GpuResult<u32> {
+        let s = probe_scale(s)?;
+        let sn = acc.opt_scale(s)?;
+        let bits = u32::from_le_bytes(read_back);
+        if bits != (1.0 / sn).to_bits() {
+            self.confirmed = None;
+            return Err(bad(
+                "scara: cuvantul citit de pe placa la res + 16 nu e 1/(S*n) al pasului (nerescris dupa schimbarea lui S)",
+            ));
+        }
+        self.confirmed = Some(s);
+        Ok(bits)
+    }
+
+    /// Before a step at `s` is sent: refused unless the word on the board was confirmed for `s`.
+    pub fn require(&self, s: f32) -> GpuResult<()> {
+        if self.confirmed == Some(s) {
+            Ok(())
+        } else {
+            Err(bad(
+                "scara: pasul la S nou fara cuvantul 1/(S*n) rescris si citit inapoi",
+            ))
+        }
+    }
+}
+
+/// What [`ScaleGuard::after_step`] found for one step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Judged {
+    /// The S the step ran at.
+    pub s_step: f32,
+    /// The mean-gradient norm to report: `res[0] / S_step / n` (NaN if the loss was not finite).
+    pub norm: f32,
+    /// What to do.
+    pub verdict: RedoVerdict,
+}
+
+/// The checkpoint keys of the guard (GR-3). Missing = the ceiling, 0, 0: old checkpoints read as today.
+pub const META_SCALE: &str = "scara";
+/// See [`META_SCALE`].
+pub const META_GOOD: &str = "garda_buni";
+/// See [`META_SCALE`].
+pub const META_REDOS: &str = "garda_refaceri";
+
+impl ScaleGuard {
+    /// GR-2 + GR-6: after the step's `res[0]` (`scaled_norm` = S·n·norm) and its mean loss were read. The norm is
+    /// divided by the S **of this step** (the guard's S before the verdict) and by `n` (two exact divisions, as the OS
+    /// does today); a loss that is not finite makes the norm NaN (today's stop at `!norm.is_finite() ||
+    /// !loss.is_finite()`). Then [`ScaleGuard::after_norm_redo`].
+    pub fn after_step(&mut self, scaled_norm: f32, loss: f32, n: usize) -> Judged {
+        let s_step = self.s;
+        let norm = if loss.is_finite() {
+            scaled_norm / s_step / n as f32
+        } else {
+            f32::NAN
+        };
+        let verdict = self.after_norm_redo(norm);
+        Judged {
+            s_step,
+            norm,
+            verdict,
+        }
+    }
+
+    /// GR-3: the three keys for the checkpoint meta. A checkpoint is written only after an applied step, so in the
+    /// middle of a redo (`skips_in_a_row > 0`) this is refused.
+    pub fn meta(&self) -> GpuResult<[(&'static str, String); 3]> {
+        if self.skips_in_a_row != 0 {
+            return Err(bad(
+                "garda: punct de control cerut in mijlocul unei refaceri",
+            ));
+        }
+        Ok([
+            (META_SCALE, format!("{}", self.s as u32)),
+            (META_GOOD, format!("{}", self.good)),
+            (META_REDOS, format!("{}", self.skipped)),
+        ])
+    }
+
+    /// GR-3: the guard of a resumed run: `base` (ceiling, floor, `grow_after`, the bound of redos; its counters are
+    /// ignored) with S and the counters from the checkpoint's keys. A missing key = the ceiling / 0 / 0. Refused: S not
+    /// a power of two between floor and ceiling, `garda_buni` not under `grow_after` while S is under the ceiling, a
+    /// value that is not a number.
+    pub fn resumed(
+        base: ScaleGuard,
+        scale: Option<&str>,
+        good: Option<&str>,
+        redos: Option<&str>,
+    ) -> GpuResult<Self> {
+        let num = |v: Option<&str>, dflt: u32| -> GpuResult<u32> {
+            match v {
+                None => Ok(dflt),
+                Some(t) => t
+                    .trim()
+                    .parse::<u32>()
+                    .map_err(|_| bad("garda: cheie a punctului care nu e numar")),
+            }
+        };
+        let s = num(scale, base.s_max as u32)? as f32;
+        if s < base.s_min || s > base.s_max || s.to_bits() & 0x007f_ffff != 0 {
+            return Err(bad(
+                "garda: scara din punct nu e putere a lui 2 intre podea si plafon",
+            ));
+        }
+        let good = num(good, 0)?;
+        // under the ceiling S doubles at `grow_after` good steps, so more is impossible there; at the ceiling the
+        // count goes on (`after_norm` does not reset it)
+        if s < base.s_max && good >= base.grow_after {
+            return Err(bad("garda: garda_buni din punct >= grow_after sub plafon"));
+        }
+        Ok(ScaleGuard {
+            s,
+            good,
+            skips_in_a_row: 0,
+            skipped: num(redos, 0)?,
+            ..base
+        })
+    }
+}
+
+/// GR-7 / GR-8: the guard (`--garda-scara`) is refused before the run with two slots (`--doua-locuri`: step k + 1
+/// is already in flight when step k's norm is read) or with the rewritten optimizer (`--pas-v10-opt*`: `opt_step` is
+/// not the last launch, [`opt_split`] would stop the run on its first step).
+pub fn guard_flags_ok(two_slots: bool, v10_opt: bool) -> GpuResult<()> {
+    if two_slots {
+        return Err(bad("garda: --garda-scara nu merge cu --doua-locuri"));
+    }
+    if v10_opt {
+        return Err(bad("garda: --garda-scara nu merge cu --pas-v10-opt"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

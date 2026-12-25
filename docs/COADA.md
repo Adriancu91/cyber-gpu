@@ -208,6 +208,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Sesiunea 505 (`docs/C-210_R3_ZONE_MOARTE.md` §6, T517 2/2 PROCESOR): paza ordinii `dlogits` < `dwide` în `with_dead_zones_out` (refuz nou, drumul bun neschimbat);
    §3 = verdictul nostru; L-1 / L-2 = cod OS (observația în `integration/cyber-universe/C-210_R3_zone_moarte.md`); L-3 (R-3 pe bucăți) AȘTEAPTĂ nota centrului.
 
+34. [x] **Nota centrului 25 dec 10:05 la C-210 (trei predări ale reviziilor, înaintea rândului nopții):** (2) GR-1…GR-3 (+ GR-6, GR-7 / GR-8) legate de paza P3,
+   în bibliotecă (`InvScaleWord`, `after_step`, `meta` / `resumed`, `guard_flags_ok`), T519 G1–G6 DA (SIMULARE + PROCESOR); (1) R25-1 / L-1 = cod OS, rândul pazei fără
+   `--zone-comune --greutati-o-data --fara-zone-moarte` până la reparație; (3) NEFINIT-A §2–§5 erau în verdictul 504, afară de §5.4. Nota OS: `integration/cyber-universe/C-210_nota1005/README.md`.
+35. [ ] **NEFINIT-A §5.4 (din aceeași notă, punctul 3):** contorul pe pas al scărilor pe 8 biți căzute la 1,0 de la un maxim nefinit (K3, gunoi finit neprins de pază) — pe placă,
+   nu pe gazdă: întâi socoteala cât costă (o adunare în programul scării), apoi cererea către centru. Și **R-8 „Triunghiul împăturit”** (nota 09:56, doar socoteala).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

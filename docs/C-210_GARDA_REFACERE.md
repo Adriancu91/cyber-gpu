@@ -38,3 +38,16 @@ dacă se vede exact ce scrie.
 | G6 | PROCESOR, GR-6 + GR-7 / GR-8 | normă 1,0 cu pierdere ∞ → `Redo`; cele 3 combinații cu `--doua-locuri` / `--pas-v10-opt` refuzate, cea fără ele trece | 98 % |
 
 ## 4. Pentru OS (NETESTAT în QEMU): `integration/cyber-universe/C-210_nota1005/README.md`
+
+## 5. Rezultatele T519 (după cod; regula de la §3 neschimbată)
+| # | A ieșit | Verdict |
+|---|---|---|
+| G1 | 3 pași cu cuvântul scris o dată = lista de azi, w, m, v și normele **la bit**; `writes` = 1 (SIMULARE) | **DA** |
+| G2 | cuvântul citit `0x39000000` = 1/(2 048·4); `confirm`, `check_scale_pair_read_back`, `require` **refuză**; pasul trimis totuși: norma la fel (6 234,542, e făcută înaintea optimizatorului), dar **1 149 727 din 1 150 720** valori ale lui w diferite de o rulare nouă la S / 2 (SIMULARE, valoare PLANTATĂ) | **DA** — greșeala GR-1 e reală și se vede doar în greutăți |
+| G3 | cuvântul citit `0x39800000` = 1/(1 024·4); `confirm` DA; pasul refăcut = primul pas al unei rulări noi la S / 2, w, m, v **la bit**, 0 valori diferite (SIMULARE, PLANTAT) | **DA** |
+| G4 | după refacere, norma 0,75 pe S = 1 024 (pe S-ul de la pornire ar fi ieșit 0,375); la refacere NaN (PROCESOR) | **DA** |
+| G5 | 8 reluări, toate pe același drum cu rularea neîntreruptă; un punct scris cu S = 1 024; lipsă = 2 048 / 0 / 0; cele 4 refuzuri refuză (PROCESOR) | **DA** — cinstit: **prima rulare a testului a picat** din vina codului meu: refuzam `garda_buni ≥ grow_after` și la plafon, unde numărul crește mai departe (`after_norm` nu-l golește acolo). Am îndreptat **codul** (refuzul doar sub plafon) și cazul de refuz (`scara` 1 024, `garda_buni` 5); regula G5 („aceleași verdicte; 4 refuzuri refuză”) n-am schimbat-o. |
+| G6 | normă 1,0 cu pierdere ∞ → `Redo` la 1 024; cele 3 combinații cu `--doua-locuri` / `--pas-v10-opt` refuzate, cea fără ele trece (PROCESOR) | **DA** |
+
+Alte verificări: fmt, clippy `-D warnings`, build no_std, T512 3/3 și T513 (fișierul SIMULARE întreg, 5/5, cu `Rig` schimbat doar prin adăugare: `word_each_step`), T518 2/2, `--lib nefinit` 5/5.
+**NOT TESTED pe placă.** Nimic nou pentru placă (niciun registru, nicio comandă, niciun program): bucățile intră pe placă doar prin legarea OS a lui `--garda-scara`.

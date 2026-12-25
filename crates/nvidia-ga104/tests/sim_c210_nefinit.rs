@@ -207,6 +207,8 @@ struct Rig {
     acc: Accum,
     opt: AdamW,
     first: u32,
+    /// Today's test rig writes 1/(S·n) before every step; the OS writes it once before the loop (T519: `false`).
+    word_each_step: bool,
 }
 
 /// What one optimizer step left.
@@ -244,7 +246,26 @@ impl Rig {
             acc,
             opt,
             first: 0x7000,
+            word_each_step: true,
         }
+    }
+
+    /// As the OS: the 1/(S·n) word is written only when the test says so (T519).
+    fn once() -> Self {
+        Rig {
+            word_each_step: false,
+            ..Rig::new()
+        }
+    }
+
+    /// The 4 bytes at `res + 16` as the board model holds them.
+    fn word(&self) -> [u8; 4] {
+        let mut b = [0u8; 4];
+        self.cp
+            .mem
+            .read(self.one.res + ts::RES_INV_SCALE, &mut b)
+            .unwrap();
+        b
     }
 
     /// w, m, v as bytes.
@@ -274,10 +295,12 @@ impl Rig {
         guard: Option<&mut ScaleGuard>,
         plant: Option<(usize, bool, usize, f32)>,
     ) -> Step {
-        put(
-            &mut self.cp,
-            self.acc.mixed_uploads(&self.one, scale).unwrap(),
-        );
+        if self.word_each_step {
+            put(
+                &mut self.cp,
+                self.acc.mixed_uploads(&self.one, scale).unwrap(),
+            );
+        }
         let data = batches();
         let mut out = Step {
             norm: f32::NAN,
@@ -567,4 +590,120 @@ fn t513_half_scale_keeps_the_pair_and_the_step() {
         worst_w.is_finite() && worst_w < 1e-3,
         "S4 (masurat in SIMULARE): {worst_w:e}"
     );
+}
+
+/// C-210 note 10:05, T519 G1 (`docs/C-210_GARDA_REFACERE.md` §3, written before this test ran): with the word at
+/// `res + 16` written once through `InvScaleWord` (as the OS does) and no overflow, three steps are today's whole list,
+/// to the bit, and the word is written only before the first step.
+#[test]
+fn t519_g1_word_once_no_overflow_is_today() {
+    let hi = 2.0 * S;
+    let mut whole = Rig::new();
+    let mut once = Rig::once();
+    let mut word = nefinit::InvScaleWord::new();
+    let mut guard = ScaleGuard::proposed(hi).unwrap();
+    for k in 0..3 {
+        if let Some(set) = word.to_write(&once.acc, &once.one, hi).unwrap() {
+            put(&mut once.cp, set);
+            word.confirm(&once.acc, once.word(), hi).unwrap();
+        }
+        word.require(hi).unwrap();
+        let a = whole.step(k, k as u32 + 1, hi, None);
+        let b = once.step(k, k as u32 + 1, hi, Some(&mut guard));
+        assert!(b.applied, "G1: pasul {k} aplicat");
+        assert_eq!(a.norm.to_bits(), b.norm.to_bits(), "G1: norma pasului {k}");
+    }
+    assert!(whole.state() == once.state(), "G1: w, m, v la bit");
+    assert_eq!(word.writes, 1, "G1: cuvantul scris o singura data");
+    eprintln!(
+        "T519 G1: cuvantul 1/(S*n) scris o data (ca OS-ul), 3 pasi fara depasire = lista de azi, la bit (SIMULARE); {}",
+        guard.line()
+    );
+}
+
+/// T519 G2 / G3: a non-finite value PLANTED at step 1 (the board model refuses non-finite f16 inputs, so the overflow
+/// itself cannot be made in SIMULARE), the step redone at S / 2. G2: without rewriting the word (the review's GR-1) the
+/// read-back word is the old one and is refused; sent anyway, the step differs from a fresh run's at S / 2. G3: with
+/// the word rewritten and confirmed, the redone step is a fresh run's first step at S / 2, to the bit.
+#[test]
+fn t519_g2_g3_word_follows_the_redo() {
+    let (hi, lo) = (2.0 * S, S);
+    let plant = (
+        1,
+        true,
+        flat("straturi.0.atentie.in_proj_bias", 3),
+        f32::NAN,
+    );
+    let start = |r: &mut Rig, w: &mut nefinit::InvScaleWord| {
+        let set = w.to_write(&r.acc, &r.one, hi).unwrap().unwrap();
+        put(&mut r.cp, set);
+        w.confirm(&r.acc, r.word(), hi).unwrap();
+    };
+    let mut fresh = Rig::new();
+    let f = fresh.step(0, 1, lo, None);
+    let fw = fresh
+        .cp
+        .mem
+        .read_f32s(fresh.one.w, fresh.one.n_params)
+        .unwrap();
+    for rewrite in [false, true] {
+        let tag = if rewrite { "G3" } else { "G2" };
+        let mut r = Rig::once();
+        let mut word = nefinit::InvScaleWord::new();
+        start(&mut r, &mut word);
+        let mut guard = ScaleGuard::new(hi, lo, nefinit::GROW_AFTER, 4).unwrap();
+        let before = r.state();
+        let st = r.step_planted(0, 1, hi, Some(&mut guard), Some(plant));
+        assert!(!st.applied && guard.s == lo, "{tag}: pas refacut la S / 2");
+        assert!(r.state() == before, "{tag}: incercarea nu atinge w, m, v");
+        let list = r
+            .acc
+            .micro_mixed(&r.one, N - 1, Recipe::AdamW513, &r.opt, 1, lo)
+            .unwrap();
+        if rewrite {
+            let set = word
+                .to_write(&r.acc, &r.one, lo)
+                .unwrap()
+                .expect("G3: S nou = octeti");
+            put(&mut r.cp, set);
+        } else {
+            assert!(word.require(lo).is_err(), "G2: require refuza");
+        }
+        let rb = r.word();
+        let bits = u32::from_le_bytes(rb);
+        let want = if rewrite { lo } else { hi };
+        assert_eq!(
+            bits,
+            (1.0 / (want * N as f32)).to_bits(),
+            "{tag}: cuvantul citit de pe placa"
+        );
+        let c = word.confirm(&r.acc, rb, lo);
+        let p = nefinit::check_scale_pair_read_back(&r.acc, &r.one, &list, rb, lo);
+        assert_eq!(c.is_ok(), rewrite, "{tag}: confirm");
+        assert_eq!(p.is_ok(), rewrite, "{tag}: perechea pe octetii cititi");
+        assert_eq!(word.require(lo).is_ok(), rewrite, "{tag}: require");
+        let red = r.step(0, 1, lo, None);
+        let rw = r.cp.mem.read_f32s(r.one.w, r.one.n_params).unwrap();
+        let same_w = rw.iter().zip(&fw).all(|(a, b)| a.to_bits() == b.to_bits());
+        let differ = rw
+            .iter()
+            .zip(&fw)
+            .filter(|(a, b)| a.to_bits() != b.to_bits())
+            .count();
+        let same_state = r.state() == fresh.state();
+        eprintln!(
+            "T519 {tag} (PLANTAT, {}): cuvantul citit 0x{bits:08x} = 1/({want}*{N}); confirm {}; pasul refacut: norma {} (rulare noua la S/2: {}), w la bit cu rularea noua: {same_w} ({differ} din {} valori diferite), w, m, v la bit: {same_state} (SIMULARE)",
+            if rewrite { "rescris" } else { "NErescris" },
+            if c.is_ok() { "DA" } else { "REFUZ" },
+            red.norm,
+            f.norm,
+            rw.len()
+        );
+        if rewrite {
+            assert_eq!(red.norm.to_bits(), f.norm.to_bits(), "G3: norma");
+            assert!(same_state, "G3: w, m, v la bit");
+        } else {
+            assert!(!same_w, "G2: w diferit (gradientul pe jumatate)");
+        }
+    }
 }
