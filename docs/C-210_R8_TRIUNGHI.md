@@ -110,3 +110,26 @@ Pasul 2 (planul + legarea în lista împachetată) se face pe aceste programe; l
 
 Programele: `attn_fwd_tc_fold` `b12b875ddfee8c71…` (19 872 B), `attn_back_tile_tc16_v4_fold` `924589fc8da4fef8…` (16 832 B). Cele trei ale nopții sunt acum:
 `attn_fwd_tc_fold`, `attn_back_tile0_tc_v5_fold`, `attn_back_tile_tc16_v4_fold`. Pe placă nu s-a încercat nimic; nicio cifră de aici nu e MĂSURATĂ.
+
+## 6. Pasul 2 (sesiunea 513): planul `Plan::with_folded_p` + legarea în lista nopții — predicțiile, scrise ÎNAINTEA codului
+
+**Ce se face (în cuvinte):** (1) `Plan::with_folded_p()` — același plan, cu zona `p` a fiecărui strat la mărimea împăturită
+(`B·H·64⌈nt/2⌉·64(nt+1)` f32 în loc de `B·H·T·T`), iar tot ce e după fiecare zonă `p` mutat în jos cu octeții scoși (ordinea și golurile
+păstrate: o mutare curată, ca la R-3). Doar pentru un plan `_3` pe simboluri, fără FlashAttention, fără P refăcut (P comun / recalculare),
+cu d = 64 și T multiplu de 64 cu nt ≥ 2 (la nt = 1 zona împăturită ar fi mai mare). (2) `attn_fold::finish_folded` — după ce OS-ul a
+împachetat lista (și după toate rescrierile), schimbă în loc, în QMD-urile atenției, **doar adresa programului** (`attn_fwd_tc` →
+`attn_fwd_tc_fold`, `attn_back_tile0_tc_v5` → `_v5_fold`, `attn_back_tile_tc16_v4` → `_v4_fold`) și, la cel înainte, numărul de
+registre (120 → 128). Refuză, fără să schimbe nimic, dacă vreo altă lansare numește o zonă `p`. Oprit implicit.
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| R8T-15 | CALCUL, #513 lot 6 (planul nopții din T517: `new_tiles3` + `mm_tile` + `colsum_split` + cele 4 lipiri) | `with_folded_p` primită; `bytes()` scade cu **exact 12 × 33 030 144 = 396 361 728 octeți = 378,0000 MiB** (golurile de 256 rămân aceleași: și 72 MiB, și 40,5 MiB sunt multipli de 256); w, g, m, v și tot ce e înaintea primei zone `p` la aceleași adrese | DA, 95 % |
+| R8T-16 | CALCUL, lista nopții din T517 (487 de QMD-uri: v10 + cap f16, `-wqa -cst -pmax`) pe planul împăturit față de cea de azi | același număr de QMD-uri; fiecare cuvânt al zonei și al celor 4 tabele = cel de azi sau mutarea lui (harta de adrese), în afară de câmpurile programului și al registrelor din QMD-urile atenției | DA, 85 % |
+| R8T-17 | CALCUL, aceeași listă: `finish_folded` | rescrie exact **36** de QMD-uri (12 × înainte, 12 × dS, 12 × dqkv); cele 12 înainte au 128 de registre, celelalte 24 registrele de azi; nicio altă lansare (cbuf în zonă) nu numește vreo zonă `p` împăturită | DA, 90 % |
+| R8T-18 | SIMULARE, pasul întreg (lista mixtă, nu lanțul de 8 biți) pe un model mic aliniat (T 128, C 128, H 2, 2 straturi, B 2): azi (`attn_fwd_tc` + `tile0_tc_v5` + `tc16_v4`) față de planul împăturit + `finish_folded`, 5 pași | pierderile, normele și greutățile la bit | DA, 90 % |
+| R8T-19 | CALCUL, #513: R-3 și R-8 împreună | `with_folded_p().with_dead_zones_out(G)` = `with_dead_zones_out(G).with_folded_p()` (același plan); economia = 378 + 228 MiB; `resident()` le păstrează pe amândouă | DA, 85 % |
+| R8T-20 | Refuzurile | planul: FlashAttention, P comun / recalculare, pe bucăți, ne-`_3`, T = 64 (nt = 1), d ≠ 64, deja împăturit → refuzat; `with_flash` / `with_recompute` după împăturire → refuzat; `finish_folded`: plan neîmpăturit, adresă 0 / nealiniată, o atenție rămasă pe programele F32, alt program al atenției (de ex. `tc16` fără `_v4`), o altă lansare care numește `p` → refuzat, **zona neschimbată** | DA, 90 % |
+
+R8T-18 e SIMULARE pe lista mixtă: rescrierile de 8 biți (`-wqa -cst -pmax`) schimbă doar produsele, nu atenția — asta o arată R8T-16 / R8T-17
+(CALCUL) pe lista întreagă a nopții. Proba pe placă (prin centru, după PREDARE): pierderi + norme la bit 200 de pași față de lanțul de azi;
+liberul +378 ± 4 MiB la 12 straturi; pasul ± 1 % (predicțiile și regula probei vor sta în nota pentru OS).
