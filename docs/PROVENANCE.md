@@ -1129,3 +1129,7 @@ cunoscută din alocatoarele de memorie (guard pages), luată ca idee. Niciun pro
 25 dec 2026, C-210 nota 10:05): scrise de noi, după constatările GR-1…GR-8 ale reviziei de motor (`GARDA-REFACERE.md`). Ideea (scara pierderii ținută în punctul
 de control și cuvântul verificat după citire înapoi) e cunoscută din antrenarea mixtă (starea lui `GradScaler` din PyTorch salvată cu modelul), luată ca idee, nu ca cod.
 Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.
+
+`nefinit::{ScaleGuard::require_step_scales, InvScaleWord::confirm_at, scale_key_without_guard, guard_start}`, T521 (sesiunea 509, 25 dec 2026, predarea
+e25-revizie-motor `GARDA-GR-CITIRE.md` GG-1…GG-5): scrise de noi, după constatările reviziei; verificări pe gazdă ale aceleiași idei ca GR-1…GR-3 (scara pierderii
+aceeași în toate locurile unde intră, ca starea lui `GradScaler` din PyTorch), luată ca idee, nu ca cod. Niciun program nou pe placă, nimic GPL, niciun octet de firmware NVIDIA.

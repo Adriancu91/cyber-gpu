@@ -218,6 +218,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    R-3 sigur și VITEZA nr. 4 TREC; răspunsul despre `--faza-bucati` (sigur / probabil). `docs/C-210_R3_V4A_VERDICT.md`, sesiunea 507.
 37. [ ] **L-3 (nota 10:37: „DA, fă R-3 și pe planurile de bucăți”):** `with_dead_zones_out` pe planul pe bucăți + un test SIMULARE (zone comune + `weights_once` + R-3 pe
    `new_patches_resident_tiles3`, la bit cu martorul), predicțiile scrise înainte. Ordinea centrului: după paza NaN și R25-1 (OS).
+38. [x] **PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` §3 (GG-1…GG-5) + `PROBA-MZO-R3.md` RP-7 (prin centru → cyber-gpu, `stare/e25-revizie-motor.md`):**
+   locurile unde S intră în OS în afară de cuvânt și normă, înaintea legării `--garda-scara`. Sesiunea 509 (`docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617`, T521 4/4 PROCESOR):
+   `require_step_scales` (GG-1), `confirm_at` (GG-2), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: paza cu plafonul = S-ul lui `--scara-513`); GG-3 și RP-7 = cod OS,
+   în nota `integration/cyber-universe/C-210_nota1005/GG.md`.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

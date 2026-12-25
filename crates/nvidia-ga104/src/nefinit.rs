@@ -807,6 +807,82 @@ impl ScaleGuard {
     }
 }
 
+// ---- C-210, the review's second reading `GARDA-GR-CITIRE.md` §3 (`docs/C-210_GARDA_GG.md`): the places where S enters
+// the OS besides the word and the norm. Pure host checks, only added, off by default:
+//   GG-1 `ScaleGuard::require_step_scales`: the S of the lists and of the clipping must follow the guard too.
+//   GG-2 `InvScaleWord::confirm_at`: the word read back is the one of the plan whose optimizer runs.
+//   GG-4 `scale_key_without_guard`: a checkpoint written by a guarded run at another S is refused without the guard.
+//   GG-5 `guard_start`: with `--scara-513`, the guard starts at (and is capped by) that S.
+
+impl ScaleGuard {
+    /// GG-1: before a step is sent. The lists (`step_mixed_*accum(…, s, …)`) and the clipping check (`check_clip`)
+    /// must be built with the guard's S, and the word at `res + 16` confirmed for it. Otherwise a redone step would
+    /// seed the error at the old S while the word divides by the new one: the gradient off by 2×, silently.
+    pub fn require_step_scales(
+        &self,
+        word: &InvScaleWord,
+        list_s: f32,
+        clip_s: f32,
+    ) -> GpuResult<()> {
+        if list_s != self.s {
+            return Err(bad(
+                "garda: listele pasului sunt facute cu alt S decat al garzii",
+            ));
+        }
+        if clip_s != self.s {
+            return Err(bad(
+                "garda: pragul taierii (check_clip) e cu alt S decat al garzii",
+            ));
+        }
+        word.require(self.s)
+    }
+}
+
+impl InvScaleWord {
+    /// GG-2: [`InvScaleWord::confirm`] for 4 bytes read back from `at`, which must be `plan.res + 16` of the plan whose
+    /// optimizer runs (not the word of a micro-batch zone). Another address is refused and leaves the word unconfirmed.
+    pub fn confirm_at(
+        &mut self,
+        acc: &crate::grad_accum::Accum,
+        plan: &crate::train_step::Plan,
+        at: u64,
+        read_back: [u8; 4],
+        s: f32,
+    ) -> GpuResult<u32> {
+        if at != plan.res + crate::train_step::RES_INV_SCALE {
+            self.confirmed = None;
+            return Err(bad(
+                "scara: cuvantul citit inapoi nu e de la res + 16 al planului optimizatorului",
+            ));
+        }
+        self.confirm(acc, read_back, s)
+    }
+}
+
+/// GG-4: a run WITHOUT the guard resuming a checkpoint. A missing [`META_SCALE`] key (old checkpoints) or one equal
+/// to the run's S is fine; a key with another S (written by a guarded run after a halving) or not a number is refused.
+pub fn scale_key_without_guard(key: Option<&str>, run_s: f32) -> GpuResult<()> {
+    match key {
+        None => Ok(()),
+        Some(t) => match t.trim().parse::<u32>() {
+            Ok(v) if v as f32 == run_s => Ok(()),
+            Ok(_) => Err(bad(
+                "garda: punct scris cu alt S (cheia scara) si rularea fara --garda-scara",
+            )),
+            Err(_) => Err(bad("garda: cheie a punctului care nu e numar")),
+        },
+    }
+}
+
+/// GG-5: the guard of a run. Without `--scara-513` the proposal at today's S (16 384); with it, the proposal whose
+/// ceiling (and first S) is that S, so the lists, the word and the guard start from the same S.
+pub fn guard_start(scale_513: Option<f32>) -> GpuResult<ScaleGuard> {
+    match scale_513 {
+        None => ScaleGuard::proposed(crate::train_step::LOSS_SCALE_513),
+        Some(s) => ScaleGuard::proposed(probe_scale(s)?),
+    }
+}
+
 /// GR-7 / GR-8: the guard (`--garda-scara`) is refused before the run with two slots (`--doua-locuri`: step k + 1
 /// is already in flight when step k's norm is read) or with the rewritten optimizer (`--pas-v10-opt*`: `opt_step` is
 /// not the last launch, [`opt_split`] would stop the run on its first step).

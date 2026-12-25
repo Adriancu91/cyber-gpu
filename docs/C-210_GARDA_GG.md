@@ -38,5 +38,19 @@ Fiecare rând trece doar dacă se vede exact ce scrie.
 | GG4 | fără pază, rularea la 16 384: cheia lipsă, „16384” → `Ok`; „8192”, „abc” → refuz | ca scris | 99 % |
 | GG5 | `guard_start(None)` = `proposed(16384)`; `guard_start(Some(8192))`: S = plafon = 8 192, podea 1 024; `Some(3000.0)` și `Some(32768.0)` refuzate; `resumed(guard_start(Some(8192)), None, None, None)` → S = 8 192 | ca scris | 95 % |
 
-## 4. Rezultatele (după test)
-(se completează după T521)
+## 4. Rezultatele T521 (PROCESOR, `calc_c210_garda_gg.rs`, 4 / 4 PASS)
+| # | A ieșit | Verdict |
+|---|---|---|
+| GG1-a | `Ok` la 16 384 | **DA** |
+| GG1-b | după refacerea la 8 192: listele vechi → refuz „listele”, tăierea veche → refuz „taierii”, toate la 8 192 → `Ok` | **DA** |
+| GG1-c | cuvântul confirmat încă la 16 384 → refuz | **DA** |
+| GG2-a | la `plan.res + 16`: `0x37800000` = 1/(16 384 · 4), confirmat | **DA** |
+| GG2-b | la `res + 16` al altui plan (alt `res`): refuz, `confirmed = None` | **DA** |
+| GG4 | lipsă `Ok`, „16384” `Ok`, „8192” refuz, „abc” refuz | **DA** |
+| GG5 | `None` = `proposed(16384)`; `Some(8192)`: S 8 192, plafon 8 192, podea 1 024; 3 000 și 32 768 refuzate; reluat fără chei: S 8 192 | **DA** |
+
+Ce **nu** dovedește T521: că OS-ul cheamă funcțiile la locul bun (asta e legarea, de probat în QEMU: T-G3 / T-G4 din nota OS) și nimic pe placă.
+Partea „gradientul de 2× prea mare” a lui GG-1 rămâne socoteala reviziei (CALCUL), nu o rulare a noastră. Verificat și: T519 G4–G6 3 / 3, `--lib nefinit` 5 / 5,
+fmt, clippy `-D warnings` pe tot spațiul de lucru, no_std `x86_64-unknown-none`. NOT TESTED pe placă (nimic nou pentru placă).
+
+Nota OS: `integration/cyber-universe/C-210_nota1005/GG.md`.
