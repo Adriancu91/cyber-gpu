@@ -263,6 +263,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    la 16.384), izolat (1 pas din ~111.000 la plafon); M = k · G → propus G = 250 (M 750), oprit implicit, nimic nou în bibliotecă; T529 4/4 CALCUL.
    Nota OS `integration/cyber-universe/C-210_garda_urcarea.md`. AȘTEAPTĂ: hotărârea lui Kronos / Adrian pe G.
 
+47. [x] **Nota centrului 26 dec 20:52 la C-210 („da”-ul lui Adrian: urcarea pazei G = 250, oprită implicit, probată întâi pe placă):**
+   predicția și regula probei scurte (i) / (ii). Sesiunea 522 (`docs/C-210_GARDA_CRESTE_PROBA.md`, predicțiile în `1178405` înaintea testului T530):
+   GC-1…GC-5 (trece doar cu GC-1…3 DA), o singură listă ca `cand-834i` + `--garda-creste 250`; T530 4/4 CALCUL. AȘTEAPTĂ: proba (centrul, după I16).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
