@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 522). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 27 dec 2026 (sesiunea 523). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -132,30 +132,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 
 - **498–503** (24 dec; întregi în `docs/arhiva/2026-12-25/IMPLEMENTATION_STATUS.md`): NaN-ul A2 (`locate`, CEREREA (a) / (b), `probe_scale`), M-1 MĂSURATĂ
   (M-1a DA, M-1c NEDECIS), ECONOMIA MOTORULUI (T515, R-3 ~390 MiB), V4 + zonele comune pe `cand-834b` (1 117 MiB), R-3 partea sigură (T517, −228,0005 MiB).
-- **504** (25 dec 08:10–, nota centrului 07:51 la C-210: verdictul probei (a) `--nefinit-unde`; `docs/C-210_NAN_VERDICT_A.md`, predicțiile în `935645f` înaintea codului): „mai jos” **DA** (straturile 1 și 0, `in_proj_bias`), capul **NU**, un singur micro-lot **NEDECIS** (unul din 0…2). Bănuiala centrului (suma pe coloane) **NU** (CITIT: `Colsum` e f32; CALCUL: ar trebui > 1,1e35). Probabil dS f16 într-un cap al stratului 1 (128 = q + k), stratul 0 prin K3.
-  Nou, oprit implicit, doar adăugat: `nefinit::qkv_columns` (capul și partea q / k / v → dS sau dO) și `ScaleGuard::after_norm_redo` (P3: pasul refăcut de la micro-lotul 0 la S / 2). **T518 2 / 2 PASS (PROCESOR): Q1–Q4, R1–R4 DA**; T512 3 / 3; fmt, clippy `-D warnings`, no_std.
-  Proba (b) `--scara-513 8192` rămâne următoarea (gata pe `3955688`). Nota OS: `integration/cyber-universe/C-210_nota0751/README.md`. NOT TESTED pe placă.
-- **505** (25 dec 09:10–, PREDAREA e25-revizie-motor `R3-LEGAT-OS.md`, `docs/C-210_R3_ZONE_MOARTE.md` §6): CI nu e roșu (`43c9d92`, `c90ad41` în lucru). Doar adăugat:
-  `with_dead_zones_out` cere și `loss_rows <= dtmp` (toată zona `dlogits` sub `dwide`) → refuz, nu mutare greșită; drumul nopții neschimbat (228,0005 MiB). **T517 2/2 PASS (PROCESOR)**, caz nou
-  „dwide sub dlogits” DA (fără îndreptare pică — verificat); T504 7/7, T512 / T518 la fel; fmt, clippy `-D warnings`, no_std. §3 = verdictul 504; L-1 / L-2 = cod OS (observația în
-  `integration/cyber-universe/C-210_R3_zone_moarte.md`); L-3 (R-3 pe bucăți) AȘTEAPTĂ nota centrului. NOT TESTED pe placă (nimic nou pentru placă). Proba (b): încă fără raport.
-- **506** (25 dec 10:09–, nota centrului 10:05 la C-210: trei predări ale reviziilor; `docs/C-210_GARDA_REFACERE.md`, predicțiile în `101b718` înaintea codului): CI nu e roșu
-  (`43c9d92`, `c90ad41` în lucru). Doar adăugat, oprit implicit, în `nefinit`: **GR-1** `InvScaleWord` + `check_scale_pair_read_back` (1/(S·n) rescris la fiecare S, confirmat din
-  octeții citiți), **GR-2 / GR-6** `ScaleGuard::after_step` (norma pe S-ul pasului; pierdere nefinită = NaN), **GR-3** `meta` / `resumed` (`scara`, `garda_buni`, `garda_refaceri`),
-  **GR-7 / 8** `guard_flags_ok`. **T519 G1–G6 PASS** (G1–G3 SIMULARE, G4–G6 PROCESOR; G2: fără rescriere 1 149 727 / 1 150 720 valori w greșite, în tăcere). G5 a picat la
-  prima rulare din vina codului (refuz greșit la plafon) — cod îndreptat, regula neschimbată. T512 / T513 5/5, T518 2/2, `--lib nefinit`; fmt, clippy `-D warnings`, no_std.
-  R25-1 / L-1 = cod OS. NOT TESTED pe placă (nimic nou pentru placă). Nota OS: `integration/cyber-universe/C-210_nota1005/README.md`.
-- **507** (25 dec 12:08–, nota centrului 11:54 la C-210: proba M / Z / O / Z-R3 MĂSURATĂ pe `cand-834e`, `docs/C-210_R3_V4A_VERDICT.md`): CI nu e roșu (`43c9d92`, `c90ad41`, `a35449e` în lucru,
-  ~4 h pe rulare). Verdicte pe regulile scrise înainte (citite în rapoarte: `compara_pas_lung` 200 / 200 IDENTICE, aceeași SHA-256 RP-1 la toate patru): **R-V4a DA**, R-V4b DA (−5,5 ms),
-  **R3a-1 DA, R3a-2 DA (+228 MiB)**, R3a-3 DA (−0,03 %): **R-3 sigur TRECE, VITEZA nr. 4 TRECE**. Răspunsul nota 10:37 (CITIT, OS `738dd068`): pe noapte (faza a doua) `--zone-comune` nerefuzată (sigur), merge reluată (probabil);
-  `--greutati-o-data` oprită la reluare (sigur, R25-1); R-3 refuzat de nume (sigur) → L-3 la noi. Doar documente. NOT TESTED pe placă (nimic nou).
-- **508** (25 dec 14:10–, COADA nr. 35: NEFINIT-A §5.4 + R-8, doar socoteala; `docs/C-210_K3_CONTOR_R8_TRIUNGHI.md`, predicțiile în `417f2ed` înaintea testului): nimic nou din hub;
-  CI nu e roșu (`a35449e` în lucru). **T520 2/2 PASS (CALCUL)**: K3C-1 DA (97 de lansări cu scări pe micro-lot), K3C-2 DA (737 280 de scări), **K3C-3 NU** (contorul costă +0,042 ms pe pas,
-  nu < 0,01: scara o fac toate firele blocului — greșeala mea de socoteală); contorul pe scară vede doar ±inf, nu NaN izolat. R8-1…R8-4 DA: P 72 MiB pe strat; jumătatea de sus ținută,
-  nescrisă (zero doar pe plăcile diagonalei); triunghiul pe plăci 256 × 576 −378 MiB la 12 straturi (~0 ms PRESUPUS), pe 4 coloane −428,6; forma fișei 256 × 513 nealiniată.
-  Recomandat: triunghiul A înaintea „P comun” (nu se adună cu el; se adună cu `act` din `u`). Propuneri K3-N (contorul, 4 variante `-DK3CNT`) și K3-Z (scara NaN, după P3). Doar test + documente. NOT TESTED pe placă (nimic nou).
-- **509** (25 dec 16:12–, PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` GG-1…GG-5 + RP-7; `docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617` înaintea codului): CI nu e roșu (`58ec899` în lucru). Doar adăugat, oprit implicit, în `nefinit`: `require_step_scales` (GG-1: listele, tăierea și cuvântul la S-ul pazei), `confirm_at` (GG-2: cuvântul lui `plan0`), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: plafonul = S-ul lui `--scara-513`).
-  **T521 4/4 PASS (PROCESOR)**, toate 7 predicțiile DA; T519 G4–G6, `--lib nefinit`; fmt, clippy `-D warnings`, no_std. GG-3, RP-7 = cod OS. Nota OS: `integration/cyber-universe/C-210_nota1005/GG.md`. NOT TESTED pe placă (nimic nou).
+- **504–509** (25 dec; întregi în `docs/arhiva/2026-12-25/IMPLEMENTATION_STATUS.md`): verdictul (a), `qkv_columns`, `after_norm_redo`; R-3 L-1 / L-2;
+  paza GR-1…GR-8 (T519) și GG-1…GG-5 (T521); R-3 + V4 TREC pe `cand-834e`; K3 contorul / R-8 socoteala (T520). Toate SIMULARE / CALCUL, oprite implicit.
 - **510** (25 dec 18:10–, COADA nr. 37 L-3; `docs/C-210_L3_R3_PE_BUCATI.md`, predicțiile în `daf97b6` înaintea testului): CI nu e roșu. Nimic schimbat în bibliotecă:
   `with_dead_zones_out` + `dead_zones::check` merg pe planul pe bucăți. **T522 3/3 PASS:** L3-1 **NU la literă** (−59 769 344, nu 59 768 832: golurile de 256 uitate; −57,0005 MiB la #513),
   L3-2 DA (w, g, m, v la aceleași adrese la trecere), L3-3 / L3-4 / L3-5 DA (SIMULARE: lanțul OS pe bucăți + zone comune + `weights_once`, n = 4, 3 pași, la bit; `check` DA, fereastra fără pagini),
@@ -193,8 +171,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   Vârful 90.290: 16–32 nescalat (4×–8× peste f16 la 16.384), izolat (1 pas din ~111.000 la plafon). **T529 4/4 PASS (CALCUL):** M = k · G (G = 2.000 → 6.000; G ≤ 968 ca M ≤ N / 10);
   propus G = 250 (M 750), oprit implicit, biblioteca neschimbată (`ScaleGuard::new` primește G); reluarea cu alt G doar din punct la plafon (GR-3). Nota OS `integration/cyber-universe/C-210_garda_urcarea.md`. NOT TESTED pe placă (nimic nou).
 - **522** (26 dec 22:10–, COADA nr. 47, nota C-210 20:52 = „da”-ul lui Adrian pentru G = 250, oprit implicit; OS a legat `--garda-creste N` în P6-633 `71eb14a`): predicția și regula probei scurte pe placă **GC-1…GC-5** scrise ÎNAINTEA cifrei (`docs/C-210_GARDA_CRESTE_PROBA.md`, `1178405`): o singură listă ca `cand-834i` + `--garda-creste 250`, din 88.000, nimic scris; (i) = 88.001–90.539 la bit cu proba pazei (25 / 25), (ii) = urcări după 90.539 / 90.789 / 91.039, toate numere; trece doar cu GC-1…3 DA. **T530 4/4 PASS (CALCUL):** W5–W8 DA. Biblioteca neschimbată. NOT TESTED pe placă. CI: `2ed1c25` „stable” agățat (în lucru de la 16:35 UTC, nu e roșu; nightly verde).
+- **523** (27 dec 00:08–, COADA nr. 48, predarea e25-revizie-motor `GARDA-CRESTE-71eb14a.md`, sub C-210 20:52; `docs/C-210_GARDA_CHEIA_G.md`, predicțiile în `1b2a90c` înaintea testului): CI nu e roșu (`c27f3bf` în lucru; `2ed1c25` verde). §1: lista probei GC nu pornește din 88.000 pe discul de azi (refuz R10-1, nimic scris) — greșeala noastră din §1 al notei 522; susținem calea A (cuvânt OS pentru copia `deoparte/`), predicțiile GC neschimbate. §4, doar adăugat, oprit implicit: `META_GROW` (`garda_creste`), `meta_with_grow`, `resumed_with_grow` (cheia ≠ G refuzată și la plafon; lipsă: la plafon primit, sub plafon doar G 2.000), `grow_key_line`. **T531 6/6 PASS (CALCUL)**, CG-1…CG-6 DA; T530, T519, T521, `--lib` 632; fmt, clippy `-D warnings`, no_std. Nota OS `integration/cyber-universe/C-210_garda_cheia_g.md` (CGQ-1…3). NOT TESTED pe placă (nimic nou pentru placă).
 ## 9. Următorul pas
 
-**Urcarea pazei:** G = 250 are „da” (20:52); proba scurtă GC-1…GC-5 (centrul, după I16) → verdictul nostru; G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
+**Urcarea pazei:** G = 250 are „da” (20:52); proba scurtă GC-1…GC-5 după calea A a OS-ului (citirea copiei 88.000 din `deoparte/`; centrul alege) → verdictul nostru; cheia G (`C-210_garda_cheia_g.md`): legarea în OS, apoi CGQ-1…3; G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.

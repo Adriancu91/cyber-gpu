@@ -1147,3 +1147,6 @@ rândul n − 1 − i) e o idee publică veche (stocarea „rectangular full pac
 
 `attn_fold::first_inside` și cercetarea sortată din `finish_folded`, T528 (sesiunea 519, 26 dec 2026, COADA nr. 44): scrise de noi (o căutare
 binară obișnuită peste zonele sortate); aceeași pază ca înainte. Niciun cod copiat, nimic GPL.
+
+`nefinit::{META_GROW, GROW_AFTER_MIN, GROW_AFTER_MAX, ScaleGuard::meta_with_grow, ScaleGuard::resumed_with_grow, grow_key_line}`, T531 (sesiunea 523,
+27 dec 2026, COADA nr. 48, predarea e25-revizie-motor `GARDA-CRESTE-71eb14a.md` §4): scrise de noi; aceeași idee ca GR-3 (cheile pazei în punct). Niciun cod copiat, nimic GPL.

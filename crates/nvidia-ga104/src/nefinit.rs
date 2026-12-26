@@ -807,6 +807,76 @@ impl ScaleGuard {
     }
 }
 
+// ---- C-210, the review's `GARDA-CRESTE-71eb14a.md` §4 (`docs/C-210_GARDA_CHEIA_G.md`): G (`grow_after`) in the
+// checkpoint, so that a run resuming with another G is refused instead of going on silently. Only added; `meta` and
+// `resumed` are unchanged.
+
+/// The fourth checkpoint key of the guard: `grow_after` (G) of the run that wrote it.
+pub const META_GROW: &str = "garda_creste";
+/// The bounds of `--garda-creste N` (P6-633).
+pub const GROW_AFTER_MIN: u32 = 100;
+/// See [`GROW_AFTER_MIN`].
+pub const GROW_AFTER_MAX: u32 = 2000;
+
+fn grow_key(key: Option<&str>) -> GpuResult<Option<u32>> {
+    match key {
+        None => Ok(None),
+        Some(t) => match t.trim().parse::<u32>() {
+            Ok(v) if (GROW_AFTER_MIN..=GROW_AFTER_MAX).contains(&v) => Ok(Some(v)),
+            Ok(_) => Err(bad(
+                "garda: cheia garda_creste din punct nu e in 100 ... 2000",
+            )),
+            Err(_) => Err(bad("garda: cheie a punctului care nu e numar")),
+        },
+    }
+}
+
+impl ScaleGuard {
+    /// [`ScaleGuard::meta`] (the same three pairs) plus [`META_GROW`] = G.
+    pub fn meta_with_grow(&self) -> GpuResult<[(&'static str, String); 4]> {
+        let [a, b, c] = self.meta()?;
+        Ok([a, b, c, (META_GROW, format!("{}", self.grow_after))])
+    }
+
+    /// [`ScaleGuard::resumed`] with the G key. Present and equal to `base.grow_after`: as `resumed`. Present and
+    /// different: refused at any S. Missing (checkpoints before the key): at the ceiling as `resumed`; under the
+    /// ceiling only if the run's G is [`GROW_AFTER`] (the only G before P6-633), else refused.
+    pub fn resumed_with_grow(
+        base: ScaleGuard,
+        scale: Option<&str>,
+        good: Option<&str>,
+        redos: Option<&str>,
+        grow: Option<&str>,
+    ) -> GpuResult<Self> {
+        let key = grow_key(grow)?;
+        let g = Self::resumed(base, scale, good, redos)?;
+        match key {
+            Some(v) if v != base.grow_after => Err(bad(
+                "garda: punct scris cu alt G (cheia garda_creste) decat al randului",
+            )),
+            Some(_) => Ok(g),
+            None if g.s < g.s_max && base.grow_after != GROW_AFTER => Err(bad(
+                "garda: punct fara cheia garda_creste sub plafon si randul cu alt G decat 2000",
+            )),
+            None => Ok(g),
+        }
+    }
+}
+
+/// The report's line for the G key: `garda_creste: punct <N|lipsa>, rand <G>: DA|NU` (DA = the resume is accepted
+/// as far as G goes, by the rules of [`ScaleGuard::resumed_with_grow`]; `at_ceiling` = the checkpoint's S).
+pub fn grow_key_line(key: Option<&str>, run_g: u32, at_ceiling: bool) -> String {
+    let (shown, ok) = match grow_key(key) {
+        Ok(Some(v)) => (format!("{v}"), v == run_g),
+        Ok(None) => (String::from("lipsa"), at_ceiling || run_g == GROW_AFTER),
+        Err(_) => (String::from("gresita"), false),
+    };
+    format!(
+        "garda_creste: punct {shown}, rand {run_g}: {}",
+        if ok { "DA" } else { "NU" }
+    )
+}
+
 // ---- C-210, the review's second reading `GARDA-GR-CITIRE.md` §3 (`docs/C-210_GARDA_GG.md`): the places where S enters
 // the OS besides the word and the norm. Pure host checks, only added, off by default:
 //   GG-1 `ScaleGuard::require_step_scales`: the S of the lists and of the clipping must follow the guard too.

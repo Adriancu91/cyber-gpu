@@ -267,6 +267,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    predicția și regula probei scurte (i) / (ii). Sesiunea 522 (`docs/C-210_GARDA_CRESTE_PROBA.md`, predicțiile în `1178405` înaintea testului T530):
    GC-1…GC-5 (trece doar cu GC-1…3 DA), o singură listă ca `cand-834i` + `--garda-creste 250`; T530 4/4 CALCUL. AȘTEAPTĂ: proba (centrul, după I16).
 
+48. [x] **Predarea e25-revizie-motor `GARDA-CRESTE-71eb14a.md` (26 dec 23:29), sub C-210 20:52 („da” G = 250, oprit implicit):** §1 lista probei GC
+   nu pornește din 88.000 pe discul de azi (refuz R10-1, nimic scris) → susținem calea A (cuvânt OS care citește copia `deoparte/`), predicțiile GC
+   neschimbate; §4 cheia G în punct. Sesiunea 523 (`docs/C-210_GARDA_CHEIA_G.md`, predicțiile în `1b2a90c` înaintea testului T531): `garda_creste`,
+   `meta_with_grow`, `resumed_with_grow`, `grow_key_line`; T531 6/6 CALCUL. Nota OS `integration/cyber-universe/C-210_garda_cheia_g.md`. AȘTEAPTĂ: legarea în OS.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
