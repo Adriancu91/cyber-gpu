@@ -256,6 +256,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    RP-1 și rândul de capăt; nimic nu contrazice), R8N-4 NU (+3,3 %); costul e pe procesor (`finish_folded` ~11 ms pe pas pe drumul critic al
    rândului nopții, ascuns pe forma de bază) → cercetarea „nimic altceva nu numește P” făcută de ~8× mai iute, la fel ca înainte (FS-1 DA,
    FS-2 DA 0,28 ms pe listă). FS-3 AȘTEAPTĂ: OS ia biblioteca, apoi rândul nopții.
+45. [x] **Nota centrului 26 dec 14:36 la C-210 (noaptea 2 a pornit pe `cand-857a`):** predicția pentru noapte (câte refaceri ale pazei, la ce pași),
+   scrisă înaintea raportului. Sesiunea 520 (`docs/C-210_NOAPTEA2_REFACERI_PREDICTII.md`): N2-1…N2-6 cu regulile; verdictul după raportul nopții (S248).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

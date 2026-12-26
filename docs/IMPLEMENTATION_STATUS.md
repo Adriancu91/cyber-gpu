@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 519). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 520). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -190,6 +190,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **P626b** (MĂSURAT de centru): **R8N NEDECIS** (fără RP-1 și fără rândul de capăt; 2 rânduri de pas și NaN-ul la 90.290 identice cu L3-B), R8N-4 NU (+3,3 %). **De ce +3 %:** `placa` aceeași, costul e pe procesor:
   `finish_folded` pe fiecare din cele 4 liste ale pasului (~11 ms; pe forma de bază ascuns sub placă). **T528 2/2 PASS (CALCUL):** cercetarea zonelor P sortată + căutare binară, aceeași pază:
   **FS-1 DA** (2.000 / 2.000 la fel ca vechea), **FS-2 DA** (2,38 → 0,28 ms pe listă, cloud); FS-3 NOT TESTED (placa). Interfața neschimbată; T525 trec; fmt, clippy `-D warnings`, no_std. Nota OS `C-210_R8_cercetarea_rapida.md`.
+- **520** (26 dec 16:08–, COADA nr. 45, nota C-210 14:36): CI nu e roșu (`cb9f0e6` în lucru, ~3 h ca de obicei; `3bf1cf6` verde). **Predicția nopții 2 scrisă ÎNAINTEA raportului** (`docs/C-210_NOAPTEA2_REFACERI_PREDICTII.md`):
+  N2-1 identic cu proba pazei până la 97.297 (80 %); N2-2 **3 refaceri la 90.290** (8.192, 4.096 NaN, 2.048 bun), nicio alta până la 97.297 (85 %); N2-3 S urcă la 92.289 / 94.289 / 96.289 (85 %); N2-4 după 97.297: 0–2 pași cu refacere, cel mai probabil 1 (65 %); N2-5 niciun `Stop`, ≤ 10 refaceri (90 %). Doar documente. NOT TESTED.
 ## 9. Următorul pas
 
 **Noaptea 2 (Adrian 26 dec 13:46):** verdictul nopții după S248 (Kronos); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
