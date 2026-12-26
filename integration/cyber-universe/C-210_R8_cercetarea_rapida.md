@@ -17,5 +17,4 @@ FS-2 0,28 ms). În OS nu trebuie schimbat nimic: doar luată biblioteca nouă. P
 **Predicția pentru placă (FS-3, scrisă înainte, `docs/C-210_P626_VERDICT.md` §3):** rândul nopții cu `--p-impaturit` are `pregatit aici` cu cel mult
 +3 ms peste L3-B și pasul întreg cel mult +1 % peste 324,7 ms — DA, 60 %. Socotit: ~326 ms.
 
-**Rămâne din nota 516 (§2.3):** rândurile `p-impaturit: DA … liber dupa arena` și `check` se scriu doar la capăt; la oprirea la NaN lipsesc,
-de aceea R8N-1 și R8N-3 au rămas NEDECISE. Propunerea: scrise după prima listă (nota `C-210_R8_rand_dupa_prima_lista.md`).
+**Nota 516 (§2.3), rândurile la oprire:** făcută de OS în P6-627 (`f27fa26`, după candidatul probei P626b, `9cc7bec`); de aceea la P626b au lipsit și R8N-1 / R8N-3 au rămas NEDECISE. Pe un candidat cu P6-627 se pot judeca.

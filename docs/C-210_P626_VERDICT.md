@@ -15,7 +15,7 @@ opțiuni, doar `--p-impaturit` în plus; am verificat lista de opțiuni a ambelo
 
 | | Regula | Ce a scris placa (MĂSURAT) | Verdict |
 |---|---|---|---|
-| R8N-1 | liberul după arenă +378 ± 4 MiB față de rândul fără R-8 | rândul `liber dupa arena` lipsește (oprirea la NaN iese înaintea lui, §2.3 din 516, încă nefăcut în OS) | **NEDECIS** (cum scria regula) |
+| R8N-1 | liberul după arenă +378 ± 4 MiB față de rândul fără R-8 | rândul `liber dupa arena` lipsește (oprirea la NaN iese înaintea lui; §2.3 din 516 e făcut de OS abia în P6-627 `f27fa26`, după candidatul probei) | **NEDECIS** (cum scria regula) |
 | R8N-2 | pierderi și norme la bit (aceeași RP-1) | nicio sumă RP-1 în raport; cele 2 rânduri tipărite (89.000: 2,5463 / 0,4638; 90.000: 2,3469 / 0,4480) identice cu L3-B; NaN la același pas 90.290, pe aceeași greutate (`straturi.1.atentie.in_proj_bias`, 128 NaN) | **NEDECIS** (se potrivește, dar nu e dovadă la bit) |
 | R8N-3 | `p-impaturit: DA, rescrise 12/12/12` și niciun `R-8 REFUZAT` | niciun refuz în 2.289 de pași, cele 3 programe cu SHA-256 verificate; rândul `p-impaturit: DA` lipsește (același motiv ca R8N-1) | **NEDECIS** |
 | R8N-4 | pasul ± 1 % (informativ) | 324,7 → 335,3 ms = **+3,3 %** | **NU** |
