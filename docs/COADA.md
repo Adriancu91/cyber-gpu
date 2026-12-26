@@ -258,6 +258,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    FS-2 DA 0,28 ms pe listă). FS-3 AȘTEAPTĂ: OS ia biblioteca, apoi rândul nopții.
 45. [x] **Nota centrului 26 dec 14:36 la C-210 (noaptea 2 a pornit pe `cand-857a`):** predicția pentru noapte (câte refaceri ale pazei, la ce pași),
    scrisă înaintea raportului. Sesiunea 520 (`docs/C-210_NOAPTEA2_REFACERI_PREDICTII.md`): N2-1…N2-6 cu regulile; verdictul după raportul nopții (S248).
+46. [x] **Nota centrului 26 dec 17:10 la C-210 (noaptea 2 terminată curat):** verdictul față de predicție, de ce 2.048, urcarea mai scurtă.
+   Sesiunea 521 (`docs/C-210_NOAPTEA2_VERDICT.md`, predicțiile T529 în `d4e5eef` înainte): **N2-1…N2-5 DA, N2-6 NEDECIS**; vârful 16–32 (4×–8× peste f16
+   la 16.384), izolat (1 pas din ~111.000 la plafon); M = k · G → propus G = 250 (M 750), oprit implicit, nimic nou în bibliotecă; T529 4/4 CALCUL.
+   Nota OS `integration/cyber-universe/C-210_garda_urcarea.md`. AȘTEAPTĂ: hotărârea lui Kronos / Adrian pe G.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

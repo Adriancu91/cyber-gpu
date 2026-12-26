@@ -75,7 +75,11 @@ pasul nopții 272,5 → 271,95 ms, adică **la fel ca A2 (~273 ms)** — cei +3,
 | W3 | același șir cu G = 250 | S la 4.096 / 8.192 / 16.384 după 90.539 / 90.789 / 91.039; M = 750; capătul `pasi sariti 3`, 26.025 pași buni |
 | W4 | reluarea cu G = 250 | punctul 92.000 (2048, 1711, 3) → refuzat; punctul 117.064 (16384, 20775, 3) → primit, S = 16.384 |
 
+**Rezultatul T529 (4/4 PASS, CALCUL):** W1 DA, W2 DA, W3 DA, W4 DA — toate cifrele exact cele prezise. (Prima rulare a
+picat la W3 doar pe textul căutat în rând — scrisesem greșit „20775 pasi buni (creste…”, fără „de la ultima schimbare”;
+cifrele 26.025 / 250 erau cele prezise; am corectat textul căutat, nu cifrele.) fmt, clippy `-D warnings` pe `nvidia-ga104`.
+
 ## 5. Ce urmează
-- Pentru OS (notă: `integrare/cyber-gpu/C-210/nota-OS_C-210_garda_urcarea.md`): G ales pe rândul nopții, oprit implicit.
+- Pentru OS (notă: `integration/cyber-universe/C-210_garda_urcarea.md`; copia în hub `integrare/cyber-gpu/C-210/nota-OS_C-210_garda_urcarea.md`): G ales pe rândul nopții, oprit implicit.
 - Pentru Kronos (S248 / regula lui): M = k · G; cu G = 250 o depășire ca aceasta costă 750 de pași sub plafon, nu 6.000.
 - Predicția pentru o noapte reluată din 117.064 cu G = 250 se scrie când există comanda; regula: M ≤ N / 10 și R ≤ N / 1.000.

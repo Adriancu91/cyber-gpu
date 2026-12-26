@@ -154,8 +154,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   nu < 0,01: scara o fac toate firele blocului — greșeala mea de socoteală); contorul pe scară vede doar ±inf, nu NaN izolat. R8-1…R8-4 DA: P 72 MiB pe strat; jumătatea de sus ținută,
   nescrisă (zero doar pe plăcile diagonalei); triunghiul pe plăci 256 × 576 −378 MiB la 12 straturi (~0 ms PRESUPUS), pe 4 coloane −428,6; forma fișei 256 × 513 nealiniată.
   Recomandat: triunghiul A înaintea „P comun” (nu se adună cu el; se adună cu `act` din `u`). Propuneri K3-N (contorul, 4 variante `-DK3CNT`) și K3-Z (scara NaN, după P3). Doar test + documente. NOT TESTED pe placă (nimic nou).
-- **509** (25 dec 16:12–, PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` GG-1…GG-5 + RP-7; `docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617` înaintea codului): CI nu e roșu (`58ec899` în lucru). Doar adăugat, oprit implicit, în `nefinit`:
-  `require_step_scales` (GG-1: listele, tăierea și cuvântul la S-ul pazei), `confirm_at` (GG-2: cuvântul lui `plan0`), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: plafonul = S-ul lui `--scara-513`).
+- **509** (25 dec 16:12–, PREDAREA e25-revizie-motor `GARDA-GR-CITIRE.md` GG-1…GG-5 + RP-7; `docs/C-210_GARDA_GG.md`, predicțiile în `8a1d617` înaintea codului): CI nu e roșu (`58ec899` în lucru). Doar adăugat, oprit implicit, în `nefinit`: `require_step_scales` (GG-1: listele, tăierea și cuvântul la S-ul pazei), `confirm_at` (GG-2: cuvântul lui `plan0`), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: plafonul = S-ul lui `--scara-513`).
   **T521 4/4 PASS (PROCESOR)**, toate 7 predicțiile DA; T519 G4–G6, `--lib nefinit`; fmt, clippy `-D warnings`, no_std. GG-3, RP-7 = cod OS. Nota OS: `integration/cyber-universe/C-210_nota1005/GG.md`. NOT TESTED pe placă (nimic nou).
 - **510** (25 dec 18:10–, COADA nr. 37 L-3; `docs/C-210_L3_R3_PE_BUCATI.md`, predicțiile în `daf97b6` înaintea testului): CI nu e roșu. Nimic schimbat în bibliotecă:
   `with_dead_zones_out` + `dead_zones::check` merg pe planul pe bucăți. **T522 3/3 PASS:** L3-1 **NU la literă** (−59 769 344, nu 59 768 832: golurile de 256 uitate; −57,0005 MiB la #513),
@@ -167,20 +166,18 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `-DFOLD` în `attn_fwd_tc.comp`, `attn_back_tile_tc16_v4.comp`, `attn_back_tile0_tc_v4.comp` → `attn_fwd_tc_pm_fold` (`62ba1a4c…`), `attn_back_tile_tc16_v4_pm_fold` (`b1bdb142…`), `attn_back_tile0_tc_v5_fold` (`4f5eb6b8…`);
   `gpu_compute::p_fold` (harta), `nvidia_ga104::attn_fold`, `gpu-sim` `attn_*_fold_on_cpu`. **T523 4/4 PASS (SIMULARE)** + 5 teste de bibliotecă: R8T-1 DA (programele de azi ies identice), R8T-2 DA, **R8T-3 NU** (înainte 128 de registre),
   R8T-4…R8T-8 DA (lanțul înainte → dS → dqkv la bit, și la #513 B 1 H 12; refuzurile nu scriu nimic; −31,5 MiB pe strat, −378 la 12). fmt, clippy `-D warnings`, no_std. Memoria se câștigă la pasul 2 (`Plan::with_folded_p` + legarea). NOT TESTED pe placă.
-- **512** (25 dec): verdictul reluării P-1…P-3 DA (`docs/C-210_RELUARE_VERDICT.md`); R-8 pasul 1b: `attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (noaptea are `-pmax`); T524 4/4 SIMULARE.
+- **512** (25 dec): verdictul reluării P-1…P-3 DA (`docs/C-210_RELUARE_VERDICT.md`); R-8 pasul 1b: `attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (noaptea are `-pmax`); T524 4/4 SIMULARE. **514** (COADA nr. 40, `docs/C-210_GARDA_PROBA_VERDICT.md`): proba pazei G1 DA, G2 NU (3 refaceri, 2.048), G3 DA, G4 NEDECIS (→ DA la 515); T526 3/3 PROCESOR.
 - **513** (26 dec 00:07–, COADA nr. 39 R-8 pasul 2; predicțiile R8T-15…20 în `11f5e29` înaintea codului): CI nu e roșu (`ffbcffb` în lucru, ~4 h pe rulare). Adăugat, oprit implicit:
   `Plan::with_folded_p` (zonele `p` împăturite, arena mutată în jos; `resident()` o păstrează; merge cu R-3 în orice ordine) și `attn_fold::finish_folded` (în QMD-urile atenției doar adresa programului
   + 128 de registre la cel înainte; refuz dacă altă lansare / tabel numește P). **T525 6/6 PASS:** R8T-15 DA (−378,0000 MiB la #513), R8T-16 / 17 DA (CALCUL pe cele 487 QMD-uri ale nopții: 36 rescrise,
   nimic altceva), **R8T-18 DA (SIMULARE: pasul întreg, mini T 128, 5 pași la bit)**, R8T-19 DA (+ R-3: 606 MiB), R8T-20 DA (refuzurile, zona neschimbată). fmt, clippy `-D warnings`, no_std.
   PREDARE → OS: `integration/cyber-universe/C-210_R8_P_impaturit.md` (proba R8P-1…3 scrisă înainte). NOT TESTED pe placă.
-- **514** (COADA nr. 40, `docs/C-210_GARDA_PROBA_VERDICT.md`): proba pazei G1 DA, G2 NU (3 refaceri, 2.048), G3 DA, G4 NEDECIS (→ DA la 515); T526 3/3 PROCESOR.
 - **515** (26 dec 06:08–, COADA nr. 41, nota 05:06; `docs/C-210_L3_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru, ca de obicei ~3–4 h).
   **Probele L-3** (`cand-834i`, MĂSURAT de centru): **G4 DA** (sha256 `e01eb2b4…94fde9a` al punctului 88.000 la ambele citiri) → proba pazei: G1 DA, G2 NU, G3 DA, G4 DA.
   **Întrebarea centrului (CITIT pe `dec23d7`):** lipsa rândului `check … DA` din L3-B e firească — `check` rulează pe lista pasului 88.001 (R25-1) și ar fi oprit rândul
   cu `NU A RULAT`; rândul se scrie doar în rezumat, iar oprirea la NaN iese înainte (la fel lipsește `greutati o data`). Cifra VRAM pe faza a doua: neprobată.
   Nota OS `integration/cyber-universe/C-210_L3_check_la_NaN.md` (rândul scris după prima listă; predicția +228 ± 4 MiB). R3b: NEDECIS (altă formă). Doar documente, niciun cod.
-- **516** (26 dec 08:08–, COADA nr. 42, nota 07:06; `docs/C-210_R8P_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru). **Proba R8P** (`cand-834j`, MĂSURAT de centru, rapoartele citite de noi):
-  **R8P-1 DA** (RP-1 `49ac83a9…` / `33b6bf2d…` la ambele, 13 rânduri de pas identice), **R8P-2 DA** (liber 2.024 → 2.402 = +378 MiB), **R8P-3 DA** (−0,10 %) → **TRECE**; cele 3 programe împăturite merg pe placă.
+- **516** (26 dec 08:08–, COADA nr. 42, nota 07:06; `docs/C-210_R8P_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru). **Proba R8P** (`cand-834j`, MĂSURAT de centru, rapoartele citite de noi): **R8P-1 DA** (RP-1 `49ac83a9…` / `33b6bf2d…` la ambele, 13 rânduri de pas identice), **R8P-2 DA** (liber 2.024 → 2.402 = +378 MiB), **R8P-3 DA** (−0,10 %) → **TRECE**; cele 3 programe împăturite merg pe placă.
   CITIT `8e6c77a`: `finish_folded` înaintea tăieturii pazei (bine); rândul `p-impaturit` se scrie doar la capăt (ca la L-3) → nota OS `C-210_R8_rand_dupa_prima_lista.md`. Predicția R8N-1…4 scrisă. Doar documente.
 - **517** (26 dec 10:06–, COADA nr. 43, notele C-210 09:15 / 09:25 / 09:31 / 09:44; `docs/C-210_NOAPTEA2_PREDICTII.md`, predicțiile în `b032239` înaintea testului): CI verde (`bfcf930`).
   **P624** (MĂSURAT de centru): P624-1 DA (la bit), P624-2 DA (+0,67 %; socoteala mea 0,1–1 ms a fost prea mică, costul e la gazdă). R8N-1…4 neschimbate (absolut: 2.630 ± 10 MiB).
@@ -190,10 +187,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **P626b** (MĂSURAT de centru): **R8N NEDECIS** (fără RP-1 și fără rândul de capăt; 2 rânduri de pas și NaN-ul la 90.290 identice cu L3-B), R8N-4 NU (+3,3 %). **De ce +3 %:** `placa` aceeași, costul e pe procesor:
   `finish_folded` pe fiecare din cele 4 liste ale pasului (~11 ms; pe forma de bază ascuns sub placă). **T528 2/2 PASS (CALCUL):** cercetarea zonelor P sortată + căutare binară, aceeași pază:
   **FS-1 DA** (2.000 / 2.000 la fel ca vechea), **FS-2 DA** (2,38 → 0,28 ms pe listă, cloud); FS-3 NOT TESTED (placa). Interfața neschimbată; T525 trec; fmt, clippy `-D warnings`, no_std. Nota OS `C-210_R8_cercetarea_rapida.md`.
-- **520** (26 dec 16:08–, COADA nr. 45, nota C-210 14:36): CI nu e roșu (`cb9f0e6` în lucru, ~3 h ca de obicei; `3bf1cf6` verde). **Predicția nopții 2 scrisă ÎNAINTEA raportului** (`docs/C-210_NOAPTEA2_REFACERI_PREDICTII.md`):
-  N2-1 identic cu proba pazei până la 97.297 (80 %); N2-2 **3 refaceri la 90.290** (8.192, 4.096 NaN, 2.048 bun), nicio alta până la 97.297 (85 %); N2-3 S urcă la 92.289 / 94.289 / 96.289 (85 %); N2-4 după 97.297: 0–2 pași cu refacere, cel mai probabil 1 (65 %); N2-5 niciun `Stop`, ≤ 10 refaceri (90 %). Doar documente. NOT TESTED.
+- **520** (26 dec 16:08, COADA nr. 45): predicția nopții 2 N2-1…N2-6 scrisă ÎNAINTEA raportului (`docs/C-210_NOAPTEA2_REFACERI_PREDICTII.md`). Doar documente.
+- **521** (26 dec 18:08–, COADA nr. 46, nota C-210 17:10; `docs/C-210_NOAPTEA2_VERDICT.md`, predicțiile T529 în `d4e5eef` înaintea testului): CI nu e roșu (`cb9f0e6` în lucru; `3bf1cf6` verde).
+  **Noaptea 2** (`cand-857a`, MĂSURAT de centru): **N2-1 DA** (`compara_pas_lung` 92 / 92 identice 88.100–97.200), **N2-2 DA** (3 refaceri la 90.290, 2.048 bun), **N2-3 DA**, **N2-4 DA** (0 după 97.297),
+  **N2-5 DA** (oprită la buget, 117.064), N2-6 NEDECIS; R8N-3 DA, pasul 272 ms = A2 (cei +3 % ai P626b erau ai probei cu `--nefinit-unde`); FS-3 NEDECIS (OS pe `b6f38fa`).
+  Vârful 90.290: 16–32 nescalat (4×–8× peste f16 la 16.384), izolat (1 pas din ~111.000 la plafon). **T529 4/4 PASS (CALCUL):** M = k · G (G = 2.000 → 6.000; G ≤ 968 ca M ≤ N / 10);
+  propus G = 250 (M 750), oprit implicit, biblioteca neschimbată (`ScaleGuard::new` primește G); reluarea cu alt G doar din punct la plafon (GR-3). Nota OS `integration/cyber-universe/C-210_garda_urcarea.md`. NOT TESTED pe placă (nimic nou).
 ## 9. Următorul pas
 
-**Noaptea 2 (Adrian 26 dec 13:46):** verdictul nopții după S248 (Kronos); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
+**Noaptea 2:** verdictul nostru dat (521, 5 DA); G-ul urcării (propus 250) = Kronos / Adrian (S248); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.
