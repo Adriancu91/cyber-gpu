@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 515). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 516). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -167,11 +167,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   `-DFOLD` în `attn_fwd_tc.comp`, `attn_back_tile_tc16_v4.comp`, `attn_back_tile0_tc_v4.comp` → `attn_fwd_tc_pm_fold` (`62ba1a4c…`), `attn_back_tile_tc16_v4_pm_fold` (`b1bdb142…`), `attn_back_tile0_tc_v5_fold` (`4f5eb6b8…`);
   `gpu_compute::p_fold` (harta), `nvidia_ga104::attn_fold`, `gpu-sim` `attn_*_fold_on_cpu`. **T523 4/4 PASS (SIMULARE)** + 5 teste de bibliotecă: R8T-1 DA (programele de azi ies identice), R8T-2 DA, **R8T-3 NU** (înainte 128 de registre),
   R8T-4…R8T-8 DA (lanțul înainte → dS → dqkv la bit, și la #513 B 1 H 12; refuzurile nu scriu nimic; −31,5 MiB pe strat, −378 la 12). fmt, clippy `-D warnings`, no_std. Memoria se câștigă la pasul 2 (`Plan::with_folded_p` + legarea). NOT TESTED pe placă.
-- **512** (25 dec 22:08–, verdictul reluării + COADA nr. 39 R-8 pasul 1b; predicțiile R8T-9…14 în `e100840` înaintea codului): CI nu e roșu (`9f871de`, `2307fe1` în lucru).
-  **Verdictul reluării** (`cand-834f`, MĂSURAT de centru, `docs/C-210_RELUARE_VERDICT.md`): P-1, P-2, P-3 DA → TRECE. **Găsit:** noaptea rulează `-pmax`, nu `-pmax2` → atenția e `attn_fwd_tc` / `tc16_v4` fără `_pm`;
-  cele două `_pm_fold` din 511 erau pentru `-pmax2`. Adăugat, oprit implicit: `attn_fwd_tc_fold` (`b12b875d…`, 128 registre), `attn_back_tile_tc16_v4_fold` (`924589fc…`, 64), `fits_*_plain` / `cbuf_*_plain`,
-  `gpu-sim` `attn_fwd_tc_fold_on_cpu`, `attn_back_tile_tc16_v4_fold_on_cpu`. **T524 4/4 PASS (SIMULARE)**: R8T-9…R8T-14 DA (programele de azi ies identice; aceleași operații; registre ≤ 128 / ≤ 72;
-  lanțul înainte → dS → dqkv la bit, și #513 B 1 H 12; refuzurile nu scriu nimic). T523 4/4 tot PASS. fmt, clippy `-D warnings`, no_std. NOT TESTED pe placă.
+- **512** (25 dec): verdictul reluării P-1…P-3 DA (`docs/C-210_RELUARE_VERDICT.md`); R-8 pasul 1b: `attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (noaptea are `-pmax`); T524 4/4 SIMULARE.
 - **513** (26 dec 00:07–, COADA nr. 39 R-8 pasul 2; predicțiile R8T-15…20 în `11f5e29` înaintea codului): CI nu e roșu (`ffbcffb` în lucru, ~4 h pe rulare). Adăugat, oprit implicit:
   `Plan::with_folded_p` (zonele `p` împăturite, arena mutată în jos; `resident()` o păstrează; merge cu R-3 în orice ordine) și `attn_fold::finish_folded` (în QMD-urile atenției doar adresa programului
   + 128 de registre la cel înainte; refuz dacă altă lansare / tabel numește P). **T525 6/6 PASS:** R8T-15 DA (−378,0000 MiB la #513), R8T-16 / 17 DA (CALCUL pe cele 487 QMD-uri ale nopții: 36 rescrise,
@@ -187,10 +183,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **Întrebarea centrului (CITIT pe `dec23d7`):** lipsa rândului `check … DA` din L3-B e firească — `check` rulează pe lista pasului 88.001 (R25-1) și ar fi oprit rândul
   cu `NU A RULAT`; rândul se scrie doar în rezumat, iar oprirea la NaN iese înainte (la fel lipsește `greutati o data`). Cifra VRAM pe faza a doua: neprobată.
   Nota OS `integration/cyber-universe/C-210_L3_check_la_NaN.md` (rândul scris după prima listă; predicția +228 ± 4 MiB). R3b: NEDECIS (altă formă). Doar documente, niciun cod.
+- **516** (26 dec 08:08–, COADA nr. 42, nota 07:06; `docs/C-210_R8P_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru). **Proba R8P** (`cand-834j`, MĂSURAT de centru, rapoartele citite de noi):
+  **R8P-1 DA** (RP-1 `49ac83a9…` / `33b6bf2d…` la ambele, 13 rânduri de pas identice), **R8P-2 DA** (liber 2.024 → 2.402 = +378 MiB), **R8P-3 DA** (−0,10 %) → **TRECE**; cele 3 programe împăturite merg pe placă.
+  CITIT `8e6c77a`: `finish_folded` înaintea tăieturii pazei (bine); rândul `p-impaturit` se scrie doar la capăt (ca la L-3) → nota OS `C-210_R8_rand_dupa_prima_lista.md`. Predicția R8N-1…4 scrisă. Doar documente.
 ## 9. Următorul pas
 
 **Paza (514, 515):** G4 DA (515); urmează A / B-ul lui Kronos (S239) cu forma de noapte a OS-ului (două locuri) — nimic de la noi până atunci.
-**R-8 (513):** legarea `--p-impaturit` în OS, apoi proba R8P-1…R8P-3 (centrul). 
+**R-8 (513, 516):** R8P TRECE pe placă (516); urmează rândul de noapte cu R-8 + R-3 + paza (OS + centrul), proba R8N-1…4 (`docs/C-210_R8P_VERDICT.md` §3).
 L-3 (510): legarea în OS + proba R3b. NaN (504, 506, 510): proba (b) TRECE (510); urmează legarea `--garda-scara` în OS și proba G1–G4. Vechi: proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3), legarea OS cu GR-1…GR-8 + GG-1…GG-5 (`C-210_nota1005`, `GG.md`) și proba G1–G4 (fără `--zone-comune --greutati-o-data --fara-zone-moarte` până la R25-1). Coada nr. 35 gata (508): K3-N / K3-Z și triunghiul A așteaptă „da”-ul centrului. R-3 sigur și V4 TREC (507); partea „probabil” a lui R-3 (162 + 9 MiB) acum. 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.
 M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și

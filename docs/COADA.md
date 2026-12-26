@@ -243,6 +243,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    închiderea G4. Gata (sesiunea 515, `docs/C-210_L3_VERDICT.md`): lipsa e firească (rândul se scrie doar la capăt; `check` a rulat pe pasul 88.001 și a trecut);
    G4 DA; nota OS `integration/cyber-universe/C-210_L3_check_la_NaN.md`.
 
+42. [x] **Nota centrului 26 dec 07:06 la C-210 (proba R8P pe `cand-834j`, rezultatul `rezultate/2026-12-26-workstation-r8p/`):** verdictul R8P-1…3
+   (scris înainte, `11f5e29` / `b6f38fa`). Gata (sesiunea 516, `docs/C-210_R8P_VERDICT.md`): **TRECE** — R8P-1 DA (RP-1 la bit), R8P-2 DA (+378 MiB), R8P-3 DA (−0,10 %);
+   predicția R8N-1…4 pentru rândul de noapte cu R-8 + R-3 + paza; nota OS `integration/cyber-universe/C-210_R8_rand_dupa_prima_lista.md`.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
