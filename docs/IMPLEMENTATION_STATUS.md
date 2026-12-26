@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 513). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 514). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -177,8 +177,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   + 128 de registre la cel înainte; refuz dacă altă lansare / tabel numește P). **T525 6/6 PASS:** R8T-15 DA (−378,0000 MiB la #513), R8T-16 / 17 DA (CALCUL pe cele 487 QMD-uri ale nopții: 36 rescrise,
   nimic altceva), **R8T-18 DA (SIMULARE: pasul întreg, mini T 128, 5 pași la bit)**, R8T-19 DA (+ R-3: 606 MiB), R8T-20 DA (refuzurile, zona neschimbată). fmt, clippy `-D warnings`, no_std.
   PREDARE → OS: `integration/cyber-universe/C-210_R8_P_impaturit.md` (proba R8P-1…3 scrisă înainte). NOT TESTED pe placă.
+- **514** (26 dec 04:10–, COADA nr. 40, nota 04:02; `docs/C-210_GARDA_PROBA_VERDICT.md`, predicțiile V1–V3 în `27350c0` înaintea testului): CI nu e roșu (`b6f38fa` în lucru).
+  **Verdictul probei pazei** (`cand-834i`, MĂSURAT de centru, citit în raport; regulile din 25 dec 08:10): **G1 DA** (`compara_pas_lung`: 22 / 22 IDENTICE), **G2 NU** (3 refaceri la 90.290:
+  8.192 și 4.096 NaN, 2.048 bun), **G3 DA** (97.297 / 97.297 numere), **G4 NEDECIS** (0 puncte DA; sha256 la capăt necitit). La (b) greutățile de la 90.290 erau altele (2.289 pași la S / 2);
+  vârful aici: 4×–8× peste f16 la 16.384 (CALCUL). Podeaua 1.024 rămâne, nicio scară fixă. **T526 3/3 PASS (PROCESOR):** paza din bibliotecă pe șirul de pe placă dă exact rândul OS-ului.
+  fmt, clippy `-D warnings`. Doar un test adăugat. NOT TESTED pe placă (nimic nou pentru placă).
 ## 9. Următorul pas
 
+**Paza (514):** G4 se închide la prima citire a punctului în proba L-3; apoi A / B-ul lui Kronos (S239) cu forma de noapte a OS-ului (două locuri) — nimic de la noi până atunci.
 **R-8 (513):** legarea `--p-impaturit` în OS, apoi proba R8P-1…R8P-3 (centrul). 
 L-3 (510): legarea în OS + proba R3b. NaN (504, 506, 510): proba (b) TRECE (510); urmează legarea `--garda-scara` în OS și proba G1–G4. Vechi: proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3), legarea OS cu GR-1…GR-8 + GG-1…GG-5 (`C-210_nota1005`, `GG.md`) și proba G1–G4 (fără `--zone-comune --greutati-o-data --fara-zone-moarte` până la R25-1). Coada nr. 35 gata (508): K3-N / K3-Z și triunghiul A așteaptă „da”-ul centrului. R-3 sigur și V4 TREC (507); partea „probabil” a lui R-3 (162 + 9 MiB) acum. 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
 R-V5a…c (scrise în §4) cerută centrului.

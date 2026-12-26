@@ -63,4 +63,14 @@ a rulat în forma de probă a OS-ului, cu **un singur loc** (P6-620 varianta (i)
 
 **Ce a ieșit:** vezi §6 (scris după test).
 
+## 6. Ce a ieșit (T526, PROCESOR): 3 / 3 PASS — V1, V2, V3 DA
+- V1: `Redo 8192` → `Redo 4096` → `Redo 2048` → `Apply 2048`; schimbările lui S `[(92289, 4096), (94289, 8192), (96289, 16384)]`; rândul de la capăt
+  `S acum 16384, plafon 16384, podea 1024; pasi sariti 3 (la rand acum 0); 1008 pasi buni` — **același** cu rândul OS-ului de pe placă.
+  Deci OS-ul a legat paza cum e în bibliotecă (pe acest șir).
+- V2: a patra refacere `Redo 1024`, a cincea `Stop`.
+- V3: vârful în (15,99; 31,98]; la 16.384 între 4× și 8× peste plafonul f16; podeaua acoperă până la 63,97 (de 2× cât a trebuit aici).
+- Verificat: `cargo fmt --check`, `clippy -D warnings` pe `nvidia-ga104` (cu testele). Biblioteca neatinsă (doar un fișier de test);
+  build-ul `no_std` îl face CI-ul (ținta lipsește în container).
+
+
 Nou pentru placă: nimic. Nimic din acest document nu a rulat pe RTX 3070 Ti în afară de proba citită în §1.

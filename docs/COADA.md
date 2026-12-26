@@ -235,6 +235,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `require_step_scales` (GG-1), `confirm_at` (GG-2), `scale_key_without_guard` (GG-4), `guard_start` (GG-5: paza cu plafonul = S-ul lui `--scara-513`); GG-3 și RP-7 = cod OS,
    în nota `integration/cyber-universe/C-210_nota1005/GG.md`.
 
+40. [x] **Nota centrului 26 dec 04:02 la C-210 (proba pazei `--garda-scara` pe `cand-834i`):** verdictul G1–G4 (scris înainte, 25 dec 08:10) și întrebarea
+   „de ce 8.192 n-a ajuns aici, când la (b) trecuse; ce podea e sigură”. Gata (sesiunea 514, `docs/C-210_GARDA_PROBA_VERDICT.md`, T526 3/3 PROCESOR):
+   G1 DA, **G2 NU** (3 refaceri, până la 2.048), G3 DA, G4 NEDECIS (sha256 la capăt necitit); la (b) greutățile erau altele; podeaua 1.024 rămâne, nicio scară fixă.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
