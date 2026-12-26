@@ -173,11 +173,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   + 128 de registre la cel înainte; refuz dacă altă lansare / tabel numește P). **T525 6/6 PASS:** R8T-15 DA (−378,0000 MiB la #513), R8T-16 / 17 DA (CALCUL pe cele 487 QMD-uri ale nopții: 36 rescrise,
   nimic altceva), **R8T-18 DA (SIMULARE: pasul întreg, mini T 128, 5 pași la bit)**, R8T-19 DA (+ R-3: 606 MiB), R8T-20 DA (refuzurile, zona neschimbată). fmt, clippy `-D warnings`, no_std.
   PREDARE → OS: `integration/cyber-universe/C-210_R8_P_impaturit.md` (proba R8P-1…3 scrisă înainte). NOT TESTED pe placă.
-- **514** (26 dec 04:10–, COADA nr. 40, nota 04:02; `docs/C-210_GARDA_PROBA_VERDICT.md`, predicțiile V1–V3 în `27350c0` înaintea testului): CI nu e roșu (`b6f38fa` în lucru).
-  **Verdictul probei pazei** (`cand-834i`, MĂSURAT de centru, citit în raport; regulile din 25 dec 08:10): **G1 DA** (`compara_pas_lung`: 22 / 22 IDENTICE), **G2 NU** (3 refaceri la 90.290:
-  8.192 și 4.096 NaN, 2.048 bun), **G3 DA** (97.297 / 97.297 numere), **G4 NEDECIS** (0 puncte DA; sha256 la capăt necitit). La (b) greutățile de la 90.290 erau altele (2.289 pași la S / 2);
-  vârful aici: 4×–8× peste f16 la 16.384 (CALCUL). Podeaua 1.024 rămâne, nicio scară fixă. **T526 3/3 PASS (PROCESOR):** paza din bibliotecă pe șirul de pe placă dă exact rândul OS-ului.
-  fmt, clippy `-D warnings`. Doar un test adăugat. NOT TESTED pe placă (nimic nou pentru placă).
+- **514** (COADA nr. 40, `docs/C-210_GARDA_PROBA_VERDICT.md`): proba pazei G1 DA, G2 NU (3 refaceri, 2.048), G3 DA, G4 NEDECIS (→ DA la 515); T526 3/3 PROCESOR.
 - **515** (26 dec 06:08–, COADA nr. 41, nota 05:06; `docs/C-210_L3_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru, ca de obicei ~3–4 h).
   **Probele L-3** (`cand-834i`, MĂSURAT de centru): **G4 DA** (sha256 `e01eb2b4…94fde9a` al punctului 88.000 la ambele citiri) → proba pazei: G1 DA, G2 NU, G3 DA, G4 DA.
   **Întrebarea centrului (CITIT pe `dec23d7`):** lipsa rândului `check … DA` din L3-B e firească — `check` rulează pe lista pasului 88.001 (R25-1) și ar fi oprit rândul
@@ -186,14 +182,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **516** (26 dec 08:08–, COADA nr. 42, nota 07:06; `docs/C-210_R8P_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru). **Proba R8P** (`cand-834j`, MĂSURAT de centru, rapoartele citite de noi):
   **R8P-1 DA** (RP-1 `49ac83a9…` / `33b6bf2d…` la ambele, 13 rânduri de pas identice), **R8P-2 DA** (liber 2.024 → 2.402 = +378 MiB), **R8P-3 DA** (−0,10 %) → **TRECE**; cele 3 programe împăturite merg pe placă.
   CITIT `8e6c77a`: `finish_folded` înaintea tăieturii pazei (bine); rândul `p-impaturit` se scrie doar la capăt (ca la L-3) → nota OS `C-210_R8_rand_dupa_prima_lista.md`. Predicția R8N-1…4 scrisă. Doar documente.
+- **517** (26 dec 10:06–, COADA nr. 43, notele C-210 09:15 / 09:25 / 09:31 / 09:44; `docs/C-210_NOAPTEA2_PREDICTII.md`, predicțiile în `b032239` înaintea testului): CI verde (`bfcf930`).
+  **P624** (MĂSURAT de centru): P624-1 DA (la bit), P624-2 DA (+0,67 %; socoteala mea 0,1–1 ms a fost prea mică, costul e la gazdă). R8N-1…4 neschimbate (absolut: 2.630 ± 10 MiB).
+  **T527 1/1 PASS (CALCUL):** 16 × 768 6 × 4 cu zone comune + R-3 (−228,0005) + R-8 (−504,0000) → ÎNCAPE, marja +1.015 MiB, liber socotit 1.271; I16-1…4 DA, I16-5…7 pentru placă.
+  **Reparația țintită (CALCUL / PRESUPUS):** f32 la straturile 0–1: +0 MiB; A (tot f32) +1…+5 ms, altă matematică la fiecare pas; B (ocolire doar la depășire) +0,1…+0,8 ms, la bit fără depășire. Nimic nou pentru placă.
 ## 9. Următorul pas
 
-**Paza (514, 515):** G4 DA (515); urmează A / B-ul lui Kronos (S239) cu forma de noapte a OS-ului (două locuri) — nimic de la noi până atunci.
-**R-8 (513, 516):** R8P TRECE pe placă (516); urmează rândul de noapte cu R-8 + R-3 + paza (OS + centrul), proba R8N-1…4 (`docs/C-210_R8P_VERDICT.md` §3).
-L-3 (510): legarea în OS + proba R3b. NaN (504, 506, 510): proba (b) TRECE (510); urmează legarea `--garda-scara` în OS și proba G1–G4. Vechi: proba (b) `--scara-513 8192` pe `3955688` (predicția 65 % TRECE, scrisă 24 dec); apoi A / B-ul lui Kronos pentru `--garda-scara` (P3), legarea OS cu GR-1…GR-8 + GG-1…GG-5 (`C-210_nota1005`, `GG.md`) și proba G1–G4 (fără `--zone-comune --greutati-o-data --fara-zone-moarte` până la R25-1). Coada nr. 35 gata (508): K3-N / K3-Z și triunghiul A așteaptă „da”-ul centrului. R-3 sigur și V4 TREC (507); partea „probabil” a lui R-3 (162 + 9 MiB) acum. 16 × 768 6 × 4 cere R-3, P comun sau 3 × 8. M-1 (500): M-1c întreg (doar 26 × 768 V, `ceas 75`) și M-1b pe drumul #513 — rândurile OS. Nota 18:01 (499): (a) = be9219b (OS) la centru; (b) după legarea `--scara-513` în OS. Nota 15:49 (498): `nefinit` + patch OS dați; reluarea de la 16:03 a căzut iar la 90.290 cu aceeași pierdere (MĂSURAT: pas determinist) → rândul de probă `--nefinit-unde` (ceas 30) după legarea în OS; garda: întâi Kronos. VITEZA nr. 5 (494): legarea în OS (`integration/cyber-universe/C-210_V5_fara_acc.md`, opțiune oprită implicit), apoi proba
-R-V5a…c (scrise în §4) cerută centrului.
-M-1 / M-2 (487): legarea în OS (`integration/cyber-universe/C-210_M2_P_comun.md`: starea peste 4 GiB, `admit`, `gate`, forma P comun), proba M-1 reluată și
-proba M-2 (M2-a…c, `judge_p_only_probe`) puse de centru. VITEZA nr. 4 (486), K2 / K5 (485): legarea în OS; K3: cererea către centru. K1 / K4 (484): legat (P6-593), R-K1a DA pe placă (491); R-K1b doar la o pereche cu același start.
-Drumul de mărire (483): legarea în OS, apoi proba DP → `judge_grow_probe`. G-1: G-1a TRECE (Kronos); G-1 pe placă odată cu DP.
-C-209 / C-205 p. 3: peste 16 × 768 cere alt „da”; C-206 p. 5: `card_view` (T496) așteaptă legarea, apoi P1–P3.
+**Noaptea 2 („da” 26 dec 09:30):** proba scurtă a rândului de noapte (R8N-1…4) și proba de încăpere 16 × 768 (I16-5…7) — OS + centrul; apoi verdictele. Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
+**Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.

@@ -247,6 +247,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (scris înainte, `11f5e29` / `b6f38fa`). Gata (sesiunea 516, `docs/C-210_R8P_VERDICT.md`): **TRECE** — R8P-1 DA (RP-1 la bit), R8P-2 DA (+378 MiB), R8P-3 DA (−0,10 %);
    predicția R8N-1…4 pentru rândul de noapte cu R-8 + R-3 + paza; nota OS `integration/cyber-universe/C-210_R8_rand_dupa_prima_lista.md`.
 
+43. [x] **Notele centrului 26 dec 09:15 / 09:25 / 09:31 / 09:44 la C-210 (proba P624; „da”-ul lui Adrian pentru noaptea 2; a doua părere a proiectului de idei):**
+   verdictul P624, predicțiile pentru proba scurtă a rândului de noapte și pentru încăperea 16 × 768 cu toate economiile, costul reparației țintite (straturile 0–1 pe 32 de biți).
+   Gata (sesiunea 517, `docs/C-210_NOAPTEA2_PREDICTII.md`, predicțiile în `b032239` înaintea testului T527): P624-1 / 2 DA (+0,67 %); R8N neschimbat;
+   T527 CALCUL: 16 × 768 6 × 4 ÎNCAPE (+1.015 MiB) cu R-3 + R-8; reparația: +0 MiB, A +1…+5 ms (altă matematică), B +0,1…+0,8 ms (la bit fără depășire).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

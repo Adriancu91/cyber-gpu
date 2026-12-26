@@ -97,4 +97,15 @@ cu martorul (90 %), pierderile diferite de la pasul 2 (95 %). Trece (B) doar cu 
 
 ## 5. Rezultatul T527 (CALCUL, scris DUPĂ test)
 
-(se completează după rulare)
+`cargo test --release -p nvidia-ga104 --test calc_c210_i16_toate` (`crates/nvidia-ga104/tests/calc_c210_i16_toate.rs`): **1 / 1 PASS.**
+Metoda reface întâi cifrele de la 12 straturi (R-3 239.075.840 B = T517, R-8 396.361.728 B = T525), apoi la 16:
+
+| # | Cifra (CALCUL) | Verdict |
+|---|---|---|
+| I16-1 | arena 5.986,7861 MiB; R-3 **−228,0005 MiB** | **DA** |
+| I16-2 | R-8 **−504,0000 MiB** | **DA** |
+| I16-3 | împreună −732,0005 MiB = suma, aceeași în ambele ordini | **DA** |
+| I16-4 | poarta: zone comune 6.915 MiB (LA LIMITĂ, ca la T511); cu R-3 + R-8 **6.183 MiB → marja +1.015 MiB, ÎNCAPE**; liber după arenă socotit **1.271 MiB** | **DA** |
+
+I16-5…I16-7 rămân pentru placă. Pe scurt: **16 × 768 la 6 × 4 cu toate economiile încape** după bibliotecă (de la „la limită” +303 la
+„încape” +1.015), fără starea în RAM și fără P comun. Liberul de 1.271 MiB e o socoteală, nu o măsurătoare.
