@@ -56,3 +56,15 @@ comparații; cuvintele citite o singură dată. Interfața publică rămâne ace
   **+3 ms** peste L3-B (mediana pașilor 3–10 și 100…2.289 fără vârfuri) și pasul întreg cel mult **+1 %** peste 324,7 ms — DA, 60 %.
 
 Trece (pentru predarea către OS) doar cu FS-1 DA; FS-2 și FS-3 spun dacă merită.
+
+## 4. Rezultatul (după cod; sesiunea 519, T528 în `crates/nvidia-ga104/tests/calc_c210_r8_plan_impaturit.rs`)
+
+| | Cifra | Verdict |
+|---|---|---|
+| FS-1 | lista nopții neschimbată: aceleași 36 de rescrieri, `FoldReport { 12, 12, 12, scanned: 585 }`; **2.000 / 2.000** cuvinte puse la întâmplare (în zona P, la margini, chiar în afara ei, pe pași de 8 și de 4 octeți, în zonele de constante ale celorlalte lansări și în tabele): același răspuns ca vechea cercetare (1.006 refuzuri cu același mesaj și zona neatinsă, 994 trecute); T525a / e / f și T525b / c / d trec neschimbate (SIMULARE la bit pe pasul întreg) | **DA** |
+| FS-2 | o chemare pe lista nopții, singur, release, cloud: **0,280 ms** (mediana a 3 rulări: 0,280 / 0,359 / 0,242; vechea cercetare singură 1,8–2,4 ms) | **DA** |
+| FS-3 | pe placă, după ce OS-ul ia biblioteca | NETESTAT |
+
+Socoteala pentru noapte (DEDUS, cu raportul cloud ≈ workstation de la §2: 9,5 ms socotiți față de ~11 ms măsurați): 4 × 0,28 ≈ 1,1 ms
+pe pas în loc de ~11 → pasul nopții cu R-8 ≈ 324,7 + ~1,3 ≈ **326 ms** (+0,4 %), ~10 ms câștigați pe pas ≈ 13 minute pe o noapte de
+80.000 de pași. Nimic nou pentru placă: aceleași programe, aceleași cuvinte scrise în listă; se schimbă doar cât lucrează procesorul.

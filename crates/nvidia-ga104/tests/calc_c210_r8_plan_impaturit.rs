@@ -528,3 +528,197 @@ fn t525f_plan_refusals() {
     let shared = Plan::new_p_recalc(train::M513, 6, 512, &inputs, ARENA).unwrap();
     assert!(shared.with_folded_p().is_err(), "R8T-20: P comun");
 }
+
+// ---- T528 (C-210 COADA nr. 44, `docs/C-210_P626_VERDICT.md` §3, predictions FS-1…FS-3 pushed before this code,
+// `10175bc`; session 519): the faster scan inside `finish_folded` against the old one, kept here as the reference.
+
+/// The old scan, word for word (before session 519): is any 8-byte word, on every 4-byte step, inside a P zone?
+fn naive_first(b: &[u8], zones: &[u64], zbytes: u64) -> Option<usize> {
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        let x = u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+        if zones.iter().any(|&p| x >= p && x < p + zbytes) {
+            return Some(i);
+        }
+        i += 4;
+    }
+    None
+}
+
+fn cbuf_of(zone: &[u8], qva: u64) -> (usize, usize) {
+    let w = qmd_word(zone, qva);
+    let va = u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_LOWER(0).get(&w))
+        | u64::from(q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_ADDR_UPPER(0).get(&w)) << 32;
+    let size = (q::NVC6C0_QMDV03_00_CONSTANT_BUFFER_SIZE_SHIFTED4(0).get(&w) as usize) << 4;
+    ((va - ZONE) as usize, size)
+}
+
+/// FS-1: the same bytes, report and refusal as the old scan, on the night's list and on 2 000 made-up words written
+/// into the other launches' constant buffers and into the tables (inside, at the edges of and just outside a P zone,
+/// on 8- and on 4-byte steps).
+#[test]
+fn t528a_fast_scan_same_as_old() {
+    let b = plan_513().with_folded_p().unwrap();
+    let after = up_mib(ARENA + plan_513().bytes());
+    let sb = step(&b, after);
+    let zbytes = fold::zone_bytes(6, 12, 512).unwrap();
+    let zones: Vec<u64> = b.layers.iter().map(|l| l.p).collect();
+    let tb0: Vec<(u64, Vec<u8>)> = tables(&sb).iter().map(|(v, x)| (*v, x.to_vec())).collect();
+    // the attention QMDs (rewritten; their cbufs are checked whole before the scan): left alone here
+    let mut z1 = sb.zone.clone();
+    {
+        let tbr: Vec<(u64, &[u8])> = tb0.iter().map(|(v, x)| (*v, &x[..])).collect();
+        fold::finish_folded(
+            &mut z1, ZONE, &sb.list, &sb.shaped, sb.n_in, &sb.qmds, &tbr, &b, TODAY, FOLD,
+        )
+        .unwrap();
+    }
+    let mut all: Vec<u64> = sb.shaped.iter().chain(&sb.qmds).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    let attn: Vec<u64> = all
+        .iter()
+        .copied()
+        .filter(|&x| prog_of(&z1, x) != prog_of(&sb.zone, x))
+        .collect();
+    let others: Vec<u64> = all.iter().copied().filter(|x| !attn.contains(x)).collect();
+    // the unchanged list: the old scan finds nothing outside the attention's own `p`
+    let clean_others = others.iter().all(|&x| {
+        let (co, n) = cbuf_of(&sb.zone, x);
+        naive_first(&sb.zone[co..co + n], &zones, zbytes).is_none()
+    }) && tb0
+        .iter()
+        .all(|(_, t)| naive_first(t, &zones, zbytes).is_none());
+    let mut seed = 0x5eed_c210_0044_u64;
+    let mut rnd = |m: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % m
+    };
+    let (mut same, mut refused, mut passed, mut n) = (0, 0, 0, 0);
+    for _ in 0..2000 {
+        let mut z = sb.zone.clone();
+        let mut tb = tb0.clone();
+        let p = zones[rnd(zones.len() as u64) as usize];
+        let val = match rnd(6) {
+            0 => p,
+            1 => p + zbytes - 1,
+            2 => p + zbytes,
+            3 => p - 1,
+            4 => p + rnd(zbytes),
+            _ => rnd(u64::MAX),
+        };
+        let (bytes, at): (&mut [u8], usize) = if rnd(4) == 0 {
+            let t = rnd(tb.len() as u64) as usize;
+            let len = tb[t].1.len();
+            let at = 4 * rnd(((len - 8) / 4 + 1) as u64) as usize;
+            (&mut tb[t].1[..], at)
+        } else {
+            let x = others[rnd(others.len() as u64) as usize];
+            let (co, size) = cbuf_of(&z, x);
+            let at = co + 4 * rnd(((size - 8) / 4 + 1) as u64) as usize;
+            (&mut z[..], at)
+        };
+        bytes[at..at + 8].copy_from_slice(&val.to_le_bytes());
+        // the old answer
+        let old_cbuf = others.iter().any(|&x| {
+            let (co, n) = cbuf_of(&z, x);
+            naive_first(&z[co..co + n], &zones, zbytes).is_some()
+        });
+        let old_tab = tb
+            .iter()
+            .any(|(_, t)| naive_first(t, &zones, zbytes).is_some());
+        let want: Result<(), &str> = if old_cbuf {
+            Err("R-8: o alta lansare numeste o zona P impaturita")
+        } else if old_tab {
+            Err("R-8: un tabel numeste o zona P impaturita")
+        } else {
+            Ok(())
+        };
+        let before = z.clone();
+        let tbr: Vec<(u64, &[u8])> = tb.iter().map(|(v, x)| (*v, &x[..])).collect();
+        let got = fold::finish_folded(
+            &mut z, ZONE, &sb.list, &sb.shaped, sb.n_in, &sb.qmds, &tbr, &b, TODAY, FOLD,
+        );
+        n += 1;
+        let ok = match (&want, &got) {
+            (Err(w), Err(gpu_core::error::GpuError::InvalidArgument(g))) => {
+                refused += 1;
+                w == g && z == before
+            }
+            (Ok(()), Ok(r)) => {
+                passed += 1;
+                // the same 36 rewrites as on the clean list
+                (r.fwd, r.back0, r.back16) == (12, 12, 12)
+                    && attn.iter().all(|&x| {
+                        let o = (x - ZONE) as usize;
+                        z[o..o + 256] == z1[o..o + 256]
+                    })
+            }
+            _ => false,
+        };
+        if ok {
+            same += 1;
+        } else {
+            panic!("T528 FS-1: valoarea {val:#x} la {at:#x}: veche {want:?}, noua {got:?}");
+        }
+    }
+    println!(
+        "T528 FS-1 lista curata fara alte nume: {clean_others}; {n} stricaciuni: {same} la fel ca vechea cercetare ({refused} refuzate, {passed} trecute); {}",
+        da(clean_others && same == n && refused > 0 && passed > 0)
+    );
+    assert!(clean_others && same == n && refused > 0 && passed > 0);
+}
+
+/// FS-2 (informative, prints only: the CI's machines and builds differ): one call on the night's list.
+#[test]
+fn t528b_fast_scan_time() {
+    let b = plan_513().with_folded_p().unwrap();
+    let after = up_mib(ARENA + plan_513().bytes());
+    let sb = step(&b, after);
+    let tb: Vec<(u64, Vec<u8>)> = tables(&sb).iter().map(|(v, x)| (*v, x.to_vec())).collect();
+    let tbr: Vec<(u64, &[u8])> = tb.iter().map(|(v, x)| (*v, &x[..])).collect();
+    let zbytes = fold::zone_bytes(6, 12, 512).unwrap();
+    let zones: Vec<u64> = b.layers.iter().map(|l| l.p).collect();
+    let n = 20;
+    let t0 = std::time::Instant::now();
+    let mut rep = None;
+    for _ in 0..n {
+        let mut z = sb.zone.clone();
+        rep = Some(
+            fold::finish_folded(
+                &mut z, ZONE, &sb.list, &sb.shaped, sb.n_in, &sb.qmds, &tbr, &b, TODAY, FOLD,
+            )
+            .unwrap(),
+        );
+    }
+    let new_ms = t0.elapsed().as_secs_f64() * 1e3 / f64::from(n);
+    // the old scan alone, on the same words (the rest of the function is the same)
+    let mut all: Vec<u64> = sb.shaped.iter().chain(&sb.qmds).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    let t1 = std::time::Instant::now();
+    let mut hits = 0;
+    for _ in 0..n {
+        for &x in &all {
+            let (co, size) = cbuf_of(&sb.zone, x);
+            hits += usize::from(
+                naive_first(
+                    std::hint::black_box(&sb.zone[co..co + size]),
+                    &zones,
+                    zbytes,
+                )
+                .is_some(),
+            );
+        }
+        for (_, t) in &tb {
+            hits += usize::from(naive_first(std::hint::black_box(t), &zones, zbytes).is_some());
+        }
+    }
+    let old_scan_ms = t1.elapsed().as_secs_f64() * 1e3 / f64::from(n);
+    println!(
+        "T528 FS-2 finish_folded {new_ms:.3} ms pe lista (cercetarea veche singura {old_scan_ms:.3} ms; {hits} gasiri = p-ul propriu al celor 36 de lansari ale atentiei x {n}); {:?}; (CALCUL, procesorul acesta, nu workstation-ul)",
+        rep
+    );
+}

@@ -251,6 +251,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    verdictul P624, predicțiile pentru proba scurtă a rândului de noapte și pentru încăperea 16 × 768 cu toate economiile, costul reparației țintite (straturile 0–1 pe 32 de biți).
    Gata (sesiunea 517, `docs/C-210_NOAPTEA2_PREDICTII.md`, predicțiile în `b032239` înaintea testului T527): P624-1 / 2 DA (+0,67 %); R8N neschimbat;
    T527 CALCUL: 16 × 768 6 × 4 ÎNCAPE (+1.015 MiB) cu R-3 + R-8; reparația: +0 MiB, A +1…+5 ms (altă matematică), B +0,1…+0,8 ms (la bit fără depășire).
+44. [x] **Nota centrului 26 dec 13:48 la C-210 (probele P626 + P626b pe `cand-834m`):** verdictul R8N pe P626b și întrebarea „de ce R-8
+   costă +3 % pe faza a doua”. Sesiunea 519 (`docs/C-210_P626_VERDICT.md`, predicțiile FS `10175bc` înainte; T528): **R8N NEDECIS** (lipsesc
+   RP-1 și rândul de capăt; nimic nu contrazice), R8N-4 NU (+3,3 %); costul e pe procesor (`finish_folded` ~11 ms pe pas pe drumul critic al
+   rândului nopții, ascuns pe forma de bază) → cercetarea „nimic altceva nu numește P” făcută de ~8× mai iute, la fel ca înainte (FS-1 DA,
+   FS-2 DA 0,28 ms pe listă). FS-3 AȘTEAPTĂ: OS ia biblioteca, apoi rândul nopții.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

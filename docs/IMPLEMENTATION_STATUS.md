@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 516). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 26 dec 2026 (sesiunea 519). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -186,8 +186,12 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **P624** (MĂSURAT de centru): P624-1 DA (la bit), P624-2 DA (+0,67 %; socoteala mea 0,1–1 ms a fost prea mică, costul e la gazdă). R8N-1…4 neschimbate (absolut: 2.630 ± 10 MiB).
   **T527 1/1 PASS (CALCUL):** 16 × 768 6 × 4 cu zone comune + R-3 (−228,0005) + R-8 (−504,0000) → ÎNCAPE, marja +1.015 MiB, liber socotit 1.271; I16-1…4 DA, I16-5…7 pentru placă.
   **Reparația țintită (CALCUL / PRESUPUS):** f32 la straturile 0–1: +0 MiB; A (tot f32) +1…+5 ms, altă matematică la fiecare pas; B (ocolire doar la depășire) +0,1…+0,8 ms, la bit fără depășire. Nimic nou pentru placă.
+- **518** (26 dec 12:15): doar rânduiala rândurilor din `COMENZI.md` (hub). **519** (26 dec 14:08–, COADA nr. 44, nota C-210 13:48; `docs/C-210_P626_VERDICT.md`, predicțiile FS `10175bc` înainte): CI verde (`3bf1cf6`).
+  **P626b** (MĂSURAT de centru): **R8N NEDECIS** (fără RP-1 și fără rândul de capăt; 2 rânduri de pas și NaN-ul la 90.290 identice cu L3-B), R8N-4 NU (+3,3 %). **De ce +3 %:** `placa` aceeași, costul e pe procesor:
+  `finish_folded` pe fiecare din cele 4 liste ale pasului (~11 ms; pe forma de bază ascuns sub placă). **T528 2/2 PASS (CALCUL):** cercetarea zonelor P sortată + căutare binară, aceeași pază:
+  **FS-1 DA** (2.000 / 2.000 la fel ca vechea), **FS-2 DA** (2,38 → 0,28 ms pe listă, cloud); FS-3 NOT TESTED (placa). Interfața neschimbată; T525 trec; fmt, clippy `-D warnings`, no_std. Nota OS `C-210_R8_cercetarea_rapida.md`.
 ## 9. Următorul pas
 
-**Noaptea 2 („da” 26 dec 09:30):** proba scurtă a rândului de noapte (R8N-1…4) și proba de încăpere 16 × 768 (I16-5…7) — OS + centrul; apoi verdictele. Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
+**Noaptea 2 (Adrian 26 dec 13:46):** verdictul nopții după S248 (Kronos); proba de încăpere 16 × 768 (I16-5…7); FS-3 după ce OS-ul ia biblioteca (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.

@@ -1144,3 +1144,6 @@ rândul n − 1 − i) e o idee publică veche (stocarea „rectangular full pac
 
 `Plan::with_folded_p`, `attn_fold::finish_folded`, T525 (sesiunea 513, 26 dec 2026, COADA nr. 39 pasul 2): scrise de noi; mutarea arenei urmează `with_dead_zones_out`
 (R-3, tot al nostru), rescrierea în loc a QMD-urilor urmează `flash_step::finish_flash` (al nostru). Niciun cod copiat, nimic GPL, niciun octet de firmware NVIDIA.
+
+`attn_fold::first_inside` și cercetarea sortată din `finish_folded`, T528 (sesiunea 519, 26 dec 2026, COADA nr. 44): scrise de noi (o căutare
+binară obișnuită peste zonele sortate); aceeași pază ca înainte. Niciun cod copiat, nimic GPL.

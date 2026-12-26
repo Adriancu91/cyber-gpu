@@ -294,6 +294,20 @@ fn qmd_words(zone: &[u8], off: usize) -> [u32; nvidia_rm570::QMD_SIZE / 4] {
     w
 }
 
+/// The offset of the first 8-byte little-endian word of `b`, read on every 4-byte step (offsets 0, 4, 8, … while 8 bytes
+/// are left), for which `inside` holds; each 4-byte word is read once.
+fn first_inside(b: &[u8], inside: &impl Fn(u64) -> bool) -> Option<usize> {
+    let mut words = b.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c));
+    let mut prev = words.next()?;
+    for (j, w) in words.enumerate() {
+        if inside(u64::from(prev) | u64::from(w) << 32) {
+            return Some(4 * j);
+        }
+        prev = w;
+    }
+    None
+}
+
 /// The arguments of an `attn_fwd`-shaped F32 launch (its 0x100-byte cbuf; the batch = grid z).
 fn f_args(x: &crate::train_step::Launch) -> FArgs {
     let cb = &x.cbuf;
@@ -399,8 +413,22 @@ pub fn finish_folded(
     };
     let (b, h, t) = (plan.batch as u32, plan.arch.heads as u32, plan.len as u32);
     let zbytes = zone_bytes(b, h, t).ok_or(bad("R-8: forma atentiei"))?;
-    let zones: Vec<u64> = plan.layers.iter().map(|l| l.p).collect();
-    let inside = |x: u64| zones.iter().any(|&p| x >= p && x < p + zbytes);
+    // C-210 COADA nr. 44 (FS-1…FS-3): the same test as `zones.iter().any(|&p| x >= p && x < p + zbytes)`, faster: the
+    // zones sorted, a range check first, then a binary search (all zones have the same length, so the zone with the
+    // largest start <= x is the only one that can hold x).
+    let mut zones: Vec<u64> = plan.layers.iter().map(|l| l.p).collect();
+    zones.sort_unstable();
+    let (lo, hi) = match (zones.first(), zones.last()) {
+        (Some(&a), Some(&z)) => (a, z.saturating_add(zbytes)),
+        _ => (1, 0),
+    };
+    let inside = |x: u64| {
+        if x < lo || x >= hi {
+            return false;
+        }
+        let i = zones.partition_point(|&p| p <= x);
+        i > 0 && x - zones[i - 1] < zbytes
+    };
     // (QMD offset, new words) and the QMD indices already checked
     let mut new_qmds: Vec<(usize, [u32; nvidia_rm570::QMD_SIZE / 4])> = Vec::new();
     let mut done: Vec<usize> = Vec::new();
@@ -529,24 +557,19 @@ pub fn finish_folded(
         let (cva, size) = cbuf_of(&w);
         let co = at_zone(cva, size)?;
         let ours = ours_va.contains(&qva);
-        let mut i = 0;
-        while i + 8 <= size {
-            let x = le64(zone, co + i);
-            // the folded programs' own `p` (at 0x700 + 8, as today's)
-            if inside(x) && !(ours && i == 0x708) {
-                return Err(bad("R-8: o alta lansare numeste o zona P impaturita"));
-            }
-            i += 4;
+        // every 8-byte word starting on a 4-byte step, as before; the folded programs' own `p` (at 0x700 + 8, as
+        // today's) is allowed
+        if let Some(i) = first_inside(&zone[co..co + size], &inside)
+            && (!(ours && i == 0x708)
+                || first_inside(&zone[co + 0x70c..co + size], &inside).is_some())
+        {
+            return Err(bad("R-8: o alta lansare numeste o zona P impaturita"));
         }
         rep.scanned += 1;
     }
     for &(_, tb) in tables {
-        let mut i = 0;
-        while i + 8 <= tb.len() {
-            if inside(le64(tb, i)) {
-                return Err(bad("R-8: un tabel numeste o zona P impaturita"));
-            }
-            i += 4;
+        if first_inside(tb, &inside).is_some() {
+            return Err(bad("R-8: un tabel numeste o zona P impaturita"));
         }
     }
     for (qo, w) in new_qmds {
