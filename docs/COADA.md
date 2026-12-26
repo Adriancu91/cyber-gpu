@@ -239,6 +239,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    „de ce 8.192 n-a ajuns aici, când la (b) trecuse; ce podea e sigură”. Gata (sesiunea 514, `docs/C-210_GARDA_PROBA_VERDICT.md`, T526 3/3 PROCESOR):
    G1 DA, **G2 NU** (3 refaceri, până la 2.048), G3 DA, G4 NEDECIS (sha256 la capăt necitit); la (b) greutățile erau altele; podeaua 1.024 rămâne, nicio scară fixă.
 
+41. [x] **Nota centrului 26 dec 05:06 la C-210 (probele L-3 pe `cand-834i`):** întrebarea „de ce L3-B nu are rândul `check … DA` și `liber dupa arena`” +
+   închiderea G4. Gata (sesiunea 515, `docs/C-210_L3_VERDICT.md`): lipsa e firească (rândul se scrie doar la capăt; `check` a rulat pe pasul 88.001 și a trecut);
+   G4 DA; nota OS `integration/cyber-universe/C-210_L3_check_la_NaN.md`.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
