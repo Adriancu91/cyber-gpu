@@ -292,6 +292,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    16 × 768 nemăsurată, L-3 paza din primii pași ai liniei noi, L-4 condiția ZERO-ACC, L-5 notele pe placă? Ordinea: A1 → L-1 → A2 → A3 →
    A4 / A6. Fără cod. AȘTEAPTĂ: `REZULTAT.md` al probei GC (A1) și V-ul lui Kronos (L-1).
 
+53. [x] **Nota centrului 27 dec 12:55 la C-210 (proba GC pe `cand-857g`, `rezultate/2026-12-27-workstation-gc/`; PLAN-5-IANUARIE A1):** verdictul GC-1…GC-5
+   (scris înainte, `C-210_GARDA_CRESTE_PROBA.md`, `1178405`): **5 / 5 DA → TRECE** (GC-1 25 / 25 la bit, verificat și de noi; GC-2 urcări după 90.539 / 90.789 /
+   91.039; GC-3 toate numere, 0 puncte scrise); **CGQ-2′ DA**. T533 1/1 CALCUL: biblioteca dă la caracter rândurile pazei de pe placă. Biblioteca neschimbată.
+   Nota `docs/C-210_GC_VERDICT.md`. AȘTEAPTĂ: CGQ-1 / CGQ-3 la prima noapte cu cheia; fixarea lui G = 250 (Kronos / Adrian).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
