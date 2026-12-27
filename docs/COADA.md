@@ -272,6 +272,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    neschimbate; §4 cheia G în punct. Sesiunea 523 (`docs/C-210_GARDA_CHEIA_G.md`, predicțiile în `1b2a90c` înaintea testului T531): `garda_creste`,
    `meta_with_grow`, `resumed_with_grow`, `grow_key_line`; T531 6/6 CALCUL. Nota OS `integration/cyber-universe/C-210_garda_cheia_g.md`. AȘTEAPTĂ: legarea în OS.
 
+49. [x] **Nota centrului 27 dec 00:39 la C-210 (proba I16 pe `cand-857e`, `rezultate/2026-12-27-workstation-i16/`):** verdictul I16-5…I16-7
+   (scris înainte, `C-210_NOAPTEA2_PREDICTII.md` §3): **3 DA** (liber după arenă 1.280 în 1.100–1.450; rândul ține, `rescrise 16/16/16`; pasul 349,5 ms),
+   trece; cu I16-1…4 7 / 7 DA. Marja porții la liberul măsurat = cea socotită (1.035), liberul după arenă −11 MiB față de socoteală.
+   FS-3 tot NEDECIS (`2e57096` pe `b6f38fa`). Fără cod. Nota `docs/C-210_I16_VERDICT.md`.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

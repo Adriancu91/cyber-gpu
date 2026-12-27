@@ -109,3 +109,7 @@ Metoda reface întâi cifrele de la 12 straturi (R-3 239.075.840 B = T517, R-8 3
 
 I16-5…I16-7 rămân pentru placă. Pe scurt: **16 × 768 la 6 × 4 cu toate economiile încape** după bibliotecă (de la „la limită” +303 la
 „încape” +1.015), fără starea în RAM și fără P comun. Liberul de 1.271 MiB e o socoteală, nu o măsurătoare.
+
+## 6. Verdictul pe placă (sesiunea 524, 27 dec 02:10)
+
+I16-5 **DA** (1.280 MiB), I16-6 **DA**, I16-7 **DA** (349,5 ms) → proba de încăpere **trece**; amănuntele: `docs/C-210_I16_VERDICT.md`.
