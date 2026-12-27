@@ -306,6 +306,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    `worst_fit`), predicțiile PF-C1…PF-3 înainte (`45b439b`); T535 1/1 CALCUL: simboluri +1.035 INCAPE, bucăți +3.631 INCAPE. Biblioteca: `model_mare::worst_fit` (adăugat).
    Nota `docs/C-210_A3_VERDICT.md` + `integration/cyber-universe/C-210_poarta_pe_faze.md`. AȘTEAPTĂ: hotărârea centrului / Adrian și codul OS; PF-1 / PF-2 pe placă.
 
+56. [x] **PREDAREA OS `bdca408` (P6-644, R45-1; răspunsul la nota centrului 19:25 la C-210):** verificarea Cyber-GPU — T536 1/1 CALCUL: formula OS
+   prin biblioteca noastră dă bucăți 3.586 MiB INCAPE +3.631 (OS: 3.585 / +3.632, rotunjire), simboluri la trecere INCAPE +1.035 (cât liberul ≥ 6.951 MiB);
+   R45-1 corect, echivalent cu P-A la 16 × 768. Predicția pentru A4 (PF-1R, PF-2, PF-4, înainte): `docs/C-210_R45-1_VERIFICARE.md`. Sesiunea 531.
+   AȘTEAPTĂ: noaptea A4 pe un candidat cu `bdca408` (centrul).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

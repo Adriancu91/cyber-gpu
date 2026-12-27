@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 27 dec 2026 (sesiunea 530). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 27 dec 2026 (sesiunea 531). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -189,9 +189,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **Răspunsul (`docs/C-210_A3_VERDICT.md`):** azi un rând care nu e probă (> 26.000 de pași) e REFUZAT la LA LIMITA; poarta pe bucăți = arena pe simboluri − economiile planului de bucăți. Propunerea P-A + PF-C1…PF-3 înainte (`45b439b`);
   **T535 1/1 CALCUL**: simboluri +1.035 INCAPE, bucăți +3.631 INCAPE, `worst_fit` → pornește. Biblioteca: `model_mare::worst_fit` (adăugat). Local: fmt, clippy `-D warnings`, no_std, lib + T535 / T534 / T527 / C-209 PASS. NOT TESTED pe placă.
 
+- **531** (27 dec 22:08–, COADA nr. 56, PREDAREA OS `bdca408` / P6-644 R45-1, răspunsul la nota 19:25): CI `5620f2a` / `0443ecd` în lucru (rularea ~4 h, nimic roșu).
+  **Verificarea (`docs/C-210_R45-1_VERIFICARE.md`): T536 1/1 CALCUL** — formula OS prin biblioteca noastră: bucăți 3.586 MiB INCAPE +3.631 (OS 3.585 / +3.632, rotunjire),
+  `acc` din budget = al planului pe bucăți, simboluri la trecere INCAPE +1.035 (cât liberul MĂSURAT ≥ 6.951 MiB); R45-1 corect, echivalent cu P-A la 16 × 768.
+  Predicția A4 pe `bdca408` (înainte): PF-1R marja 3.632 ± 40, PF-2 4.020 ± 10, PF-4 simboluri +1.035 ± 40; trece doar cu PF-1R și PF-2 DA. Biblioteca neschimbată.
+  Local: fmt, clippy `-D warnings`, no_std, T536 + T535 PASS. NOT TESTED pe placă.
+
 ## 9. Următorul pas
 
-**Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze P-A: hotărârea centrului / Adrian + codul OS (`integration/cyber-universe/C-210_poarta_pe_faze.md`), apoi PF-1 / PF-2 pe placă; A4 confirmă A3-5; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
+**Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536) → la noaptea A4 PF-1R / PF-2 / PF-4 (`docs/C-210_R45-1_VERIFICARE.md`); P-A pasul 1 doar dacă PF-4 NU; A4 confirmă A3-5; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
 **Urcarea pazei:** G = 250 are „da” (20:52); proba GC TRECE (528, 5 / 5 DA, CGQ-2′ DA) — fixarea lui G în pre-înregistrare e a lui Kronos / Adrian; cheia G (`C-210_garda_cheia_g.md`): legarea în OS, apoi CGQ-1, CGQ-2′ (la proba GC), CGQ-3 (erata 526); o noapte cu G = 250 din greutățile 117.064 = pachet nou Kronos + `punct-nou` (alegerea Kronos / Adrian); G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 PASS pe placă (524: 1.280 MiB liberi, 349,5 ms) → cifra pentru brațul B (Kronos / Adrian); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **ZERO-ACC:** hotărârea și codul OS (scoaterea scrierii a doua), apoi ZQ-1…3 pe o probă. **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.
