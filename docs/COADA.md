@@ -287,6 +287,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    greșită); CGQ-2′ nou, scris înaintea probei (copia 88.000 la proba GC); §4 al reviziei confirmat pe bibliotecă (T531 CG-4). Fără cod. AȘTEAPTĂ: legarea
    cheii G în OS și proba GC; drumul unei nopți cu G = 250 îl aleg Kronos și Adrian.
 
+52. [x] **Nota centrului 27 dec 11:07 la C-210 (`centru/PLAN-5-IANUARIE.md`, partea A): ce lipsește din listă și ordinea Cyber-GPU.**
+   Sesiunea 527 (`docs/C-210_PLAN_5_IANUARIE.md`): L-1 tokenizerul legat de V 16 384 / ctx 512 (alt V = muncă nouă), L-2 faza pe bucăți la
+   16 × 768 nemăsurată, L-3 paza din primii pași ai liniei noi, L-4 condiția ZERO-ACC, L-5 notele pe placă? Ordinea: A1 → L-1 → A2 → A3 →
+   A4 / A6. Fără cod. AȘTEAPTĂ: `REZULTAT.md` al probei GC (A1) și V-ul lui Kronos (L-1).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
