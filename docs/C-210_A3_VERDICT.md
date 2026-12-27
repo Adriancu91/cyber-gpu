@@ -59,3 +59,16 @@ schimbă înțelesul probei (punctele separate). Hotărârea: centrul / Adrian; 
 
 **Regula:** P-A TRECE doar cu PF-1 și PF-2 DA. Dacă poarta spune `NU INCAPE` la una din faze: NU, nimic mapat (siguranța neatinsă).
 Ce rămâne NEDECIS și după P-A: trecerea bucăți → simboluri pe placă (L-2; doar noaptea o vede).
+
+## 5. Rezultatul CALCUL — T535 1 / 1 PASS, PF-C1 … PF-C3 DA
+`cargo test --release -p nvidia-ga104 --test calc_c210_poarta_pe_faze -- --nocapture` (planurile bibliotecii, pe gazdă; nimic pe placă):
+
+| | Cifra | Verdict |
+|---|---|---|
+| azi | budget 6.914 − R-3 bucăți 57 → **LA LIMITA +360 MiB**: probă DA, rând lung **refuzat** (= A3 măsurat) | — |
+| PF-C1 | faza pe simboluri: 6.914 − (R-3 228,0 + R-8 504,0) → **INCAPE +1.035 MiB** (= I16 măsurat) | **DA** |
+| PF-C2 | faza pe bucăți: arena 2.656 + `acc` 482 + zonele 447 = 3.586 MiB → **INCAPE +3.631 MiB** (MĂSURAT A3: 3.454 MiB ținuți; socoteala e cu 132 MiB mai strictă, ca la T534) | **DA** |
+| PF-C3 | formula de azi reproduce +360; `worst_fit` = faza pe simboluri, INCAPE → rândul lung **pornește** | **DA** |
+
+Biblioteca: `model_mare::worst_fit(a, b)` nou (prin adăugare; nimic redenumit). Restul (rândul porții cu ambele faze) e cod OS:
+`integration/cyber-universe/C-210_poarta_pe_faze.md`.

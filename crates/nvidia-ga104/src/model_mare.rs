@@ -261,6 +261,18 @@ pub fn may_start(f: Fit, probe: bool) -> bool {
     }
 }
 
+/// The tighter of two verdicts (C-210 A3, P-A: a patch-phase run is judged on its own phase and on the token phase that
+/// follows it): [`Fit::NoFit`] before [`Fit::AtLimit`] before [`Fit::Fits`]; within a kind, the smaller margin (or the
+/// larger shortfall).
+pub fn worst_fit(a: Fit, b: Fit) -> Fit {
+    // Signed margin above the reserve: a shortfall is negative.
+    let m = |f: Fit| match f {
+        Fit::Fits { margin_mib } | Fit::AtLimit { margin_mib } => margin_mib,
+        Fit::NoFit { missing_mib } => -missing_mib,
+    };
+    if m(b) < m(a) { b } else { a }
+}
+
 /// MEASURED, night 7 (`cand-766a`, 20 Dec): median step at #513, batch 6 × 4, µs; the parts that grow with the
 /// weights only (optimizer, q8 copies, f16 copy, os-620 profile); one chain at batch b = 11.17 + 9.88 · b ms (T444).
 const STEP_513_US: f64 = 273_295.0;

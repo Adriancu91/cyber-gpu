@@ -300,6 +300,12 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    la 16 × 768 pe faza pe bucăți (L-2 liberul pe bucăți, R3b, FS-3, pasul), scrise înaintea probei (`146a9b6`): `docs/C-210_A3_PREDICTIE.md`. T534 1/1 CALCUL: A3-C1 R-3 pe bucăți −57,0005 MiB la 16 = la 12; A3-C2 poarta
    +360 MiB LA LIMITA; A3-C3 liber după arenă pe bucăți ~4.003 MiB; pasul ~114 ms. Biblioteca neschimbată. AȘTEAPTĂ: proba A3 (centrul).
 
+55. [x] **Nota centrului 27 dec 19:25 la C-210 (proba A3 pe `cand-857h`, `rezultate/2026-12-27-workstation-a3/`):** verdictul A3 după regula scrisă înainte
+   (`C-210_A3_PREDICTIE.md`): **A3-1…A3-6 DA → TRECE** (A3-5: cheia `marit 12 -> 16 printre` DEDUS din cod, A4 o confirmă). **Întrebarea:** azi un rând care nu e
+   probă (> 26.000 de pași) e **refuzat** la LA LIMITA; poarta amestecă arena pe simboluri cu economiile planului de bucăți. Propunerea P-A (fiecare fază cu planul ei,
+   `worst_fit`), predicțiile PF-C1…PF-3 înainte (`45b439b`); T535 1/1 CALCUL: simboluri +1.035 INCAPE, bucăți +3.631 INCAPE. Biblioteca: `model_mare::worst_fit` (adăugat).
+   Nota `docs/C-210_A3_VERDICT.md` + `integration/cyber-universe/C-210_poarta_pe_faze.md`. AȘTEAPTĂ: hotărârea centrului / Adrian și codul OS; PF-1 / PF-2 pe placă.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
