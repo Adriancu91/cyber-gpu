@@ -81,8 +81,12 @@ impl Rng {
 }
 
 fn initial() -> Vec<Vec<f32>> {
+    initial_for(MINI)
+}
+
+fn initial_for(arch: Arch) -> Vec<Vec<f32>> {
     let mut g = Rng(0x00c1_9e10_2026_1124);
-    MINI.tensors()
+    arch.tensors()
         .iter()
         .map(|t| {
             let n = t.elements();
@@ -178,6 +182,12 @@ fn board() -> CommandProcessor {
 }
 
 fn submit(cp: &mut CommandProcessor, first: &mut u32, launches: &[MixedLaunch]) {
+    assert!(submit_try(cp, first, launches), "lista refuzata de SIM");
+}
+
+/// [`submit`] that reports a refusal of the simulated board (e.g. `mm_tc` on non-finite f16 inputs) instead of
+/// panicking.
+fn submit_try(cp: &mut CommandProcessor, first: &mut u32, launches: &[MixedLaunch]) -> bool {
     let (zone, qmds) = ts::pack_mixed_gelu(launches, prog_va, TC, TCG, ZONE).unwrap();
     assert!(zone.len() as u64 <= REC - ZONE, "zona de control prea mare");
     cp.mem.write(ZONE, &zone);
@@ -192,8 +202,9 @@ fn submit(cp: &mut CommandProcessor, first: &mut u32, launches: &[MixedLaunch]) 
     let bytes: Vec<u8> = w[..nw].iter().flat_map(|x| x.to_le_bytes()).collect();
     cp.mem.write(PUSH, &bytes);
     let e = push::gpfifo_entry(PUSH, nw as u32, false).unwrap();
-    cp.run_gpfifo(&[(e.entry0, e.entry1)]).unwrap();
+    let ok = cp.run_gpfifo(&[(e.entry0, e.entry1)]).is_ok();
     *first = first.wrapping_add(n as u32 + 1);
+    ok
 }
 
 fn put(cp: &mut CommandProcessor, set: Vec<(u64, Vec<u8>)>) {
@@ -211,8 +222,12 @@ enum Kind {
 }
 
 fn base_plan(kind: Kind) -> Plan {
+    base_plan_for(MINI, kind)
+}
+
+fn base_plan_for(arch: Arch, kind: Kind) -> Plan {
     let x = &batches()[0].0;
-    let p = Plan::new(MINI, B, T, x, HEAP).unwrap();
+    let p = Plan::new(arch, B, T, x, HEAP).unwrap();
     match kind {
         Kind::Plain => p.resident().unwrap(),
         Kind::Fused => p.with_fused_back().with_fused_gelu().resident().unwrap(),
@@ -260,6 +275,8 @@ struct Run {
     norms: Vec<u32>,
     weights: Vec<u32>,
     acc: Vec<u32>,
+    /// T532: (step, micro-batch) of the first list the simulated board refused; the run stops there.
+    refused: Option<(usize, usize)>,
 }
 
 fn bits(v: &[f32]) -> Vec<u32> {
@@ -269,11 +286,41 @@ fn bits(v: &[f32]) -> Vec<u32> {
 /// `steps` optimizer steps of `n` micro-batches (batch `(s·n + i) % NB`); `shared` = `micro_mixed_shared` + the copy
 /// after micro-batch 0, else today's `micro_mixed`.
 fn run(kind: Kind, n: usize, steps: usize, shared: bool) -> Run {
+    run_full(MINI, kind, n, steps, shared, false)
+}
+
+/// T532 (ZERO-ACC): bytes that are anything but zero — quiet / signalling NaN, ±inf, the largest f32, random bits.
+fn garbage(bytes: usize) -> Vec<u8> {
+    let mut g = Rng(0x2e40_acc0_2026_1227);
+    let pick = [
+        0x7fc0_0001u32,
+        0x7f80_0001,
+        0x7f80_0000,
+        0xff80_0000,
+        0x7f7f_ffff,
+        0xff7f_ffff,
+    ];
+    (0..bytes / 4)
+        .flat_map(|i| {
+            let r = g.next();
+            let w = if i % 3 == 0 {
+                pick[(r % pick.len() as u64) as usize]
+            } else {
+                (r >> 7) as u32
+            };
+            w.to_le_bytes()
+        })
+        .collect()
+}
+
+/// [`run`] on `arch` (its `ctx` may exceed the text length `T`); `dirty` = `acc` starts as [`garbage`] instead of
+/// [`Accum::uploads`]' zeros.
+fn run_full(arch: Arch, kind: Kind, n: usize, steps: usize, shared: bool, dirty: bool) -> Run {
     let mut cp = board_with_copy();
-    let params = initial();
+    let params = initial_for(arch);
     let opt = AdamW::new(&params, LR, 0.9, 0.999, 1e-8, 0.1);
     let data = batches();
-    let one = base_plan(kind);
+    let one = base_plan_for(arch, kind);
     let acc = Accum::new(&one, n).unwrap();
     let pick = |s: usize, i: usize| (s * n + i) % NB;
     let d0 = &data[pick(0, 0)];
@@ -284,11 +331,16 @@ fn run(kind: Kind, n: usize, steps: usize, shared: bool) -> Run {
             .uploads(&params, &d0.0, &d0.1)
             .unwrap(),
     );
-    put(&mut cp, acc.uploads(&one));
+    if dirty {
+        cp.mem.write(acc.acc, &garbage(acc.extra_bytes() as usize));
+    } else {
+        put(&mut cp, acc.uploads(&one));
+    }
     put(&mut cp, acc.mixed_uploads(&one, S).unwrap());
     let mut first = 0x7000u32;
     let (mut losses, mut norms) = (Vec::new(), Vec::new());
-    for s in 0..steps {
+    let mut refused = None;
+    'run: for s in 0..steps {
         let mut sum = 0.0f64;
         for i in 0..n {
             let (x, y) = &data[pick(s, i)];
@@ -301,7 +353,10 @@ fn run(kind: Kind, n: usize, steps: usize, shared: bool) -> Run {
                 acc.micro_mixed(&plan, i, Recipe::AdamW513, &opt, st, S)
             }
             .unwrap();
-            submit(&mut cp, &mut first, &list);
+            if !submit_try(&mut cp, &mut first, &list) {
+                refused = Some((s + 1, i));
+                break 'run;
+            }
             if shared && i == 0 {
                 submit_copy(&mut cp, &mut first, acc.first_copy(&plan).unwrap());
             }
@@ -319,6 +374,7 @@ fn run(kind: Kind, n: usize, steps: usize, shared: bool) -> Run {
         norms,
         weights: bits(&cp.mem.read_f32s(one.w, one.n_params).unwrap()),
         acc: bits(&cp.mem.read_f32s(acc.acc, one.n_params).unwrap()),
+        refused,
     }
 }
 
@@ -497,5 +553,70 @@ fn t495d_kronos_shapes_take_the_copy() {
             p.n_params,
             c.bytes as f64 / 1e6
         );
+    }
+}
+
+/// T532 (ZERO-ACC, `docs/C-210_ZERO_ACC.md`, predictions ZA-1…ZA-4 written before this test): what the library needs
+/// in `acc` before step 1. `acc` starts as garbage instead of 0; the run is compared bit for bit with the zero run.
+#[test]
+fn t532_what_acc_must_hold_at_start() {
+    let long = Arch { ctx: 64, ..MINI };
+    for kind in [Kind::Plain, Kind::Fused] {
+        for n in [2usize, 4] {
+            for (arch, name) in [(MINI, "lungimea = ctx"), (long, "lungimea < ctx")] {
+                for shared in [true, false] {
+                    let clean = run_full(arch, kind, n, 3, shared, false);
+                    let dirty = run_full(arch, kind, n, 3, shared, true);
+                    assert!(
+                        clean.losses.iter().all(|b| f32::from_bits(*b).is_finite())
+                            && clean.norms.iter().all(|b| f32::from_bits(*b).is_finite()),
+                        "{kind:?} n = {n} {name}: rularea cu 0 e numere"
+                    );
+                    assert_eq!(clean.refused, None);
+                    let same = dirty == clean;
+                    let dw = dirty
+                        .weights
+                        .iter()
+                        .zip(&clean.weights)
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    let bad_w = dirty
+                        .weights
+                        .iter()
+                        .filter(|b| !f32::from_bits(**b).is_finite())
+                        .count();
+                    let norm_ok = dirty.norms.iter().all(|b| f32::from_bits(*b).is_finite());
+                    let za = match (shared, arch.ctx == T) {
+                        (true, true) => "ZA-1",
+                        (true, false) => "ZA-2",
+                        (false, true) => "ZA-3",
+                        (false, false) => "ZA-4",
+                    };
+                    println!(
+                        "{za} {kind:?} n = {n} {name} {}: la bit {same}, greutati diferite {dw} / {} (ne-numere {bad_w}), normele {:?}, refuzat {:?}",
+                        if shared {
+                            "zone comune"
+                        } else {
+                            "drumul de azi"
+                        },
+                        clean.weights.len(),
+                        dirty
+                            .norms
+                            .iter()
+                            .map(|b| f32::from_bits(*b))
+                            .collect::<Vec<_>>(),
+                        dirty.refused
+                    );
+                    if shared || arch.ctx == T {
+                        assert!(same, "{za} {kind:?} n = {n}: gunoiul din acc nu conteaza");
+                    } else {
+                        assert!(
+                            !same && (dw > 0 || !norm_ok),
+                            "{za} {kind:?} n = {n}: aici acc = 0 e necesar"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

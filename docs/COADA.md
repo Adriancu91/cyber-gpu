@@ -277,6 +277,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    trece; cu I16-1…4 7 / 7 DA. Marja porții la liberul măsurat = cea socotită (1.035), liberul după arenă −11 MiB față de socoteală.
    FS-3 tot NEDECIS (`2e57096` pe `b6f38fa`). Fără cod. Nota `docs/C-210_I16_VERDICT.md`.
 
+50. [x] **Predarea e25-revizie-motor `ZERO-ACC.md` (27 dec 05:31): scrierea a doua a zerourilor în `acc` la pornire (~66 / ~85 s, cod OS).**
+   Partea bibliotecii: ce trebuie să fie în `acc` înaintea pasului 1. Sesiunea 525 (`docs/C-210_ZERO_ACC.md`, predicțiile în `f469782` înaintea testului):
+   **T532 16/16 SIMULARE, ZA-1…ZA-4 DA** — cu zone comune sau cu lungimea = `ctx`, gunoiul din `acc` nu schimbă niciun bit; doar fără zone comune și
+   cu lungimea < `ctx` e nevoie de 0. Biblioteca neschimbată. Nota OS `integration/cyber-universe/C-210_zero_acc.md` (ZQ-1…3). AȘTEAPTĂ: hotărârea OS.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
