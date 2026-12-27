@@ -45,5 +45,16 @@ A3-C1 R-3 pe planul de bucăți la 16 straturi = cel de la 12 la octet (DA, 90 %
 în banda A3-1 (DA, 80 %); A3-C3 liberul după arenă pe bucăți, socotit din P626 + diferența bibliotecii 12 → 16, în banda A3-2 (DA, 70 %).
 Rezultatul se scrie în §5, cu NU-urile lui, fără să schimbe benzile din §2.
 
-## 5. Rezultatul CALCUL
-(se completează după T534)
+## 5. Rezultatul CALCUL — T534 1 / 1 PASS, A3-C1 … A3-C3 DA
+`cargo test --release -p nvidia-ga104 --test calc_c210_a3_bucati_16 -- --nocapture` (planurile bibliotecii, pe gazdă; nimic pe placă):
+
+| | Cifra | Verdict |
+|---|---|---|
+| A3-C1 | R-3 pe planul de bucăți: **−57,0005 MiB la 12 și la 16 straturi** (aceiași octeți: dlogits + dwide nu depind de straturi) | **DA** |
+| A3-C2 | poarta pe bucăți la 7.474 MiB: budget 6.915 − R-3 57 = 6.858 MiB → **marja +360 MiB, LA LIMITA** (ca e25 A3 §3, socotit de ei separat) | **DA** |
+| A3-C3 | liber după arenă pe bucăți: 4.786 − 782,9 MiB (arena +594,7, `acc` +108,2, zonele +80,0) = **4.003 MiB** | **DA** |
+
+Pasul (pentru A3-7, informativ): aritmetica pe simbol la T = 128 crește de **1,2913** ori → **~114 ms** din 88,4 ms (I16 pe simboluri a crescut 1,285 ×).
+**Cât de sigură e C3:** la P626, 7.474 − (arena + `acc` + zonele de la 12) = 4.671, nu 4.786 măsurat: zonele de pe bucăți (sau liberul de dinaintea arenei)
+nu sunt exact cele ale porții. De aceea C3 pornește de la cifra măsurată și adaugă doar diferența; dacă zonele de pe bucăți nu cresc deloc, liberul
+iese ~4.083 MiB — tot în banda A3-2. Benzile din §2 rămân cum au fost scrise.
