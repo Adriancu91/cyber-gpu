@@ -280,7 +280,7 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 50. [x] **Predarea e25-revizie-motor `ZERO-ACC.md` (27 dec 05:31): scrierea a doua a zerourilor în `acc` la pornire (~66 / ~85 s, cod OS).**
    Partea bibliotecii: ce trebuie să fie în `acc` înaintea pasului 1. Sesiunea 525 (`docs/C-210_ZERO_ACC.md`, predicțiile în `f469782` înaintea testului):
    **T532 16/16 SIMULARE, ZA-1…ZA-4 DA** — cu zone comune sau cu lungimea = `ctx`, gunoiul din `acc` nu schimbă niciun bit; doar fără zone comune și
-   cu lungimea < `ctx` e nevoie de 0. Biblioteca neschimbată. Nota OS `integration/cyber-universe/C-210_zero_acc.md` (ZQ-1…3). AȘTEAPTĂ: hotărârea OS.
+   cu lungimea < `ctx` e nevoie de 0. Biblioteca neschimbată. Nota OS `integration/cyber-universe/C-210_zero_acc.md` (ZQ-1…3). Proba pe `cand-857i`: TRECE (nr. 57).
 
 51. [x] **Predarea e25-revizie-motor `CHEIA-G-84701ee.md` (27 dec 08:30): „noaptea cu G = 250 din 117.064” nu e o reluare pe codul OS de azi.**
    Sesiunea 526 (`docs/C-210_CHEIA_G_ERATA.md`): ERATĂ la CGQ-2 / nota cheii G / verdictul nopții 2 §5 (partea bibliotecii corectă, presupunerea despre OS
@@ -310,6 +310,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    prin biblioteca noastră dă bucăți 3.586 MiB INCAPE +3.631 (OS: 3.585 / +3.632, rotunjire), simboluri la trecere INCAPE +1.035 (cât liberul ≥ 6.951 MiB);
    R45-1 corect, echivalent cu P-A la 16 × 768. Predicția pentru A4 (PF-1R, PF-2, PF-4, înainte): `docs/C-210_R45-1_VERIFICARE.md`. Sesiunea 531.
    AȘTEAPTĂ: noaptea A4 pe un candidat cu `bdca408` (centrul).
+57. [x] **Proba ZERO-ACC pe `cand-857i` (OS `7ebab60`, P6-639; centrul 27 dec 22:49, raportul OS 23:54):** verdictul pe regula din 525 —
+   **ZQ-1 DA** (91 / 91 rânduri identice cu proba GC, aceleași 3 refaceri la 90.290), **ZQ-2 DA** (pasul 1 `pregatit aici` 0,046 s față de 65,93 s),
+   **ZQ-3 DA** (`cuvinte VRAM negolite` 10 față de 98.032.138) → **TRECE**; +206 pași în aceeași oră. `docs/C-210_ZERO_ACC_VERDICT.md`. Sesiunea 532.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
