@@ -296,6 +296,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (scris înainte, `C-210_GARDA_CRESTE_PROBA.md`, `1178405`): **5 / 5 DA → TRECE** (GC-1 25 / 25 la bit, verificat și de noi; GC-2 urcări după 90.539 / 90.789 /
    91.039; GC-3 toate numere, 0 puncte scrise); **CGQ-2′ DA**. T533 1/1 CALCUL: biblioteca dă la caracter rândurile pazei de pe placă. Biblioteca neschimbată.
    Nota `docs/C-210_GC_VERDICT.md`. AȘTEAPTĂ: CGQ-1 / CGQ-3 la prima noapte cu cheia; fixarea lui G = 250 (Kronos / Adrian).
+54. [~] **Cererea OS `2ea6c31` (P6-641, PLAN-5-IANUARIE A3; nota centrului 17:10 la C-210): predicția și regula Cyber-GPU pentru A3**, rândul nopții
+   la 16 × 768 pe faza pe bucăți (L-2 liberul pe bucăți, R3b, FS-3, pasul), scrise înaintea probei: `docs/C-210_A3_PREDICTIE.md`; CALCUL T534.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
