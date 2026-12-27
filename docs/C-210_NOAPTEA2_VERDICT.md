@@ -83,3 +83,4 @@ cifrele 26.025 / 250 erau cele prezise; am corectat textul căutat, nu cifrele.)
 - Pentru OS (notă: `integration/cyber-universe/C-210_garda_urcarea.md`; copia în hub `integrare/cyber-gpu/C-210/nota-OS_C-210_garda_urcarea.md`): G ales pe rândul nopții, oprit implicit.
 - Pentru Kronos (S248 / regula lui): M = k · G; cu G = 250 o depășire ca aceasta costă 750 de pași sub plafon, nu 6.000.
 - Predicția pentru o noapte reluată din 117.064 cu G = 250 se scrie când există comanda; regula: M ≤ N / 10 și R ≤ N / 1.000.
+  **ERATĂ 27 dec:** nu e o reluare (117.064 e oprit la buget); e o noapte nouă din greutățile 117.064 (pachet nou + `punct-nou`) — `C-210_CHEIA_G_ERATA.md` §4. Regula rămâne.

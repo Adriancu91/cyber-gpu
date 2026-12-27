@@ -282,6 +282,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **T532 16/16 SIMULARE, ZA-1…ZA-4 DA** — cu zone comune sau cu lungimea = `ctx`, gunoiul din `acc` nu schimbă niciun bit; doar fără zone comune și
    cu lungimea < `ctx` e nevoie de 0. Biblioteca neschimbată. Nota OS `integration/cyber-universe/C-210_zero_acc.md` (ZQ-1…3). AȘTEAPTĂ: hotărârea OS.
 
+51. [x] **Predarea e25-revizie-motor `CHEIA-G-84701ee.md` (27 dec 08:30): „noaptea cu G = 250 din 117.064” nu e o reluare pe codul OS de azi.**
+   Sesiunea 526 (`docs/C-210_CHEIA_G_ERATA.md`): ERATĂ la CGQ-2 / nota cheii G / verdictul nopții 2 §5 (partea bibliotecii corectă, presupunerea despre OS
+   greșită); CGQ-2′ nou, scris înaintea probei (copia 88.000 la proba GC); §4 al reviziei confirmat pe bibliotecă (T531 CG-4). Fără cod. AȘTEAPTĂ: legarea
+   cheii G în OS și proba GC; drumul unei nopți cu G = 250 îl aleg Kronos și Adrian.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

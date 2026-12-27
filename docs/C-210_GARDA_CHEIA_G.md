@@ -26,7 +26,7 @@ s-ar strica fără niciun cuvânt.
   - cheia există și = G-ul rândului → exact ce dă `resumed` azi;
   - cheia există și ≠ G-ul rândului → **refuzat**, la orice S (și la plafon), înaintea primului pas, cu ambele valori în motiv;
   - cheia lipsește (punctele de azi: 88.000, 117.064) → la plafon: ca `resumed` (orice G: la plafon G n-a intrat încă în nicio
-    socoteală; deci noaptea următoare cu G = 250 din 117.064 e primită); **sub plafon** cu G-ul rândului ≠ 2.000 → refuzat (nu se știe
+    socoteală; deci noaptea următoare cu G = 250 din 117.064 e primită — **ERATĂ 27 dec: adevărat doar în bibliotecă; în OS nu există o reluare din 117.064, `C-210_CHEIA_G_ERATA.md`**); **sub plafon** cu G-ul rândului ≠ 2.000 → refuzat (nu se știe
     cu ce G a fost scris; până la P6-633 era 2.000), sub plafon cu 2.000 → ca `resumed` azi;
   - cheia nu e număr, e 0 sau nu e în 100 … 2.000 (marginile lui `--garda-creste` din P6-633) → refuzat.
 - `grow_key_line(key, g)` → rândul raportului `garda_creste: punct <N|lipsa>, rand <G>: DA|NU`.
