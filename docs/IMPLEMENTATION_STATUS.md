@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 27 dec 2026 (sesiunea 528). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 27 dec 2026 (sesiunea 529). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -178,10 +178,16 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **527** (27 dec 12:10–, COADA nr. 52, nota centrului C-210 11:07, `centru/PLAN-5-IANUARIE.md` partea A): CI verde (`c849731`). Răspunsul Cyber-GPU (`docs/C-210_PLAN_5_IANUARIE.md`): partea noastră din A1–A8, **ce lipsește**: L-1 tokenizerul — biblioteca primește doar V 16 384 / ctx 512 / E 768 / 12 capete (`model_mare::check_shape`, `xent_r` ≤ 16 384), alt V = muncă nouă; L-2 faza pe bucăți la 16 × 768 nemăsurată (R3b, FS-3 în A3); L-3 paza în primii pași ai unei linii noi; L-4 ZERO-ACC doar cu `--zone-comune` sau lungimea = `ctx`; L-5 notele pe placă? Ordinea: A1 verdict → L-1 → A2 → A3 → A4 / A6. Deoparte până după 5 ian: K3, K3-N, M-1 / M-2, V5, C-206 p. 5, C-209, DP (dacă 16 din prima). Fără cod, NOT TESTED pe placă.
 
 - **528** (27 dec 14:08–, COADA nr. 53, nota centrului C-210 12:55, proba GC pe `cand-857g`, MĂSURAT de centru, raportul citit de noi): CI verde (`c849731`). **Verdictul GC (regula scrisă înainte, `1178405`): GC-1 DA** (`compara_pas_lung` rulat și de noi: 25 / 25 identice 88.100–90.500; aceleași 3 încercări la 90.290, același loc `straturi.1.atentie.in_proj_bias`), **GC-2 DA** (urcări după 90.539 / 90.789 / 91.039, cuvântul de 7 ori, `aceeasi S: DA`), **GC-3 DA** (97.119 / 97.119 numere, 0 puncte scrise, `e01eb2b4…`), GC-4 DA (nicio depășire nouă, 6.080 buni), GC-5 DA (66 / 66 diferite, abaterea max 0,0125; media +0,0012) → **PASS pe placă (TRECE)**; **CGQ-2′ DA** (`punct lipsa, rand 250: DA`). **T533 1/1 PASS (CALCUL):** `ScaleGuard` neschimbat dă la caracter cele 7 rânduri ale pazei de pe placă; M = 750. Reper ZQ-3: `cuvinte VRAM negolite: 98032138` pe `cand-857g`. Biblioteca neschimbată; fmt, clippy `-D warnings`, no_std. `docs/C-210_GC_VERDICT.md`.
+- **529** (27 dec 18:12–, COADA nr. 54, cererea OS `2ea6c31` / P6-641, PLAN-5-IANUARIE A3; nota centrului 17:10): CI `037ef4d` în lucru (rularea durează ~4 h).
+  **Predicția și regula A3 scrise ÎNAINTEA probei** (`146a9b6`, `docs/C-210_A3_PREDICTIE.md`): A3-1 poarta LA LIMITA +250…+470 MiB; A3-2 (L-2) liber după arenă
+  pe bucăți 3.900–4.350 MiB; A3-3 R-3 −57,0 MiB + `check: DA`; A3-4 4.000 / 4.000 numere; A3-5 două puncte de 1.446 MiB cu `garda_creste 250`; A3-6 `punct.ck`
+  neatins; trece doar cu 1–6 DA; informativ pasul 105–125 ms, 0 refaceri, pierderea 4,80–5,20. NEDECIS prin construcție: trecerea L-2, R3b-1, FS-3.
+  **T534 1/1 CALCUL** (`0443ecd`): R-3 pe bucăți la 16 = la 12 (−57,0005 MiB), poarta +360 MiB LA LIMITA, liber ~4.003 MiB, pasul ~114 ms. Local: fmt, clippy
+  `-D warnings`, no_std, T534 PASS. Biblioteca neschimbată. NOT TESTED pe placă (A3 așteaptă centrul).
 
 ## 9. Următorul pas
 
-**Planul 5 ianuarie (527):** A1 închis (528, TRECE); ordinea A1 → L-1 (V-ul lui Kronos) → A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
+**Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3: predicția scrisă (529), aștept proba și raportul → verdictul; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
 **Urcarea pazei:** G = 250 are „da” (20:52); proba GC TRECE (528, 5 / 5 DA, CGQ-2′ DA) — fixarea lui G în pre-înregistrare e a lui Kronos / Adrian; cheia G (`C-210_garda_cheia_g.md`): legarea în OS, apoi CGQ-1, CGQ-2′ (la proba GC), CGQ-3 (erata 526); o noapte cu G = 250 din greutățile 117.064 = pachet nou Kronos + `punct-nou` (alegerea Kronos / Adrian); G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 PASS pe placă (524: 1.280 MiB liberi, 349,5 ms) → cifra pentru brațul B (Kronos / Adrian); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **ZERO-ACC:** hotărârea și codul OS (scoaterea scrierii a doua), apoi ZQ-1…3 pe o probă. **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: Adrian / centrul.
