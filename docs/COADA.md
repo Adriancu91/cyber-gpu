@@ -322,6 +322,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (a) probă mai lungă — NU (peste 26.000 de pași nu mai e probă: scrie `punct.ck` și modelul); (c) reluare aproape de trecere — NU (trecerea cere ~62.850 de pași);
    (b) comutator doar de probă care coboară capătul fazei pe bucăți — DA, cu 4 condiții (doar probă, doar `patch_s`, în semnătură, rândul lui). Predicția PT-1…PT-5
    și regula scrise înainte; T537 1/1 CALCUL. `docs/C-210_PF4_PROBA_TRECERII.md`. Sesiunea 535. AȘTEAPTĂ: codul OS + candidatul + proba (centrul).
+61. [x] **C-215 (C), STUDIUL „MAI MARE” (Adrian, 28 dec 15:22; doar hârtie):** socoteala noastră față în față cu revizia (`MAI-MARE.md`, e25):
+   aceleași cifre la ≤ 2 MiB (T538, CALCUL, predicțiile MC-1…MC-5 înainte, 5 / 5); pe 8 GB cheia e V5 „fără `acc`” (+ Adam pe 16 biți); plafoanele pe 24 / 48 GB;
+   lucrurile noastre puse deoparte, cu mărimea de la care ar aduce câștig. `docs/C-215_MAI_MARE.md`. Sesiunea 536. Nimic în cod, nimic pentru 5 ianuarie.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
