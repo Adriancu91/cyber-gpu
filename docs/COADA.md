@@ -318,6 +318,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **A3-5 DA, MĂSURAT** (reluarea din `punct-proba.ck` după 22.036, 26.000 / 26.000 numere). `docs/C-210_A4_VERDICT.md`. Sesiunea 533.
 59. [x] **Întrebarea lui Adrian (C-210, nota centrului 28 dec 10:38): ce placă după GA104?** Răspuns scris, fără cod: GA102 confirmat (3090 / 3090 Ti / A5000 / A6000),
    A4000 = GA104 (adăugire), ce se schimbă, ~1–1,5 săpt. + ~5 probe (DEDUS), ECC, două plăci, ce nu se cumpără. `docs/C-210_PLACA_NOUA.md`. Sesiunea 534.
+60. [x] **Nota centrului 28 dec 14:58 la C-210 / C-205 (după „da”-ul lui Adrian 14:57): proba trecerii bucăți → simboluri (PF-4) la 16 × 768.** Răspunsul:
+   (a) probă mai lungă — NU (peste 26.000 de pași nu mai e probă: scrie `punct.ck` și modelul); (c) reluare aproape de trecere — NU (trecerea cere ~62.850 de pași);
+   (b) comutator doar de probă care coboară capătul fazei pe bucăți — DA, cu 4 condiții (doar probă, doar `patch_s`, în semnătură, rândul lui). Predicția PT-1…PT-5
+   și regula scrise înainte; T537 1/1 CALCUL. `docs/C-210_PF4_PROBA_TRECERII.md`. Sesiunea 535. AȘTEAPTĂ: codul OS + candidatul + proba (centrul).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
