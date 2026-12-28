@@ -313,6 +313,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 57. [x] **Proba ZERO-ACC pe `cand-857i` (OS `7ebab60`, P6-639; centrul 27 dec 22:49, raportul OS 23:54):** verdictul pe regula din 525 —
    **ZQ-1 DA** (91 / 91 rânduri identice cu proba GC, aceleași 3 refaceri la 90.290), **ZQ-2 DA** (pasul 1 `pregatit aici` 0,046 s față de 65,93 s),
    **ZQ-3 DA** (`cuvinte VRAM negolite` 10 față de 98.032.138) → **TRECE**; +206 pași în aceeași oră. `docs/C-210_ZERO_ACC_VERDICT.md`. Sesiunea 532.
+58. [x] **Proba A4 pe `cand-857j` (OS `bdca408`, P6-644 R45-1; centrul 28 dec 02:43 și 04:02, rapoartele OS 03:50 și 04:25):** verdictul pe regula din 531 —
+   **PF-1R DA** (poarta R45-1 3.586 MiB, INCAPE marja 3.631 la liber 7.474), **PF-2 DA** (4.020 MiB), PF-4 NEDECIS (fără trecere) → **R45-1 TRECE**;
+   **A3-5 DA, MĂSURAT** (reluarea din `punct-proba.ck` după 22.036, 26.000 / 26.000 numere). `docs/C-210_A4_VERDICT.md`. Sesiunea 533.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
