@@ -337,6 +337,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **PT-1 DA** (K = 5.175, 4.020 MiB, 114,7 ms), **PT-2 DA** (simboluri 6.182 MiB INCAPE marja 1.035, arena 5.986, liber după arenă 1.280), **PT-3 DA** (8.000 / 8.000 numere),
    **PT-4 DA** (`punct.ck` neatins, doar `punct-proba.ck`) → **PF-4 TRECE**; PT-5 349,1 ms. `docs/C-210_PF4_VERDICT.md`. Sesiunea 539.
 
+65. [x] **Pornirea centrului 28 dec 19:17 (C-216 (E), nota 19:15 la C-210): „fără `acc`” pe placă la 16 × 768 — regula la bit și rândul probei.** Martorul = rândul I16
+   (simboluri, 200 de pași, doar `punct-proba.ck`) + `--garda-creste 250`; V16 = același + opțiunea OS (propus `--adunare-fara-acc`, încă nelegată în OS); condițiile C-1…C-5
+   (opțiunea în semnătura punctului, altfel V16 reia 200 / 200); FA-1 la bit, FA-2 +434 ± 2 MiB, FA-3 paza 0 / 194, FA-4 nimic atins, înainte (`32c16aa`); T541 1/1 CALCUL.
+   `docs/C-216_E_FARA_ACC_PROBA.md`. Sesiunea 540. AȘTEAPTĂ: legarea în OS + candidatul + proba (centrul).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

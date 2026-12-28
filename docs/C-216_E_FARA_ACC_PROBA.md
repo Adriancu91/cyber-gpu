@@ -70,3 +70,12 @@ schimbă; interfața publică neschimbată.
 ## 6. T541 (CALCUL, după predicție)
 `cargo test --release -p nvidia-ga104 --test calc_c216_fara_acc_proba -- --nocapture`: cifrele de la §4 din biblioteca noastră
 (câștigul și semnele la 12 / 16 × 768, 6 × 4; poarta cu `tab` în locul lui `acc`). Rezultatul: §7.
+
+## 7. Rezultatul T541 (după rulare; predicțiile de la §4 neschimbate) — 1 / 1 PASS (CALCUL)
+| Forma, lotul | Câștigul (= `acc` − `tab`) | Semne | Poarta azi → fără `acc` |
+|---|---|---|---|
+| 16 × 768, 6 × 4 | **455.202.816 B = 434,1 MiB** (`liber dupa arena` +434) | **194** | 6.182 MiB +1.035 → **5.748 MiB +1.469** |
+| 12 × 768, 6 × 4 | 341.796.864 B = 326,0 MiB (+325 / +326 după rotunjire) | 146 | 4.823 +2.394 → 4.497 +2.720 |
+
+Poarta de azi la 16 × 768 iese exact cifra MĂSURATĂ (6.182 / +1.035, I16 și PF-4), deci FA-5 e socotită pe același drum. OS-ul scrie MiB
+rotunjiți în jos, iar marja din mărimea rotunjită în sus (de aceea 6.182 și +1.035). Nimic din bibliotecă nu s-a schimbat.

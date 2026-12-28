@@ -8,7 +8,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 28 dec 2026 (sesiunea 539). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 28 dec 2026 (sesiunea 540). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -186,12 +186,13 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **536** (28 dec 16:09–, COADA nr. 61, C-215 (C) studiul „mai mare”, doar hârtie): predicțiile MC-1…MC-5 înainte (`77c003c`); **T538 PASS (CALCUL)**:
   revizia (e25, `MAI-MARE.md`) confirmată la ≤ 2 MiB pe 12 forme; V5 / Adam 16 biți = 4 B / greutate fiecare (20 × 768 6 × 4 +856 cu ambele); plafoane 24 GB 43 × 1.024, 48 GB 91 × 1.024; 5 / 5. `docs/C-215_MAI_MARE.md`. NOT TESTED pe placă.
 
-- **537** (28 dec 18:06–, COADA nr. 62, C-216 (E) a + c + d): CI `9a66ce0` / `a0abccf` în lucru, nimic roșu. Predicțiile în `607d8b3` înainte; **T539 PASS (CALCUL + SIMULARE), 11 / 11**:
-  fără `acc` la 16 / 20 / 24 = harta 100 %, −434 / −542 / −650 MiB (corectură −48 față de C-215), doar pe simboluri, la bit la n = 8; 24 × 768 la 3 × 8 INCAPE azi (+833). `docs/C-216_E_ECONOMII_24.md`. NOT TESTED pe placă.
+- **537** (28 dec, COADA nr. 62, C-216 (E) a + c + d): **T539 PASS 11 / 11**: fără `acc` −434 / −542 / −650 MiB la 16 / 20 / 24, doar pe simboluri, la bit la n = 8; 24 × 768 la 3 × 8 INCAPE (+833). `docs/C-216_E_ECONOMII_24.md`.
 - **538** (28 dec 18:25–, COADA nr. 63 pasul 1, C-216 (E) b R-4): predicțiile în `2d6f9f3` înainte; **4 / 4 (CALCUL)**: `gelu_tr` mod 0 = coada GELU a `geluf_pm` / `geluf` (64 / 64, unealta nouă
   `compara_gelu_q8.py`, martorii prinși), `act` citit doar de `proj+rez` / `proj-dW` (T540), loc comun: 20 × 768 6 × 4 +1.244, 24 × 768 +209 (corectură −54 față de 537). `docs/C-216_R4_REFAC.md`.
 - **539** (28 dec 19:20–, COADA nr. 64, nota centrului C-210 19:15, proba PF-4 pe `cand-857q`, MĂSURAT, rapoartele citite de noi): CI nu e roșu. Verdictul pe regula din 535: **PT-1…PT-4 DA → PF-4 TRECE**
   (trecerea după pasul 5.175, simboluri 6.182 MiB INCAPE marja 1.035, liber după arenă 1.280, 8.000 / 8.000 numere, `punct.ck` neatins; 349,1 ms pe simboluri). `docs/C-210_PF4_VERDICT.md`. Biblioteca neschimbată.
+- **540** (28 dec 19:40–, COADA nr. 65, pornirea centrului 19:17): „fără `acc`” pe placă la 16 × 768 — lista (martorul I16 + V16), condițiile C-1…C-5, predicția FA-1…FA-5 înainte (`32c16aa`);
+  **T541 PASS (CALCUL)**: +434,1 MiB, 194 de semne, poarta 6.182 → 5.748 (+1.469). `docs/C-216_E_FARA_ACC_PROBA.md`. NOT TESTED pe placă (opțiunea nu e încă legată în OS).
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
