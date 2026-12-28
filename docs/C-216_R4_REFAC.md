@@ -78,3 +78,31 @@ Ultimul strat nu cere refacere: locul comun ține încă `act`-ul lui (nimic alt
 | R4-8 | Refuzurile (CALCUL) | refuzate: a doua aplicare, planul `with_recompute`, planul pe bucăți, 1 strat; `with_recompute` / `with_flash` după R-4 refuzate (ar pierde locul comun); `resident()` păstrează R-4 (aceeași arenă ca R-4 pe planul rezident) | DA, 90 % |
 
 Pe placă, dacă trece: nou ar fi doar folosirea din nou a lui `gelu_tr` (program cunoscut, `52dd5f9a…`), de L − 1 ori pe pas; nicio comandă, niciun registru nou.
+
+## 4. Rezultatul pasului (2) (după rulare; predicțiile de la §3 neschimbate)
+
+Codul: `Plan::with_act_recompute()`, `act_shared()`, `act_recomputed(l)`, `act_recompute_launches()`, eticheta `TAG_ACT_RECOMPUTE` = `refacere:gelu`
+(`crates/nvidia-ga104/src/train_step.rs`, doar adăugat; oprit implicit — niciun plan de azi nu-l cere). Testele T542:
+`cargo test --release -p nvidia-ga104 --test calc_c216_r4_act_comun -- --nocapture` (CALCUL, a–c) și
+`cargo test --release -p nvidia-ga104 --test sim_c216_r4_act_refacut -- --nocapture` (SIMULARE, d–e, ~2 min).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| R4-4 | arena #513 lot 6: 4.689,95 → 4.293,95 MiB, **−415.238.912 B** exact; cele 12 `act` la aceeași adresă; lista 412 → **423** (11 `refacere:gelu`, straturile 10 … 0, fiecare: `gelu_tr`, `u`ₗ → locul comun, n = 9.437.184, mod 0, urmată de `inapoi:proj-dX+gelu`); celelalte 412: **0 diferite** după harta mutării (fără hartă ar diferi 399 — harta e cea care le face la fel) | **DA** |
+| R4-5 | lanțul nopții (T517) primește lista: **487 → 498 QMD-uri**, `gelu_tr` 0 → 11; R-3 peste R-4: aceeași fereastră de pază (239.075.840 B), arena −654.314.752 B, R-3 / R-4 în ambele ordini = **același plan** | **DA** |
+| R4-6 | SIMULARE, 3 straturi, 5 pași: pierderile tuturor pașilor, gradientul pasului 1 (0 / 2.700.416 diferite), greutățile (0 / 2.700.416) **la bit**; lansări 115 → 117; arena mini −524.800 B | **DA** |
+| R4-7 | fără refacere: pierderea pasului 1 aceeași, gradientul pasului 1 diferit în **131.072** valori (= exact W-ul lui `proj` al celor 2 straturi refăcute: 2 × 512 × 128) | **DA** |
+| R4-8 | refuzate: a doua aplicare, planul cu recalculare, recalcularea și FlashAttention după R-4, un strat, planul pe bucăți; `resident()` după R-4 = R-4 după `resident()`; cu două locuri de lot păstrează câștigul | **DA** |
+
+Predicțiile: **5 / 5.** Pragurile nu s-au schimbat.
+
+**Găsit în plus (T542c, verificare peste regula scrisă):** pe lanțul pe 8 biți, drumul înapoi **nu** citește `act` din constantele lansărilor, ci prin
+tabele: rândul 0 al tabelului `pmax` (ultimul strat, înaintea oricărei refaceri) și rândurile 1 … 11 ale tabelului `dyx` (câte 3 QMD-uri pe rând). Pe lista
+împachetată fiecare rând `dyx` cu `act` e citit **după** refacerea stratului lui și înaintea refacerii următoare — ordinea e bună (DA). Cine leagă R-4 în
+OS trebuie să știe asta: „cine citește `act`” se vede doar împreună cu tabelele, nu doar din QMD-uri.
+
+**Ce înseamnă (în cuvinte simple):** în loc să păstrăm rezultatul GELU al fiecărui strat (36 MiB pe strat la lot 6), păstrăm unul singur și îl refacem pe
+loc la întoarcere, cu un program pe care placa îl știe deja. Pe calculatorul care imită placa iese exact același antrenament, bit cu bit; fără refacere
+nu iese. Câștigul: 396 MiB la #513 lot 6. Pe placă nu a rulat nimic (NOT TESTED); nou pe placă ar fi doar 11 lansări în plus ale lui `gelu_tr` pe pas.
+
+**Următorul:** `h1` / `h2` (LN refăcut din `x`, cu μ și 1/σ păstrate), același fel: predicția întâi; apoi R-4 pe planul pe bucăți.
