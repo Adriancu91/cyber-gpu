@@ -329,7 +329,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    și la n = 8: harta 100 %, câștigul 434 / 542 / 650 MiB (48 MiB mai puțin decât în C-215: `tab` rămâne), doar pe simboluri, la bit la n = 8 (SIMULARE); regula probei;
    (c) porțile: 20 / 24 × 768 la 3 × 8 INCAPE azi (+1.811 / +833), la 6 × 4 cu fără `acc` + R-4: 20 INCAPE (+1.298), 24 LA LIMITĂ (+263); (d) lanțul la 3 × 8: nimic nou în
    bibliotecă, nerulat pe placă. T539 (CALCUL + SIMULARE), 11 / 11. `docs/C-216_E_ECONOMII_24.md`. Sesiunea 537.
-63. [ ] **C-216 (E) b: R-4 „refac în loc să țin”** (`act` din `u`, apoi `h1`, `h2` din LN): program + probă în SIMULARE, la bit, oprit implicit; predicția înaintea codului.
+63. [~] **C-216 (E) b: R-4 „refac în loc să țin”** (`act` din `u`, apoi `h1`, `h2` din LN): program + probă în SIMULARE, la bit, oprit implicit; predicția înaintea codului.
+   **Pasul (1) [x]** (sesiunea 538, `docs/C-216_R4_REFAC.md`, T540 + `tools/nak/compara_gelu_q8.py`, 4 / 4): `gelu_tr` mod 0 = coada GELU a lui `geluf_pm` (64 / 64,
+   listările), `act` citit doar de `proj+rez` și `proj-dW`, câștigul cu loc comun (L − 1) · 36 MiB la lot 6. **Pasul (2) [ ]:** `Plan::with_act_recompute()` + SIMULARE la bit.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

@@ -36,6 +36,26 @@ oprit implicit. **Nimic de aici n-a rulat pe placă și nimic nu e pentru 5 ianu
 Pasul (2) (sesiunea următoare): `Plan::with_act_recompute()` — `act` al tuturor straturilor în locul comun, `refacere:gelu` (`gelu_tr` mod 0, `u` → loc comun)
 înaintea fiecărui `inapoi:proj-dX+gelu`, arena mutată în jos; apoi pasul întreg în SIMULARE, la bit, cu predicția scrisă atunci.
 
-## 2. Rezultatul pasului (1)
+## 2. Rezultatul pasului (1) (după rulare; predicțiile de la §1 neschimbate)
 
-(după rulare)
+Unealta nouă `tools/nak/compara_gelu_q8.py` (citește fluxul de date al întregii listări, scrierile de câte 4 valori și locul lor după `ldc c[0x0][+S]`;
+aceleași reguli exacte ca `compara_gelu_fwd.py`, din care ia `reference_tree` — funcție adăugată, unealta veche dă tot „64 / 64, IDENTIC” pe
+`mm_tc_v8n_geluf`). Testul T540: `cargo test --release -p nvidia-ga104 --test calc_c216_economii_24 t540 -- --nocapture` (CALCUL, PASS).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| R4-1 | `mm_s8_v9n_nt_rs_geluf_pm` (`002f6d06…`, al nopții): **16 scrieri `act`, 64 / 64 de valori = `gelu_tr` mod 0** (`52dd5f9a…`, 58 de operații) pe `u`-ul scris în C la același loc; 0 diferite | **DA** |
+| R4-1b | `mm_s8_v9n_nt_rs_geluf`: 16 scrieri, 64 / 64, 0 diferite | **DA** |
+| R4-2 | #513 lot 6 (412 lansări) și 24 × 768 lot 3 (808): fiecare din cele 12 / 24 de zone `act` (36 / 18 MiB) e numită exact de `inainte:fc+gelu`, `inainte:proj+rez`, `inapoi:proj-dW`, în ordine; zonele disjuncte | **DA** |
+| R4-3 | câștigul `act` cu un loc comun: **415.236.096 / 717.225.984 / 868.220.928 / 434.110.464 B**; la 6 × 4 cu „fără `acc`” + R-4 (`act` + LN, loc comun): **20 × 768 +1.244 INCAPE, 24 × 768 +209 LA LIMITĂ** | **DA** |
+
+Predicțiile: **4 / 4.** Pragurile nu s-au schimbat. Martorii uneltei: o constantă plantată (`0x3e827906` → `…07`) e prinsă (63 / 64, exit 1); cu locurile
+C / `act` inversate, 0 / 64 (exit 1); pe un program fără GELU (`mm_s8_v9n_nt_rs_res`), 0 scrieri `act` (exit 1).
+
+**Ce înseamnă (în cuvinte simple):** GELU-ul făcut separat de programul vechi `gelu_tr` face exact aceleași operații, în aceeași ordine, pe același număr ca
+GELU-ul lipit în coada produsului „fc” al nopții. Deci `act` refăcut din `u` iese **la bit** același — și pe placă, nu doar în simulare (aceleași
+instrucțiuni pe aceeași intrare; CALCUL pe listări, nemăsurat). Iar `act` e citit doar de cele două lansări așteptate, deci un loc comun ajunge.
+
+**Pasul (2), următorul:** `Plan::with_act_recompute()` (oprit implicit): `act` al tuturor straturilor în locul comun, `refacere:gelu` = `gelu_tr` mod 0
+(`u` → loc comun) chiar înaintea fiecărui `inapoi:proj-dX+gelu` (perechea dX / dW rămâne lipită), arena mutată în jos ca la R-3; apoi pasul întreg cu
+lanțul nopții în SIMULARE, la bit, cu predicția scrisă atunci. Pe placă nou ar fi doar folosirea din nou a lui `gelu_tr` (program cunoscut). NOT TESTED pe placă.

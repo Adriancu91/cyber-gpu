@@ -226,3 +226,105 @@ fn t539_economii_24() {
     let (_, _, acc) = gate(20, 6, 4);
     assert_eq!(acc, 4 * 154_735_104);
 }
+
+/// Every address a launch names (as `grad_accum`'s map reads them): the 64-bit words from 0x28 of a plain launch's
+/// cbuf, the operands of the tensor-core kinds.
+fn named(l: &ts::MixedLaunch) -> Vec<u64> {
+    use ts::MixedLaunch as M;
+    let words = |cb: &[u8]| -> Vec<u64> {
+        cb[0x28..]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect()
+    };
+    match l {
+        M::Std(x) | M::AttnTc(x) | M::Attn0Tc(x) | M::AttnFwdTc(x) => words(&x.cbuf),
+        M::Tc { args, .. } => vec![args.a, args.b, args.c, args.bias],
+        M::TcGelu { args, .. } => vec![args.a, args.b, args.c, args.u],
+        M::TcGeluFwd { args, .. } => vec![args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.act],
+        M::TcRes { args, .. } => vec![args.tc.a, args.tc.b, args.tc.c, args.tc.bias, args.res],
+    }
+}
+
+fn tag(l: &ts::MixedLaunch) -> &'static str {
+    use ts::MixedLaunch as M;
+    match l {
+        M::Std(x) | M::AttnTc(x) | M::Attn0Tc(x) | M::AttnFwdTc(x) => x.tag,
+        M::Tc { tag, .. }
+        | M::TcGelu { tag, .. }
+        | M::TcGeluFwd { tag, .. }
+        | M::TcRes { tag, .. } => tag,
+    }
+}
+
+/// T540 (C-216 E b, R-4 step 1, `docs/C-216_R4_REFAC.md`, predictions R4-2 / R4-3 pushed before this test, `2d6f9f3`),
+/// CALCUL: who names each layer's `act` on the night's list (after the attention rewrites), and what one shared `act`
+/// zone (with the LayerNorm outputs likewise) saves at the gate. R4-1 / R4-1b are `tools/nak/compara_gelu_q8.py`.
+#[test]
+fn t540_r4_act_map() {
+    let o = opt();
+    let want = ["inainte:fc+gelu", "inainte:proj+rez", "inapoi:proj-dW"];
+    let mut r42 = true;
+    for (layers, b) in [(12usize, 6usize), (24, 3)] {
+        let p = token_plan(layers, b);
+        let l = p
+            .step_mixed(Recipe::AdamW513, &o, 1, LOSS_SCALE_513)
+            .unwrap();
+        let l =
+            ts::attn_fwd_tc_list(ts::attn0_tc_list(ts::attn_tc_list(l).unwrap()).unwrap()).unwrap();
+        let size = (b * 512 * 3072 * 4) as u64;
+        let mut zones: Vec<u64> = p.layers.iter().map(|x| x.act).collect();
+        let mut ok = true;
+        for (k, z) in zones.iter().enumerate() {
+            let who: Vec<&str> = l
+                .iter()
+                .filter(|x| named(x).iter().any(|&a| a >= *z && a < z + size))
+                .map(tag)
+                .collect();
+            if who != want {
+                println!("T540 R4-2 {layers} x 768 lot {b}, stratul {k}: {who:?}");
+                ok = false;
+            }
+        }
+        zones.sort_unstable();
+        let disjoint = zones.windows(2).all(|w| w[0] + size <= w[1]);
+        println!(
+            "T540 R4-2 {layers} x 768 lot {b}: {} lansari, {} zone act de {} MiB, fiecare numita exact de {want:?}: {ok}; disjuncte: {disjoint}",
+            l.len(),
+            zones.len(),
+            size >> 20
+        );
+        r42 &= ok && disjoint;
+    }
+    // R4-3: one shared zone of each kind
+    let shared = |layers: usize, b: usize| {
+        let rows = (b * 512) as u64;
+        let act = (layers as u64 - 1) * rows * 3072 * 4;
+        let ln = (layers as u64 - 1) * 2 * rows * 768 * 4;
+        (act, ln)
+    };
+    let acts = [
+        shared(12, 6).0,
+        shared(20, 6).0,
+        shared(24, 6).0,
+        shared(24, 3).0,
+    ];
+    let m = |layers: usize| {
+        let (t, _, acc) = gate(layers, 6, 4);
+        let (a, ln) = shared(layers, 6);
+        margin(t - (acc - TAB) - a - ln)
+    };
+    let (m20, m24) = (m(20), m(24));
+    let r43 = acts == [415_236_096, 717_225_984, 868_220_928, 434_110_464]
+        && (m20 - 1_244).abs() <= 10
+        && (m24 - 209).abs() <= 10;
+    println!(
+        "T540 R4-3 castigul act (L-1 straturi): {:?} B; 6 x 4 fara acc + R-4 (act + LN, loc comun): 20 x 768 {m20:+} {}, 24 x 768 {m24:+} {} -> {r43}",
+        acts,
+        word(m20),
+        word(m24)
+    );
+    println!("T540 R4-2 {r42} | R4-3 {r43}");
+}

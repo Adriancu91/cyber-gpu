@@ -99,6 +99,11 @@ def show(e):
 
 
 def reference(path):
+    return show(reference_tree(path))
+
+
+def reference_tree(path):
+    """The tree of `gelu_tr` mode 0 (`fmul.ftz u Phi(u)`) in the reference listing, u = ("in", "U")."""
     ls = clean(path)
     i = next(k for k, l in enumerate(ls) if START.search(l))
     u = START.search(ls[i]).group(1)
@@ -109,7 +114,7 @@ def reference(path):
     # mode 0 (block after the branch): `fmul.ftz <u> <phi>` then the store to y (0x38)
     m = next(l for l in ls[j:] if re.search(r"= fmul\.ftz %s %s$" % (u, phi), re.sub(r"\s+", " ", l)))
     assert m, "mode 0 nu e fmul.ftz u phi"
-    return show(("op", "fmul.ftz", (("in", "U"), env[phi])))
+    return ("op", "fmul.ftz", (("in", "U"), env[phi]))
 
 
 def store_base(ls, k):
