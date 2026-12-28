@@ -126,3 +126,33 @@ V-R4 = același + opțiunea. Regula:
 | R4P-4 | pasul (informativ) | ≤ +2 % față de martor (15 lansări `gelu_tr` în plus) | DA, 60 % |
 
 **Trece doar cu R4P-1 și R4P-2 DA;** R4P-3 NU = alarmă. Nou pe placă: doar lansările `gelu_tr` (program cunoscut, `52dd5f9a…`); nicio comandă, niciun registru.
+
+## 6. Pasul (3): `Plan::with_ln_recompute()` — `h1` / `h2` refăcute din LN; predicțiile (scrise ÎNAINTEA codului și a testelor T543; regula nu se schimbă după cifre)
+
+Sesiunea Cyber-GPU 542, 28 dec 2026, 22:10– (ora României), în cloud, **FĂRĂ placă**. Ce se face (oprit implicit, nimic nu se schimbă în drumul de azi):
+`h1` al tuturor straturilor într-un **loc comun** (zona `h1` a stratului 0) și `h2` al tuturor într-un alt loc comun (zona `h2` a stratului 0); zonele
+`h1` / `h2` ale straturilor 1 … L − 1 ies din arenă, restul coboară (mutare curată, ca la pasul 2). La drumul înapoi, pentru fiecare strat l < L − 1,
+**două lansări noi** chiar la începutul stratului (înaintea lui `refacere:gelu` dacă e și pasul 2, altfel înaintea lui `inapoi:proj-dX+gelu`):
+`refacere:ln2` și `refacere:ln1` = programul `ln_fwd` (cunoscut pe placă), cu **aceleași argumente** ca LN-ul de pe drumul înainte al stratului
+(`x` = `x_mid` / `x_in`, păstrate; γ, β; μ și 1/σ la locul lor), doar `y` = locul comun. Ultimul strat nu cere refacere. LN-ul refăcut rescrie și μ, 1/σ
+— cu aceiași biți (același program, aceeași intrare).
+
+**De ce ies aceiași biți și pe placă (CALCUL pe listări, deja făcut, nu nou):** pe lanțul nopții LN-ul de pe drumul înainte e `ln_fwd_q8` / `ln_fwd_q8_w`.
+Partea LayerNorm a lui `ln_fwd_q8` = `ln_fwd` operație cu operație (`docs/C-169_PAS_8BITI_PLAN.md` §16 M2, testul `t328d`), iar `ln_fwd_q8_w` = `ln_fwd_q8`
+bit cu bit pe y, μ, 1/σ (§76 V1 pe listare, V2 în SIMULARE). Deci `ln_fwd` pe aceeași intrare dă același `y`. Nu e un program nou și nici o listare nouă.
+
+**Cine citește `h1` / `h2` (din cod):** `h1` îl scrie `inainte:ln1` și îl citesc `inainte:qkv` și `inapoi:qkv-dW` (B-ul lui dW); `h2` îl scrie `inainte:ln2`
+și îl citesc `inainte:fc(+gelu)` și `inapoi:fc-dW`. Spatele LN-ului (`ln_back(_res)`) citește `x`, μ, 1/σ, nu `y`. Pe 8 biți, B-ul lui dW se face din `y`-ul
+f32 (C-169 §17), deci `y`-ul f32 trebuie refăcut, nu doar copia int8.
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| R4-9 | Harta lui `h1` / `h2` pe lista nopții de azi (CALCUL, #513 lot 6, după cele trei rescrieri ale atenției) | pe fiecare strat zona `h1` e numită de exact 3 lansări, în ordine: `inainte:ln1`, `inainte:qkv`, `inapoi:qkv-dW`; zona `h2` de exact 3: `inainte:ln2`, `inainte:fc+gelu`, `inapoi:fc-dW`; nimic altceva; zonele disjuncte | DA, 75 % |
+| R4-10 | Arena și lista (CALCUL, planul nopții #513 lot 6 al lui T517) | arena mai mică cu **exact 2 × 11 × 9.437.440 = 207.623.680 B** (198,0 MiB); cele 12 `h1` la aceeași adresă, cele 12 `h2` la alta; lista 412 → **434**: 22 de lansări `refacere:ln2` + `refacere:ln1` (`ln_fwd`, argumentele LN-ului înainte al stratului, `y` = locul comun), straturile 10 … 0, perechea chiar înaintea primei lansări înapoi a stratului; restul: 0 diferite după harta mutării. Cu pasul 2 (act) peste: arena **−622.862.592 B**, lista **445**, iar cele două ordini dau **același plan** | DA, 85 % |
+| R4-11 | Lanțul nopții pe planul cu LN refăcut (CALCUL, împachetarea lui T517) | lanțul primește lista fără refuz; QMD-uri = azi + 22 (cu pasul 2: + 33), cele 22 noi poartă programul `ln_fwd`; LN-urile de pe drumul înainte rămân pe programele de azi; pe lista amestecată, fiecare lansare înapoi a stratului l care numește un loc comun `h` vine după refacerea stratului l | DA, 70 % |
+| R4-12 | Pasul întreg (SIMULARE, modelul mic al lui T542, **3 straturi**, 5 pași) — doar LN, și LN + act | ambele = azi **la bit**: pierderile tuturor pașilor, gradientul pasului 1, greutățile; arena mini −2 × 2 × 65.792 = **263.168 B** (doar LN) și **787.968 B** (LN + act); lansări 115 → **119** / **121** | DA, 85 % |
+| R4-13 | Martorul (SIMULARE): planul cu LN refăcut fără lansările `refacere:ln*` | pierderea pasului 1 aceeași; gradientul pasului 1 diferă, **doar** în W-ul lui `qkv` și al lui `fc` ale straturilor 0 și 1 (cel mult 2 × (49.152 + 65.536) = 229.376 de valori) | DA, 90 % |
+| R4-14 | Refuzurile (CALCUL) | refuzate: a doua aplicare, planul cu recalculare, planul pe bucăți, 1 strat; recalcularea / FlashAttention după; `resident()` păstrează (= LN refăcut pe planul rezident); două locuri de lot păstrează câștigul | DA, 90 % |
+
+Mai mare (CALCUL, din aceeași formulă): 24 × 768 lot 3: −217.067.008 B (207 MiB); la lot 6: 20 × 768 −342 MiB, 24 × 768 −414 MiB — adică cele 18 MiB pe strat
+puse deja în R4-3 (marjele +1.244 / +209 la 6 × 4 nu se schimbă). Pe placă, dacă trece: nou ar fi doar 2 × (L − 1) lansări `ln_fwd` pe pas; nicio comandă, niciun registru.
