@@ -331,7 +331,9 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    bibliotecă, nerulat pe placă. T539 (CALCUL + SIMULARE), 11 / 11. `docs/C-216_E_ECONOMII_24.md`. Sesiunea 537.
 63. [~] **C-216 (E) b: R-4 „refac în loc să țin”** (`act` din `u`, apoi `h1`, `h2` din LN): program + probă în SIMULARE, la bit, oprit implicit; predicția înaintea codului.
    **Pasul (1) [x]** (sesiunea 538, `docs/C-216_R4_REFAC.md`, T540 + `tools/nak/compara_gelu_q8.py`, 4 / 4): `gelu_tr` mod 0 = coada GELU a lui `geluf_pm` (64 / 64,
-   listările), `act` citit doar de `proj+rez` și `proj-dW`, câștigul cu loc comun (L − 1) · 36 MiB la lot 6. **Pasul (2) [ ]:** `Plan::with_act_recompute()` + SIMULARE la bit.
+   listările), `act` citit doar de `proj+rez` și `proj-dW`, câștigul cu loc comun (L − 1) · 36 MiB la lot 6. **Pasul (2) [x]** (sesiunea 541, §3–§4, predicțiile înainte
+   `1761ff3`, codul `891ce57`, T542 5 / 5): `Plan::with_act_recompute()` oprit implicit — #513 lot 6 −415.238.912 B, 412 → 423 lansări (`refacere:gelu`), lanțul nopții 487 → 498
+   QMD-uri, SIMULARE la bit 5 pași (fără refacere gradientul diferă); pe 8 biți `act` e citit înapoi prin tabelele `dyx` / `pmax`. **Pasul (3) [ ]:** `h1` / `h2` din LN, același fel.
 
 64. [x] **Proba PF-4 pe `cand-857q` (OS `73e5bd8`, P6-657 `--trecere-proba 600`; centrul 28 dec 18:20, rapoartele OS 18:45 și 19:09, nota 19:15):** verdictul pe regula din 535 —
    **PT-1 DA** (K = 5.175, 4.020 MiB, 114,7 ms), **PT-2 DA** (simboluri 6.182 MiB INCAPE marja 1.035, arena 5.986, liber după arenă 1.280), **PT-3 DA** (8.000 / 8.000 numere),
