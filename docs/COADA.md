@@ -316,6 +316,8 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 58. [x] **Proba A4 pe `cand-857j` (OS `bdca408`, P6-644 R45-1; centrul 28 dec 02:43 și 04:02, rapoartele OS 03:50 și 04:25):** verdictul pe regula din 531 —
    **PF-1R DA** (poarta R45-1 3.586 MiB, INCAPE marja 3.631 la liber 7.474), **PF-2 DA** (4.020 MiB), PF-4 NEDECIS (fără trecere) → **R45-1 TRECE**;
    **A3-5 DA, MĂSURAT** (reluarea din `punct-proba.ck` după 22.036, 26.000 / 26.000 numere). `docs/C-210_A4_VERDICT.md`. Sesiunea 533.
+59. [x] **Întrebarea lui Adrian (C-210, nota centrului 28 dec 10:38): ce placă după GA104?** Răspuns scris, fără cod: GA102 confirmat (3090 / 3090 Ti / A5000 / A6000),
+   A4000 = GA104 (adăugire), ce se schimbă, ~1–1,5 săpt. + ~5 probe (DEDUS), ECC, două plăci, ce nu se cumpără. `docs/C-210_PLACA_NOUA.md`. Sesiunea 534.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

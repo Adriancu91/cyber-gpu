@@ -9,7 +9,7 @@ versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 28 dec 2026 (sesiunea 533). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 28 dec 2026 (sesiunea 534). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -185,6 +185,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **533** (28 dec 04:09–, COADA nr. 58, proba A4 pe `cand-857j` / OS `bdca408` P6-644, două porniri 02:49 / 04:02, MĂSURAT, rapoartele OS 03:50 și 04:25 citite de noi): CI `2bdb316` verde.
   **Verdictul (regula din 531): PF-1R DA** (R45-1, 3.586 MiB, liber 7.474, INCAPE marja 3.631), **PF-2 DA** (4.020 MiB), PF-4 NEDECIS (nicio trecere; ceas 3.018 s din 7.296) → **R45-1 TRECE (PASS pe placă)**;
   **A3-5 DA MĂSURAT** (pornirea 2 `REIAU` din `punct-proba.ck` după 22.036, 26.000 / 26.000, 0 refaceri, 114,8 ms). Fără cod (`docs/C-210_A4_VERDICT.md`).
+- **534** (28 dec 12:07–, COADA nr. 59, nota centrului C-210 10:38, întrebarea lui Adrian despre placa următoare): CI `2bdb316` verde. Răspuns scris, fără cod (`docs/C-210_PLACA_NOUA.md`):
+  GA102 confirmat (aceleași fișiere firmware, aceleași antete, SM86); de schimbat: tabelul GA102 (fără scrieri la început), „48 de SM-uri” din socoteli, arena; ~1–1,5 săpt. + ~5 probe (DEDUS); RTX A4000 = GA104 (deja în `ids.rs`); 40 / 50, A100 de evitat. NOT TESTED.
 
 ## 9. Următorul pas
 
