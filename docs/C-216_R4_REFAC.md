@@ -59,3 +59,22 @@ instrucțiuni pe aceeași intrare; CALCUL pe listări, nemăsurat). Iar `act` e 
 **Pasul (2), următorul:** `Plan::with_act_recompute()` (oprit implicit): `act` al tuturor straturilor în locul comun, `refacere:gelu` = `gelu_tr` mod 0
 (`u` → loc comun) chiar înaintea fiecărui `inapoi:proj-dX+gelu` (perechea dX / dW rămâne lipită), arena mutată în jos ca la R-3; apoi pasul întreg cu
 lanțul nopții în SIMULARE, la bit, cu predicția scrisă atunci. Pe placă nou ar fi doar folosirea din nou a lui `gelu_tr` (program cunoscut). NOT TESTED pe placă.
+
+## 3. Pasul (2): `Plan::with_act_recompute()` — predicțiile (scrise ÎNAINTEA codului și a testelor T542; regula nu se schimbă după cifre)
+
+Sesiunea Cyber-GPU 541, 28 dec 2026, 20:10– (ora României), în cloud, **FĂRĂ placă**. Ce se face (oprit implicit, nimic nu se schimbă în drumul de azi):
+`act` al tuturor straturilor într-un **loc comun** (zona stratului 0); zonele `act` ale straturilor 1 … L − 1 ies din arenă, iar tot ce stă după ele
+coboară cu octeții scoși sub el (mutare curată, ordinea și golurile păstrate, ca la R-3 / R-8). La drumul înapoi, pentru fiecare strat l < L − 1,
+o lansare nouă `refacere:gelu` (`gelu_tr` mod 0, `u`ₗ → locul comun) chiar înaintea lui `inapoi:proj-dX+gelu` (perechea dX / dW rămâne lipită).
+Ultimul strat nu cere refacere: locul comun ține încă `act`-ul lui (nimic altceva nu-l scrie, R4-2). Refuzat: deja aplicat, planul cu recalculare
+(are deja un `act` comun), planul pe bucăți (pasul următor), un singur strat (nimic de câștigat). Se compune cu R-3 și R-8; `resident()` îl reface.
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| R4-4 | Arena și lista (CALCUL, planul nopții #513 lot 6 al lui T517, pasul 1) | arena mai mică cu **exact 11 × 37.748.992 = 415.238.912 B** (zona `act` = 37.748.736 B rotunjiți la 256 + golul de 256; R4-3 număra fără gol); cele 12 `act` au aceeași adresă; lista = cea de azi + **11** lansări `refacere:gelu` (`gelu_tr`, mod 0, `u`ₗ → locul comun), fiecare imediat înaintea `inapoi:proj-dX+gelu` a straturilor 10 … 0; restul lansărilor: aceleași programe, etichete și argumente, cu adresele mutate | DA, 85 % |
+| R4-5 | Lanțul nopții pe planul R-4 (CALCUL, împachetarea lui T517: `attn14`, v10, capul f16, `-wq -wqa -cst -pmax`) | lanțul primește lista fără refuz; QMD-uri = cele de azi + 11, iar cele 11 noi poartă programul `gelu_tr`; cu R-3 după R-4 zona de pază e aceeași (228 MiB scoși ca azi) | DA, 70 % |
+| R4-6 | Pasul întreg (SIMULARE, modelul mic al lui T311 cu **3 straturi**, planul P5c + P5d, 5 pași, `attn13`, ratele os-500) | R-4 = azi **la bit**: pierderile tuturor pașilor, gradientul pasului 1, greutățile; arena mini mai mică cu 2 × (2 · 64 · 512 · 4 + 256) = **524.800 B**; lansări = azi + 2 | DA, 85 % |
+| R4-7 | Martorul (SIMULARE): planul R-4 cu lansările `refacere:gelu` scoase din listă | gradientul pasului 1 diferă de azi (pierderea pasului 1 e aceeași: drumul înainte nu e atins) — arată că refacerea e cea care face biții | DA, 95 % |
+| R4-8 | Refuzurile (CALCUL) | refuzate: a doua aplicare, planul `with_recompute`, planul pe bucăți, 1 strat; `with_recompute` / `with_flash` după R-4 refuzate (ar pierde locul comun); `resident()` păstrează R-4 (aceeași arenă ca R-4 pe planul rezident) | DA, 90 % |
+
+Pe placă, dacă trece: nou ar fi doar folosirea din nou a lui `gelu_tr` (program cunoscut, `52dd5f9a…`), de L − 1 ori pe pas; nicio comandă, niciun registru nou.
