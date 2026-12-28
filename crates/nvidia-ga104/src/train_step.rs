@@ -1067,6 +1067,9 @@ pub struct Plan {
     /// C-216 (E) b R-4 ([`Plan::with_act_recompute`]): arena bytes the shared `act` zone gave back; `None` = one `act`
     /// zone per layer, as before.
     act_shared: Option<u64>,
+    /// C-216 (E) b R-4 step 3 ([`Plan::with_ln_recompute`]): arena bytes the shared `h1` / `h2` zones gave back;
+    /// `None` = one `h1` and one `h2` zone per layer, as before.
+    ln_shared: Option<u64>,
     /// End of the arena (exclusive).
     pub end: u64,
 }
@@ -1589,6 +1592,11 @@ impl Plan {
                 "R-4: act e deja comun (with_act_recompute); recalcularea ar pierde locul comun",
             ));
         }
+        if self.ln_shared.is_some() {
+            return Err(bad(
+                "R-4: h1 / h2 sunt deja comune (with_ln_recompute); recalcularea ar pierde locul comun",
+            ));
+        }
         let shared_p = self.layers.len() > 1 && self.layers[1].p == self.layers[0].p;
         let inputs = self.batch_tokens()?;
         let mut p = Self::build_cap(
@@ -1639,6 +1647,11 @@ impl Plan {
         if self.act_shared.is_some() {
             return Err(bad(
                 "R-4: FlashAttention ar reface arena fara locul comun al lui act",
+            ));
+        }
+        if self.ln_shared.is_some() {
+            return Err(bad(
+                "R-4: FlashAttention ar reface arena fara locurile comune h1 / h2",
             ));
         }
         let (cc, h) = (self.arch.n_emb, self.arch.heads);
@@ -1924,6 +1937,7 @@ impl Plan {
             dead: None,
             folded: None,
             act_shared: None,
+            ln_shared: None,
             end: b.0,
         })
     }
@@ -2175,6 +2189,141 @@ impl Plan {
     pub fn act_recompute_launches(&self) -> usize {
         (0..self.layers.len())
             .filter(|&l| self.act_recomputed(l))
+            .count()
+    }
+
+    /// C-216 (E) b R-4, step 3 (`docs/C-216_R4_REFAC.md` §6; predictions R4-9…R4-14 pushed before this code,
+    /// `f7dd433`): the same plan with **one `h1` zone shared by all layers** (layer 0's) and **one `h2` zone shared by
+    /// all layers** (layer 0's). The `h1` / `h2` zones of layers 1 … L − 1 leave the arena; every address past one of
+    /// them moves down by the bytes taken out below it (order and gaps kept: a pure relocation, as
+    /// [`Plan::with_act_recompute`]). The backward pass of every layer but the last first rebuilds the layer's `h2`
+    /// and `h1` with `ln_fwd` on the kept LayerNorm input (tags [`TAG_LN2_RECOMPUTE`], [`TAG_LN1_RECOMPUTE`]; the
+    /// arguments of the layer's forward LayerNorm, only `y` in the shared zone), before anything else of that layer
+    /// (before [`TAG_ACT_RECOMPUTE`] when both are on). `ln_fwd` writes μ and 1/σ again, with the same bits (same
+    /// program, same input); the forward LayerNorm of the 8-bit chain (`ln_fwd_q8` / `ln_fwd_q8_w`) has the
+    /// LayerNorm part of `ln_fwd` operation for operation (C-169 §16 M2, §76 V1–V2). Only `inainte:ln*` (writes),
+    /// `inainte:qkv` / `inainte:fc*` and `inapoi:qkv-dW` / `inapoi:fc-dW` name an `h` zone; the LayerNorm backward reads
+    /// `x`, μ and 1/σ. Saves 2 · (L − 1) zones of `B·T·C` f32 (+ 256-byte rounding and gap each); costs
+    /// [`Plan::ln_recompute_launches`] launches per step. No new GPU program.
+    ///
+    /// Refused: already applied, a recompute plan (it shares `h1` / `h2` already), a patch plan (not yet), a single
+    /// layer (nothing to save). Composes with R-3, R-8 and step 2 in either order; [`Plan::resident`] applies it
+    /// again. Off unless asked for. CALCUL / SIMULARE only (T543); nothing here has run on the board.
+    pub fn with_ln_recompute(self) -> GpuResult<Self> {
+        if self.ln_shared.is_some() {
+            return Err(bad("R-4: h1 / h2 sunt deja comune"));
+        }
+        self.token_plan_only("R-4: h1 / h2 comune nu sunt inca pe bucati")?;
+        if self.recompute {
+            return Err(bad("R-4: planul cu recalculare are deja h1 / h2 comune"));
+        }
+        if self.layers.len() < 2 {
+            return Err(bad("R-4: un singur strat, nimic de castigat"));
+        }
+        let n = self.arch.n_emb * self.batch * self.len;
+        let zone = (4 * n as u64).div_ceil(256) * 256 + 256;
+        let mut gone: Vec<u64> = self.layers[1..].iter().flat_map(|l| [l.h1, l.h2]).collect();
+        gone.sort_unstable();
+        let (a0, a1) = (self.base, self.end);
+        let (s1, s2) = (self.layers[0].h1, self.layers[0].h2);
+        let ok = gone.windows(2).all(|w| w[0] + zone <= w[1])
+            && gone.iter().all(|&s| s >= a0 && s + zone <= a1)
+            && s1 != s2
+            && self.layers[1..]
+                .iter()
+                .all(|l| ![s1, s2].contains(&l.h1) && ![s1, s2].contains(&l.h2));
+        if !ok {
+            return Err(bad("R-4: zonele h1 / h2 nu au asezarea asteptata"));
+        }
+        let mv = |a: u64| -> u64 {
+            if a < a0 || a > a1 {
+                return a;
+            }
+            a - zone * gone.iter().filter(|&&s| s < a).count() as u64
+        };
+        let seg = |s: SegVas| SegVas {
+            off: mv(s.off),
+            dst: mv(s.dst),
+            rows: mv(s.rows),
+            count: s.count,
+        };
+        let bv = |b: BatchVas| BatchVas {
+            tok: mv(b.tok),
+            tgt: mv(b.tgt),
+            seg_tok: seg(b.seg_tok),
+            loss_rows: mv(b.loss_rows),
+            res: mv(b.res),
+        };
+        let ln = |l: LnSaved| LnSaved {
+            x: mv(l.x),
+            mean: mv(l.mean),
+            rstd: mv(l.rstd),
+        };
+        let mut p = self;
+        let (h1, h2) = (mv(s1), mv(s2));
+        p.w = mv(p.w);
+        p.g = mv(p.g);
+        p.m = mv(p.m);
+        p.v = mv(p.v);
+        p.tok = mv(p.tok);
+        p.tgt = mv(p.tgt);
+        p.seg_tok = seg(p.seg_tok);
+        p.seg_pos = seg(p.seg_pos);
+        for l in &mut p.layers {
+            *l = LayerBufs {
+                ln1: ln(l.ln1),
+                h1,
+                qkv: mv(l.qkv),
+                p: mv(l.p),
+                att: mv(l.att),
+                ln2: ln(l.ln2),
+                h2,
+                u: mv(l.u),
+                act: mv(l.act),
+            };
+        }
+        for x in &mut p.xs {
+            *x = mv(*x);
+        }
+        p.lnf = ln(p.lnf);
+        p.hf = mv(p.hf);
+        p.logits = mv(p.logits);
+        if p.dead.is_none() {
+            // With R-3 these two point into the guard window (outside the arena): they stay.
+            p.dlogits = mv(p.dlogits);
+            p.dwide = mv(p.dwide);
+        }
+        p.loss_rows = mv(p.loss_rows);
+        p.dx = [mv(p.dx[0]), mv(p.dx[1])];
+        p.dtmp = mv(p.dtmp);
+        p.dwide2 = mv(p.dwide2);
+        p.dqkv = mv(p.dqkv);
+        p.ds = mv(p.ds);
+        p.dsum = mv(p.dsum);
+        p.part = mv(p.part);
+        p.res = mv(p.res);
+        p.slots = p.slots.map(|[a, b]| [bv(a), bv(b)]);
+        p.end = mv(p.end);
+        p.ln_shared = Some(zone * gone.len() as u64);
+        Ok(p)
+    }
+
+    /// C-216 (E) b R-4 step 3: arena bytes [`Plan::with_ln_recompute`] gave back; `None` for every other plan.
+    pub fn ln_shared(&self) -> Option<u64> {
+        self.ln_shared
+    }
+
+    /// C-216 (E) b R-4 step 3: true when the backward pass of layer `l` first rebuilds `h2` and `h1` (every layer but
+    /// the last of a [`Plan::with_ln_recompute`] plan).
+    pub fn ln_recomputed(&self, l: usize) -> bool {
+        self.ln_shared.is_some() && l + 1 < self.layers.len()
+    }
+
+    /// C-216 (E) b R-4 step 3: the [`TAG_LN2_RECOMPUTE`] + [`TAG_LN1_RECOMPUTE`] launches of one step
+    /// (2 · (L − 1) with [`Plan::with_ln_recompute`], else 0).
+    pub fn ln_recompute_launches(&self) -> usize {
+        2 * (0..self.layers.len())
+            .filter(|&l| self.ln_recomputed(l))
             .count()
     }
 
@@ -2680,6 +2829,10 @@ impl Plan {
         if self.act_shared.is_some() {
             p = p.with_act_recompute()?;
         }
+        // C-216 (E) b R-4 step 3: and `h1` / `h2` again (a relocation as well; it commutes with the others).
+        if self.ln_shared.is_some() {
+            p = p.with_ln_recompute()?;
+        }
         // C-210 R-8: the rebuilt arena folds its P zones again (before R-3: the two relocations commute).
         if self.folded.is_some() {
             p = p.with_folded_p()?;
@@ -3062,6 +3215,7 @@ impl Plan {
             + self.p_relaunches()
             + self.recompute_launches()
             + self.act_recompute_launches()
+            + self.ln_recompute_launches()
             + self.colsum_split_extra()
             + if recipe == Recipe::AdamW513 { 13 } else { 11 }
     }
@@ -3596,6 +3750,33 @@ impl Plan {
             if self.recomputed(l) {
                 // A later layer's forward pass overwrote this layer's buffers: re-run its forward pass (same bits).
                 self.layer_forward(out, l, true)?;
+            }
+            if self.ln_recomputed(l) {
+                // C-216 (E) b R-4 step 3: a later layer's forward pass overwrote the shared `h2` / `h1`: rebuild this
+                // layer's from the kept LayerNorm inputs (`ln_fwd`, the forward arguments; μ, 1/σ rewritten with the
+                // same bits).
+                Self::ln_fwd(
+                    out,
+                    &wl.ln2,
+                    wt(6),
+                    wt(7),
+                    wl.h2,
+                    n,
+                    cc,
+                    TAG_LN2_RECOMPUTE,
+                    ly,
+                )?;
+                Self::ln_fwd(
+                    out,
+                    &wl.ln1,
+                    wt(0),
+                    wt(1),
+                    wl.h1,
+                    n,
+                    cc,
+                    TAG_LN1_RECOMPUTE,
+                    ly,
+                )?;
             }
             if self.act_recomputed(l) {
                 // C-216 (E) b R-4: a later layer's forward pass overwrote the shared `act`: rebuild this layer's from
@@ -4390,6 +4571,11 @@ pub const TAG_UNSCALE: &str = "opt:descalare";
 /// C-216 (E) b R-4 ([`Plan::with_act_recompute`]): the tag of the backward `gelu_tr` (mode 0) that rebuilds a layer's
 /// `act` from its `u` in the shared zone, right before `inapoi:proj-dX+gelu`.
 pub const TAG_ACT_RECOMPUTE: &str = "refacere:gelu";
+
+/// C-216 (E) b R-4 step 3 ([`Plan::with_ln_recompute`]): the tags of the backward `ln_fwd` launches that rebuild a
+/// layer's `h2` and `h1` in the shared zones, at the start of the layer's backward pass.
+pub const TAG_LN2_RECOMPUTE: &str = "refacere:ln2";
+pub const TAG_LN1_RECOMPUTE: &str = "refacere:ln1";
 
 /// The mixed step's tolerances against PyTorch F32, written before the first run (`docs/C-160_P7_PAS_MIXT.md` §0).
 pub const MIX_TOL_LOSS_REL: f64 = 1e-3;
