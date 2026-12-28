@@ -106,3 +106,23 @@ loc la întoarcere, cu un program pe care placa îl știe deja. Pe calculatorul 
 nu iese. Câștigul: 396 MiB la #513 lot 6. Pe placă nu a rulat nimic (NOT TESTED); nou pe placă ar fi doar 11 lansări în plus ale lui `gelu_tr` pe pas.
 
 **Următorul:** `h1` / `h2` (LN refăcut din `x`, cu μ și 1/σ păstrate), același fel: predicția întâi; apoi R-4 pe planul pe bucăți.
+
+## 5. Pentru OS și pentru placă (predarea; predicția scrisă ÎNAINTEA oricărei cifre de pe placă)
+
+**Legarea (propusă, oprită implicit; numele opțiunii îl alege OS-ul, propus `--act-comun`):** `.with_act_recompute()` pe planul pe simboluri, după
+`with_fused_res_fwd` (înainte sau după R-3 / R-8: același plan, T542a); doar pe faza pe simboluri (planul pe bucăți e refuzat azi). Condiții:
+**A-1** opțiunea intră în semnătura punctului (altfel un punct scris fără ea se reia cu ea fără să se vadă); **A-2** nu se cere cu recalcularea
+sau cu FlashAttention (refuzate de bibliotecă, mesajul se dă mai departe); **A-3** rândul din raport: `act comun: DA, -<octeți> MiB, refaceri <L−1>`;
+**A-4** poarta numără arena planului R-4 (`plan.bytes()` o dă deja). Pe 8 biți `act` e citit înapoi prin tabelele `dyx` / `pmax`, nu din constante:
+cine verifică „cine citește `act`” se uită și în tabele (T542c).
+
+**Proba (rândul: centrul, după legare):** martorul = rândul I16 (16 × 768, simboluri, 200 de pași, doar `punct-proba.ck`, `--garda-creste 250`),
+V-R4 = același + opțiunea. Regula:
+| # | Ce | DA dacă | Predicția |
+|---|---|---|---|
+| R4P-1 | cele 200 de pierderi și norme | la bit cu martorul | DA, 85 % |
+| R4P-2 | `liber dupa arena` | martor + **540 ± 2 MiB** (15 zone × 37.748.992 B = 566.234.880 B) | DA, 85 % |
+| R4P-3 | 200 / 200 pași numere, paza fără refaceri noi, `punct.ck` neatins | DA | DA, 90 % |
+| R4P-4 | pasul (informativ) | ≤ +2 % față de martor (15 lansări `gelu_tr` în plus) | DA, 60 % |
+
+**Trece doar cu R4P-1 și R4P-2 DA;** R4P-3 NU = alarmă. Nou pe placă: doar lansările `gelu_tr` (program cunoscut, `52dd5f9a…`); nicio comandă, niciun registru.
