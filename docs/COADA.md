@@ -333,6 +333,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    **Pasul (1) [x]** (sesiunea 538, `docs/C-216_R4_REFAC.md`, T540 + `tools/nak/compara_gelu_q8.py`, 4 / 4): `gelu_tr` mod 0 = coada GELU a lui `geluf_pm` (64 / 64,
    listările), `act` citit doar de `proj+rez` și `proj-dW`, câștigul cu loc comun (L − 1) · 36 MiB la lot 6. **Pasul (2) [ ]:** `Plan::with_act_recompute()` + SIMULARE la bit.
 
+64. [x] **Proba PF-4 pe `cand-857q` (OS `73e5bd8`, P6-657 `--trecere-proba 600`; centrul 28 dec 18:20, rapoartele OS 18:45 și 19:09, nota 19:15):** verdictul pe regula din 535 —
+   **PT-1 DA** (K = 5.175, 4.020 MiB, 114,7 ms), **PT-2 DA** (simboluri 6.182 MiB INCAPE marja 1.035, arena 5.986, liber după arenă 1.280), **PT-3 DA** (8.000 / 8.000 numere),
+   **PT-4 DA** (`punct.ck` neatins, doar `punct-proba.ck`) → **PF-4 TRECE**; PT-5 349,1 ms. `docs/C-210_PF4_VERDICT.md`. Sesiunea 539.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
