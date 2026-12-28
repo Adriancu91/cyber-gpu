@@ -123,3 +123,13 @@ Predicțiile: **11 / 11.** Pragurile nu s-au schimbat. Marjele în MiB peste rez
 
 - R-4 (partea b) nu e scris: economia lui la poartă e mărimea zonelor (CALCUL), nu o arenă construită. Următoarea sesiune: programul + proba în SIMULARE.
 - Nimic legat în cod: T539 doar citește biblioteca. Nicio cerere de probă nouă; proba „fără `acc`” cere întâi legarea în OS.
+
+## 7. Adăugire (sesiunea 542, după `E-CYBERGPU-541.md` al reviziei motorului, R60-1): heap-ul procesorului la punctele de control
+
+Tabelul de încăpere de mai sus și poarta `model_mare` numără **doar VRAM-ul plăcii**. Revizia (`e25-revizie-motor`, din `PF4-RAPORT.md` R60-1) arată
+că la 24 × 768 **heap-ul procesorului** poate fi plafonul la scrierea unui punct de control, dacă **două rânduri rulează în aceeași pornire**: vârful e
+~3 × punctul (punctul de 24 × 768 ≈ 2.095 MiB), adică ~8,1 din 8,2 GiB (CALCUL al reviziei, nu al nostru; nemăsurat). E cod OS (`punct_control.rs`),
+nu al bibliotecii — noi nu-l schimbăm. Ce înseamnă pentru proba de 24 × 768: verdictul „INCAPE” de la §3 / §5 e despre placă; pentru o pornire cu
+două rânduri de 24 × 768 contează și heap-ul OS-ului. **Lista aleasă de centru (28 dec 21:51,
+`echipa-25/e25-drum24/gata/LISTA-PROBA-24-marire.txt`) are chiar două rânduri `--mareste-24` în aceeași pornire**, deci grija se pune: e de verificat
+de OS (în QEMU / pe cod) înaintea probei, nu de noi. Nu schimbă nicio predicție scrisă a noastră. Predat centrului și OS-ului în `stare/cyber-gpu.md`.

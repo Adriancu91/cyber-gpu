@@ -156,3 +156,41 @@ f32 (C-169 §17), deci `y`-ul f32 trebuie refăcut, nu doar copia int8.
 
 Mai mare (CALCUL, din aceeași formulă): 24 × 768 lot 3: −217.067.008 B (207 MiB); la lot 6: 20 × 768 −342 MiB, 24 × 768 −414 MiB — adică cele 18 MiB pe strat
 puse deja în R4-3 (marjele +1.244 / +209 la 6 × 4 nu se schimbă). Pe placă, dacă trece: nou ar fi doar 2 × (L − 1) lansări `ln_fwd` pe pas; nicio comandă, niciun registru.
+
+## 7. Rezultatul pasului (3) (după rulare; predicțiile de la §6 neschimbate)
+
+Codul: `Plan::with_ln_recompute()`, `ln_shared()`, `ln_recomputed(l)`, `ln_recompute_launches()`, etichetele `TAG_LN2_RECOMPUTE` = `refacere:ln2` și
+`TAG_LN1_RECOMPUTE` = `refacere:ln1` (`crates/nvidia-ga104/src/train_step.rs`, doar adăugat; oprit implicit — niciun plan de azi nu-l cere; recalcularea și
+FlashAttention refuză un plan cu `h` comun, `resident()` îl reface). Testele T543:
+`cargo test --release -p nvidia-ga104 --test calc_c216_r4_ln_comun -- --nocapture` (CALCUL, a–d) și
+`cargo test --release -p nvidia-ga104 --test sim_c216_r4_ln_refacut -- --nocapture` (SIMULARE, e–f, ~2,5 min).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| R4-9 | #513 lot 6 (412 lansări): fiecare din cele 24 de zone `h` (9 MiB) e numită exact de `inainte:ln1`, `inainte:qkv`, `inapoi:qkv-dW` (`h1`) / `inainte:ln2`, `inainte:fc+gelu`, `inapoi:fc-dW` (`h2`); disjuncte | **DA** |
+| R4-10 | arena 4.689,95 → 4.491,94 MiB, **−207.623.680 B** exact; `h1` / `h2` comune pe toate cele 12 straturi; lista 412 → **434** (22 refaceri, straturile 10 … 0, `ln2` apoi `ln1`, fiecare cu cbuf-ul și grila LN-ului înainte al stratului, urmate de `inapoi:proj-dX+gelu`); celelalte 412: **0 diferite** după harta mutării (fără hartă: 404); cu pasul 2 peste: **−622.862.592 B**, lista **445**, ordinea `ln2` / `ln1` / `gelu`, iar cele două ordini dau **același plan** | **DA** |
+| R4-11 | lanțul nopții: **487 → 509 QMD-uri** (cu pasul 2: **520**), `ln_fwd` 0 → 22, `ln_fwd_q8` de pe drumul înainte 24 / 24; pe lista amestecată cele 24 de lansări înapoi care numesc un `h` comun vin fiecare după refacerea stratului lor (ale ultimului strat, înaintea oricărei refaceri) | **DA** |
+| R4-12 | SIMULARE, 3 straturi, 5 pași: **doar LN** și **LN + act** = azi la bit (pierderile tuturor pașilor, gradientul pasului 1 0 / 2.700.416, greutățile 0 / 2.700.416); lansări 115 → **119** / **121**; arena mini **−263.168 / −787.968 B** | **DA** |
+| R4-13 | fără refaceri: pierderea pasului 1 aceeași; gradientul pasului 1 diferit în **229.376** de valori, toate în W-ul lui `qkv` (2 × 49.152) și al lui `fc` (2 × 65.536) ale straturilor 0 și 1, 0 în afara lor | **DA** |
+| R4-14 | refuzate: a doua aplicare, planul cu recalculare, recalcularea și FlashAttention după, un strat, planul pe bucăți; `resident()` după = înainte; două locuri de lot păstrează câștigul; cu R-3 în ambele ordini același plan | **DA** |
+
+Predicțiile: **6 / 6.** Pragurile nu s-au schimbat.
+
+**Găsit în plus (T543d, verificare peste regula scrisă, ca T542c):** pe lista împachetată a nopții, `h`-ul comun e citit înapoi **doar prin tabele**: 24 de
+cuvinte în tabelul `dyx` și 12 în `pmax` (0 în `wq`, `cst`); pe drumul înainte îl numesc direct doar cele 24 `ln_fwd_q8`. Ordinea: ultimul strat (12 citiri prin
+tabele) înaintea oricărei refaceri, apoi 11 grupuri „2 refaceri + 12 citiri prin tabele”, la fel fiecare. Cine leagă în OS: „cine citește `h`” se vede, ca la
+`act`, doar împreună cu tabelele.
+
+**Ce înseamnă (în cuvinte simple):** în loc să păstrăm ieșirea celor două LayerNorm-uri ale fiecărui strat (2 × 9 MiB pe strat la lot 6), păstrăm câte una și
+le refacem la întoarcere, cu programul `ln_fwd` pe care placa îl știe, din intrările care se păstrau oricum. Pe calculatorul care imită placa iese exact același
+antrenament, bit cu bit, și singur, și împreună cu pasul 2 (`act`); fără refacere nu iese, iar diferența cade exact unde trebuie. Câștigul: 198 MiB la #513
+lot 6; cu pasul 2: **594 MiB**. Pe placă nu a rulat nimic (NOT TESTED); nou pe placă ar fi doar 22 de lansări în plus ale lui `ln_fwd` pe pas.
+
+**Pentru OS (propus, oprit implicit; numele îl alege OS-ul, propus `--ln-comun`):** `.with_ln_recompute()` pe planul pe simboluri, cu aceleași condiții
+ca la §5 (A-1 opțiunea în semnătura punctului; A-2 nu cu recalcularea / FlashAttention; A-3 rândul din raport `ln comun: DA, -<octeți> MiB, refaceri <2(L−1)>`;
+A-4 poarta pe arena planului). **Regula probei (scrisă acum, înaintea oricărei cifre):** martorul I16, V-LN = același + opțiunea; **LP-1** cele 200 de
+pierderi și norme la bit (85 %); **LP-2** `liber dupa arena` = martor + **270 ± 2 MiB** (15 × 2 × 9.437.440 B = 283.123.200 B; 85 %); LP-3 200 / 200
+numere, paza fără refaceri noi, `punct.ck` neatins (90 %); LP-4 pasul ≤ +2 % (informativ, 60 %). **Trece doar cu LP-1 și LP-2 DA;** LP-3 NU = alarmă.
+Împreună cu R4P (§5), într-un singur rând: liber +810 ± 3 MiB, aceeași regulă la bit.
+
+**Următorul:** R-4 pe planul pe bucăți (azi refuzat), doar dacă îl cere o comandă; altfel pasul (3) e ultimul al lui R-4.
