@@ -325,6 +325,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 61. [x] **C-215 (C), STUDIUL „MAI MARE” (Adrian, 28 dec 15:22; doar hârtie):** socoteala noastră față în față cu revizia (`MAI-MARE.md`, e25):
    aceleași cifre la ≤ 2 MiB (T538, CALCUL, predicțiile MC-1…MC-5 înainte, 5 / 5); pe 8 GB cheia e V5 „fără `acc`” (+ Adam pe 16 biți); plafoanele pe 24 / 48 GB;
    lucrurile noastre puse deoparte, cu mărimea de la care ar aduce câștig. `docs/C-215_MAI_MARE.md`. Sesiunea 536. Nimic în cod, nimic pentru 5 ianuarie.
+62. [x] **C-216 (E) a + c + d (Adrian, 28 dec 17:45 / 17:46; centrul 17:48): drumul spre 24 de straturi, partea noastră de hârtie.** (a) „fără `acc`” la 16 / 20 / 24
+   și la n = 8: harta 100 %, câștigul 434 / 542 / 650 MiB (48 MiB mai puțin decât în C-215: `tab` rămâne), doar pe simboluri, la bit la n = 8 (SIMULARE); regula probei;
+   (c) porțile: 20 / 24 × 768 la 3 × 8 INCAPE azi (+1.811 / +833), la 6 × 4 cu fără `acc` + R-4: 20 INCAPE (+1.298), 24 LA LIMITĂ (+263); (d) lanțul la 3 × 8: nimic nou în
+   bibliotecă, nerulat pe placă. T539 (CALCUL + SIMULARE), 11 / 11. `docs/C-216_E_ECONOMII_24.md`. Sesiunea 537.
+63. [ ] **C-216 (E) b: R-4 „refac în loc să țin”** (`act` din `u`, apoi `h1`, `h2` din LN): program + probă în SIMULARE, la bit, oprit implicit; predicția înaintea codului.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

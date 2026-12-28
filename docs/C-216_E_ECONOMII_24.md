@@ -64,6 +64,62 @@ Regula de la 12 × 768 (R-V5a … R-V5c, sesiunea 492) se întinde așa, fără 
 - **R-V5c-L** (de informare): pasul cel mult egal cu al martorului (DEDUS: adunările mută ~0,42 din octeții de azi).
 - **Trece doar cu R-V5a-L și R-V5b-L DA, la fiecare formă separat.** O formă care pică nu o oprește pe alta; 12 × 768 rămâne proba de bază.
 
-## 3. Rezultatul T539
+## 3. Rezultatul T539 (după rulare; predicțiile de la §1 neschimbate)
 
-(după rulare)
+`cargo test --release -p nvidia-ga104 --test calc_c216_economii_24 -- --nocapture` (CALCUL, 1 / 1 PASS) și
+`cargo test --release -p nvidia-ga104 --test sim_c168_p3_treapta_pe_lansare -- t539_` (SIMULARE, 1 / 1 PASS; T510a trece și el).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| VA-1 | 16 / 20 / 24 × 768, la 6 × 4 și 3 × 8: dW **64 / 80 / 96**, sume **130 / 162 / 194**, câte 1 cap / poziții / simboluri; acoperit **100 %** din `g` (505.534.464 / 618.940.416 / 732.346.368 B); semne **194 / 242 / 290**; `NoG` primește n = 4 și n = 8 | **DA** |
+| VA-2 | câștigul **455.202.816 / 568.608.768 / 682.014.720 B** = 434,1 / 542,3 / 650,4 MiB, același la n = 4 și n = 8; `tab` = 50.331.648 B | **DA** |
+| VA-3 | faza pe bucăți refuzată la toate 6: „fara g: o lansare atinge g si nu are rol” (`EmbBackK`) | **DA** |
+| VA-4 | n = 8 (SIMULARE): cele 8 pierderi, norma, `g` și greutățile **la bit** cu calea de azi; paza 0, apoi 26 la micro-loturile 1 … 7; fără semne: 393.796 din 2.502.144 de greutăți greșite, paza refuză „semn neaplicat” | **DA** |
+| PG-1 | 20 × 768, 3 × 8: simboluri **+1.811**, bucăți **+3.398** | **DA** (INCAPE / INCAPE) |
+| PG-2 | 24 × 768, 3 × 8: simboluri **+833**, bucăți **+2.707** | **DA** (INCAPE / INCAPE) |
+| PG-3 | 20 × 768, 6 × 4, fără `acc`: **+218** | **DA** (LA LIMITĂ) |
+| PG-4 | 20 × 768, 6 × 4, fără `acc` + R-4: **+1.298** | **DA** (INCAPE) |
+| PG-5 | 24 × 768, 6 × 4: fără `acc` **−1.033** (NU), + R-4 **+263** | **DA** (LA LIMITĂ) |
+| PG-6 | 6 × 4 pe bucăți (cu `acc`): 20 × 768 **+2.848**, 24 × 768 **+2.065** | **DA** |
+| CL-1 | lot 3: lista nopții cu n = 8 trece prin cele trei rescrieri ale atenției (544 / 676 / 808 lansări) și prin `q8_train::plan`; planul pe bucăți se construiește; poarta primește (3, 8) | **DA** |
+
+Predicțiile: **11 / 11.** Pragurile nu s-au schimbat. Marjele în MiB peste rezerva de 256, la liberul MĂSURAT 7.474 MiB (CALCUL).
+
+**Tabelul porții (simboluri; bucățile cu `acc`, neatinse de economii):**
+
+| Forma, lotul | Azi | Fără `acc` | Fără `acc` + R-4 (`act`, `h1`, `h2`) | Bucăți |
+|---|---|---|---|---|
+| 16 × 768, 6 × 4 | +1.035 INCAPE | +1.469 | +2.333 | +3.631 |
+| 16 × 768, 3 × 8 | +2.790 INCAPE | +3.224 | +3.656 | +4.088 |
+| 20 × 768, 3 × 8 | **+1.811 INCAPE** | +2.354 | +2.894 | +3.398 |
+| 24 × 768, 3 × 8 | **+833 INCAPE** | +1.483 | +2.131 | +2.707 |
+| 20 × 768, 6 × 4 | −324 NU | +218 LA LIMITĂ | **+1.298 INCAPE** | +2.848 |
+| 24 × 768, 6 × 4 | −1.683 NU | −1.033 NU | **+263 LA LIMITĂ** | +2.065 |
+
+## 4. Pe scurt (pentru Adrian și centru)
+
+- **24 × 768 încape azi pe placă, fără nicio economie nouă, la lotul 3 × 8** (+833 MiB peste rezervă pe faza strâmtă; +2.707 pe bucăți). La fel 20 × 768
+  (+1.811). Asta e calea cea mai scurtă spre 24 de straturi: nu cere cod nou în bibliotecă, doar lista formelor din OS (e25-drum24) și probele.
+- **Cu lotul de azi (6 × 4), 20 × 768 cere ambele economii** (fără `acc` + R-4 → +1.298), iar **24 × 768 ajunge doar la limită** (+263, doar ca probă),
+  tot cu ambele. 6 × 4 e mai iute pe simbol decât 3 × 8 (revizia: ~15 %, DEDUS), deci economiile cumpără viteză, nu loc.
+- **Corectură la C-215 (a noastră și a reviziei):** „fără `acc`” câștigă cu 48 MiB mai puțin decât am scris (tabelul de simboluri rămâne): 434 / 542 / 650 MiB.
+  Niciun verdict din C-215 nu se schimbă.
+- **„Fără `acc`” e la bit și la 16 / 20 / 24 de straturi și la adunarea în 8** (CALCUL pe hartă + SIMULARE la n = 8), dar doar pe faza pe simboluri. Regula
+  probei pe placă: §2. Nimic MĂSURAT; OS-ul n-a legat încă opțiunea.
+
+## 5. (d) Ce cere lanțul la lotul 3 × 8
+
+1. **În bibliotecă: nimic nou.** Planurile la lot 3 (ambele faze) se construiesc cu opțiunile nopții; lista cu 8 micro-loturi trece prin rescrierile atenției
+   și prin lanțul pe 8 biți (CL-1); poarta îl primește; `Accum` / `NoG` primesc n = 8; tăierea normei urmează cele 8 micro-loturi (P6-602, K1).
+2. **În OS: lista formelor** (`model_mare::check_shape` primește deja 1 … 24 de straturi la E 768; rețeta pachetului, L2, primește azi doar 12 sau 16) —
+   lărgirea la 20 / 24 e a sesiunii e25-drum24 + OS, doar pe rând-probă. `--adunare-loturi-8` cere `--zone-comune` (cum e azi).
+3. **Pe placă: lotul 3 × 8 n-a rulat niciodată** (niciun rând `lot 3 x 128` în `rezultate/`). Primul lucru de măsurat la 3 × 8, înaintea oricărei probe de 4.000
+   de pași la 24 × 768: rândul scurt (m) din proba DP (12 × 768 la 3 × 8, 20 de pași) sau direct poarta + 200 de pași la 24 × 768 cu `punct-proba.ck`.
+   Predicția pentru acea probă (scrisă acum, înaintea cifrei): rândul porții `24 x E 768 la 3 x 8 … -> INCAPE (marja 833 ± 40)` la liber 7.474 ± 40;
+   toate pierderile și normele numere; `punct.ck` neatins. Pasul: NECUNOSCUT (DEDUS ~597 ms, revizia).
+4. **Faza pe bucăți la 3 × 8 cu zonele comune** n-are scenariu în OS (R6-1 al reviziei OS) — rămâne de probat în QEMU înaintea plăcii (OS).
+
+## 6. Nevăzut și ce n-am făcut
+
+- R-4 (partea b) nu e scris: economia lui la poartă e mărimea zonelor (CALCUL), nu o arenă construită. Următoarea sesiune: programul + proba în SIMULARE.
+- Nimic legat în cod: T539 doar citește biblioteca. Nicio cerere de probă nouă; proba „fără `acc`” cere întâi legarea în OS.

@@ -14574,6 +14574,43 @@ fn t510a_nog_whole_step_same_bits() {
     assert_ne!(c.g[0], a.g[0], "V5-24: g dupa pasul 1");
 }
 
+/// T539 VA-4 (C-216 E a, `docs/C-216_E_ECONOMII_24.md`, prediction pushed before this test, `607d8b3`), SIMULARE:
+/// T510a's run at **n = 8** (the 3 × 8 accumulation), 1 step, 8 different batches: the plan without `acc` = today's
+/// shared path bit for bit (the 8 losses, the norm, the sum in `g`, the weights); the guard; the unapplied witness.
+#[test]
+fn t539_nog_n8_same_bits() {
+    let _serial = Q8_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (n, steps) = (8usize, 1u32);
+    let a = sim_run_v5(n, steps, V5Mode::Today);
+    let b = sim_run_v5(n, steps, V5Mode::NoG);
+    let c = sim_run_v5(n, steps, V5Mode::NoGUnapplied);
+    let differ = |x: &[u32], y: &[u32]| x.iter().zip(y).filter(|(p, q)| p != q).count();
+    let nd = b.checks[1].clone().and_then(|r| r.ok());
+    let va4 = a.losses == b.losses
+        && a.losses.len() == 8
+        && a.norms == b.norms
+        && a.g == b.g
+        && a.weights == b.weights
+        && b.checks[0] == Some(Ok(0))
+        && nd.is_some_and(|k| k > 0 && b.checks[1..].iter().all(|x| *x == Some(Ok(k))))
+        && c.weights != a.weights
+        && c.checks[1..]
+            .iter()
+            .all(|x| matches!(x, Some(Err(e)) if e.contains("semn neaplicat")));
+    eprintln!(
+        "kt T539 VA-4 SIMULARE n = 8: pierderile [{}]; paza {:?}; fara semne: greutati diferite {} din {} -> {va4}",
+        b.losses
+            .iter()
+            .map(|x| format!("{:.6}", f32::from_bits(*x)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        b.checks,
+        differ(&c.weights, &a.weights),
+        a.weights.len()
+    );
+    assert!(va4, "T539 VA-4");
+}
+
 /// T510b (V5-21, V5-23, V5-25), CALCUL on #513 lot 6 (the chain `-wqa -cst -pmax`, nothing runs): `finish_no_g` on the
 /// list of micro-batches 1 … n−1 moves exactly the 48 dW products and the one `colsum_tab` (98 entries, all "add"),
 /// nothing else in the zone; the guard and the refusals; the launches and the bytes the additions move.
