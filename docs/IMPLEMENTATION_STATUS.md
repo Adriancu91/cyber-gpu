@@ -183,8 +183,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   GA102 confirmat (aceleași fișiere firmware, aceleași antete, SM86); de schimbat: tabelul GA102 (fără scrieri la început), „48 de SM-uri” din socoteli, arena; ~1–1,5 săpt. + ~5 probe (DEDUS); RTX A4000 = GA104 (deja în `ids.rs`); 40 / 50, A100 de evitat. NOT TESTED.
 - **535** (28 dec 15:03–, COADA nr. 60, nota centrului C-210 / C-205 14:58): CI `2bdb316` verde; nicio cifră nouă de pe placă (verdicte rămase: 0). PF-4 într-o probă: (a) / (c) NU, (b) comutator doar de probă DA, cu condiții;
   predicția PT-1…PT-5 + regula înainte (`docs/C-210_PF4_PROBA_TRECERII.md`); **T537 1/1 PASS (CALCUL):** T51-1 2.713 / 5.986 MiB, simboluri 6.182 INCAPE +1.035, liber după arenă 1.291 (I16 1.280), S = 600 s → pasul ~5.169. NOT TESTED pe placă.
-- **536** (28 dec 16:09–, COADA nr. 61, C-215 (C) studiul „mai mare”, doar hârtie): predicțiile MC-1…MC-5 înainte (`77c003c`); **T538 PASS (CALCUL)**:
-  revizia (e25, `MAI-MARE.md`) confirmată la ≤ 2 MiB pe 12 forme; V5 / Adam 16 biți = 4 B / greutate fiecare (20 × 768 6 × 4 +856 cu ambele); plafoane 24 GB 43 × 1.024, 48 GB 91 × 1.024; 5 / 5. `docs/C-215_MAI_MARE.md`. NOT TESTED pe placă.
+- **536** (28 dec, COADA nr. 61, C-215 (C) „mai mare”, doar hârtie): **T538 PASS (CALCUL)**, revizia e25 confirmată la ≤ 2 MiB, MC-1…MC-5 5 / 5. `docs/C-215_MAI_MARE.md`.
 
 - **537** (28 dec, COADA nr. 62, C-216 (E) a + c + d): **T539 PASS 11 / 11**: fără `acc` −434 / −542 / −650 MiB la 16 / 20 / 24, doar pe simboluri, la bit la n = 8; 24 × 768 la 3 × 8 INCAPE (+833). `docs/C-216_E_ECONOMII_24.md`.
 - **538** (28 dec 18:25–, COADA nr. 63 pasul 1, C-216 (E) b R-4): predicțiile în `2d6f9f3` înainte; **4 / 4 (CALCUL)**: `gelu_tr` mod 0 = coada GELU a `geluf_pm` / `geluf` (64 / 64, unealta nouă
