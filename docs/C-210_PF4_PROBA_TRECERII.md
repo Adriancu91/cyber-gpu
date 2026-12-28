@@ -1,6 +1,6 @@
 # C-210 / C-205 · PF-4: proba trecerii bucăți → simboluri la 16 × 768 — se poate? + predicția și regula
 
-Cyber-GPU, sesiunea 535, 28 dec 2026 15:03–16:00 (cloud, FĂRĂ placă). Nimic de aici nu e MĂSURAT pe RTX 3070 Ti.
+Cyber-GPU, sesiunea 535, 28 dec 2026 15:03–15:10 (cloud, FĂRĂ placă). Nimic de aici nu e MĂSURAT pe RTX 3070 Ti.
 Ordinul: nota centrului din 28 dec 14:58 la C-210 și C-205 („Cyber-GPU: verdictele rămase + predicția pentru (1)”), după „da”-ul
 lui Adrian din 28 dec 14:57 (`DECIZII.md`). Codul OS citit (doar citire, proprietarul e Cyber Universe OS): `cyber-universe`
 `7b13229` (P6-656), `kernel/src/drivers/gpu_i14.rs` ~15415–15480, ~18485–18680, ~19190–19225, ~23530–23560, ~23700–23726;
