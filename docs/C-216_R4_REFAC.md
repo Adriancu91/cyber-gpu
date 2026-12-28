@@ -194,3 +194,29 @@ numere, paza fără refaceri noi, `punct.ck` neatins (90 %); LP-4 pasul ≤ +2 %
 Împreună cu R4P (§5), într-un singur rând: liber +810 ± 3 MiB, aceeași regulă la bit.
 
 **Următorul:** R-4 pe planul pe bucăți (azi refuzat), doar dacă îl cere o comandă; altfel pasul (3) e ultimul al lui R-4.
+
+## 8. Pasul (3b): biții LN-ului refăcut pe lanțul nopții — predicțiile (sesiunea 543, 29 dec 2026 00:30; scrise ÎNAINTEA uneltei; regula nu se schimbă după cifre)
+
+**De ce:** revizia motorului (`e25-revizie-motor`, sesiunea 61, `P662-76e9279.md` §4) a observat că proba SIMULARE R4-12 e pe lista amestecată, unde LN-ul
+înainte e chiar `ln_fwd`; pe lanțul de 8 biți al nopții LN-ul înainte e `ln_fwd_q8` (`048d65d5…`, NAK 26.3.1, `FMA_EXACT=1`), iar refacerea e `ln_fwd`
+(`895fc798…`, NAK 25.0.7). Două compilatoare diferite: biții sunt la fel doar dacă cele două listări fac aceleași operații, pe aceleași valori, în aceeași
+ordine. Revizia a citit listările o dată („probabil”); propunerea ei: o comparație mecanică, ca la `gelu` (R4-1), înaintea probei LP.
+
+**Unealta (nouă, `tools/nak/compara_ln_fwd.py`):** rulează ambele listări NAK (IR-ul de după `calc_instr_deps`) pe un bloc întreg de fire, cu numerele
+întregi calculate exact (adrese, bucle, ramificări) și cu fiecare operație în virgulă mobilă păstrată ca **arbore** (`fadd` / `fmul` / `ffma` / `mufu.rsq`,
+frunzele = valorile citite din `x`, `γ`, `β` la indicele lor și constantele). Interschimbările între fire (`shfl.bfly`, memoria comună, `bar.sync`) se fac
+ca pe placă. Identitățile folosite sunt doar exacte: comutativitatea lui `fadd` / `fmul` și a produsului din `ffma`, semnul scos din înmulțire,
+−(−x) = x, (−0) + X = X doar când X e deja rezultatul unei operații `.ftz`. Orice altă diferență (operație, constantă, ordine a adunărilor, rotunjire)
+rămâne diferență. Se cere ca fiecare cuvânt scris în `y`, `mean`, `rstd` să aibă **același arbore** în ambele programe. Unealta verifică și că
+„Encoded shader” din listare are SHA-256-ul binarului din bibliotecă (listarea e a programului care rulează).
+
+| # | Ce | Regula (DA dacă) | Predicția |
+|---|---|---|---|
+| LN-1 | `ln_fwd_q8` față de `ln_fwd`, c = 768 (Kronos), rândurile 0 și 5, 256 de fire | toate cele 768 de cuvinte `y` + `mean` + `rstd` ale fiecărui rând = același arbore; 0 diferite; SHA-256 din listări = `LN_FWD_SHA256` / `LN_FWD_Q8_SHA256` | DA, 80 % |
+| LN-2 | Același lucru la c = 1.024, 512 și 100 (alte forme; `ln_fwd_q8` ia c ≤ 1.024) | aceeași regulă, pe fiecare c | DA, 75 % |
+| LN-3 | Martorii uneltei (trebuie să pice): (a) în listarea `ln_fwd_q8` două adunări ale sumelor de warp inversate ca ordine; (b) ε citit din locul lui 1/c; (c) `ffma` din `y` desfăcut în `fmul` + `fadd` | (a) toate `mean` / `rstd` / `y` diferite; (b) `rstd` și `y` diferite, `mean` la fel; (c) doar `y` diferit; ieșire 1 la fiecare | DA, 90 % |
+| LN-4 | (informativ, nu intră în verdict) `ln_fwd_q8_w` (opțiune, nu pe lanțul nopții) față de `ln_fwd`, c = 768 | același arbore (antetul lui spune „aceiași biți”) | DA, 55 % |
+
+**Ce înseamnă un DA la LN-1 / LN-2:** pe placă, `h1` / `h2` refăcute cu `ln_fwd` și μ / 1/σ rescrise de refacere sunt **la bit** cele scrise de `ln_fwd_q8`
+la drumul înainte (aceleași instrucțiuni pe aceleași intrări; `MUFU.RSQ` e aproximativ, dar determinist) — CALCUL pe listări, nu MĂSURAT. Proba LP-1 rămâne
+judecătorul pe placă. Un NU: refacerea LN nu se leagă pe lanțul nopții până nu se face un `ln_fwd` cu aceiași biți (notat la predare).

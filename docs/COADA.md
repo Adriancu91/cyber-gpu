@@ -347,6 +347,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (opțiunea în semnătura punctului, altfel V16 reia 200 / 200); FA-1 la bit, FA-2 +434 ± 2 MiB, FA-3 paza 0 / 194, FA-4 nimic atins, înainte (`32c16aa`); T541 1/1 CALCUL.
    `docs/C-216_E_FARA_ACC_PROBA.md`. Sesiunea 540. AȘTEAPTĂ: legarea în OS + candidatul + proba (centrul).
 
+66. [~] **C-216 (E) b, R-4 pasul (3b): biții LN-ului refăcut pe lanțul nopții — listările `ln_fwd_q8` (înainte) și `ln_fwd` (refacerea) comparate
+   arbore cu arbore** (verdictul `e25-revizie-motor` sesiunea 61, `echipa-25/e25-revizie-motor/P662-76e9279.md` §4: „aceeași unealtă ca la R4-1, pentru LN, înaintea
+   probei LP”). Unealta `tools/nak/compara_ln_fwd.py` (CALCUL pe listări, fără rulare); predicțiile LN-1…LN-4 înainte (`docs/C-216_R4_REFAC.md` §8). Sesiunea 543.
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
