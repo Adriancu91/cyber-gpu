@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 29 dec 2026 (sesiunea 550). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 30 dec 2026 (sesiunea 551). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -182,12 +182,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **550** (29 dec 22:08–, COADA nr. 74, nota centrului C-216 21:59: proba a doua R-4 pe `cand-908d`, MĂSURAT de centru, rapoartele citite de noi): CI nu e roșu (`76a804e` verde; `ab9273e`, `29fecfc` în lucru).
   Verdictul (regula 548 §4): **R4P′-1…4 DA → `--act-comun` TRECE; RL-1…4 DA → perechea `--act-comun --ln-comun` TRECE** (la bit, +557 / +827, `-pmax` 17 / 17). R68-1…3 ale reviziei motorului: DA (zona de 1 MiB vizibilă în `VRAM liber` 7.473; 200 / 200 pe ea).
   Predicțiile T550 înainte (`0c45f37`); **T550 (CALCUL) 3 / 4** (T550-1 NU: greșeală de adunare în predicția noastră). Tabelul formelor: 20 × 768 6 × 4 cu fără `acc` + act + ln **+1.265 INCAPE**, pas ~449 ms DEDUS. `docs/C-216_R4_A_DOUA_VERDICT.md`. Doar test + documente. NOT TESTED pe placă (nimic nou).
+- **551** (30 dec 00:10–, predarea `e25-revizie-motor` P680 §2, cererea OS `e4c4413` = proba-24 a patra): CI nu e roșu (`0330b8e`, `29fecfc` în lucru, `ab9273e` verde). **R69-1 primit:** RP-4 ar fi ieșit NU la o probă reușită
+  (`punct-proba.ck` e scris la capătul fazei) → precizat **înaintea probei**: RP-4a (`punct.ck`, copia, modelul, pachetul neatinse) + RP-4b informativ; regula PRE-1 + RP-1 neschimbată. **T551 PASS (CALCUL):** `staging_len_max` pe planul cu două locuri = 26 880 B,
+  ca pe un loc (R69-3 închis). R69-2: predicția N-1 (70 %), proba doar la cerere. `docs/C-216_PROBA24_LANSAREA_2868.md` §6. Doar test + documente; fmt, clippy. NOT TESTED pe placă.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
 **Urcarea pazei:** G = 250 are „da” (20:52); proba GC TRECE (528, 5 / 5 DA, CGQ-2′ DA) — fixarea lui G în pre-înregistrare e a lui Kronos / Adrian; cheia G (`C-210_garda_cheia_g.md`): legarea în OS, apoi CGQ-1, CGQ-2′ (la proba GC), CGQ-3 (erata 526); o noapte cu G = 250 din greutățile 117.064 = pachet nou Kronos + `punct-nou` (alegerea Kronos / Adrian); G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 PASS pe placă (524: 1.280 MiB liberi, 349,5 ms) → cifra pentru brațul B (Kronos / Adrian); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **ZERO-ACC:** proba TRECE (532, ZQ-1…3 DA); implicitul e hotărârea OS / centrului. **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 **Nr. 63 și nr. 66 închise (R-4: `act` + `h1` / `h2`, 594 MiB la #513 lot 6, SIMULARE; LN-ul refăcut = LN-ul nopții pe listări, CALCUL); legarea și proba: OS + centrul. R-4 pe bucăți doar la o comandă.** Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: regula F7N scrisă (544); proba: OS (rândul F7 pe forma nopții, punctul) + centrul, după 5 ian.
-**Proba-24 (549):** lansarea 2868 = `emb_fwd_k` al micro-lotului 3; cauza propusă = tranzitul micro-loturilor la pasul primului lot (`docs/C-216_PROBA24_LANSAREA_2868.md`). OS: PRE-1 pe procesor + `a_stage` din `staging_len_max`; apoi proba-24 a patra (RP-1…RP-4).
+**Proba-24 (549):** lansarea 2868 = `emb_fwd_k` al micro-lotului 3; cauza propusă = tranzitul micro-loturilor la pasul primului lot (`docs/C-216_PROBA24_LANSAREA_2868.md`). OS: PRE-1 pe procesor + `a_stage` din `staging_len_max`; apoi proba-24 a patra (RP-1…RP-3, RP-4a; RP-4b informativ, 551). Verdictul: la raportul centrului.
 **„Fără `acc`” (547): TRECE la 16 × 768**; noaptea doar cu hotărârea lui Adrian (~3 ian), doar pe faza pe simboluri.
 **R-4 (550):** `--ln-comun`, `--act-comun` și perechea TREC la 16 × 768 (proba a doua, `cand-908d`). 20 × 768 6 × 4: +560 (fără `acc` + LN), **+1.265** cu `act` (pas ~449 ms DEDUS). Proba de încăpere la 20 × 768 doar la o comandă; noaptea: Adrian (~3 ian).
