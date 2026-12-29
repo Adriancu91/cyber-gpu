@@ -81,3 +81,15 @@ FA′-4 NU = oprire și alarmă la centru, oricare ar fi restul.
 
 ## 4. T546 (CALCUL pe cifrele MĂSURATE, după §1–§3) — rezultatul mai jos
 `cargo test --release -p nvidia-ga104 --test calc_c216_fara_acc_verdict -- --nocapture`.
+
+**Rezultatul: 1 / 1 PASS (CALCUL, pe cifrele MĂSURATE copiate din rapoarte; §1–§3 neschimbate).**
+- FA-1 mecanic: **NU** — cifrele tipărite la fel doar la pașii 1 și 2; prima rată diferită la pasul 2, prima pierdere diferită la pasul 3.
+- Raportul ratelor V16 / M16: 1,059 (pasul 2), 1,187 (3), 1,181 (4) … 1,051 (10), 0,993 (100), 0,989 (200).
+- Pierderea V16 − M16: +0,0004 (3), −0,0053 … −0,0176 (4–10), +0,0003 (100), +0,0003 (200): **9 / 9** rânduri (pașii 4–200) merg
+  împotriva ratei (rată mai mare → pierdere mai mică), cum e de așteptat dacă rata e singura deosebire (informativ, nu e dovadă la bit).
+- FA′-0: ceasul pe pași (6e-4 × (k − 1) × 0,275 / 912, formatat ca OS-ul, `{:.6e}`) dă **exact** toate cele 12 rate tipărite pe
+  25 dec; 200 de pași (54,7 s) rămân în încălzire (912 s), deci doar partea liniară a rețetei.
+
+## 5. Ce e nou pentru placă
+Nimic față de proba de azi: același candidat, aceleași programe (`colsum_tab_add`, SHA-256 `8620f24a…`), un cuvânt în plus pe fiecare
+rând (`--rata-pe-pas`, deja văzut pe placă la R-3 / R-8 și la R8P, fără scrieri). Biblioteca nu se schimbă; interfața publică neschimbată.

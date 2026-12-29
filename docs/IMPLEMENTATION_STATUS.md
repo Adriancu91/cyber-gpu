@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 29 dec 2026 (sesiunea 545). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 29 dec 2026 (sesiunea 546). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -182,6 +182,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   Predicțiile ZC-1…ZC-7 înainte (`3330f81`). Adăugat: `gsp::work_queue::{StepCut, part_bytes, ZoneRun, simulate_guard_steps}` (pasul tăiat ca în OS, trecut prin `place` al cercului).
   **T545 (CALCUL):** ZC-1 DA (367.376 / 124.080 / 123.888 / 94.528 la octet), ZC-2 DA, ZC-3 DA (128 KiB, PF-4: 0 amânate, ca pe placă), ZC-4 DA (1 MiB, orice tăietură), ZC-5 NU inf. (minimul cercului 360 KiB; doar refuzul OS pe `need` oprește), ZC-6 DA (≤ 31 intrări din 1.023).
   **ZC-7 DA (SIMULARE):** `VramWindow` nu mai scrie 0x1700 peste o citire 0xffffffff (pe placă: `0xffffffff <- 0xfc013388`), `LOST_READ_NOTE`. De ce n-a prins-o simularea: în SIMULARE OS-ul face pasul pe modelul mic. Propus: 1 MiB + rândul în poarta formei; ZR-1…ZR-4 pentru proba reluată. `docs/C-216_ZONA_COMENZI.md`. NOT TESTED pe placă.
+- **546** (29 dec 10:10–, COADA nr. 69, nota centrului C-216 09:32: proba „fără `acc`” pe `cand-886c`, MĂSURAT): CI nu e roșu (`e9c4ba4` în lucru, `91fe4a7` verde). Verdictul după regula 540:
+  **FA-1 NU** (la bit doar pașii 1–2; ratele după ceasul de perete diferă de la pasul 2 — lista noastră din 540 n-avea `--rata-pe-pas`), **FA-2 DA** (+434 MiB), FA-3 DA, FA-4 DA → **NU TRECE** (opțiunea nu intră în noapte).
+  Regula reluării FA′-0…FA′-5 înainte (`099f1de`), pe lista centrului cu `--rata-pe-pas`. **T546 1 / 1 PASS (CALCUL):** ratele 25 dec reproduse exact (FA′-0), 9 / 9 rânduri cu pierderea împotriva ratei. Biblioteca neschimbată. `docs/C-216_FARA_ACC_VERDICT.md`.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
@@ -189,3 +192,4 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 **ZERO-ACC:** proba TRECE (532, ZQ-1…3 DA); implicitul e hotărârea OS / centrului. **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 **Nr. 63 și nr. 66 închise (R-4: `act` + `h1` / `h2`, 594 MiB la #513 lot 6, SIMULARE; LN-ul refăcut = LN-ul nopții pe listări, CALCUL); legarea și proba: OS + centrul. R-4 pe bucăți doar la o comandă.** Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: regula F7N scrisă (544); proba: OS (rândul F7 pe forma nopții, punctul) + centrul, după 5 ian.
 **Zona de comenzi (545):** OS-ul: `PUSH_BYTES` 1 MiB + rândul `StepCut::fit_line` în poarta formei + biblioteca (ZC-7); apoi proba-24 reluată (centrul, „sigur” × 2), judecată pe ZR-1…ZR-4.
+**„Fără `acc`” (546):** NU TRECE pe proba din 29 dec (FA-1 din ratele după ceas); reluarea cu `--rata-pe-pas` (centrul, „sigur” × 2), judecată pe FA′-0…FA′-5.

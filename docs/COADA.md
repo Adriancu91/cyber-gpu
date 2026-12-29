@@ -360,6 +360,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    cum încap comenzile la 24 × 768 3 × 8, o simulare care prinde oprirea, de ce n-a prins-o scenariul, cele trei lucruri de citit. Sesiunea 545,
    `docs/C-216_ZONA_COMENZI.md`: ZC-1…ZC-4, ZC-7 DA, ZC-5 NU inf. (T545 CALCUL + ZC-7 SIMULARE); propus 1 MiB + rândul în poarta formei; fereastra BAR0
    nu mai e scrisă peste o citire 0xffffffff. AȘTEAPTĂ: OS (zona, rândul, biblioteca) + centrul (proba-24 reluată, ZR-1…ZR-4).
+69. [x] **C-216, nota centrului 29 dec 09:32 (proba „fără `acc`” pe `cand-886c`, 08:38–08:50): verdictul după regula 540 și regula reluării.**
+   FA-1 **NU** (la bit doar pașii 1–2: ratele după ceasul de perete diferă de la pasul 2, lista noastră din 540 n-avea `--rata-pe-pas`),
+   FA-2 **DA** (+434 MiB), FA-3 DA, FA-4 DA → **NU TRECE** pe această probă (opțiunea nu intră în noapte). Reluarea pe lista centrului
+   (`LISTA-PROPUSA-rata-pe-pas.txt`), regula FA′-0…FA′-5 scrisă înainte (`099f1de`); T546 1 / 1 CALCUL (ratele 25 dec reproduse exact,
+   9 / 9 rânduri cu pierderea împotriva ratei). `docs/C-216_FARA_ACC_VERDICT.md`. Sesiunea 546. AȘTEAPTĂ: „sigur” × 2 + reluarea (centrul).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
