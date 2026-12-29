@@ -352,6 +352,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    probei LP”). Unealta `tools/nak/compara_ln_fwd.py` (CALCUL pe listări, fără rulare); predicțiile LN-1…LN-4 înainte (`docs/C-216_R4_REFAC.md` §8). Sesiunea 543.
    **Rezultat (§9): 3 / 3 DA + LN-4 inf. DA** — aceleași arbori pentru toate cuvintele `y` / `mean` / `rstd` la c = 768 / 1.024 / 512 / 100; martorii (a)(b)(c) prinși.
    Refacerea LN e la bit și pe lanțul nopții (CALCUL pe listări). AȘTEAPTĂ: legarea în OS + proba LP (centrul).
+67. [x] **C-217 (D), testul 6 „F7 pe drum lung” (Adrian 29 dec 03:17, centrul 03:20): doar răspuns pe hârtie.** (1) `--pas-atentie-fa` există, dar pe
+   rândul nopții NU pornește: refuzat cu R-8 (ambele părți) și R-3 (OS), nu pe bucăți, semnătura punctului îl conține; (2) câștigul la 16 × 768:
+   **−9,8 % (banda −7,4 … −9,8 %, CALCUL)** ≥ 5 % → regula nouă **F7N-1…F7N-6** scrisă înaintea oricărei cifre. T544 5 / 5 DA (CALCUL). Sesiunea 544.
+   `docs/C-217_F7_RASPUNS.md`. AȘTEAPTĂ: OS (rândul F7 pe forma nopții, punctul de start) + centrul (proba, după 5 ian, „sigur” × 2).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
