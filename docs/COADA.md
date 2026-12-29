@@ -356,6 +356,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    rândul nopții NU pornește: refuzat cu R-8 (ambele părți) și R-3 (OS), nu pe bucăți, semnătura punctului îl conține; (2) câștigul la 16 × 768:
    **−9,8 % (banda −7,4 … −9,8 %, CALCUL)** ≥ 5 % → regula nouă **F7N-1…F7N-6** scrisă înaintea oricărei cifre. T544 5 / 5 DA (CALCUL). Sesiunea 544.
    `docs/C-217_F7_RASPUNS.md`. AȘTEAPTĂ: OS (rândul F7 pe forma nopții, punctul de start) + centrul (proba, după 5 ian, „sigur” × 2).
+68. [x] **C-216, nota centrului 29 dec 04:11 (proba-24 pe `cand-886b`: ÎNCAPE în VRAM, 0 pași din 4.000 — 367.376 o. de comenzi pe pas față de zona de 128 KiB):**
+   cum încap comenzile la 24 × 768 3 × 8, o simulare care prinde oprirea, de ce n-a prins-o scenariul, cele trei lucruri de citit. Sesiunea 545,
+   `docs/C-216_ZONA_COMENZI.md`: ZC-1…ZC-4, ZC-7 DA, ZC-5 NU inf. (T545 CALCUL + ZC-7 SIMULARE); propus 1 MiB + rândul în poarta formei; fereastra BAR0
+   nu mai e scrisă peste o citire 0xffffffff. AȘTEAPTĂ: OS (zona, rândul, biblioteca) + centrul (proba-24 reluată, ZR-1…ZR-4).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

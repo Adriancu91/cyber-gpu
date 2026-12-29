@@ -60,6 +60,9 @@ pub const WINDOW_STEP: u64 = 1 << bus::NV_PBUS_BAR0_WINDOW_BASE_SHIFT;
 /// general GPU timeout, seconds).
 pub const INVALIDATE_TIMEOUT_US: u64 = 100_000;
 
+/// Journal note when a control register read back as [`VramWindow`] refuses to build a write on (C-216).
+pub const LOST_READ_NOTE: &str = "fereastra BAR0: registrul de control citit 0xffffffff (sau eroare PRIV); nimic scris, fereastra necunoscuta";
+
 /// VRAM seen through the BAR0 window, with the write policy above.
 pub struct VramWindow<'a, M: Mmio + ?Sized> {
     mmio: &'a mut M,
@@ -111,10 +114,22 @@ impl<'a, M: Mmio + ?Sized> VramWindow<'a, M> {
         })
     }
 
+    /// A control-register read that cannot be the register's value: all ones (the bus answered for a board that did
+    /// not) or a PRIV error word. `dev_bus.h` defines only bits 0–25 of the window register (BASE, TARGET) and every
+    /// value read on the board had bits 26–31 at zero (e.g. 0x0001fff0, 0x00001b33), so all ones is never the register.
+    fn lost_read(v: u32) -> bool {
+        v == u32::MAX || is_priv_error(v)
+    }
+
     /// Writes one control register, journaled with before/after.
     fn write_reg(&mut self, off: u32, v: u32) -> GpuResult<u32> {
         debug_assert!(CONTROL_REGISTERS.contains(&off));
         let before = checked_read32(self.mmio, u64::from(off))?;
+        if Self::lost_read(before) {
+            // C-216 (proba-24, 29 Dec): nothing derived from a read that did not reach the register is written.
+            self.journal.push(Event::Note(LOST_READ_NOTE));
+            return Err(GpuError::HardwareFault { code: before });
+        }
         checked_write32(self.mmio, u64::from(off), v)?;
         let after = checked_read32(self.mmio, u64::from(off))?;
         self.journal.push(Event::MmioWrite {
@@ -140,6 +155,14 @@ impl<'a, M: Mmio + ?Sized> VramWindow<'a, M> {
             ));
         }
         let cur = checked_read32(self.mmio, u64::from(bus::NV_PBUS_BAR0_WINDOW))?;
+        if Self::lost_read(cur) {
+            // C-216 (proba-24, `gpu-jurnal-663.txt` r. 6324): the window register read back all ones; the value we
+            // would write is built from it (target and base over the rest), so nothing is written and the window is
+            // taken as unknown.
+            self.base = None;
+            self.journal.push(Event::Note(LOST_READ_NOTE));
+            return Err(GpuError::HardwareFault { code: cur });
+        }
         let v = bus::NV_PBUS_BAR0_WINDOW_BASE.set(
             bus::NV_PBUS_BAR0_WINDOW_TARGET.set(cur, bus::NV_PBUS_BAR0_WINDOW_TARGET_VID_MEM),
             units as u32,
@@ -447,6 +470,67 @@ mod tests {
             w.invalidate_tlb(&mut clock, 0x400_0010).is_err(),
             "unaligned PDB"
         );
+    }
+
+    /// T545 ZC-7 (C-216, proba-24 `gpu-jurnal-663.txt` r. 6324: `bar0 w 0x001700: 0xffffffff <- 0xfc013388`): when the
+    /// window register reads back all ones, moving the window is a fault and nothing is written to it. SIMULARE.
+    #[test]
+    fn a_window_register_read_as_all_ones_is_not_written() {
+        struct Lost {
+            inner: SimBar0Vram,
+            /// Reads of the window register that still answer; every later one reads all ones.
+            good_reads: usize,
+            window_writes: Vec<u32>,
+        }
+        impl Mmio for Lost {
+            fn len(&self) -> u64 {
+                self.inner.len()
+            }
+            fn read32_raw(&mut self, off: u64) -> u32 {
+                if off == u64::from(bus::NV_PBUS_BAR0_WINDOW) {
+                    if self.good_reads == 0 {
+                        return u32::MAX;
+                    }
+                    self.good_reads -= 1;
+                    self.inner.read32_raw(off)
+                } else {
+                    self.inner.read32_raw(off)
+                }
+            }
+            fn write32_raw(&mut self, off: u64, v: u32) {
+                if off == u64::from(bus::NV_PBUS_BAR0_WINDOW) {
+                    self.window_writes.push(v);
+                }
+                self.inner.write32_raw(off, v)
+            }
+            fn is_simulation(&self) -> bool {
+                true
+            }
+        }
+        let mut bar = Lost {
+            inner: SimBar0Vram::new(SimVram::new(VRAM), 0),
+            // `new` (1), then the first move: `set_base` (1) + `write_reg` before / after (2).
+            good_reads: 4,
+            window_writes: Vec::new(),
+        };
+        let mut j = Journal::new(64);
+        let mut w = VramWindow::new(&mut bar, &mut j, None, VRAM, &[]).unwrap();
+        // The window works, then the register starts reading all ones (as after the early stop of proba-24).
+        w.write_u32(0x400_0000, 7).unwrap();
+        let r = w.write_u32(0x1_3388_0000, 1);
+        let ok_fault = matches!(r, Err(GpuError::HardwareFault { code: u32::MAX }));
+        drop(w);
+        let writes = bar.window_writes.clone();
+        let noted = j
+            .events()
+            .any(|e| matches!(e, Event::Note(n) if *n == LOST_READ_NOTE));
+        println!(
+            "T545 ZC-7 fereastra citita 0xffffffff: {r:?}; scrieri in 0x1700: {writes:x?}; nota: {noted}"
+        );
+        assert!(ok_fault && noted);
+        // Only the first move (to 0x400_0000) wrote the register; nothing built on the lost read.
+        assert_eq!(writes.len(), 1);
+        assert!(writes.iter().all(|&v| v >> 26 == 0));
     }
 
     /// A planted mistake in the invalidate (wrong page number) is caught.

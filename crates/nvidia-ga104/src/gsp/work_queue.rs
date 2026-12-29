@@ -539,6 +539,194 @@ impl WorkQueue {
     }
 }
 
+// ------------------------------------------------------------------------------------------------ the step's commands
+
+/// C-216 (proba-24, 29 Dec 2026): one #513 step as the OS cuts it on the guard's two slots (`gpu_i14.rs`, P6-624): the
+/// first piece (everything before `opt_step`) and the second, each in parts of at most `split` launches. Only counts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepCut {
+    /// Launches per part of the first piece.
+    pub p1: alloc::vec::Vec<usize>,
+    /// Launches per part of the second piece (empty: the step is one piece, the path without the guard).
+    pub p2: alloc::vec::Vec<usize>,
+}
+
+/// Bytes of one part of `n` launches on the pushbuffer area: `transfer::encode_sequence_fresh`'s words.
+pub const fn part_bytes(n: usize) -> u64 {
+    4 * crate::transfer::sequence_words_fresh(n) as u64
+}
+
+impl StepCut {
+    fn chunks(n: usize, split: usize) -> alloc::vec::Vec<usize> {
+        let mut v = alloc::vec::Vec::new();
+        let mut left = n;
+        while left > 0 {
+            let k = left.min(split);
+            v.push(k);
+            left -= k;
+        }
+        v
+    }
+
+    /// `n_launch` launches, the guard's cut before launch `cut` (`opt_step`), parts of at most `split` launches.
+    pub fn guard(n_launch: usize, cut: usize, split: usize) -> GpuResult<Self> {
+        if split == 0 || cut == 0 || cut >= n_launch {
+            return Err(bad("pasul: taietura sau partea in afara listei"));
+        }
+        Ok(StepCut {
+            p1: Self::chunks(cut, split),
+            p2: Self::chunks(n_launch - cut, split),
+        })
+    }
+
+    /// The step in one piece (`n_launch` launches in parts of at most `split`).
+    pub fn one_piece(n_launch: usize, split: usize) -> GpuResult<Self> {
+        if split == 0 || n_launch == 0 {
+            return Err(bad("pasul: lista sau partea goala"));
+        }
+        Ok(StepCut {
+            p1: Self::chunks(n_launch, split),
+            p2: alloc::vec::Vec::new(),
+        })
+    }
+
+    pub fn launches(&self) -> usize {
+        self.p1.iter().chain(self.p2.iter()).sum()
+    }
+
+    pub fn parts(&self) -> usize {
+        self.p1.len() + self.p2.len()
+    }
+
+    /// The OS's `need` (P6-307): every part of the step, in bytes.
+    pub fn bytes(&self) -> u64 {
+        self.p1
+            .iter()
+            .chain(self.p2.iter())
+            .map(|&n| part_bytes(n))
+            .sum()
+    }
+
+    /// The row for the shape's gate: does one step fit in a pushbuffer area of `zone` bytes.
+    pub fn fit_line(&self, zone: u64) -> alloc::string::String {
+        let need = self.bytes();
+        alloc::format!(
+            "comenzile unui pas: {} octeti ({} lansari in {} parti) din zona de comenzi de {} KiB -> {}",
+            need,
+            self.launches(),
+            self.parts(),
+            zone >> 10,
+            if need <= zone {
+                alloc::format!("INCAPE (rezerva {} octeti)", zone - need)
+            } else {
+                alloc::format!("NU INCAPE (lipsesc {} octeti)", need - zone)
+            }
+        )
+    }
+}
+
+/// What [`simulate_guard_steps`] saw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoneRun {
+    /// Steps that went to their end.
+    pub steps: usize,
+    /// Parts of a next step's first piece sent behind this step's second piece.
+    pub sent_ahead: usize,
+    /// Times that sending ahead stopped for lack of room.
+    pub held_back: usize,
+    pub max_in_flight_bytes: u64,
+    pub max_in_flight_entries: usize,
+    /// `(step index, which piece)` where a part found no room (the OS stops there).
+    pub stopped: Option<(usize, &'static str)>,
+}
+
+/// CALCUL: the guard's two-slot loop (`gpu_i14.rs` r. 21066–21250 at `62a6ed68`) on a pushbuffer area of `zone` bytes,
+/// with this queue's own placement ([`WorkQueue::place`]) and a ring of `entries` GPFIFO slots: per step, the first
+/// piece's parts not yet sent, all waited for (each retired as it is read), the second piece, then as many parts of the
+/// next step's first piece as fit (stopping at the first that does not), the second piece waited for. `no_ahead(k)`:
+/// step `k` is never prepared ahead (checkpoints, redo, the budget). Nothing is written anywhere.
+pub fn simulate_guard_steps(
+    zone: u64,
+    cut: &StepCut,
+    steps: usize,
+    entries: u32,
+    no_ahead: &dyn Fn(usize) -> bool,
+) -> GpuResult<ZoneRun> {
+    if cut.p1.is_empty() || entries < 2 {
+        return Err(bad("simulare: pas fara prima bucata sau inel prea mic"));
+    }
+    let mut q = WorkQueue {
+        ring: Ring::new(entries)?,
+        ring_pa: 0,
+        userd_pa: 0,
+        push: Mapping {
+            va: VA_BASE,
+            pa: 0,
+            size: zone,
+        },
+        in_flight: VecDeque::new(),
+        last_fence: None,
+        token: 0,
+    };
+    let cap = entries as usize - 1;
+    let mut run = ZoneRun {
+        steps: 0,
+        sent_ahead: 0,
+        held_back: 0,
+        max_in_flight_bytes: 0,
+        max_in_flight_entries: 0,
+        stopped: None,
+    };
+    let put = |q: &mut WorkQueue, run: &mut ZoneRun, n: usize| -> bool {
+        let b = part_bytes(n);
+        match q.place(b) {
+            Some(off) if q.in_flight.len() < cap => {
+                q.in_flight.push_back(InFlight {
+                    start: off,
+                    end: off + b,
+                    fence: None,
+                });
+                run.max_in_flight_bytes = run.max_in_flight_bytes.max(q.push_in_flight());
+                run.max_in_flight_entries = run.max_in_flight_entries.max(q.in_flight.len());
+                true
+            }
+            _ => false,
+        }
+    };
+    let mut ahead = 0usize;
+    for k in 0..steps {
+        for &n in &cut.p1[ahead..] {
+            if !put(&mut q, &mut run, n) {
+                run.stopped = Some((k, "prima bucata"));
+                return Ok(run);
+            }
+        }
+        q.in_flight.clear();
+        for &n in &cut.p2 {
+            if !put(&mut q, &mut run, n) {
+                run.stopped = Some((k, "a doua bucata"));
+                return Ok(run);
+            }
+        }
+        ahead = 0;
+        if k + 1 < steps && !no_ahead(k + 1) {
+            for &n in &cut.p1 {
+                if !put(&mut q, &mut run, n) {
+                    run.held_back += 1;
+                    break;
+                }
+                ahead += 1;
+            }
+            run.sent_ahead += ahead;
+        }
+        for _ in &cut.p2 {
+            q.in_flight.pop_front();
+        }
+        run.steps += 1;
+    }
+    Ok(run)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -4,11 +4,12 @@ versiunea întreagă din 15 dec (sesiunile 453–463): `docs/arhiva/2026-12-15/I
 versiunea întreagă din 17 dec (sesiunile 459–467): `docs/arhiva/2026-12-17/IMPLEMENTATION_STATUS.md`;
 versiunea întreagă din 20 dec (sesiunile 464–476): `docs/arhiva/2026-12-20/IMPLEMENTATION_STATUS.md`; din 23 dec (sesiunile 464–481): `docs/arhiva/2026-12-23/IMPLEMENTATION_STATUS.md`;
 versiunea întreagă din 24 dec (sesiunile 478–497): `docs/arhiva/2026-12-24/IMPLEMENTATION_STATUS.md`;
-versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/IMPLEMENTATION_STATUS.md`.
+versiunea întreagă din 25 dec (sesiunile 498–509): `docs/arhiva/2026-12-25/IMPLEMENTATION_STATUS.md`;
+versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/IMPLEMENTATION_STATUS.md`.
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 29 dec 2026 (sesiunea 544). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 29 dec 2026 (sesiunea 545). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -133,22 +134,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (M-1a DA, M-1c NEDECIS), ECONOMIA MOTORULUI (T515, R-3 ~390 MiB), V4 + zonele comune pe `cand-834b` (1 117 MiB), R-3 partea sigură (T517, −228,0005 MiB).
 - **504–509** (25 dec; întregi în `docs/arhiva/2026-12-25/IMPLEMENTATION_STATUS.md`): verdictul (a), `qkv_columns`, `after_norm_redo`; R-3 L-1 / L-2;
   paza GR-1…GR-8 (T519) și GG-1…GG-5 (T521); R-3 + V4 TREC pe `cand-834e`; K3 contorul / R-8 socoteala (T520). Toate SIMULARE / CALCUL, oprite implicit.
-- **510** (25 dec 18:10–, COADA nr. 37 L-3; `docs/C-210_L3_R3_PE_BUCATI.md`, predicțiile în `daf97b6` înaintea testului): CI nu e roșu. Nimic schimbat în bibliotecă:
-  `with_dead_zones_out` + `dead_zones::check` merg pe planul pe bucăți. **T522 3/3 PASS:** L3-1 **NU la literă** (−59 769 344, nu 59 768 832: golurile de 256 uitate; −57,0005 MiB la #513),
-  L3-2 DA (w, g, m, v la aceleași adrese la trecere), L3-3 / L3-4 / L3-5 DA (SIMULARE: lanțul OS pe bucăți + zone comune + `weights_once`, n = 4, 3 pași, la bit; `check` DA, fereastra fără pagini),
-  L3-6 DA. fmt, clippy `-D warnings` pe `nvidia-ga104`; no_std neverificat aici (ținta lipsește în container; biblioteca neatinsă). Nota OS: `integration/cyber-universe/C-210_L3_R3_pe_bucati.md`. NOT TESTED pe placă.
-  **Proba (b) `--scara-513 8192` (`cand-834f`, MĂSURAT, citită în raport): TRECE — predicția DA** (65 %): 88.001…97.927 toate numere (și 90.290…90.400),
-  `aceeasi S: DA`, 0 puncte scrise; informativul (media 88.001–90.289) NEDECIS. `docs/C-210_NAN_VERDICT_B.md`.
-- **511** (25 dec 20:08–, COADA nr. 39 R-8 pasul 1; `docs/C-210_R8_TRIUNGHI.md`, predicțiile în `0424037` înaintea codului): CI nu e roșu (`9f871de` în lucru). Doar adăugat, oprit implicit:
-  `-DFOLD` în `attn_fwd_tc.comp`, `attn_back_tile_tc16_v4.comp`, `attn_back_tile0_tc_v4.comp` → `attn_fwd_tc_pm_fold` (`62ba1a4c…`), `attn_back_tile_tc16_v4_pm_fold` (`b1bdb142…`), `attn_back_tile0_tc_v5_fold` (`4f5eb6b8…`);
-  `gpu_compute::p_fold` (harta), `nvidia_ga104::attn_fold`, `gpu-sim` `attn_*_fold_on_cpu`. **T523 4/4 PASS (SIMULARE)** + 5 teste de bibliotecă: R8T-1 DA (programele de azi ies identice), R8T-2 DA, **R8T-3 NU** (înainte 128 de registre),
-  R8T-4…R8T-8 DA (lanțul înainte → dS → dqkv la bit, și la #513 B 1 H 12; refuzurile nu scriu nimic; −31,5 MiB pe strat, −378 la 12). fmt, clippy `-D warnings`, no_std. Memoria se câștigă la pasul 2 (`Plan::with_folded_p` + legarea). NOT TESTED pe placă.
-- **512** (25 dec): verdictul reluării P-1…P-3 DA (`docs/C-210_RELUARE_VERDICT.md`); R-8 pasul 1b: `attn_fwd_tc_fold`, `attn_back_tile_tc16_v4_fold` (noaptea are `-pmax`); T524 4/4 SIMULARE. **514** (COADA nr. 40, `docs/C-210_GARDA_PROBA_VERDICT.md`): proba pazei G1 DA, G2 NU (3 refaceri, 2.048), G3 DA, G4 NEDECIS (→ DA la 515); T526 3/3 PROCESOR.
-- **513** (26 dec 00:07–, COADA nr. 39 R-8 pasul 2; predicțiile R8T-15…20 în `11f5e29` înaintea codului): CI nu e roșu (`ffbcffb` în lucru, ~4 h pe rulare). Adăugat, oprit implicit:
-  `Plan::with_folded_p` (zonele `p` împăturite, arena mutată în jos; `resident()` o păstrează; merge cu R-3 în orice ordine) și `attn_fold::finish_folded` (în QMD-urile atenției doar adresa programului
-  + 128 de registre la cel înainte; refuz dacă altă lansare / tabel numește P). **T525 6/6 PASS:** R8T-15 DA (−378,0000 MiB la #513), R8T-16 / 17 DA (CALCUL pe cele 487 QMD-uri ale nopții: 36 rescrise,
-  nimic altceva), **R8T-18 DA (SIMULARE: pasul întreg, mini T 128, 5 pași la bit)**, R8T-19 DA (+ R-3: 606 MiB), R8T-20 DA (refuzurile, zona neschimbată). fmt, clippy `-D warnings`, no_std.
-  PREDARE → OS: `integration/cyber-universe/C-210_R8_P_impaturit.md` (proba R8P-1…3 scrisă înainte). NOT TESTED pe placă.
+- **510–514** (25–26 dec; întregi în `docs/arhiva/2026-12-29/IMPLEMENTATION_STATUS.md`): L-3 (R-3 pe bucăți, T522); proba (b) `--scara-513 8192` TRECE;
+  R-8 pașii 1, 1b, 2 (`attn_*_fold`, `Plan::with_folded_p`, T523–T525, −378 MiB la #513, SIMULARE); reluarea P-1…P-3 DA; proba pazei G1–G4 (T526). Oprite implicit.
 - **515** (26 dec 06:08–, COADA nr. 41, nota 05:06; `docs/C-210_L3_VERDICT.md`): CI nu e roșu (`bfcf930` în lucru, ca de obicei ~3–4 h).
   **Probele L-3** (`cand-834i`, MĂSURAT de centru): **G4 DA** (sha256 `e01eb2b4…94fde9a` al punctului 88.000 la ambele citiri) → proba pazei: G1 DA, G2 NU, G3 DA, G4 DA.
   **Întrebarea centrului (CITIT pe `dec23d7`):** lipsa rândului `check … DA` din L3-B e firească — `check` rulează pe lista pasului 88.001 (R25-1) și ar fi oprit rândul
@@ -191,9 +178,14 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   (CALCUL: #513 lot 6 −207.623.680 B, cu `act` −622.862.592 B; 412 → 434 / 445 lansări; 487 → 509 / 520 QMD-uri; `h` citit înapoi prin `dyx` / `pmax`, în ordine; SIMULARE: 3 straturi, 5 pași la bit, singur și cu `act`; fără refacere diferă exact W `qkv` / `fc` 0–1). Regula LP-1…LP-4. R60-1 (heap-ul la 24 × 768) notat în `C-216_E_ECONOMII_24.md` §7. fmt, clippy, no_std. NOT TESTED pe placă.
 - **543** (29 dec 00:10–, COADA nr. 66, verdictul e25-revizie-motor P662 §4): CI nu e roșu. Predicțiile LN-1…LN-4 înainte (`883ad67`); unealta nouă `tools/nak/compara_ln_fwd.py` (rulează listările NAK pe un bloc întreg, numere întregi exacte, virgula mobilă ca arbori). **3 / 3 DA (CALCUL):** `ln_fwd` (refacerea) = `ln_fwd_q8` (lanțul nopții) pe toate cuvintele `y` / `mean` / `rstd`, c = 768 / 1.024 / 512 / 100; martorii (a)(b)(c) prinși; LN-4 inf.: și `ln_fwd_q8_w`. Refacerea LN e la bit și pe lanțul nopții. Fără cod Rust. `docs/C-216_R4_REFAC.md` §8–§9. NOT TESTED pe placă.
 - **544** (29 dec 04:10–, C-217 (D), COADA nr. 67): CI nu e roșu. Predicțiile F7C-1…F7C-5 înainte (`ccb73eb`); **T544 5 / 5 DA (CALCUL)**: F7 refuzat pe planul nopții (R-8), R-3 pierdut tăcut dacă e pus înainte, primit după; arena F7 −417,6 MiB față de noapte (−645,6 cu R-3); lista adunată pe 4: 544 lansări. Câștigul la 16 × 768: **−9,8 % (banda −7,4 … −9,8 %, CALCUL pe os-630 + PF-4)** ≥ 5 % → regula nouă F7N-1…F7N-6 scrisă înainte (`docs/C-217_F7_RASPUNS.md` §4). NOT TESTED pe placă.
+- **545** (29 dec 06:08–, COADA nr. 68, nota centrului C-216 04:11: proba-24 pe `cand-886b`, 0 pași — „comenzile unui pas nu incap in zona de comenzi (P6-307)”): CI nu e roșu (`91fe4a7` în lucru, `842fcc5` verde).
+  Predicțiile ZC-1…ZC-7 înainte (`3330f81`). Adăugat: `gsp::work_queue::{StepCut, part_bytes, ZoneRun, simulate_guard_steps}` (pasul tăiat ca în OS, trecut prin `place` al cercului).
+  **T545 (CALCUL):** ZC-1 DA (367.376 / 124.080 / 123.888 / 94.528 la octet), ZC-2 DA, ZC-3 DA (128 KiB, PF-4: 0 amânate, ca pe placă), ZC-4 DA (1 MiB, orice tăietură), ZC-5 NU inf. (minimul cercului 360 KiB; doar refuzul OS pe `need` oprește), ZC-6 DA (≤ 31 intrări din 1.023).
+  **ZC-7 DA (SIMULARE):** `VramWindow` nu mai scrie 0x1700 peste o citire 0xffffffff (pe placă: `0xffffffff <- 0xfc013388`), `LOST_READ_NOTE`. De ce n-a prins-o simularea: în SIMULARE OS-ul face pasul pe modelul mic. Propus: 1 MiB + rândul în poarta formei; ZR-1…ZR-4 pentru proba reluată. `docs/C-216_ZONA_COMENZI.md`. NOT TESTED pe placă.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
 **Urcarea pazei:** G = 250 are „da” (20:52); proba GC TRECE (528, 5 / 5 DA, CGQ-2′ DA) — fixarea lui G în pre-înregistrare e a lui Kronos / Adrian; cheia G (`C-210_garda_cheia_g.md`): legarea în OS, apoi CGQ-1, CGQ-2′ (la proba GC), CGQ-3 (erata 526); o noapte cu G = 250 din greutățile 117.064 = pachet nou Kronos + `punct-nou` (alegerea Kronos / Adrian); G-ul nopții îl fixează Kronos în pre-înregistrare. **Noaptea 2:** verdict dat (521); proba de încăpere 16 × 768 PASS pe placă (524: 1.280 MiB liberi, 349,5 ms) → cifra pentru brațul B (Kronos / Adrian); FS-3 după ce OS-ul ia biblioteca `cb9f0e6` (`C-210_R8_cercetarea_rapida.md`). Reparația țintită (B) doar dacă paza lucrează des (pragul: Kronos).
 **ZERO-ACC:** proba TRECE (532, ZQ-1…3 DA); implicitul e hotărârea OS / centrului. **Paza:** A / B-ul lui Kronos (S239 / S248). L-3: proba R3b. K3-N / K3-Z: așteaptă „da”. M-1 / M-2, VITEZA nr. 4 / 5, K2 / K5, drumul de mărire (DP), C-206 p. 5: legarea în OS, apoi probele scrise.
 **Nr. 63 și nr. 66 închise (R-4: `act` + `h1` / `h2`, 594 MiB la #513 lot 6, SIMULARE; LN-ul refăcut = LN-ul nopții pe listări, CALCUL); legarea și proba: OS + centrul. R-4 pe bucăți doar la o comandă.** Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: regula F7N scrisă (544); proba: OS (rândul F7 pe forma nopții, punctul) + centrul, după 5 ian.
+**Zona de comenzi (545):** OS-ul: `PUSH_BYTES` 1 MiB + rândul `StepCut::fit_line` în poarta formei + biblioteca (ZC-7); apoi proba-24 reluată (centrul, „sigur” × 2), judecată pe ZR-1…ZR-4.
