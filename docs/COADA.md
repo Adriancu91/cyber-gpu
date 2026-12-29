@@ -374,6 +374,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    Jurnalele: `MMU_FAULT_QUEUED` + `RC_TRIGGERED` la ambele rânduri (defect MMU, canal resetat). T547 (CALCUL) P11-1…P11-4 DA: nu e zona de comenzi
    (aceleași locuri de la pasul 2, cel mult 367.376 o.), nici GPFIFO, nici înregistrările; P11-5 DA (SIMULARE): jurnalul `RC_TRIGGERED` cu Xid și
    adresa defectului. `docs/C-216_PROBA24_PASUL11.md`. Sesiunea 547. AȘTEAPTĂ: OS (biblioteca + rândurile a–c) + centrul (proba, RC-1…RC-4).
+72. [x] **C-216, nota centrului 29 dec 18:00 (proba R-4 pe `cand-886f`, 17:28–17:46): verdictul după R4P / LP, de unde vin cei 17 MiB, tabelul cu costul.**
+   **LP TRECE** (`--ln-comun`, la bit, +270); **R4P NU TRECE** (`--act-comun` la bit, dar +557 față de +540 ± 2): cei 17 MiB = zona `-pmax` (32 → 17 producători,
+   T548 CALCUL, V-3 NU din socoteala noastră). T548b: 20 × 768 6 × 4 +560 (fără `acc` + LN) / +1.265 (+ act), pasul ~451 ms DEDUS. Regula R4P′ / RL scrisă
+   înainte. `docs/C-216_R4_VERDICT.md`. Sesiunea 548. AȘTEAPTĂ: centrul (proba R4P′ / RL, lista propusă în hub) + OS (ambele opțiuni pe un rând).
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

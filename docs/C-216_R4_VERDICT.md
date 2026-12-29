@@ -55,8 +55,63 @@ am socotit: cele 15 perechi `proj` fac iar `q8_wmax` pe tot `act`-ul (36 MiB cit
 
 ## 3. Rezultatul T548 (după rulare; predicțiile de la §2 neschimbate)
 
-(se completează după rulare)
+Testul: `cargo test --release -p nvidia-ga104 --test calc_c216_r4_verdict -- --nocapture` (CALCUL, ~0,01 s; PASS — fixează cifrele de mai jos).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| V-1 | arena 16 × 768 lot 6: act **−566.234.880 B**, LN **−283.123.200 B**, ambele **−849.358.080 B** (= rândurile OS `566234880` / `283123200 octeti`) | **DA** |
+| V-2 | `-pmax`: martor **32 perechi / 17 regiuni**, act **17 / 2**, LN **32 / 17**, ambele **17 / 2**; `region_bytes` 1.179.648 la toate | **DA** |
+| V-3 | martor − act = **17.696.512 B** (17.281,75 KiB), nu 17.694.720: pe lângă cele 15 regiuni pleacă și 15 tabele de 128 B ale perechilor (32 → 17 tabele, partea de după ele aliniată la 256: 4.096 → 2.304 B = 1.792 B). Rapoartele: 19.592 − 2.312 = 17.280 KiB (KiB-ii OS-ului ai zonei mapate). LN = martor, ambele = act | **NU** (regula cerea „exact” și n-am numărat tabelele; cauza e aceeași) |
+| V-4 | pleacă exact producătorii `inainte:fc+gelu` (X-ul lui `proj`) ai straturilor **0 … 14**; rămân al stratului 15 și toți **16** `inapoi:proj-dX+gelu` (dY-ul lui `fc`); 17 în total, toți dintre cei 32 | **DA** |
+| V-5 | perechile `-wqa`: **64** la toate patru (zona lor 20.013.056 B, la fel) | **DA** |
+
+Predicțiile: **4 / 5** (V-3 NU, din socoteala noastră, nu din placă). Pragurile nu s-au schimbat.
+
+**Ce înseamnă (în cuvinte simple):** cei 17 MiB în plus sunt reali și știm de unde vin. Când `act` e într-un singur loc pentru toate straturile,
+maximele lui pe care le făcea „din mers” programul `fc+gelu` nu mai sunt bune la întoarcere (între timp locul a fost scris de alte straturi),
+așa că biblioteca nu le mai păstrează: 15 zone mici de câte 1,125 MiB rămân libere, iar maximele se fac din nou la întoarcere, din `act`-ul
+refăcut — aceiași biți (probat pe placă: sumele egale). E și o parte din de ce `act` costă +3,9 % la pas, față de +2,8 % la LN. Regula probei
+noastre număra doar arena, nu și zonele lanțului — greșeala e a noastră; pentru proba următoare le numărăm pe amândouă (§4).
 
 ## 4. Ce urmează pe placă — regula probei noi (scrisă ACUM, înaintea oricărei cifre; nu se schimbă după)
 
-(se completează în aceeași sesiune, înaintea predării, după §3)
+**Propunerea (rândul: centrul; nimic nou pentru placă — aceleași programe și opțiuni ca pe `cand-886f`):** aceeași listă ca la 29 dec
+(`LISTA-R4-579ea67-rata-pe-pas.txt`), cu rândurile: **I16** (martorul, neschimbat), **V-R4** (`--act-comun`, neschimbat) și **V-R4LN**
+(`--act-comun --ln-comun` împreună, rând nou). Lista propusă: `integrare/cyber-gpu/C-216/LISTA-PROPUSA-R4-impreuna.txt` (în hub).
+**De verificat de OS înainte:** că legarea P6-670 primește ambele opțiuni pe același rând (biblioteca: aceeași arenă în orice ordine, T542a / T543c).
+
+| # | Ce | DA dacă | Predicția |
+|---|---|---|---|
+| R4P′-1 | V-R4: cele 200 de pierderi și norme (RP-1) | la bit cu martorul | DA, 90 % |
+| R4P′-2 | V-R4: `liber dupa arena` | martor + **557 ± 2 MiB** (566.234.880 + 17.696.512 B = 556,88 MiB) | DA, 85 % |
+| R4P′-3 | V-R4: rândul `-pmax` | **17 producători / 17 perechi**, zona **2.312 ± 8 KiB** (martorul: 32 / 32, 19.592 ± 8) | DA, 90 % |
+| RL-1 | V-R4LN: RP-1 | la bit cu martorul (`b1e75b68…` / `e212f0c1…` dacă martorul le dă iar) | DA, 85 % |
+| RL-2 | V-R4LN: `liber dupa arena` | martor + **827 ± 3 MiB** (849.358.080 + 17.696.512 B = 826,88 MiB) | DA, 80 % |
+| RL-3 | V-R4LN: rândurile economiei | `act comun: DA, -540,0 MiB, refaceri 15` **și** `ln comun: DA, -270,0 MiB, refaceri 30`; `-pmax` 17 / 17, 2.312 ± 8 KiB | DA, 85 % |
+| R4P′-4 / RL-4 | 200 / 200 numere, paza fără refaceri noi, `punct.ck` neatins | DA | DA, 90 % |
+| RL-5 (inf.) | pasul median V-R4LN | martor + 23,4 ± 5 ms (+13,5 act + 9,9 LN, MĂSURATE la 29 dec) | DA, 60 % |
+
+**`--act-comun` trece doar cu R4P′-1, R4P′-2, R4P′-3 DA; perechea împreună doar cu RL-1, RL-2, RL-3 DA.** Un NU la R4P′-4 / RL-4 = alarmă.
+`--ln-comun` a trecut deja (§1) și nu se mai judecă pe această probă. Dacă centrul nu vrea o probă nouă: `--act-comun` rămâne NU TRECE
+(nu intră în noapte și nu se socotește la 20 × 768); 20 × 768 la 6 × 4 se poate atunci doar cu „fără `acc`” + `--ln-comun` (+560, §5).
+
+## 5. Tabelul cerut de centru: „fără `acc`” + R-4 împreună, cu costul măsurat (T548b, CALCUL pe cifrele MĂSURATE)
+
+Poarta OS-ului pe faza pe simboluri (`model_mare::budget` cu R-8 + R-3 scoase din arenă, ca T539), la liberul MĂSURAT 7.474 MiB, rezerva 256;
+„fără `acc`” = `acc` − tabelul simbolurilor (T539, MĂSURAT +434 la 16); R-4 din planurile bibliotecii (L − 1 straturi) + zona `-pmax` (T548).
+Pasul: cel măsurat la 16 (348,2 ms) scalat cu modelul porții (DEDUS ± 15 %), plus costurile MĂSURATE la 16 pe strat refăcut și pe lanț
+(act **0,225 ms**, LN **0,165 ms**; 15 straturi × 4 lanțuri), scalate cu (L − 1); „fără `acc`” −4,8 ms (MĂSURAT la 16) scalat cu greutățile.
+
+| 6 × 4, faza pe simboluri | azi | fără `acc` | + `ln` | + `act` | + `act` + `ln` | pasul (DEDUS) azi → cu toate |
+|---|---|---|---|---|---|---|
+| **16 × 768** (noaptea) | +1.035 | +1.469 | +1.739 | +2.026 | **+2.296 INCAPE** | 348 (MĂSURAT) → **367** ms (+5,5 %) |
+| **20 × 768** | −324 NU | +218 LA LIMITĂ | **+560 INCAPE** | +923 INCAPE | **+1.265 INCAPE** | 427 → **451** ms (+5,6 %) |
+| 24 × 768 | −1.683 NU | −1.033 NU | −619 NU | −179 NU | +235 LA LIMITĂ | 506 → 535 ms |
+
+- La 20 × 768 faza pe bucăți încape oricum (+2.848, T539); doar faza pe simboluri cerea economiile.
+- **Ce deschide azi, după probele de pe placă:** „fără `acc`” (TRECE) + `--ln-comun` (TRECE) = **20 × 768 la 6 × 4, +560 MiB, INCAPE** — peste
+  pragul de 512, dar la doar +48 de el; poarta socotește zonele DEDUS ± 10 % (~45 MiB la 20 de straturi), deci e o margine mică. Cu
+  `--act-comun` (după proba din §4) marja urcă la **+1.265**, cu un pas DEDUS ~451 ms (vs ~427 fără refaceri, ~+5,6 %).
+- Costul de viteză al refacerilor la 20 × 768: act ~+17 ms, LN ~+12,5 ms pe pas (DEDUS din cifrele MĂSURATE la 16, liniar în L − 1).
+- 24 × 768 la 6 × 4 rămâne doar ca probă (LA LIMITĂ, +235); drumul la 24 e 3 × 8 (+1.483 cu „fără `acc`”), oprit azi la pasul 11 (defect MMU).
+- Pentru Kronos: nimic de schimbat în lanțul nopții de 16 straturi (încape deja; refacerile ar costa ~+5 % din viteză fără folos acolo).
