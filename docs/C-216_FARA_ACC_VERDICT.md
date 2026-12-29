@@ -93,3 +93,31 @@ FA′-4 NU = oprire și alarmă la centru, oricare ar fi restul.
 ## 5. Ce e nou pentru placă
 Nimic față de proba de azi: același candidat, aceleași programe (`colsum_tab_add`, SHA-256 `8620f24a…`), un cuvânt în plus pe fiecare
 rând (`--rata-pe-pas`, deja văzut pe placă la R-3 / R-8 și la R8P, fără scrieri). Biblioteca nu se schimbă; interfața publică neschimbată.
+
+## 6. Verdictul reluării (sesiunea 547, după regula FA′-0…FA′-5 scrisă înainte, `099f1de`)
+
+Proba: `cand-886c`, lista `LISTA-PROPUSA-rata-pe-pas.txt` (`dde4ea2c…`), 29 dec 11:49–12:01 (MĂSURAT; rapoartele
+`ciclu-auto-20261229-1154.txt` = M16 și `-1159.txt` = V16, citite de noi, rând cu rând).
+
+| # | Ce scrie în rapoarte | Verdict |
+|---|---|---|
+| FA′-0 | ambele rânduri: `rata pe pas (--rata-pe-pas, P6-612 …)`; ratele tipărite: pasul 1 `0.000000e0`, 2 `1.809211e-7`, 10 `1.628289e-6`, 100 `1.791118e-5`, 200 `3.600329e-5` — la fel la ambele și ca în 25 dec | **DA** |
+| FA′-1 | cele 12 rânduri de pas (pierderea, norma, rata) **identice** la ambele (`diff` gol); ultimul sfert 9,72460 = 9,72460; ferestrele de 100: 10,2347 / 9,7325 = la fel; sumele RP-1 `b1e75b686157278d` și `e212f0c14e9f9797` la fel | **DA** |
+| FA′-2 | liber după arenă M16 **1.280** MiB (în 1.280 ± 20), V16 **1.714** = M16 + 434 (în ± 2) | **DA** |
+| FA′-3 | 200 / 200 la ambele, „toate pierderile si normele numere: DA”, 0 pași săriți, 0 refaceri; niciun `NU A RULAT` / `NU A TERMINAT` / `REIAU`; 194 de semne aplicate la V16 | **DA** |
+| FA′-4 | `punct.ck` 117.064, `20a67755…` la ambele capete; `punct-proba.ck` neatins (centrul) | **DA** |
+| FA′-5 (inf.) | pasul median 348,2 → 343,4 ms (−4,8; azi-dimineață −5,1); pierderea pasului 200: 9,7212 la ambele | DA |
+
+**„Fără `acc`” TRECE la 16 × 768** (FA′-0, FA′-1, FA′-2 DA, FA′-3 DA, FA′-4 DA). Economia e la bit și dă exact cât am socotit
+(434,1 MiB CALCUL în sesiunea 537, 434 MĂSURAT). Intră în noapte doar cu hotărârea lui Adrian (~3 ian); OS-ul o refuză azi lângă
+`--faza-bucati` (P6-671), deci pe noapte ar merge doar pe faza pe simboluri — pe bucăți `acc` rămâne.
+
+**Ce deschide (pe hârtie, CALCUL din tabelul porții, sesiunea 537, la liberul MĂSURAT 7.474 MiB, rezerva 256):**
+- **16 × 768, 6 × 4 (noaptea):** marja pe simboluri +1.035 → **+1.469 MiB**; nimic nou de pornit, doar loc.
+- **20 × 768, 6 × 4:** −324 NU → **+218 LA LIMITĂ** (sub 512): singură, economia **nu** ajunge pentru noapte; cu R-4 (`act` + `h1`/`h2`,
+  probele R4P / LP neîncepute) → +1.298 INCAPE. Deci 20 de straturi la lotul nopții cer întâi probele R-4.
+- **20 × 768, 3 × 8:** +1.811 → +2.354; **24 × 768, 3 × 8:** +833 → +1.483 (în plus +650 MiB). Dar 24 × 768 se oprește azi la pasul 11
+  din alt motiv (defect MMU, `docs/C-216_PROBA24_PASUL11.md`): până nu se lămurește acela, economia nu schimbă nimic la 24.
+- **24 × 768, 6 × 4:** −1.683 → −1.033 NU; doar cu R-4 +263 LA LIMITĂ (doar ca probă).
+- Ce am verificat azi pe placă e doar 16 × 768; la 20 / 24 cifrele sunt CALCUL (aceeași formulă `4 · greutăți − 48 MiB`, confirmată la
+  16 la ±1 MiB).

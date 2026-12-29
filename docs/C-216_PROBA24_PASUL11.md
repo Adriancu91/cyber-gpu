@@ -49,3 +49,50 @@ a procesorului care se bate cu placa (pregătirea pasului 12 în timp ce ruleaz�
 **Regula:** proba e **lămuritoare** doar cu RC-1 și RC-3 DA; atunci OS-ul pune adresa lângă harta zonelor lui (arena, R-3, zonele de
 lot, zona de comenzi, înregistrările) și se vede ce zonă e. RC-3 NU → pasul următor e diagBuffer-ul înregistrării `GR_STATUS`
 (985 o., azi nejurnalizat), nu altă probă oarbă.
+
+## 2. Rezultatul (după §1, neschimbat) — T547 CALCUL, P11-5 SIMULARE
+
+Codul (doar adăugat; interfața publică neschimbată): `gsp::work_queue::{trace_guard_steps, PartPlace}` (aceeași buclă ca
+`simulate_guard_steps`, care o folosește acum prin aceeași funcție internă; fiecare parte cu locul ei: pasul, partea, locul de pas, începutul
+și lungimea în zonă, numărul trimiterii, locul GPFIFO); `gsp::nocat::{RcTriggered, RC_TRIGGERED_SIZE, xid_name, RC_FAULT_VA_HI, RC_FAULT_VA_LO}`
+și, în `golden::journal_skipped`, după cele două rânduri de azi ale unui `RC_TRIGGERED` (neschimbate), câmpurile lui. Testele:
+`tests/calc_c216_proba24_pasul11.rs` (T547), `gsp::nocat::tests::rc_triggered_offsets_are_the_c_layout_and_decode` și
+`gsp::golden::tests::a_skipped_rc_triggered_journals_its_xid_and_fault_address` (P11-5).
+
+| # | Ce a ieșit | Verdict |
+|---|---|---|
+| P11-1 | 15 / 15 pași, 0 opriri, 0 amânate, 420 de părți trimise înainte, la **fiecare** tăietură cu 30 + 1 părți (p2 = 1 … 237 lansări; MĂSURAT 30 + 1 ⇒ tăietura e în (7.395, 7.650]); de la pasul 2, toate cele 31 de părți la același loc ca la pasul 2 | **DA** |
+| P11-2 | partea 12 a pasului 11: același început, 12.272 o., locul 0 — ca partea 12 a pașilor 3, 5, 7, 9 (de ex. p2 = 130: la 0x227d0; la pasul 1 la 0x20f50) | **DA** |
+| P11-3 | cel mai sus: **367.376 o.** (0x59b10) din 1.048.576 — exact un pas; zona nu trece niciodată de un pas, deci 128 KiB → 1 MiB n-a adus nicio adresă nouă în afara celor 367.376 o. | **DA** |
+| P11-4 | ≤ 31 de intrări în zbor; 465 de trimiteri în 15 pași, în ordine; `0x2c1ff` = `0x10000 + 0x100 · 449 + 255` → a 450-a trimitere a rulării, 321 în pașii 1–11 înaintea ei, **128 înainte de pași** | DA (inf.) |
+| P11-5 | `RC_TRIGGERED` cu Xid 31, canalul 7, VA `0x1010_0000_0040`, tipul 2: rândurile `exceptType … = 0x0000001f`, `Xid = "FIFO_ERROR_MMU_ERR_FLT"`, VA sus `0x00001010` / jos `0x00000040`, apoi tipul; un `RC_TRIGGERED` de 12 o.: `mai scurt decat campurile (octeti) = 0x0000000c`; cele două rânduri vechi rămân primele; offset-urile = `offsetof()` din gcc (16 24 28 32 36 40 44, 48) | **DA** |
+
+P11-1, P11-2, P11-5 DA → predarea pleacă.
+
+## 3. Cauza, pe scurt (ce știm, ce nu)
+
+1. **Ce s-a întâmplat (MĂSURAT):** la partea 12 a pasului 11 placa a citit sau a scris la o adresă nemapată; RM a pus defectul în coadă
+   (`MMU_FAULT_QUEUED`) și a resetat canalul (`RC_TRIGGERED`, NOCAT `RC` pe FIFO). La fel la ambele rânduri.
+2. **Ce NU e (CALCUL, T547):** zona de comenzi (nu se înfășoară; aceleași locuri la fiecare pas; cel mult 367.376 o. folosiți), inelul
+   GPFIFO (≤ 31 în zbor), paginile de înregistrări (aceleași ca la pașii 3, 5, 7, 9), numărul înregistrării (0x2c1ff, departe de orice
+   depășire). Partea 12 a pasului 11 e, ca adrese de comenzi, **aceeași** cu partea 12 a pașilor buni 3, 5, 7, 9.
+3. **Ce rămâne (PRESUPUS, în ordinea în care le-aș verifica):** (a) o adresă calculată din conținut de un program al plăcii (lotul de date
+   e verificat < 16.384 la citire, `antrenare_mini.rs` r. 308, deci nu un simbol greșit; rămân indici calculați din valori); (b) o scriere
+   a procesorului, în timp ce rulează pasul 11, peste ceva ce citește placa (pregătirea pasului 12 pe locul 1: zona de lansări, loturile,
+   cuvântul pazei — azi la fiecare pas, dar la 24 de straturi pregătirea durează ~90 ms din 237); (c) o zonă a R-3 / a zonelor comune
+   citită doar de unele loturi. **Adresa defectului decide**; nimic din cele trei nu se poate alege fără ea, iar o simulare pe gazdă nu
+   are de unde vedea conținutul plăcii.
+4. **Antrenarea mini cu `timeout` după oprire:** urmarea resetării canalului (PRESUPUS cu temei, §0); rândul 2 a pornit curat fiindcă
+   rândul se repornește cu placa resetată din interior. Nu e o altă stricăciune.
+
+## 4. Ce cer (OS) și proba următoare
+
+- **OS:** biblioteca `e9c4ba4` → commit-ul acestei sesiuni (cel cu T547) (doar jurnalul `RC_TRIGGERED` și urma pașilor; nimic nou pentru placă: nicio
+  scriere, niciun registru, nicio comandă — se citesc câmpuri dintr-un mesaj primit deja). Plus, cod OS, la rândul de oprire al pazei pe
+  două locuri: **lansările părții oprite** (de la 255 · j + 1 la 255 · j + n ale primei bucăți, cu numele din profilul pasului, care
+  există deja) și, o dată la pasul 1, **harta zonelor cu adresele VA** (arena și zonele ei, fereastra de pază R-3, zonele de lot pe loc și
+  micro-lot, zona de comenzi, paginile de înregistrări), ca adresa defectului să se poată pune lângă ea.
+- **Simularea cerută (12–15 pași la forma de 24):** partea noastră e T547 (15 pași, CALCUL, toate tăieturile). În OS, scenariul
+  `-513-mareste-24-proba` poate număra pașii formei mari pe gazdă (lista de pe placă construită fără să ruleze), dar **nicio simulare nu
+  vede un defect care vine din conținutul plăcii**: de aceea pasul următor e jurnalul, nu altă simulare.
+- **Proba (centrul, „sigur” × 2):** aceeași listă `5d1531d6…`, candidatul cu biblioteca nouă; judecată pe RC-1…RC-4 (§1), scrise înainte.

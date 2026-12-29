@@ -366,6 +366,15 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    (`LISTA-PROPUSA-rata-pe-pas.txt`), regula FA′-0…FA′-5 scrisă înainte (`099f1de`); T546 1 / 1 CALCUL (ratele 25 dec reproduse exact,
    9 / 9 rânduri cu pierderea împotriva ratei). `docs/C-216_FARA_ACC_VERDICT.md`. Sesiunea 546. AȘTEAPTĂ: „sigur” × 2 + reluarea (centrul).
 
+70. [x] **C-216, nota centrului 29 dec 12:10 („fără `acc`” reluată cu `--rata-pe-pas`, `cand-886c`, 11:49–12:01): verdictul după FA′-0…FA′-5 și ce deschide.**
+   FA′-0…FA′-4 **DA** (12 / 12 rânduri de pas identice, RP-1 la fel, +434 MiB) → **„fără `acc`” TRECE la 16 × 768**. Ce deschide (CALCUL, tabelul 537):
+   20 × 768 6 × 4 doar +218 LA LIMITĂ (cu R-4 +1.298); 24 × 768 3 × 8 +833 → +1.483. `docs/C-216_FARA_ACC_VERDICT.md` §6. Sesiunea 547.
+   AȘTEAPTĂ: hotărârea lui Adrian (~3 ian) pentru noapte; probele R-4 pentru 20 × 768 la 6 × 4.
+71. [x] **C-216, nota centrului 29 dec 13:15 (proba-24 reluată, `cand-886d`: 10 pași, oprită la partea 12 a pasului 11): cauza și simularea pe 12–15 pași.**
+   Jurnalele: `MMU_FAULT_QUEUED` + `RC_TRIGGERED` la ambele rânduri (defect MMU, canal resetat). T547 (CALCUL) P11-1…P11-4 DA: nu e zona de comenzi
+   (aceleași locuri de la pasul 2, cel mult 367.376 o.), nici GPFIFO, nici înregistrările; P11-5 DA (SIMULARE): jurnalul `RC_TRIGGERED` cu Xid și
+   adresa defectului. `docs/C-216_PROBA24_PASUL11.md`. Sesiunea 547. AȘTEAPTĂ: OS (biblioteca + rândurile a–c) + centrul (proba, RC-1…RC-4).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul

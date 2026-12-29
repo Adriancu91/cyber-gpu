@@ -375,11 +375,226 @@ impl<'a> LibosPrint<'a> {
     }
 }
 
+/// C-216 (proba-24, 29 Dec 2026): `RC_TRIGGERED` (0x1004), the event GSP-RM
+/// posts when it resets a channel after an error (on the board at step 11 of
+/// proba-24, right after `MMU_FAULT_QUEUED`, both rows). Layout of
+/// `rpc_rc_triggered_v17_02` (`g_rpc-structures.h`, open-gpu-kernel-modules
+/// 570.144, MIT; read, re-written), natural alignment, offsets printed by a C
+/// compiler (test below):
+///
+/// ```text
+/// +0  nv2080EngineType  +4 chid  +8 gfid  +12 exceptLevel  +16 exceptType
+/// +20 scope  +24 partitionAttributionId (u16)  +28 mmuFaultAddrLo
+/// +32 mmuFaultAddrHi  +36 mmuFaultType  +40 bCallbackNeeded (u8)
+/// +44 rcJournalBufferSize  +48 rcJournalBuffer[]
+/// ```
+///
+/// `exceptType` is the Xid (`nverror.h`: 31 = MMU fault seen by FIFO). Only
+/// fields RM itself put in the message are read; nothing is sent or written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RcTriggered {
+    pub engine_type: u32,
+    pub chid: u32,
+    pub gfid: u32,
+    pub except_level: u32,
+    pub except_type: u32,
+    pub scope: u32,
+    pub partition: u16,
+    /// `mmuFaultAddrHi << 32 | mmuFaultAddrLo`: the faulting VA (0 when the
+    /// error was not an MMU fault).
+    pub mmu_fault_va: u64,
+    pub mmu_fault_type: u32,
+    pub callback_needed: bool,
+    pub journal_size: u32,
+}
+
+/// `sizeof(rpc_rc_triggered_v17_02)` without the trailing buffer.
+pub const RC_TRIGGERED_SIZE: usize = 48;
+
+mod rc_off {
+    pub const ENGINE: usize = 0;
+    pub const CHID: usize = 4;
+    pub const GFID: usize = 8;
+    pub const LEVEL: usize = 12;
+    pub const TYPE: usize = 16;
+    pub const SCOPE: usize = 20;
+    pub const PARTITION: usize = 24;
+    pub const FAULT_LO: usize = 28;
+    pub const FAULT_HI: usize = 32;
+    pub const FAULT_TYPE: usize = 36;
+    pub const CALLBACK: usize = 40;
+    pub const JOURNAL_SIZE: usize = 44;
+}
+
+/// The Xids of `nverror.h` (570.144) a compute channel can see, without the
+/// `ROBUST_CHANNEL_` prefix (a journal text holds 32 bytes); `None` for the
+/// others (the number is journaled anyway).
+pub fn xid_name(x: u32) -> Option<&'static str> {
+    Some(match x {
+        13 => "GR_EXCEPTION",
+        31 => "FIFO_ERROR_MMU_ERR_FLT",
+        32 => "PBDMA_ERROR",
+        43 => "RESETCHANNEL_VERIF_ERROR",
+        44 => "GR_FAULT_DURING_CTXSW",
+        45 => "PREEMPTIVE_REMOVAL",
+        69 => "GR_CLASS_ERROR",
+        _ => return None,
+    })
+}
+
+impl RcTriggered {
+    /// `None` if the payload is shorter than the fixed fields.
+    pub fn decode(payload: &[u8]) -> Option<Self> {
+        if payload.len() < RC_TRIGGERED_SIZE {
+            return None;
+        }
+        let u = |o| get_u32(payload, o);
+        Some(RcTriggered {
+            engine_type: u(rc_off::ENGINE),
+            chid: u(rc_off::CHID),
+            gfid: u(rc_off::GFID),
+            except_level: u(rc_off::LEVEL),
+            except_type: u(rc_off::TYPE),
+            scope: u(rc_off::SCOPE),
+            partition: u16::from_le_bytes([
+                payload[rc_off::PARTITION],
+                payload[rc_off::PARTITION + 1],
+            ]),
+            mmu_fault_va: u64::from(u(rc_off::FAULT_LO)) | (u64::from(u(rc_off::FAULT_HI)) << 32),
+            mmu_fault_type: u(rc_off::FAULT_TYPE),
+            callback_needed: payload[rc_off::CALLBACK] != 0,
+            journal_size: u(rc_off::JOURNAL_SIZE),
+        })
+    }
+
+    /// The rows for the journal: the Xid (and its name), the engine, the
+    /// channel, the level, and — when RM gave one — the faulting VA and the
+    /// fault type, as received.
+    pub fn journal(&self, j: &mut Journal) {
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: exceptType (Xid, nverror.h)",
+            value: self.except_type,
+        });
+        if let Some(n) = xid_name(self.except_type) {
+            j.push(Event::text("RC_TRIGGERED: Xid", n.as_bytes()));
+        }
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: nv2080EngineType",
+            value: self.engine_type,
+        });
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: chid (canalul resetat)",
+            value: self.chid,
+        });
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: exceptLevel (0 info, 1 nefatal, 2 fatal)",
+            value: self.except_level,
+        });
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: scope",
+            value: self.scope,
+        });
+        if self.mmu_fault_va != 0 || self.mmu_fault_type != 0 {
+            j.push(Event::Value {
+                what: RC_FAULT_VA_HI,
+                value: (self.mmu_fault_va >> 32) as u32,
+            });
+            j.push(Event::Value {
+                what: RC_FAULT_VA_LO,
+                value: self.mmu_fault_va as u32,
+            });
+            j.push(Event::Value {
+                what: "RC_TRIGGERED: mmuFaultType (NV_PFAULT_FAULT_TYPE)",
+                value: self.mmu_fault_type,
+            });
+        }
+        if self.gfid != 0 || self.partition != 0 {
+            j.push(Event::Value {
+                what: "RC_TRIGGERED: gfid / partitionAttributionId (<< 16)",
+                value: self.gfid | (u32::from(self.partition) << 16),
+            });
+        }
+        j.push(Event::Value {
+            what: "RC_TRIGGERED: rcJournalBufferSize (nejurnalizat)",
+            value: self.journal_size,
+        });
+    }
+}
+
+/// The two rows that carry the faulting VA (the OS report and the verdicts
+/// look them up by these labels).
+pub const RC_FAULT_VA_HI: &str = "RC_TRIGGERED: adresa defectului MMU (VA, 32 de biti de sus)";
+pub const RC_FAULT_VA_LO: &str = "RC_TRIGGERED: adresa defectului MMU (VA, 32 de biti de jos)";
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use alloc::string::String;
     use alloc::vec::Vec;
+
+    /// An `RC_TRIGGERED` payload laid out as the C struct (test helper).
+    pub(crate) fn rc_triggered(xid: u32, chid: u32, va: u64, fault_type: u32) -> Vec<u8> {
+        let mut p = alloc::vec![0u8; RC_TRIGGERED_SIZE + 8];
+        super::super::put_u32(&mut p, rc_off::ENGINE, 1);
+        super::super::put_u32(&mut p, rc_off::CHID, chid);
+        super::super::put_u32(&mut p, rc_off::LEVEL, 2);
+        super::super::put_u32(&mut p, rc_off::TYPE, xid);
+        super::super::put_u32(&mut p, rc_off::FAULT_LO, va as u32);
+        super::super::put_u32(&mut p, rc_off::FAULT_HI, (va >> 32) as u32);
+        super::super::put_u32(&mut p, rc_off::FAULT_TYPE, fault_type);
+        p[rc_off::CALLBACK] = 1;
+        super::super::put_u32(&mut p, rc_off::JOURNAL_SIZE, 8);
+        p
+    }
+
+    #[test]
+    fn rc_triggered_offsets_are_the_c_layout_and_decode() {
+        // offsetof() printed by gcc for rpc_rc_triggered_v17_02 (no pragma
+        // pack in g_rpc-structures.h): 16 24 28 32 36 40 44, sizeof 48.
+        assert_eq!(
+            [
+                rc_off::TYPE,
+                rc_off::PARTITION,
+                rc_off::FAULT_LO,
+                rc_off::FAULT_HI,
+                rc_off::FAULT_TYPE,
+                rc_off::CALLBACK,
+                rc_off::JOURNAL_SIZE,
+                RC_TRIGGERED_SIZE
+            ],
+            [16, 24, 28, 32, 36, 40, 44, 48]
+        );
+        let p = rc_triggered(31, 0x13, 0x1010_0000_2000, 2);
+        let r = RcTriggered::decode(&p).unwrap();
+        assert_eq!(r.except_type, 31);
+        assert_eq!(r.chid, 0x13);
+        assert_eq!(r.mmu_fault_va, 0x1010_0000_2000);
+        assert_eq!(r.mmu_fault_type, 2);
+        assert!(r.callback_needed);
+        assert_eq!(r.journal_size, 8);
+        assert!(RcTriggered::decode(&p[..RC_TRIGGERED_SIZE - 1]).is_none());
+        let mut j = Journal::new(64);
+        r.journal(&mut j);
+        let rows: Vec<String> = j.events().map(|e| alloc::format!("{e}")).collect();
+        let all = rows.join("\n");
+        assert!(all.contains("\"FIFO_ERROR_MMU_ERR_FLT\""), "{all}");
+        assert!(
+            all.contains(RC_FAULT_VA_HI) && all.contains("0x00001010"),
+            "{all}"
+        );
+        assert!(
+            all.contains(RC_FAULT_VA_LO) && all.contains("0x00002000"),
+            "{all}"
+        );
+        // A reset that is not an MMU fault: no address rows.
+        let q = RcTriggered::decode(&rc_triggered(13, 1, 0, 0)).unwrap();
+        let mut j = Journal::new(64);
+        q.journal(&mut j);
+        let rows: Vec<String> = j.events().map(|e| alloc::format!("{e}")).collect();
+        assert!(!rows.join("\n").contains(RC_FAULT_VA_LO));
+        assert_eq!(xid_name(13), Some("GR_EXCEPTION"));
+        assert_eq!(xid_name(12345), None);
+    }
 
     /// Builds a record the way the C struct lays it out.
     pub(crate) fn record(rec_type: u8, error: u64, subsystem: u32, source: &[u8]) -> Vec<u8> {

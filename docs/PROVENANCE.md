@@ -1150,3 +1150,9 @@ binară obișnuită peste zonele sortate); aceeași pază ca înainte. Niciun co
 
 `nefinit::{META_GROW, GROW_AFTER_MIN, GROW_AFTER_MAX, ScaleGuard::meta_with_grow, ScaleGuard::resumed_with_grow, grow_key_line}`, T531 (sesiunea 523,
 27 dec 2026, COADA nr. 48, predarea e25-revizie-motor `GARDA-CRESTE-71eb14a.md` §4): scrise de noi; aceeași idee ca GR-3 (cheile pazei în punct). Niciun cod copiat, nimic GPL.
+
+`gsp::nocat::{RcTriggered, RC_TRIGGERED_SIZE, xid_name}`, câmpurile `RC_TRIGGERED` în `golden::journal_skipped`, `gsp::work_queue::{trace_guard_steps, PartPlace}`,
+T547 (sesiunea 547, 29 dec 2026, COADA nr. 71): citite ca specificație din open-gpu-kernel-modules@570.144 (MIT, raw.githubusercontent.com):
+`src/nvidia/generated/g_rpc-structures.h` (`rpc_rc_triggered_v17_02`: ordinea și tipurile câmpurilor; offset-urile verificate cu `offsetof()` într-un
+program C de probă în afara repo-ului: 16 24 28 32 36 40 44, `sizeof` 48) și `src/common/sdk/nvidia/inc/nverror.h` (numerele Xid 13, 31, 32, 43, 44, 45, 69,
+fără prefixul `ROBUST_CHANNEL_`). Cod scris de noi; nimic copiat, nimic GPL; doar citirea unui mesaj deja primit.

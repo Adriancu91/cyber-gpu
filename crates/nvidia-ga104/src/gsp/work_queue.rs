@@ -25,6 +25,7 @@
 //! memory) and is not here.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 use gpu_command::ring::Ring;
 use gpu_core::error::{GpuError, GpuResult};
 use nvidia_rm570::regs::{clc7c0 as c, clc56f as h};
@@ -652,6 +653,49 @@ pub fn simulate_guard_steps(
     entries: u32,
     no_ahead: &dyn Fn(usize) -> bool,
 ) -> GpuResult<ZoneRun> {
+    guard_steps(zone, cut, steps, entries, no_ahead, None)
+}
+
+/// Where one part of a step went in [`trace_guard_steps`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartPlace {
+    /// The step (0-based) the part belongs to.
+    pub step: usize,
+    /// The part's index in its step (0-based; the first piece's parts, then the second's).
+    pub part: usize,
+    /// The step's slot of the guard on two slots (`step % 2`): its launch zone and its record pages.
+    pub slot: usize,
+    /// Offset of its words in the pushbuffer area, and their length.
+    pub offset: u64,
+    pub bytes: u64,
+    /// Its submission's number since the first step (0-based): the OS's payload is `first + stride · (subs0 + sub)`.
+    pub sub: u32,
+    /// The GPFIFO slot its entry took (`sub` modulo the ring, from slot 0).
+    pub gp_slot: u32,
+}
+
+/// C-216 (proba-24, stop at part 12 of step 11): [`simulate_guard_steps`] with every part's place written down, in
+/// the order the parts are submitted — what a step's commands look like to the board, step after step. CALCUL.
+pub fn trace_guard_steps(
+    zone: u64,
+    cut: &StepCut,
+    steps: usize,
+    entries: u32,
+    no_ahead: &dyn Fn(usize) -> bool,
+) -> GpuResult<(ZoneRun, Vec<PartPlace>)> {
+    let mut t = Vec::new();
+    let r = guard_steps(zone, cut, steps, entries, no_ahead, Some(&mut t))?;
+    Ok((r, t))
+}
+
+fn guard_steps(
+    zone: u64,
+    cut: &StepCut,
+    steps: usize,
+    entries: u32,
+    no_ahead: &dyn Fn(usize) -> bool,
+    mut trace: Option<&mut Vec<PartPlace>>,
+) -> GpuResult<ZoneRun> {
     if cut.p1.is_empty() || entries < 2 {
         return Err(bad("simulare: pas fara prima bucata sau inel prea mic"));
     }
@@ -677,41 +721,55 @@ pub fn simulate_guard_steps(
         max_in_flight_entries: 0,
         stopped: None,
     };
-    let put = |q: &mut WorkQueue, run: &mut ZoneRun, n: usize| -> bool {
-        let b = part_bytes(n);
-        match q.place(b) {
-            Some(off) if q.in_flight.len() < cap => {
-                q.in_flight.push_back(InFlight {
-                    start: off,
-                    end: off + b,
-                    fence: None,
-                });
-                run.max_in_flight_bytes = run.max_in_flight_bytes.max(q.push_in_flight());
-                run.max_in_flight_entries = run.max_in_flight_entries.max(q.in_flight.len());
-                true
+    let mut sub = 0u32;
+    let mut put =
+        |q: &mut WorkQueue, run: &mut ZoneRun, n: usize, step: usize, part: usize| -> bool {
+            let b = part_bytes(n);
+            match q.place(b) {
+                Some(off) if q.in_flight.len() < cap => {
+                    q.in_flight.push_back(InFlight {
+                        start: off,
+                        end: off + b,
+                        fence: None,
+                    });
+                    run.max_in_flight_bytes = run.max_in_flight_bytes.max(q.push_in_flight());
+                    run.max_in_flight_entries = run.max_in_flight_entries.max(q.in_flight.len());
+                    if let Some(t) = trace.as_deref_mut() {
+                        t.push(PartPlace {
+                            step,
+                            part,
+                            slot: step % 2,
+                            offset: off,
+                            bytes: b,
+                            sub,
+                            gp_slot: sub % entries,
+                        });
+                    }
+                    sub += 1;
+                    true
+                }
+                _ => false,
             }
-            _ => false,
-        }
-    };
+        };
     let mut ahead = 0usize;
     for k in 0..steps {
-        for &n in &cut.p1[ahead..] {
-            if !put(&mut q, &mut run, n) {
+        for (j, &n) in cut.p1.iter().enumerate().skip(ahead) {
+            if !put(&mut q, &mut run, n, k, j) {
                 run.stopped = Some((k, "prima bucata"));
                 return Ok(run);
             }
         }
         q.in_flight.clear();
-        for &n in &cut.p2 {
-            if !put(&mut q, &mut run, n) {
+        for (j, &n) in cut.p2.iter().enumerate() {
+            if !put(&mut q, &mut run, n, k, cut.p1.len() + j) {
                 run.stopped = Some((k, "a doua bucata"));
                 return Ok(run);
             }
         }
         ahead = 0;
         if k + 1 < steps && !no_ahead(k + 1) {
-            for &n in &cut.p1 {
-                if !put(&mut q, &mut run, n) {
+            for (j, &n) in cut.p1.iter().enumerate() {
+                if !put(&mut q, &mut run, n, k + 1, j) {
                     run.held_back += 1;
                     break;
                 }

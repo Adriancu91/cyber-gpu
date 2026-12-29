@@ -531,6 +531,18 @@ pub fn journal_skipped(j: &mut Journal, what: &'static str, skipped: &[rpc::Mess
                         value: m.rpc_result,
                     });
                 }
+                // C-216 (proba-24, step 11): after the two rows above, as
+                // before, the reset's own fields — the Xid and, for an MMU
+                // fault, the faulting VA (decoding only).
+                if f == rpc::event::RC_TRIGGERED {
+                    match nocat::RcTriggered::decode(&m.payload) {
+                        Some(r) => r.journal(j),
+                        None => j.push(Event::Value {
+                            what: "mesaj sarit: RC_TRIGGERED mai scurt decat campurile (octeti)",
+                            value: m.payload.len() as u32,
+                        }),
+                    }
+                }
             }
         }
     }
@@ -1120,5 +1132,57 @@ mod tests {
         let mut j = Journal::new(8);
         journal_skipped(&mut j, "I9", &[]);
         assert!(j.is_empty());
+    }
+
+    /// C-216 (proba-24, 29 Dec 2026: `MMU_FAULT_QUEUED` then `RC_TRIGGERED`
+    /// at step 11, both rows, only the function numbers journaled): the
+    /// reset's fields now follow its two rows (unchanged); a short payload is
+    /// noted, not read past. SIMULARE (messages built here).
+    #[test]
+    fn a_skipped_rc_triggered_journals_its_xid_and_fault_address() {
+        use crate::gsp::nocat::tests::rc_triggered;
+        use crate::gsp::rpc::event;
+        let msg = |function: u32, payload: Vec<u8>| rpc::Message {
+            function,
+            rpc_result: 0,
+            rpc_result_private: 0,
+            sequence: 0,
+            queue_seq: 0,
+            elem_count: 1,
+            payload,
+        };
+        let skipped = [
+            msg(event::MMU_FAULT_QUEUED, Vec::new()),
+            msg(
+                event::RC_TRIGGERED,
+                rc_triggered(31, 7, 0x0000_1010_0000_0040, 2),
+            ),
+            msg(event::RC_TRIGGERED, alloc::vec![0u8; 12]),
+        ];
+        let mut j = Journal::new(64);
+        journal_skipped(&mut j, "apel RM", &skipped);
+        let rows: Vec<String> = j.events().map(|e| alloc::format!("{e}")).collect();
+        let at = |s: &str| rows.iter().position(|r| r == s);
+        let named = at("text mesaj GSP-RM sarit (numele) = \"RC_TRIGGERED\"").expect("numele");
+        assert!(at("text mesaj GSP-RM sarit (numele) = \"MMU_FAULT_QUEUED\"").unwrap() < named);
+        assert_eq!(
+            rows[named + 1],
+            "valoare RC_TRIGGERED: exceptType (Xid, nverror.h) = 0x0000001f"
+        );
+        assert!(
+            rows.iter().any(|r| r
+                == "valoare RC_TRIGGERED: adresa defectului MMU (VA, 32 de biti de sus) = 0x00001010"),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter().any(|r| r
+                == "valoare RC_TRIGGERED: adresa defectului MMU (VA, 32 de biti de jos) = 0x00000040"),
+            "{rows:#?}"
+        );
+        assert!(
+            rows.iter().any(|r| r
+                == "valoare mesaj sarit: RC_TRIGGERED mai scurt decat campurile (octeti) = 0x0000000c"),
+            "{rows:#?}"
+        );
     }
 }
