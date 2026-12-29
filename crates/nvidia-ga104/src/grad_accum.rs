@@ -398,6 +398,134 @@ impl Accum {
     }
 }
 
+/// C-216 (proba-24, session 549, `docs/C-216_PROBA24_LANSAREA_2868.md`): the shape of one whole step as the OS sends
+/// [`Accum::micro_mixed_shared`] on the shared zones (OS P6-447 / P6-600): micro-batch 0 = its part before the cut, then
+/// the copy `acc = g`, then its loss copy; micro-batches 1 … n−2 = their part (without the `weight_copies` QMDs that
+/// [`weights_once`] leaves out) + `adunare:acc` + their loss copy; micro-batch n−1 = its part (without them) +
+/// `adunare:final` + the `tail` (its copies out and the optimizer). `pre_cut` counts micro-batch 0's QMDs before the
+/// cut, its `batch_copies` RAM copies (they come first) and the weight copies (right after them) included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedStepLayout {
+    /// Micro-batches per step (2 … [`MAX_MICRO`]).
+    pub n: usize,
+    /// QMDs of micro-batch 0 before the cut (batch copies and weight copies included).
+    pub pre_cut: usize,
+    /// The RAM path's batch copies at the head of every micro-batch (0 without it).
+    pub batch_copies: usize,
+    /// QMDs [`weights_once`] leaves out of micro-batches 1 … n−1 (0 without `--greutati-o-data`).
+    pub weight_copies: usize,
+    /// QMDs after `adunare:final` (the last micro-batch's copies out and the optimizer).
+    pub tail: usize,
+}
+
+/// Where one launch of a [`SharedStepLayout`] step sits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepSpot {
+    /// QMD `at` of micro-batch `micro`'s part before the cut, = QMD `list_at` of micro-batch 0's part (the list the
+    /// step profile names).
+    Part {
+        micro: usize,
+        at: usize,
+        list_at: usize,
+    },
+    /// A QMD the OS adds after a part: `"adunare: copia acc = g"`, `"adunare:acc"`, `"adunare:final"` or
+    /// `"copia pierderilor"`.
+    Added { micro: usize, what: &'static str },
+    /// QMD `at` of the tail (after `adunare:final`).
+    Tail { at: usize },
+}
+
+impl SharedStepLayout {
+    fn check(&self) -> GpuResult<()> {
+        if self.n < 2 || self.n > MAX_MICRO {
+            return Err(bad("pasul pe zone comune: n intre 2 si 64"));
+        }
+        if self.batch_copies + self.weight_copies > self.pre_cut {
+            return Err(bad(
+                "pasul pe zone comune: copiile nu incap in partea dinaintea taieturii",
+            ));
+        }
+        Ok(())
+    }
+
+    /// QMDs micro-batch `m` sends, its added ones included (the tail in the last).
+    pub fn micro_len(&self, m: usize) -> GpuResult<usize> {
+        self.check()?;
+        if m >= self.n {
+            return Err(bad("pasul pe zone comune: micro-lotul e in afara pasului"));
+        }
+        let part = if m == 0 {
+            self.pre_cut
+        } else {
+            self.pre_cut - self.weight_copies
+        };
+        Ok(if m + 1 == self.n {
+            part + 1 + self.tail
+        } else {
+            part + 2
+        })
+    }
+
+    /// QMDs of the whole step.
+    pub fn total(&self) -> GpuResult<usize> {
+        let mut t = 0;
+        for m in 0..self.n {
+            t += self.micro_len(m)?;
+        }
+        Ok(t)
+    }
+
+    /// Where launch `i` (0-based, in send order) of the step sits; `None` past the end. Arithmetic only.
+    pub fn spot(&self, i: usize) -> GpuResult<Option<StepSpot>> {
+        let mut start = 0;
+        for m in 0..self.n {
+            let len = self.micro_len(m)?;
+            if i < start + len {
+                let a = i - start;
+                let part = if m == 0 {
+                    self.pre_cut
+                } else {
+                    self.pre_cut - self.weight_copies
+                };
+                if a < part {
+                    let list_at = if m == 0 || a < self.batch_copies {
+                        a
+                    } else {
+                        a + self.weight_copies
+                    };
+                    return Ok(Some(StepSpot::Part {
+                        micro: m,
+                        at: a,
+                        list_at,
+                    }));
+                }
+                let b = a - part;
+                return Ok(Some(match (m == 0, m + 1 == self.n, b) {
+                    (true, _, 0) => StepSpot::Added {
+                        micro: m,
+                        what: "adunare: copia acc = g",
+                    },
+                    (false, false, 0) => StepSpot::Added {
+                        micro: m,
+                        what: "adunare:acc",
+                    },
+                    (_, true, 0) => StepSpot::Added {
+                        micro: m,
+                        what: "adunare:final",
+                    },
+                    (_, false, _) => StepSpot::Added {
+                        micro: m,
+                        what: "copia pierderilor",
+                    },
+                    (_, true, t) => StepSpot::Tail { at: t - 1 },
+                }));
+            }
+            start += len;
+        }
+        Ok(None)
+    }
+}
+
 /// e25-revizie-motor VITEZA nr. 4 (`docs/C-210_V4_GREUTATI_O_DATA.md`): which QMDs of a finished 8-bit list remake the
 /// kept int8 copies of the weights ([`crate::q8_train::Q8Kind::Weight`]), one entry per QMD, for [`weights_once`].
 pub fn weight_copy_mask_q8(kinds: &[crate::q8_train::Q8Kind]) -> Vec<bool> {

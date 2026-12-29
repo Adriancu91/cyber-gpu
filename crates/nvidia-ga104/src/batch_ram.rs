@@ -76,6 +76,36 @@ pub fn via_ram_patches(plan: &Plan, windows: &[u32], staging_va: u64) -> GpuResu
     staged(plan, &plan.batch_uploads_patches(windows)?, staging_va)
 }
 
+/// C-216 (proba-24, session 549, `docs/C-216_PROBA24_LANSAREA_2868.md`): the **largest** staging area a batch of this
+/// resident plan's shape can need — [`via_ram`] / [`via_ram_patches`] on a batch whose token lists are as long as they
+/// can get (every input id distinct, up to the vocabulary: the plan's own room for the lists). The staging of one batch
+/// grows with its number of distinct ids (the segment lists `off` / `dst` are uploaded at their length), so a layout
+/// that places several batches one after the other (the OS's micro-batches at `(j + 1) · a_stage`) must space them by
+/// this, not by the first batch's: otherwise a batch with more distinct ids than the first puts its loss area (the
+/// copy out, written by the board after its part) over the start of the next batch's staging. Arithmetic on the host;
+/// refuses a plan that is not resident.
+pub fn staging_len_max(plan: &Plan) -> GpuResult<u64> {
+    let vocab = plan.arch.vocab;
+    let k = plan.patch_k();
+    let rows = plan.batch * plan.len;
+    let id = |r: usize| (r % vocab) as u32;
+    let v = if k > 0 {
+        // windows [B, (n+1)·K]: the n input patches of every text distinct, the last patch (targets only) 0.
+        let mut w = alloc::vec![0u32; plan.batch * (plan.len + 1) * k];
+        for b in 0..plan.batch {
+            for i in 0..plan.len * k {
+                w[b * (plan.len + 1) * k + i] = id(b * plan.len * k + i);
+            }
+        }
+        via_ram_patches(&plan.rebatch_patches(&w)?, &w, 0)?
+    } else {
+        let x: Vec<u32> = (0..rows).map(id).collect();
+        let y = alloc::vec![0u32; rows];
+        via_ram(&plan.rebatch(&x)?, &x, &y, 0)?
+    };
+    Ok(v.staging.len() as u64)
+}
+
 fn check_stage(staging_va: u64) -> GpuResult<()> {
     if !staging_va.is_multiple_of(STAGE_ALIGN as u64) {
         return Err(bad("lot prin RAM: zona de tranzit nealiniata la 256"));

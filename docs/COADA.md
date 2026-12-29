@@ -379,6 +379,14 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    T548 CALCUL, V-3 NU din socoteala noastră). T548b: 20 × 768 6 × 4 +560 (fără `acc` + LN) / +1.265 (+ act), pasul ~451 ms DEDUS. Regula R4P′ / RL scrisă
    înainte. `docs/C-216_R4_VERDICT.md`. Sesiunea 548. AȘTEAPTĂ: centrul (proba R4P′ / RL, lista propusă în hub) + OS (ambele opțiuni pe un rând).
 
+73. [x] **C-216, nota centrului 29 dec 18:30 (proba-24 a treia, `cand-908c`: lansarea 2868 din 7633 a pasului 11, Xid 31, VA sub arenă): ce
+   program e, din ce își ia adresa, de ce la pasul 11, cererea următoare.** T549 (CALCUL, pasul refăcut cu biblioteca: 955 QMD pe lanț,
+   7661 / **7633 = MĂSURAT**): lansarea 2868 = micro-lotul 3, al 5-lea QMD = `inainte:incorporari` pe `emb_fwd_k`, după cele 4 copii ale
+   lotului; adresa (indice pe 32 de biți extins cu semn) cere un „simbol” ≥ 2 796 202 → în ferestre era o valoare care nu e simbol.
+   T549b: `a_stage` = tranzitul primului lot (20 480 B MĂSURAT, rezervă 0); un micro-lot cu ≥ 769 distincte își scrie pierderile peste
+   ferestrele următorului. `SharedStepLayout`, `staging_len_max`. Regula PRE-1…3 / RP-1…4 scrisă înainte. `docs/C-216_PROBA24_LANSAREA_2868.md`.
+   Sesiunea 549. AȘTEAPTĂ: OS (PRE-1 pe procesor + reparația `a_stage`) + centrul (proba-24 a patra, „sigur” × 2).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
