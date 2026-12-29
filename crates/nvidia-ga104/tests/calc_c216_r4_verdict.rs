@@ -320,3 +320,95 @@ fn t548b_no_acc_and_r4_together() {
         assert_eq!(*pmax, (l - 1) * 1_179_648 + tables(2 * l) - tables(l + 1));
     }
 }
+
+// ---- T550 (CALCUL, session 550; `docs/C-216_R4_A_DOUA_VERDICT.md` §4, predictions pushed before this, `0c45f37`) ----
+// The second R-4 board probe (`cand-908d`, 29 Dec 21:33): I16 / V-R4 / V-R4LN, the same bits, +557 / +827 MiB.
+
+/// MEASURED on `cand-908d`: the step's median, ms, for I16 / V-R4 / V-R4LN, and the reports' free MiB after the arena.
+const STEP2_I16: f64 = 347.9;
+const STEP2_ACT: f64 = 361.6;
+const STEP2_BOTH: f64 = 370.0;
+const FREE2: [i64; 3] = [1_280, 1_837, 2_107];
+
+#[test]
+fn t550_second_r4_probe_and_the_forms() {
+    // T550-1: the bytes freed at 16 x 768 (arena + -pmax) against the reports
+    let base = plan16();
+    let act = plan16().with_act_recompute().unwrap();
+    let both = plan16()
+        .with_act_recompute()
+        .unwrap()
+        .with_ln_recompute()
+        .unwrap();
+    let pmax = |p: &Plan| chain(p).pmax.bytes;
+    let fa = base.bytes() - act.bytes() + pmax(&base) - pmax(&act);
+    let fb = base.bytes() - both.bytes() + pmax(&base) - pmax(&both);
+    let mib = |b: u64| b as f64 / MIB as f64;
+    println!(
+        "T550-1 eliberat la 16 x 768: act {fa} B ({:.2} MiB), act + ln {fb} B ({:.2} MiB); rapoartele +{} / +{}",
+        mib(fa),
+        mib(fb),
+        FREE2[1] - FREE2[0],
+        FREE2[2] - FREE2[0]
+    );
+    assert_eq!(fb, 867_054_592);
+    assert_eq!(mib(fa).round() as i64, FREE2[1] - FREE2[0]);
+    assert_eq!(mib(fb).round() as i64, FREE2[2] - FREE2[0]);
+
+    // T550-3: the per-layer, per-chain cost of each refacing, from the second probe
+    let per_act = (STEP2_ACT - STEP2_I16) / 60.0;
+    let per_both = (STEP2_BOTH - STEP2_I16) / 60.0;
+    let ln_on_act = per_both - per_act;
+    println!(
+        "T550-3 pe strat si lant: act {per_act:.3} ms, act + ln {per_both:.3} ms, ln peste act {ln_on_act:.3} ms (548: ln singur {:.3})",
+        (STEP_LN - STEP_I16) / 60.0
+    );
+
+    // T550-2 / T550-4: the forms table again, memory as T548b, the step with the second probe's costs
+    let s16 = mm::step_us(&gate(16).2);
+    for layers in [16usize, 20, 24] {
+        let (t, acc, b) = gate(layers);
+        let tp = token_plan(layers);
+        let a = tp.bytes() - token_plan(layers).with_act_recompute().unwrap().bytes();
+        let l = tp.bytes() - token_plan(layers).with_ln_recompute().unwrap().bytes();
+        let p = chain(&tp).pmax.bytes
+            - chain(&token_plan(layers).with_act_recompute().unwrap())
+                .pmax
+                .bytes;
+        let noacc = acc - TAB;
+        let m = |x: u64| margin(t - x);
+        let cols = [
+            m(0),
+            m(noacc),
+            m(noacc + l),
+            m(noacc + a + p),
+            m(noacc + a + p + l),
+        ];
+        let step = STEP2_I16 * mm::step_us(&b) / s16;
+        let k = (layers - 1) as f64 * 4.0;
+        let noacc_ms = STEP_NOACC_SAVED * b.n_params as f64 / gate(16).2.n_params as f64;
+        let both_ms = step - noacc_ms + k * per_both;
+        println!(
+            "T550 {layers} x 768 6 x 4: azi {:+} | fara acc {:+} | + ln {:+} | + act {:+} | + act + ln {:+} {} \
+             (pasul DEDUS {:.0} -> {:.0} ms cu fara acc + act + ln)",
+            cols[0],
+            cols[1],
+            cols[2],
+            cols[3],
+            cols[4],
+            word(cols[4]),
+            step,
+            both_ms
+        );
+        if layers == 20 {
+            assert_eq!(
+                (cols[2], cols[4]),
+                (560, 1_265),
+                "T550-2: coloanele 548 la 20"
+            );
+        }
+        if layers == 24 {
+            assert_eq!(cols[4], 235, "T550-2: 24 x 768 la limita");
+        }
+    }
+}

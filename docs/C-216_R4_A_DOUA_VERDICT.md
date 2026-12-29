@@ -62,3 +62,34 @@ martor 347,9, `act` +13,7, `act` + `ln` +22,1 ms (MĂSURAT, 15 straturi × 4 lan
 | T550-2 | coloanele de memorie ale tabelului 548 | neschimbate: 20 × 768 +560 (fără `acc` + ln), +1.265 (+ act); 24 × 768 +235 LA LIMITĂ | DA, 95 % |
 | T550-3 | `ln` peste `act`, pe strat și lanț | 0,14 ± 0,02 ms (mai puțin decât `ln` singur, 0,165: o parte din refacere se suprapune) | DA, 70 % |
 | T550-4 | pasul DEDUS la 20 × 768 6 × 4 cu fără `acc` + act + ln | 449 ± 4 ms (548: ~451 cu costurile adunate) | DA, 75 % |
+
+## 5. Rezultatul T550 (după rulare; predicțiile din §4 neschimbate)
+
+Testul: `cargo test --release -p nvidia-ga104 --test calc_c216_r4_verdict -- --nocapture` (CALCUL, ~0,01 s; PASS).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| T550-1 | act **583.931.392 B** (556,88 MiB → 557), act + ln **867.054.592 B** (826,89 → 827) = rapoartele | **NU pe litera regulii**: în predicție am scris 584.931.392 la `act` (greșeală de adunare a noastră: 566.234.880 + 17.696.512 = 583.931.392); MiB-urile și cifra lui act + ln DA |
+| T550-2 | coloanele de memorie neschimbate: 20 × 768 +560 / +1.265, 24 × 768 +235 LA LIMITĂ | **DA** |
+| T550-3 | `ln` peste `act` **0,140 ms** pe strat și lanț (act 0,228; act + ln 0,368; `ln` singur 0,165) | **DA** |
+| T550-4 | pasul DEDUS la 20 × 768 cu fără `acc` + act + ln: **449 ms** (16 × 768: 365; 24 × 768: 533) | **DA** |
+
+Predicțiile: 3 / 4 (T550-1 NU dintr-o greșeală de adunare în textul nostru, nu din placă sau din bibliotecă). Pragurile nu s-au schimbat.
+
+## 6. Tabelul formelor cerut de centru (6 × 4, faza pe simboluri; memoria CALCUL pe cifre MĂSURATE, pasul DEDUS ± 15 %)
+
+| Forma | azi | fără `acc` | + `ln` | + `act` | + `act` + `ln` | pasul azi → cu toate trei |
+|---|---|---|---|---|---|---|
+| **16 × 768** (noaptea) | +1.035 | +1.469 | +1.739 | +2.026 | **+2.296 INCAPE** | 348 (MĂSURAT) → ~365 ms |
+| **20 × 768** | −324 NU | +218 LA LIMITĂ | **+560 INCAPE** | +923 INCAPE | **+1.265 INCAPE** | ~427 → **~449 ms** (+5,2 %) |
+| 24 × 768 | −1.683 NU | −1.033 NU | −619 NU | −179 NU | +235 LA LIMITĂ | ~506 → ~533 ms |
+
+**Pe scurt (în cuvinte simple):** toate cele trei economii de memorie au trecut acum pe placă la 16 straturi, cu aceiași biți.
+Împreună, ele fac loc pentru **20 de straturi la 6 × 4 cu o rezervă bună (+1.265 MiB peste ce e nevoie)**, cu un pas cam cu 5 % mai lent
+decât fără ele. Fără `act` comun, 20 de straturi încap doar la limită (+560, la 48 MiB peste pragul de 512). 24 de straturi la 6 × 4 rămân
+la limită și cu toate trei; drumul la 24 e 3 × 8, oprit acum la pasul 11 (549: tranzitul micro-loturilor, de verificat de OS).
+Pentru noaptea de 16 straturi nu e nevoie de niciuna (încape deja); hotărârea e a lui Adrian (~3 ian).
+
+**Ce ar urma pe placă (doar propunere; rândul și „da”-ul: centrul / Adrian):** o probă de încăpere 20 × 768 la 6 × 4 cu
+`--adunare-fara-acc --act-comun --ln-comun` (200 de pași, nimic scris pe disc). Regula ei se scrie atunci, înaintea cifrei, cu poarta
+`INCAPE (marja 1.265 ± 45)` la liber 7.474 ± 40 și pasul 449 ± 15 % (informativ). Nu e cerută acum — nicio comandă nu o pune în coadă.

@@ -386,6 +386,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    T549b: `a_stage` = tranzitul primului lot (20 480 B MĂSURAT, rezervă 0); un micro-lot cu ≥ 769 distincte își scrie pierderile peste
    ferestrele următorului. `SharedStepLayout`, `staging_len_max`. Regula PRE-1…3 / RP-1…4 scrisă înainte. `docs/C-216_PROBA24_LANSAREA_2868.md`.
    Sesiunea 549. AȘTEAPTĂ: OS (PRE-1 pe procesor + reparația `a_stage`) + centrul (proba-24 a patra, „sigur” × 2).
+74. [x] **C-216, nota centrului 29 dec 21:59 (proba a doua R-4, `cand-908d`): verdictul și tabelul formelor (20 × 768 la 6 × 4 cu fără `acc` + R-4).**
+   R4P′-1…4 DA → `--act-comun` TRECE; RL-1…4 DA → `--act-comun --ln-comun` TRECE (la bit, +557 / +827). R68-1…3 (revizia motorului) DA.
+   T550 (CALCUL, 3 / 4; T550-1 NU dintr-o greșeală de adunare în predicție): 20 × 768 6 × 4 +1.265 INCAPE, pas ~449 ms DEDUS.
+   `docs/C-216_R4_A_DOUA_VERDICT.md`. Sesiunea 550. AȘTEAPTĂ: hotărârea lui Adrian pentru noapte (~3 ian); proba 20 × 768 doar la o comandă.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
