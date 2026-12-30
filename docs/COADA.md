@@ -390,6 +390,10 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    R4P′-1…4 DA → `--act-comun` TRECE; RL-1…4 DA → `--act-comun --ln-comun` TRECE (la bit, +557 / +827). R68-1…3 (revizia motorului) DA.
    T550 (CALCUL, 3 / 4; T550-1 NU dintr-o greșeală de adunare în predicție): 20 × 768 6 × 4 +1.265 INCAPE, pas ~449 ms DEDUS.
    `docs/C-216_R4_A_DOUA_VERDICT.md`. Sesiunea 550. AȘTEAPTĂ: hotărârea lui Adrian pentru noapte (~3 ian); proba 20 × 768 doar la o comandă.
+75. [x] **C-216, nota centrului 30 dec 01:43 (proba-24 a patra, `cand-908e`): verdictul, micro-lotul 6, noaptea de 16 × 768 (R69-2), tabelul formelor.**
+   PRE-1…3, RP-1…4a DA → cauza confirmată, P6-680 TRECE. Micro-lotul 6 n-are vecin (ultimul micro-lot e la 0). T552 (CALCUL, 7 / 8): pragul nopții
+   1.473 distincte (spațiul vechi 61 440 B) → P6-680 în candidatul de 5 ian; 24 × 768 3 × 8 cu fără `acc` + act + ln: liber 2.363 MiB.
+   `docs/C-216_PROBA24_A_PATRA_VERDICT.md`. Sesiunea 552. AȘTEAPTĂ: OS (P6-680 în candidatul de 5 ian) + „da”-ul lui Adrian peste 16 straturi.
 
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 

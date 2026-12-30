@@ -67,3 +67,51 @@ Baza MĂSURATĂ azi: 24 × 768 la **3 × 8** pe simboluri, liber după arenă **
 | T552-6 | „fără `acc`” la 24 × 768 | +650 ± 2 MiB (ca studiul E; nu depinde de lot) | DA, 90 % |
 | T552-7 | `act` + `ln` + `-pmax` la 24 × 768 3 × 512 | 600…700 MiB | DA, 70 % |
 | T552-8 | liberul cu toate trei | 1.079 + T552-6 + T552-7 = 2.330…2.430 MiB | DA, 70 % |
+
+## 5. Rezultatul T552 (după rulare; predicțiile din §3–§4 neschimbate)
+
+Testul: `cargo test --release -p nvidia-ga104 --test calc_c216_proba24_a_patra -- --nocapture` (CALCUL, ~0,1 s; PASS).
+
+| # | Cifra | Verdict |
+|---|---|---|
+| T552-1 | biblioteca reface **la octet** cele 6 tranzituri MĂSURATE azi (469 → 28 928 … 820 → 31 488 B, capătul pierderilor la fel) și `staging_len_max` = 37 376 B (= rândul OS) | **DA** |
+| T552-2 | 59 648 B = **1.217…1.279** distincte, 60 160 B = 1.281…1.343 (din 3.072 de simboluri ale micro-lotului) | **NU** (am prezis 1.400…2.100: am supraestimat; cifra e a bibliotecii, verificată la T552-1) |
+| T552-3 | pragul nopții: **1.473 de distincte** (tranzit 61 696 > 61 440); peste vârful lui 59 648 (1.279): +194 | **DA** |
+| T552-4 | `staging_len_max` 16 × 768 6 × 512 = 74 240 B → spațiul nou **77 824 B**; 4 micro-loturi 307 712 B ≤ 32 MiB | **DA** |
+| T552-5 | poarta 24 × 768 3 × 8: marja **832** = MĂSURAT | **DA** |
+| T552-6 | fără `acc` la 24 × 768: **+650,4 MiB** | **DA** |
+| T552-7 | R-4 la 3 × 512: `act` −414,0, `ln` −207,0, `-pmax` −12,9 → **+634,0 MiB** | **DA** |
+| T552-8 | liberul cu toate trei: **2.363 MiB** | **DA** |
+
+Predicțiile: 7 / 8 (T552-2 NU: o estimare a noastră a numărului de distincte, nu o cifră a plăcii).
+
+## 6. Răspunsurile pentru centru
+
+**(1) Verdictul:** PRE-1…3 și RP-1…4a DA → **cauza confirmată, reparația P6-680 TRECE**. 24 × 768 rulează pe placă (încăpere și mers).
+
+**(2) Micro-lotul 6 (pasul 1, 20 992 B; și pasul 4, 820 distincte):** n-are vecin după el (micro-lotul ultim e la 0, nu la 8 · a_stage);
+depășirea a căzut în RAM nefolosit. Doar micro-loturile 0…5 pot strica vecinul — de aceea PRE-1 era pe 0…5.
+
+**(3) Noaptea de 16 × 768 (R69-2), limpede:** un micro-lot al nopții (6 × 512 = 3.072 de simboluri) trece de spațiul vechi (61 440 B) de la
+**1.473 de simboluri distincte** (CALCUL, biblioteca verificată la octet pe cifrele de azi). Primele loturi măsurate ale nopților au avut
+1.217…1.343. Cele 117.064 de pași ai nopților trecute, fără niciun defect MMU, arată că acolo niciun micro-lot 0…1 n-a atins pragul (DEDUS:
+o depășire ar fi pus ~64 de numere-gunoi în locul simbolurilor, deci aproape sigur un defect). Dar o noapte care pornește din alt loc al
+datelor sau pe date noi poate avea un lot peste 1.473, iar atunci s-ar opri ca proba-24 (sau ar citi rânduri greșite, dacă ar cădea pe
+memorie mapată). **De aceea: DA, P6-680 trebuie în candidatul de 5 ianuarie** — nu costă nimic pe placă (aceleași programe, aceleași
+copii, același rezultat la bit; doar spațiul de tranzit 77 824 B în loc de 61 440, 0,3 MiB din 32), iar refuzul pe pas oprește un lot
+mai mare înainte să fie trimis. Predicția N-1 (551) se judecă pe rândul „tranzitul pe procesor” al primei rulări a nopții (pașii 1–12) și,
+dacă centrul vrea toată lista, pe procesor, fără placă (partea A pe toată lista nopții; cererea e a centrului).
+
+**(4) Tabelul formelor cu măsura de azi** (24 × 768, 3 × 8 pe simboluri; memoria = MĂSURAT 1.079 + CALCUL; pasul DEDUS ± 15 %):
+
+| Forma | azi (MĂSURAT) | fără `acc` | + `ln` | + `act` | + `act` + `ln` | pasul |
+|---|---|---|---|---|---|---|
+| **24 × 768, 3 × 8** | **1.079** | 1.729 | 1.936 | 2.156 | **2.363** | 566,9 MĂSURAT → ~585 ms cu toate trei (+34 refacerea, −16 fără `acc`; DEDUS) |
+
+Pentru 16 / 20 × 768 rămâne tabelul din 550 (`docs/C-216_R4_A_DOUA_VERDICT.md` §6, 6 × 4): nicio cifră nouă de pe placă pentru ele azi.
+Pentru Kronos (viteza pe faze la 24 × 768, MĂSURAT): 237,7 ms pe bucăți (3 × 128 × 8), 566,9 ms pe simboluri (3 × 512 × 8).
+
+## 7. Ce rămâne neatins
+
+Nimic nou pentru placă; interfața publică neschimbată (doar un test nou, `tests/calc_c216_proba24_a_patra.rs`). Antrenarea adevărată peste
+16 straturi rămâne cu „da”-ul lui Adrian; linia de 5 ianuarie (16 × 768) nu se schimbă, doar candidatul ei trebuie să conțină P6-680.
