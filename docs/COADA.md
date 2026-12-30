@@ -395,6 +395,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
    1.473 distincte (spațiul vechi 61 440 B) → P6-680 în candidatul de 5 ian; 24 × 768 3 × 8 cu fără `acc` + act + ln: liber 2.363 MiB.
    `docs/C-216_PROBA24_A_PATRA_VERDICT.md`. Sesiunea 552. AȘTEAPTĂ: OS (P6-680 în candidatul de 5 ian) + „da”-ul lui Adrian peste 16 straturi.
 
+76. [x] **Predarea `e25-revizie-motor` (hub, `P680-RAPORT.md` §2–§3, 30 dec 02:35): faza pe bucăți a nopții de 16 × 768 (R70-1, R70-3).**
+   T553 (CALCUL, 6 / 7): pragul depinde doar de câte distincte are micro-lotul; pe bucăți 1.600 (tranzitul) / 1.601 (pierderile), pe simboluri 1.473
+   (T553-5 NU: pierderile pe simboluri abia de la 1.536). Predicția candidatului completată cu N-1b / N-3b. `docs/C-216_R70_BUCATI.md`. Sesiunea 553.
+   AȘTEAPTĂ: OS (P6-680 în candidatul de 5 ian) + centrul (partea A pe procesor pe lista nopții, informativ).
+
 ## Parcate [SG-8, SG-12] — rămân în cod, nu se lucrează
 
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
