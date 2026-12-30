@@ -73,3 +73,10 @@ O marjă în afara benzii la P20-1 cu restul DA = NEDECIS pe memorie (se explic�
 
 Ordinea (a centrului): întâi candidatul de 5 ianuarie; apoi OS-ul scrie `--mareste-20` (cu zona de 1 MiB), „sigur” de la revizii pe acel
 commit și pe această listă, apoi proba. Antrenarea adevărată peste 16 straturi rămâne cu „da”-ul lui Adrian (~3 ian).
+
+## 5. Îndreptare (sesiunea 557, 30 dec 16:30, înaintea oricărei cifre de pe placă la 20; predarea `e25-revizie-motor` R73-2 / R73-3)
+
+- **Lista de la §4 e ÎNLOCUITĂ**: `--adunare-fara-acc` stătea la mijlocul rândului, iar OS-ul îl primește doar ca ultimul cuvânt → ambele
+  rânduri ar fi fost refuzate. Lista bună: `integration/cyber-universe/LISTA-PROPUSA-20x768-v2.txt` (630 o., `29342b8c…76517`), aceleași cuvinte.
+- **Mărirea e 12 → 16 → 20**, nu „16 → 20”: pachetul are 12 straturi, iar 12 → 20 „printre” nu merge (T557-1). Calea (a): două măriri
+  „printre” (T557-2, T557-3). P20-0…P20-7 rămân cum sunt. Detaliile: `docs/C-216_CANDIDAT_7cfb89d_REGULA.md` §2–§4.

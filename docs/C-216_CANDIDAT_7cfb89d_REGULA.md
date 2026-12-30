@@ -68,3 +68,35 @@ sintetice): rămân pentru primele minute ale nopții 1, ca la 554.
 | T557-6 | candidatul (C7-2) | biblioteca dă tot `staging_len_max` = 74.240 B → spațiul 77.824 B la 16 × 768, 6 × 512 (ce așteaptă C7-2) | DA, 95 % |
 
 Regula: R73-3 confirmat și calea (a) bună pentru probă dacă T557-1, T557-2, T557-3 sunt DA; T557-4…6 informative.
+
+## 3. Rezultatul T557 (CALCUL / SIMULARE pe procesor, 6 / 6 DA)
+
+| # | Ieșit | |
+|---|---|---|
+| T557-1 | `grow_map(12, 20, Spread)` = `InvalidArgument("marire: printre cere impartire exacta")` | **DA** |
+| T557-2 | harta `0 1 2 nou<2 nou<2 3 4 5 nou<5 nou<5 6 7 8 nou<8 nou<8 9 10 11 nou<11 nou<11`; noi la 3, 4, 8, 9, 13, 14, 18, 19 | **DA** |
+| T557-3 | 12 → 16 → 20 pe modelul mic: 1.024 de ieșiri, identice la bit cu modelul de 12 | **DA** |
+| T557-4 | `Top` 12 → 20: identice la bit | **DA** |
+| T557-5 | 154.735.104 greutăți, forma `arch(20)`; m / v zero pe cele 8 noi, vechile neschimbate | **DA** |
+| T557-6 | `staging_len_max` 74.240 B → spațiul 77.824 B | **DA** |
+
+**R73-3 confirmat; calea (a) 12 → 16 → 20 e bună pentru probă** (regula: T557-1…3 DA). Nu cere cod nou în bibliotecă: OS-ul cheamă
+`model_mare::grow` de două ori (greutățile cu `CopyBelow`, m și v cu `Zeros`), ambele „printre”. Calea (b) `Top` merge și ea, dar pune toate
+cele 8 straturi noi deasupra; pentru o probă de încăpere și mers memoria e aceeași pe ambele căi (154,7 M greutăți). **Recomandarea noastră
+pentru probă: (a)**, fiindcă fiecare pas e mărirea deja dovedită la 12 → 16 (T499, pe placă la fiecare noapte cu `--mareste-16`). Pentru o
+antrenare adevărată la 20 de straturi alegerea așezării e a lui Kronos (cu „da”-ul lui Adrian), nu a probei.
+
+**Verificări în plus (sesiunea 557, doar citire în OS):**
+- `git diff b976dc1 7cfb89d -- kernel/src/drivers kernel/src/shell Cargo.toml kernel/Cargo.toml` = gol (aceeași bibliotecă, același drum al
+  plăcii) — a doua citire, independentă, a lui R73-1.
+- `tools/verifica-rand.py` din OS: rândul listei `LISTA-NOAPTE-P6-680.txt` = `PRIMIT` pe `7cfb89d` și pe `main` (`34acfcb7`); lista noastră
+  veche 20 × 768 = ambele rânduri `REFUZAT` (motivul „`--adunare-fara-acc` sta doar la sfarsitul randului”), lista v2 = ambele `PRIMIT`
+  (cu `--mareste-24` în locul lui `--mareste-20` doar pentru unealtă, cum a făcut revizia). A patra dovadă pentru R73-2.
+
+## 4. Ce se schimbă în regula probei 20 × 768 (556)
+
+Nicio cifră și nicio predicție P20 nu se schimbă (memoria și pașii nu depind de cale; încă nu există nicio cifră de pe placă la 20).
+Se îndreaptă doar două lucruri, ambele greșeli ale noastre găsite de revizie înainte de probă:
+1. mărirea e **12 → 16 → 20** (calea (a)), nu „16 → 20”: P20-0 = aceeași sumă a greutăților mărite la ambele rânduri, pe calea (a);
+2. lista e `LISTA-PROPUSA-20x768-v2.txt` (630 o., `29342b8c9bceaf3c9f652104bda63869d3ccaa5830961e1c0d492a9167d76517`), nu cea veche
+   (`ec554a6c…`, **înlocuită**: ar fi fost refuzată).

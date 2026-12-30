@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 30 dec 2026 (sesiunea 556). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 30 dec 2026 (sesiunea 557). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -151,21 +151,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **539** (28 dec, COADA nr. 64): proba PF-4 pe `cand-857q` (MĂSURAT): **PT-1…PT-4 DA → PF-4 TRECE** (trecerea după 5.175, simboluri INCAPE marja 1.035, 8.000 / 8.000 numere). `docs/C-210_PF4_VERDICT.md`.
 - **540–546** (28–29 dec): „fără `acc`” lista + FA-1…5 (T541); R-4 `with_act_recompute` / `with_ln_recompute` (T542, T543, SIMULARE, oprite implicit); LN refăcut = LN-ul nopții (543, `compara_ln_fwd.py`); F7 pe noapte F7N (T544, `C-217_F7_RASPUNS.md`);
   zona de comenzi `StepCut` / `ZoneRun` (T545, `C-216_ZONA_COMENZI.md`); „fără `acc`” FA-1 NU → reluarea FA′ (T546). Detaliile: documentele numite și `git log`.
-- **547** (29 dec 14:08–, COADA nr. 70 + 71, notele centrului C-216 12:10 și 13:15): CI verde (`cda72cc`). **Nr. 70:** „fără `acc`” reluată (MĂSURAT): FA′-0…FA′-4 **DA** → **TRECE la 16 × 768** (12 / 12 rânduri identice, +434 MiB); ce deschide, CALCUL: 20 × 768 6 × 4 doar +218 LA LIMITĂ (cu R-4 +1.298).
-  **Nr. 71:** proba-24 reluată oprită la partea 12 a pasului 11 — jurnalele au **`MMU_FAULT_QUEUED` + `RC_TRIGGERED`** la ambele rânduri (defect MMU, canal resetat). Predicțiile P11 / RC înainte (`ccbedb8`). Adăugat: `work_queue::{trace_guard_steps, PartPlace}`,
-  `nocat::RcTriggered` + `journal_skipped` cu Xid-ul și adresa defectului. **T547 (CALCUL) P11-1…P11-4 DA** (15 pași, toate tăieturile: aceleași locuri de la pasul 2, cel mult 367.376 o. din 1 MiB) — nu e zona de comenzi; **P11-5 DA (SIMULARE)**.
-  Lib 635 / 635, T545 + T547, fmt, clippy `-D warnings`, no_std. Nota OS `integration/cyber-universe/C-216_proba24_pasul11.md`. NOT TESTED pe placă.
-- **548** (29 dec 18:08–, COADA nr. 72, nota centrului C-216 18:00: proba R-4 pe `cand-886f`, MĂSURAT de centru, rapoartele citite de noi): CI verde (`76a804e`).
-  Verdictul (regula §5 / §7 scrisă înainte): **LP TRECE** (`--ln-comun`: la bit, +270); **R4P NU TRECE** (`--act-comun`: la bit, dar +557 față de +540 ± 2).
-  Cei 17 MiB = zona `-pmax`: 32 → 17 producători (cu `act` comun maximele lui X făcute de `fc+gelu` nu mai sunt bune la întoarcere; biblioteca, corect, le lasă pe `q8_wmax`).
-  Predicțiile V-1…V-5 înainte (`ab392a7`); **T548 (CALCUL): V-1, V-2, V-4, V-5 DA, V-3 NU** (n-am numărat 15 tabele de 128 B: 17.696.512 B, nu 17.694.720). **T548b:** tabelul
-  „fără `acc`” + R-4 la 16 / 20 / 24 × 768 6 × 4 cu costurile MĂSURATE (act 0,225 ms, LN 0,165 ms pe strat și lanț): 20 × 768 +560 (fără `acc` + LN) / +1.265 (+ act), pas ~451 ms DEDUS.
-  Regula probei noi R4P′ / RL scrisă înainte (`docs/C-216_R4_VERDICT.md` §4). Doar test + documente; fmt, clippy `-D warnings` pe testul nou. NOT TESTED pe placă (nimic nou pentru ea).
-- **549** (29 dec 20:08–, COADA nr. 73, nota centrului C-216 18:30: proba-24 a treia pe `cand-908c`, MĂSURAT de centru): CI `76a804e` verde, `ab9273e` în lucru.
-  **T549 (CALCUL):** pasul probei refăcut cu biblioteca, în ordinea OS-ului — 955 QMD pe lanț, 7661 / **7633 = MĂSURAT**; lansarea 2868 = micro-lotul 3, al 5-lea QMD =
-  `inainte:incorporari` pe `emb_fwd_k`, după cele 4 copii ale lotului; adresa (indice pe 32 de biți extins cu semn, din SASS) cere un „simbol” ≥ 2 796 202. **T549b:** tranzitul
-  primului lot 20 480 B (MĂSURAT) = `a_stage`, rezervă 0; un micro-lot 0…5 cu ≥ 769 distincte își scrie pierderile peste ferestrele următorului (cauza propusă, PRESUPUS până la PRE-1).
-  Adăugat: `grad_accum::{SharedStepLayout, StepSpot}`, `batch_ram::staging_len_max` (26 880 → 28 672 B). Regula PRE-1…3 / RP-1…4 înainte. fmt, clippy `-D warnings`, no_std. NOT TESTED pe placă.
+- **547–549** (29 dec): „fără `acc`” FA′ TRECE la 16 × 768; proba-24 oprită de `MMU_FAULT_QUEUED` + `RC_TRIGGERED` (T547); R-4: LP TRECE, R4P NU (−pmax, T548 / T548b); lansarea 2868 (T549 / T549b, `staging_len_max`). Detaliile: `docs/C-216_*.md` și `git log`.
 - **550** (29 dec 22:08–, COADA nr. 74, nota centrului C-216 21:59: proba a doua R-4 pe `cand-908d`, MĂSURAT de centru, rapoartele citite de noi): CI nu e roșu (`76a804e` verde; `ab9273e`, `29fecfc` în lucru).
   Verdictul (regula 548 §4): **R4P′-1…4 DA → `--act-comun` TRECE; RL-1…4 DA → perechea `--act-comun --ln-comun` TRECE** (la bit, +557 / +827, `-pmax` 17 / 17). R68-1…3 ale reviziei motorului: DA (zona de 1 MiB vizibilă în `VRAM liber` 7.473; 200 / 200 pe ea).
   Predicțiile T550 înainte (`0c45f37`); **T550 (CALCUL) 3 / 4** (T550-1 NU: greșeală de adunare în predicția noastră). Tabelul formelor: 20 × 768 6 × 4 cu fără `acc` + act + ln **+1.265 INCAPE**, pas ~449 ms DEDUS. `docs/C-216_R4_A_DOUA_VERDICT.md`. Doar test + documente. NOT TESTED pe placă (nimic nou).
@@ -187,6 +173,9 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
   **T556 (CALCUL) 5 / 5:** pasul nopții refăcut cu biblioteca = lansările MĂSURATE la 16 × 768 (2.577 / 2.637 / 2.757, octeții 126.960 / 132.720); la 20 × 768: 3.352 / 3.428 lansări,
   161.376 / 165.024 o. → **NU în 128 KiB, INCAPE în 1 MiB** la toate cele 255 de tăieturi (`--mareste-20` trebuie să ia zona de 1 MiB); tranzitul 74.240 B (ca la 16) → 77.824 B; poarta OS ~559 / ~1.243, liber ~805 / ~1.510.
   Regula P20-0…P20-7 înainte, lista cu două rânduri (martorul de 20 = fără `acc` + `ln`). `docs/C-216_PROBA20_REGULA.md`. Doar test + documente. NOT TESTED pe placă.
+- **557** (30 dec 16:08–, COADA nr. 80, nota centrului C-216 15:28 + predarea `e25-revizie-motor` R73-2…4): CI nu e roșu (`f869f20` verde, `e1006ac` în lucru).
+  **Regula probei candidatului `7cfb89d`** (C7-0…C7-7, scrisă înainte, `7b1ab51`): repetarea rândului martor I16 (`LISTA-NOAPTE-P6-680.txt`), TRECE cu sumele `b1e75b68…` / `e212f0c1…`, 200 / 200, 77.824 B, liber 1.280 ± 2, `punct.ck` neatins.
+  **R73-2 / R73-3 primite (greșelile noastre):** lista 20 × 768 v2 (`--adunare-fara-acc` la capăt, `29342b8c…`); mărirea 12 → 16 → 20. **T557 (CALCUL / SIMULARE) 6 / 6.** `docs/C-216_CANDIDAT_7cfb89d_REGULA.md`. NOT TESTED pe placă.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.
@@ -195,4 +184,4 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 **Nr. 63 și nr. 66 închise (R-4: `act` + `h1` / `h2`, 594 MiB la #513 lot 6, SIMULARE; LN-ul refăcut = LN-ul nopții pe listări, CALCUL); legarea și proba: OS + centrul. R-4 pe bucăți doar la o comandă.** Coada: nr. 4 și nr. 8 așteaptă OS-ul, nr. 5 tag-ul (centrul), nr. 10 primul E10 pe placă și poarta 3.10. F7: regula F7N scrisă (544); proba: OS (rândul F7 pe forma nopții, punctul) + centrul, după 5 ian.
 **P6-680 pe forma nopții (554): TRECE** (N-2, N-3 DA; N-3b la noapte). **Proba-24 (552): TRECE** — cauza confirmată (PRE-1 + RP-1 DA), P6-680 în OS; 24 × 768 merge pe placă (237,7 / 566,9 ms pe faze, liber 1.079 MiB la 3 × 8). Noaptea 16 × 768: P6-680 în candidatul de 5 ian (pragurile 1.473 pe simboluri, T552, și 1.600 pe bucăți, T553); N-2, N-3, N-3b decid, N-1 / N-1b se judecă pe rândul „tranzitul pe procesor” al primei rulări. Antrenarea peste 16 straturi: „da”-ul lui Adrian.
 **„Fără `acc`” (547): TRECE la 16 × 768**; noaptea doar cu hotărârea lui Adrian (~3 ian), doar pe faza pe simboluri.
-**R-4 (550):** `--ln-comun`, `--act-comun` și perechea TREC la 16 × 768 (proba a doua, `cand-908d`). 20 × 768 6 × 4: +560 (fără `acc` + LN), **+1.265** cu `act` (pas ~449 ms DEDUS). Proba 20 × 768 (556): regula P20 și lista scrise; OS: `--mareste-20` cu zona de 1 MiB, după candidatul de 5 ian; noaptea: Adrian (~3 ian).
+**R-4 (550):** `--ln-comun`, `--act-comun` și perechea TREC la 16 × 768 (proba a doua, `cand-908d`). 20 × 768 6 × 4: +560 (fără `acc` + LN), **+1.265** cu `act` (pas ~449 ms DEDUS). Proba 20 × 768 (556; îndreptată la 557: lista v2, mărirea 12 → 16 → 20): regula P20 și lista scrise; OS: `--mareste-20` cu zona de 1 MiB, după candidatul de 5 ian; noaptea: Adrian (~3 ian).
