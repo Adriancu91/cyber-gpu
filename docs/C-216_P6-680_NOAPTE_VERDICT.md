@@ -40,5 +40,22 @@ au avut 1.217…1.343 de distincte (rapoartele din 24 dec, folosite la 552). Mai
 
 Regula: lămurirea e confirmată dacă T554-1, T554-2 și T554-3 sunt DA. T554-4 și T554-5 sunt informative.
 
-## 3. Rezultatul T554
-(se completează după test)
+## 3. Rezultatul T554 (CALCUL, 5 / 5 DA) — `crates/nvidia-ga104/tests/calc_c216_p680_noapte.rs`
+
+| # | Ieșit | |
+|---|---|---|
+| T554-1 | toate 48 de tranzite MĂSURATE refăcute la octet; 2.785 / 2.815 → 71 936 / 71 680, 2.816 → 72 192 / 71 936, 2.817 / 2.831 / 2.840 → 72 448 / 72 192 | **DA** |
+| T554-2 | 71 936 → 73 728; 59 648 → 61 440; 60 160 → 61 440 | **DA** |
+| T554-3 | `staging_len_max` = 74 240 B → spațiul nou 77 824 B (= rândul plăcii) | **DA** |
+| T554-4 | pragul rândului I16: **3.009 distincte** (cu ~14 σ peste media sintetică: pe datele sintetice nu se atinge practic niciodată) | **DA** |
+| T554-5 | media măsurată 2.802,3, sintetic 2.801,3 ± 6,3 | **DA** |
+
+**Lămurirea (regula: T554-1…3 DA): confirmată.** Nu e o contradicție între calculul 552 și rândul plăcii: amândouă sunt
+corecte, pe date diferite. Spațiul vechi (dinainte de P6-680) se lua din **primul lot**: 73 728 B la rândul I16 (loturi
+sintetice, ~2.800 de simboluri distincte din 3.072), 61 440 B la noapte (date reale, ~1.300 de distincte). De aceea pragul vechi
+al nopții era jos (1.473 de distincte) și cel al rândului I16 sus (3.009). Spațiul nou (77 824 B) e al formei, nu al datelor:
+P6-680 acoperă orice lot al formei, la ambele. Ce rămâne de citit la noapte (5 ian), pe datele reale: N-1 (niciun micro-lot 0…2
+peste 61 440 B pe rândul procesorului, informativ — azi nu se mai poate depăși nimic, verificarea pe pas e DA) și N-3b.
+
+Greșeala noastră (mică): la 552 am scris N-1 cu pragul 61 440 B fără să spunem că e al datelor nopții; o probă pe loturi
+sintetice îl depășește la toate micro-loturile. De acum, la orice prag luat din primul lot, notăm și pe ce date.

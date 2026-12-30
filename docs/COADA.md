@@ -405,6 +405,11 @@ de lucru până nu vine cifra. Semne: `[ ]` liber · `[~]` în lucru · `[x]` ga
 C-180 (sume f16), „maximele” 2b, a doua coadă de comenzi, `-wsf` / `-wsu`, `--proba-gol-lansari`, Adam bf16, reglorul
 automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 
+77. [x] **C-216, nota centrului 30 dec 06:00 (proba P6-680 pe forma nopții, `cand-908f` = `b976dc1`): verdictul și lămurirea 73 728 / 61 440 B.**
+   Sesiunea 554: **N-2 DA, N-3 DA → P6-680 TRECE**; N-3b la noapte (R71-1). T554 (CALCUL, 5 / 5): spațiul vechi = primul lot
+   rotunjit la 4 KiB → 73 728 B pe loturile sintetice (~2.800 distincte), 61 440 B pe datele reale ale nopții (~1.300); spațiul nou
+   77 824 B e al formei. `docs/C-216_P6-680_NOAPTE_VERDICT.md`.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
