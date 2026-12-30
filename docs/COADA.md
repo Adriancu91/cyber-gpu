@@ -427,6 +427,10 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 558: **C7-0…C7-5 DA → TRECE** (sumele RP-1 ca martorul, 200 / 200, 77.824 B, liber 1.280, `punct.ck` neatins; cele
    11 scrieri refuzate = paza adaptoarelor OS, ca la martor); C7-6 / C7-7 DA. T558 (CALCUL) pe rândurile MĂSURATE. `docs/C-216_CANDIDAT_7cfb89d_VERDICT.md`.
 
+82. [x] **C-216, nota centrului 30 dec 20:31 (3) + lista OS `LISTA-PROBA-200-PACHET-NOU.txt` („regula o scrie Cyber-GPU înainte”): candidatul nopții 1 = `c00fdea`.**
+   Sesiunea 559: regula PN-0…PN-8 a probei de 200 de pași pe pachetul nou (16 straturi din rețetă, fără `--mareste-16`; nimic nou în `drivers/`),
+   scrisă înainte; T559 (CALCUL) 3 / 3: aceeași poartă, aceeași arenă, același tranzit ca martorul. `docs/C-216_PROBA_PACHET_NOU_REGULA.md`. Proba: centrul, când pachetul există.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
