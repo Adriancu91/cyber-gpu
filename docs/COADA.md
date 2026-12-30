@@ -423,6 +423,10 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 557: regula C7-0…C7-7 pentru proba lui `7cfb89d` (rândul martor I16, scrisă înainte); R73-2 (lista 20 × 768 v2) și R73-3
    (mărirea 12 → 16 → 20) primite; T557 (CALCUL / SIMULARE) 6 / 6. `docs/C-216_CANDIDAT_7cfb89d_REGULA.md`.
 
+81. [x] **C-216, rezultatul centrului 30 dec 17:54 (proba lui `7cfb89d`, `cand-908g`): verdictul după regula C7.**
+   Sesiunea 558: **C7-0…C7-5 DA → TRECE** (sumele RP-1 ca martorul, 200 / 200, 77.824 B, liber 1.280, `punct.ck` neatins; cele
+   11 scrieri refuzate = paza adaptoarelor OS, ca la martor); C7-6 / C7-7 DA. T558 (CALCUL) pe rândurile MĂSURATE. `docs/C-216_CANDIDAT_7cfb89d_VERDICT.md`.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
