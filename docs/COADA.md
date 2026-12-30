@@ -414,6 +414,11 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 555: programul lor 48 / 48 pe raportul 0554; T555 (CALCUL, 3 / 3): formula lor închisă = biblioteca pentru orice d = 1…3.072;
    pragurile 3.009 / 1.473 / 1.536 neschimbate. `docs/C-216_P683_CONFIRMARE.md`.
 
+79. [x] **C-216, nota centrului 30 dec 11:31: regula scrisă înainte și lista propusă pentru proba 20 × 768 la 6 × 4 cu fără `acc` + R-4.**
+   Sesiunea 556: fără economii nu încape (−324) → judecata = încăperea și mersul, plus martorul de 20 = rândul fără `acc` + `ln`; T556 (CALCUL, 5 / 5):
+   biblioteca reface lansările măsurate la 16 (2.577 / 2.637 / 2.757); la 20: 161.376 / 165.024 o. pe pas → **nu încap în 128 KiB, `--mareste-20` cere zona de 1 MiB**;
+   tranzitul 74.240 B → 77.824 B; poarta OS ~559 / ~1.243, liber ~805 / ~1.510 MiB. Regula P20-0…P20-7. `docs/C-216_PROBA20_REGULA.md`. Proba: după candidatul de 5 ian.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
