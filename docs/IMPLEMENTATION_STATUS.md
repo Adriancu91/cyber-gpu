@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 30 dec 2026 (sesiunea 554). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 30 dec 2026 (sesiunea 555). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -181,6 +181,8 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **554** (30 dec 06:07–, COADA nr. 77, nota centrului C-216 06:00: proba P6-680 pe forma nopții, `cand-908f`, MĂSURAT de centru, raportul citit de noi): CI nu e roșu (`b625b05`, `b8ea7c2` în lucru, `9b57f13` verde).
   Verdictul (regula 552 / 553): **N-2 DA** (sumele RP-1 identice cu martorul I16), **N-3 DA** (77 824 B, verificarea pe pas DA) → **P6-680 TRECE**; N-3b NECITIT (fără `--faza-bucati`), la noaptea de 5 ian. Liber 1.280 MiB, 348,1 ms.
   Predicțiile T554 înainte (`7a36d31`); **T554 (CALCUL) 5 / 5**: 73 728 B (rândul plăcii) față de 61 440 B (552) = aceeași formă, alte date: spațiul vechi era primul lot rotunjit la 4 KiB (sintetic ~2.800 distincte, real ~1.300); spațiul nou 77 824 B e al formei. `docs/C-216_P6-680_NOAPTE_VERDICT.md`. Doar test + documente. NOT TESTED pe placă.
+- **555** (30 dec 10:08–, COADA nr. 78, predarea `e25-revizie-motor` P683-RAPORT §2: confirmarea independentă a lui T554, formula închisă a tranzitului): CI nu e roșu (`61b75ce`, `b625b05`, `b8ea7c2` verzi).
+  Predicțiile T555 înainte (`7ba9f0f`); programul reviziei rulat aici pe raportul 0554: 48 / 48, 74.240, 3.009 / 1.473, 1.536, media 2.802,3 (T555-2 DA); **T555 (CALCUL) 3 / 3**: formula lor = biblioteca pentru **orice** d = 1…3.072 (3.072 / 3.072 la octet, T555-1 DA), pragurile 3.009 / 1.473 / 1.536 (T555-3 DA). Confirmarea primită. `docs/C-216_P683_CONFIRMARE.md`. Doar test + documente; fmt, clippy. NOT TESTED pe placă.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.

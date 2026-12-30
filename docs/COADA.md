@@ -410,6 +410,10 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    rotunjit la 4 KiB → 73 728 B pe loturile sintetice (~2.800 distincte), 61 440 B pe datele reale ale nopții (~1.300); spațiul nou
    77 824 B e al formei. `docs/C-216_P6-680_NOAPTE_VERDICT.md`.
 
+78. [x] **C-216, predarea `e25-revizie-motor` P683-RAPORT §2 (30 dec 08:29): confirmarea independentă a lui T554.**
+   Sesiunea 555: programul lor 48 / 48 pe raportul 0554; T555 (CALCUL, 3 / 3): formula lor închisă = biblioteca pentru orice d = 1…3.072;
+   pragurile 3.009 / 1.473 / 1.536 neschimbate. `docs/C-216_P683_CONFIRMARE.md`.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
