@@ -78,3 +78,21 @@ loturi sintetice): rămân pentru primele minute ale nopții 1, acum pe `c00fdea
 | T559-3 | `staging_len_max` = 74.240 B → spațiul 77.824 B | **DA** |
 
 Pe placă: NOT TESTED (proba e chiar cifra; o pornește centrul când pachetul există și stația e liberă).
+
+## 5. Primirea predicției e25-revizie-motor (`PREDICTIE-PN-08988c7.md`, sesiunea 560, 31 dec 2026, 00:20–)
+
+Sesiunea Cyber-GPU 560, în cloud, FĂRĂ placă; **tot înaintea oricărei cifre a probei** (pachetul lui Kronos nu există încă; în `rezultate/`
+nu e niciun ciclu cu el). **Regula de la §2 nu se schimbă** (praguri, benzi, ce intră în judecată): aici doar **unde se citește** fiecare
+punct pe `08988c7` (`cand-908j`), citit de noi în `kernel/src/drivers/gpu_i14.rs` și `kernel/src/shell/antrenare_mini.rs` din OS (doar citire).
+
+| PN | Rândul din care se citește pe `08988c7` (DEDUS din cod) | Față de e25 |
+|---|---|---|
+| PN-1 | `forma din reteta pachetului (L2, P6-605): 16 straturi x E 768, 12 capete, context 512 (modelul marit de Kronos in Windows)` — capătul vine din `antrenare_mini.rs` (straturi ≠ 12 și ≠ 20 / 24); regula citește începutul rândului, capătul nu schimbă nimic | = Q-2 |
+| PN-2 | `forma din reteta (L5, P6-605): poarta cu economiile (P6-632): …` și `forma din reteta (L5, P6-605): poarta (model_mare::preflight): …` (`gpu_i14.rs`: cuvântul e `marit` doar cu `--mareste-*`; poarta rulează pentru placă cu `--start-pachet` și straturi ≠ 12) | = Q-4 |
+| PN-4 | `arena aleasa … MiB (lot 6 x 512) + zona lansarilor … KiB`; `liber dupa arena … MiB` din rândul `rata pe pas (RP-1)` (tipărit fără proba DP; la martor același 1.280 apare și în RP-1, în R-3 și în `p-impaturit`) | = Q-6 |
+| PN-5 | `antrenare punct-513` la capete; în plus (e25 Q-5, Q-7, nu intră în judecată): rândul pașilor `(fara --punct-513: niciun punct de control)` | = Q-5, Q-7 |
+| PN-8 (inf.) | pierderea pasului 1 din rândul `pierderea pasului 1 … (biti 0x…; referinta probei DP, P6-601)` (tipărit pe un drum lung cu `--start-pachet` fără mărire), nu din `proba DP` — acela lipsește (= Q-3), cum lasă deja §2 („poate lipsi … neutru”) | = Q-3, Q-8 |
+
+**Nicio contrazicere** între Q-1…Q-10 și PN-P…PN-8. Două diferențe de bandă, fără efect asupra judecății: e25 dă pasul în ±1 % (Q-9,
+344,5…351,5 ms), noi 348 ± 3,5 ms (PN-7, informativ); e25 nu se pronunță pe sumele RP-1 față de martor decât „diferă” (Q-8 = PN-8).
+La refuzul pachetului (Q-1 REFUZ): rândul `NU A RULAT: pachetul noptii REFUZAT …` = PN-P neîndeplinit → proba **NEDECISĂ** (§2), cum spune și e25.
