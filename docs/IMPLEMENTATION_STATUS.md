@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 31 dec 2026 (sesiunea 563). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 31 dec 2026 (sesiunea 564). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -179,16 +179,15 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **559** (30 dec 22:10–, COADA nr. 82, nota centrului C-216 20:31 (3) + lista OS `LISTA-PROBA-200-PACHET-NOU.txt`: candidatul nopții 1 devine `c00fdea`, proba lui pe pachetul nou): CI nu e roșu (`c579fd3` verde, `cd06ce0` în lucru).
   Pentru placă nimic nou (`drivers/` gol față de `b976dc1`, și pe `08988c7`); nou e drumul „16 straturi din rețetă” (P6-605 L5, fără `--mareste-16`), niciodată pe placă. **Regula PN-0…PN-8 scrisă înainte** (TRECE cu PN-0…PN-6 DA, dacă `verifica-pachet` = BUN; altfel NEDECIS).
   **T559 (CALCUL) 3 / 3:** forma din rețetă = forma mărită; poarta 5.985 → 5.253, total 6.182, marja 1.035; tranzitul 77.824 B. `docs/C-216_PROBA_PACHET_NOU_REGULA.md`. Doar test + documente. NOT TESTED pe placă.
-- **560** (31 dec 00:20–, COADA nr. 83, predarea `e25-revizie-motor` `PREDICTIE-PN-08988c7.md`, scrisă înainte): CI nu e roșu (`cd06ce0` verde, `2e29c93` în lucru). Predicția e25 (Q-1…Q-10) confruntată cu regula PN: **nicio contrazicere, regula §2 neschimbată** (tot înaintea oricărei cifre). §5 nou: unde se citește fiecare PN pe `08988c7`
-  (citit în codul OS): capătul „modelul marit de Kronos in Windows”, poarta `forma din reteta (L5, P6-605)`, liberul din RP-1, pierderea pasului 1 din rândul „referinta probei DP”. Doar documente; T559 trece din nou. Pe placă: NOT TESTED.
-- **561** (31 dec 10:12–, COADA nr. 84, rezultatul centrului 09:54: proba pe pachetul nou, prima trecere, `cc24ac5` / `cand-908k`): CI nu e roșu (`2e29c93` verde).
-  **Verdict după regula PN: NEDECIS pentru placă** — PN-P neîndeplinit (`reteta.json` fără `argumente` / `comanda_windows`), placa n-a rulat, nimic trimis; PN-5 DA (`punct.ck` 117.064 neatins). **T561 (CALCUL) PASS:** startul de pe stick (16 × 768, 126.383.616, MĂSURAT de OS) = forma porții T559.
-  PN-0 literal ar cădea pe `cc24ac5` (doar mouse / USB în `drivers/`): **PN-0′ propus înaintea cifrelor**, alegerea centrului. Predarea e25 PN2 citită, fără contrazicere. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §6. Pe placă: NOT TESTED.
+- **560** (31 dec, COADA nr. 83): predicția e25 `PREDICTIE-PN-08988c7.md` față de regula PN: nicio contrazicere; doar documente, T559 trece din nou. Pe placă: NOT TESTED.
+- **561** (31 dec, COADA nr. 84): proba pe pachetul nou, prima trecere: **NEDECIS** (PN-P neîndeplinit, placa n-a rulat; PN-5 DA); T561 PASS; PN-0′ propus înaintea cifrelor. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §6.
 - **562** (31 dec 14:08–, COADA nr. 85, nota centrului C-216 13:44 (1): proba pe pachetul nou, a doua trecere, `cc24ac5` / `cand-908k`, ciclul 1334 citit de noi): CI nu e roșu (`ae47fab` verde).
   **Verdict după regula PN: TRECE** — PN-P, PN-5, PN-6 DA (rândurile centrului; raportul brut nu e în hub), PN-0′ DA (PN-0 literal NU: mouse / USB), PN-1…PN-4 DA citite de noi; PN-7 349,0 ms, tranzitul 1–12 la octet ca 1744; PN-8 sume noi.
   **Martorul pachetului nou:** RP-1 `77f87f4ffe48ba64` / `26fefcac764d1510`. **T562 (CALCUL) PASS.** `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §7. Doar test + documente. Pentru placă nimic nou.
 - **563** (31 dec 20:10–, COADA nr. 86, predarea P6-680: primul raport al nopții 1, ciclul 1944, `cc24ac5`, faza pe bucăți, MĂSURAT de centru, citit de noi): CI nu e roșu (`d28c4ca` verde).
   **N-3b DA** (53.248 B, verificarea DA), N-1b DA (max 39.424 B față de 40.960) → **P6-680 TRECE**; N-1 pe simboluri NECITIT (rândul 7). Rularea: 129.526 / 129.526 pași, pierderea 8,12 → 5,26, 0 pași săriți. **T563 (CALCUL) PASS**, 48 / 48 la octet. `docs/C-216_NOAPTEA1_N3B_VERDICT.md`. Pentru placă nimic nou.
+- **564** (31 dec 22:08–, COADA nr. 87, predarea `e25-revizie-motor` V80-1: rezerva procesorului pe faza pe bucăți, rândurile `procesorul in pasul` ale ciclului 1944, MĂSURAT de centru, citit de noi): CI nu e roșu (`d28c4ca` verde, `5922d16` în lucru).
+  **Rezerva MĂSURATĂ:** P + W fix la 85,3 ms (±0,5) pe 97 de pași, deci placa hotărăște fereastra; rezerva W = 27,1 ms mediana, 17,8 ms cel mai rău (24 % / 16 % din pasul de 114,7 ms). Cauza (4 citiri × 10,27 ms) rămâne CALCUL: 13:34 e pe altă fază. Nicio regulă deschisă atinsă (toate pe simboluri). **Regula V80P-1…4 scrisă înainte** (proba: centrul, nu urgentă). **T564 (CALCUL) PASS** 4 / 4. `docs/V80-1_REZERVA_PROCESORULUI.md`. Doar test + documente. Pe placă: NOT TESTED.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.

@@ -445,6 +445,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 86. [x] **Predarea P6-680 (C-216): primul raport al nopții 1 (ciclul 1944, `cc24ac5`, faza pe bucăți, 129.526 / 129.526 pași): N-3b / N-1b.**
    Sesiunea 563: **N-3b DA** (`spatiul fiecaruia 53248 B`, verificarea DA), N-1b DA (max 39.424 B) → **P6-680 TRECE**; N-1 pe simboluri: rândul 7.
    T563 (CALCUL, după cifre): biblioteca 48 / 48 micro-loturi la octet. `docs/C-216_NOAPTEA1_N3B_VERDICT.md`.
+87. [x] **Predarea `e25-revizie-motor` V80-1 (`N1-RAND1-1944.md` §4): rezerva procesorului pe faza pe bucăți.**
+   Sesiunea 564: rezerva **MĂSURATĂ** (P + W = 85,3 ± 0,5 ms; W 27,1 ms mediana, 17,8 ms cel mai rău); cauza (citirea ferestrelor) CALCUL; nicio regulă deschisă atinsă.
+   Regula probei V80P-1…4 scrisă înainte (proba: centrul, nu urgentă). T564 (CALCUL). `docs/V80-1_REZERVA_PROCESORULUI.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
