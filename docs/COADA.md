@@ -439,6 +439,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 561: **NEDECIS pentru placă** (PN-P: `reteta.json` fără `argumente` / `comanda_windows`; placa n-a rulat, nimic trimis; PN-5 DA).
    Startul de pe stick = forma porții (T561 CALCUL DA). PN-0 literal ar cădea pe `cc24ac5` (mouse în `drivers/`): PN-0′ propus înaintea cifrelor, alegerea centrului.
    Predarea e25 `PREDICTIE-PN2-cc24ac5.md` citită: nicio contrazicere. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §6.
+85. [x] **C-216, nota centrului 31 dec 13:44 (1) (proba pe pachetul nou, a doua trecere, `cc24ac5` / `cand-908k`, ciclul 1334): verdictul după regula PN.**
+   Sesiunea 562: **TRECE** cu PN-0′ (PN-0 literal NU: mouse / USB în `drivers/`); PN-P, PN-5, PN-6 pe rândurile centrului; PN-1…PN-4 citite de noi.
+   T562 (CALCUL): regula aplicată mecanic pe rândurile MĂSURATE. Martorul pachetului nou: RP-1 `77f87f4f…` / `26fefcac…`. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §7.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

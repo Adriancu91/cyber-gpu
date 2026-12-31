@@ -133,3 +133,38 @@ nimic trimis`, `punct.ck` neatins). Nicio contrazicere cu PN; nimic de schimbat 
 
 **Pentru repetare (centrul, aceeași listă `54262ede…fb54`, același candidat):** regula §2 + PN-0′ (dacă centrul o primește); copia și
 verificarea țin ~9 min (MĂSURAT), rândul plăcii ~2 min (200 × ~0,35 s + pornirea), sub `ceas 30`.
+
+## 7. Verdictul celei de-a doua treceri (`cc24ac5`, `cand-908k`, 31 dec 2026 13:22–13:40) — sesiunea 562, 31 dec 14:08–
+
+Sesiunea Cyber-GPU 562, în cloud, FĂRĂ placă. Ordinul: nota C-216 din 31 dec 13:44 (1) („CYBER-GPU: verdictul scris pe ciclul 1334
+după regula_C-216_proba_pachet_nou.md”). Citit de noi: ciclul `rezultate/os-automat/2026-12-31/ciclu-auto-20261231-1334.txt` (rândurile
+plăcii, MĂSURAT) și `rezultate/2026-12-31-workstation-p200/REZULTAT-a-doua.md` (centrul). Rândurile listei (`copiaza-pachet`,
+`verifica-pachet`, `punct-513`) sunt doar în raportul brut `raport-20261231-1323.txt`, care nu e în hub: PN-P, PN-5, PN-6 le citim pe
+rândurile centrului, ca la 558. **Regula §2 nu se schimbă.** Aplicată mecanic de testul T562 (CALCUL,
+`crates/nvidia-ga104/tests/calc_c216_proba_pachet_nou_verdict.rs`).
+
+**Verdict: TRECE** (cu PN-0′, scrisă la §6 înaintea cifrelor). Drumul „16 straturi din rețetă, start din pachetul nou” e bun pe placă cu
+`cc24ac5`; candidatul e bun de noaptea 1 pe pachetul nou din partea noastră.
+
+| PN | Rândul MĂSURAT (ciclul 1334) | |
+|---|---|---|
+| PN-P | centrul: `verifica-pachet … --forma 16x768` → `BUN: pachetul se poate folosi pentru noapte` (43 / 43 sume, `reteta.json` bun) | DA (citit de centru) |
+| PN-0 | `sistem OS commit cc24ac508b25…`; `git diff --stat b976dc1 cc24ac5 -- kernel/src/drivers` = `README.md`, `mouse.rs`, `usb/hid.rs` (citit de noi) | literal NU; **PN-0′ DA** (centrul a citit la fel: „candidat mai nou, cu P6-703 / P6-717”) |
+| PN-1 | `forma din reteta pachetului (L2, P6-605): 16 straturi x E 768, 12 capete, context 512 …`; niciun `marit (` în tot ciclul; `16 straturi (126383616 greutati), lot 6 x 512` | DA |
+| PN-2 | `5985 MiB - R-3 228,0 MiB - R-8 504,0 MiB = 5253 MiB`; `= 6182 MiB …, liber MASURAT 7474 MiB … -> INCAPE (marja 1035 MiB)` = 7.474 − 6.439 | DA |
+| PN-3 | `200 / 200 pasi, toate pierderile si normele numere: DA`; 0 × `MMU_FAULT_QUEUED`, `RC_TRIGGERED`, „nu a terminat”; `spatiul fiecaruia 77824 B … verificarea pe pas: DA`; `124080 octeti (2577 lansari in 12 parti)`; `200 / 200 pasi … 0 amanari` | DA |
+| PN-4 | `arena aleasa 5737 MiB (lot 6 x 512) + zona lansarilor 3924 KiB`; `liber dupa arena 1280 MiB` | DA |
+| PN-5 | centrul: `punct.ck` pasul 117.064, `20a67755…1c8c` la ambele capete; `punct-proba.ck` neatins | DA (citit de centru) |
+| PN-6 | centrul: lista 5 rulate, 0 refuzate, niciun program căzut | DA (citit de centru) |
+| PN-7 (inf.) | pasul întreg median 349.003 µs (pașii 2..200; `banc`: 349,005 ms, placa 347,211 ms); tranzitul pașilor 1–12 **identic la octet** cu ciclul 1744 (`diff` = gol), cel mai mare 72.448 B | în bandă |
+| PN-8 (inf.) | RP-1 `77f87f4ffe48ba64` / `26fefcac764d1510` ≠ martorul `b1e75b68…` / `e212f0c1…`; `pornire de la zero, in 2 % de ln V: da`, pasul 1 9,8590 ∈ 9,51…9,90 | cum era prezis |
+
+Neutre (scrise la §2): rândul `DP-1` lipsește; rândul final al plăcii e `TRECE` (nu `NU TRECE`). Rândurile „adaptoarele OS au REFUZAT 11
+scrieri” (centrul) = paza cunoscută a OS-ului, ca la martor.
+
+**Martorul pachetului nou (de acum):** sumele RP-1 `77f87f4ffe48ba64` / `26fefcac764d1510` (200 de pași, loturi sintetice MT19937 0x164,
+start din `start_f32.kgr` al pachetului, `cc24ac5`). O repetare a aceluiași rând pe același pachet și aceleași programe trebuie să dea
+aceleași sume (biți), fără toleranță.
+
+**Ce nu dovedește proba:** primii pași pe ferestrele adevărate ale pachetului (proba a mers pe loturi sintetice); N-1 / N-1b / N-3b
+(`--faza-bucati`, date reale) rămân pentru primele minute ale nopții 1 (predarea P6-680), acum pe `cc24ac5`.
