@@ -442,6 +442,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 85. [x] **C-216, nota centrului 31 dec 13:44 (1) (proba pe pachetul nou, a doua trecere, `cc24ac5` / `cand-908k`, ciclul 1334): verdictul după regula PN.**
    Sesiunea 562: **TRECE** cu PN-0′ (PN-0 literal NU: mouse / USB în `drivers/`); PN-P, PN-5, PN-6 pe rândurile centrului; PN-1…PN-4 citite de noi.
    T562 (CALCUL): regula aplicată mecanic pe rândurile MĂSURATE. Martorul pachetului nou: RP-1 `77f87f4f…` / `26fefcac…`. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §7.
+86. [x] **Predarea P6-680 (C-216): primul raport al nopții 1 (ciclul 1944, `cc24ac5`, faza pe bucăți, 129.526 / 129.526 pași): N-3b / N-1b.**
+   Sesiunea 563: **N-3b DA** (`spatiul fiecaruia 53248 B`, verificarea DA), N-1b DA (max 39.424 B) → **P6-680 TRECE**; N-1 pe simboluri: rândul 7.
+   T563 (CALCUL, după cifre): biblioteca 48 / 48 micro-loturi la octet. `docs/C-216_NOAPTEA1_N3B_VERDICT.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
