@@ -82,3 +82,26 @@ fn t559_recipe16_is_the_grown_shape() {
         "T559: forma din reteta = forma marita pentru placa"
     );
 }
+
+/// T561 (centre's result of 31 Dec 09:54, `rezultate/2026-12-31-workstation-p200/REZULTAT.md`, first pass on `cc24ac5`):
+/// the board did not run (the package was refused at `reteta.json`), but `verifica-pachet` read the start weights off
+/// the stick: `start_f32.kgr` 16 x 768, 12 heads, context 512, vocabulary 16,384, 126,383,616 parameters (MEASURED by
+/// the OS on the processor). Checked here: that is exactly the shape T559 computed the gate and transit for, so the
+/// repeat with the fixed `reteta.json` meets the same PN-2 / PN-3 / PN-4 numbers. CALCUL only.
+#[test]
+fn t561_start_on_stick_is_the_gated_shape() {
+    let a = mm::arch(16);
+    let n: usize = a.tensors().iter().map(|t| t.elements()).sum();
+    let fields =
+        a.layers == 16 && a.n_emb == 768 && a.heads == 12 && a.ctx == 512 && a.vocab == 16_384;
+    // f32 weights: 4 bytes each (e25 PREDICTIE-PN2 Q2-1 counts the start file as 505,534,464 B + header)
+    let bytes = n as u64 * 4;
+    println!(
+        "T561 arch(16): {} straturi x E {}, {} capete, context {}, V {} ; {n} greutati (MASURAT 126383616) ; {bytes} o. f32",
+        a.layers, a.n_emb, a.heads, a.ctx, a.vocab
+    );
+    assert!(
+        fields && n == 126_383_616 && bytes == 505_534_464,
+        "T561: startul de pe stick = forma portii T559"
+    );
+}

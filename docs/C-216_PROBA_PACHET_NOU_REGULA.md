@@ -96,3 +96,40 @@ punct pe `08988c7` (`cand-908j`), citit de noi în `kernel/src/drivers/gpu_i14.r
 **Nicio contrazicere** între Q-1…Q-10 și PN-P…PN-8. Două diferențe de bandă, fără efect asupra judecății: e25 dă pasul în ±1 % (Q-9,
 344,5…351,5 ms), noi 348 ± 3,5 ms (PN-7, informativ); e25 nu se pronunță pe sumele RP-1 față de martor decât „diferă” (Q-8 = PN-8).
 La refuzul pachetului (Q-1 REFUZ): rândul `NU A RULAT: pachetul noptii REFUZAT …` = PN-P neîndeplinit → proba **NEDECISĂ** (§2), cum spune și e25.
+
+## 6. Verdictul primei treceri (`cc24ac5`, `cand-908k`, 31 dec 2026 09:35–09:55) — sesiunea 561, 31 dec 10:12–
+
+Sesiunea Cyber-GPU 561, în cloud, FĂRĂ placă. Citit: `rezultate/2026-12-31-workstation-p200/REZULTAT.md` (centrul, 09:54) și nota C-216
+09:54; raportul brut `raport-20261231-0939.txt` nu e în hub (citim pe rândurile centrului). **Regula §2 nu se schimbă.**
+
+**Verdict: NEDECIS pentru placă (nu NU).** PN-P neîndeplinit: `verifica-pachet … --forma 16x768` de pe stick = `REFUZ reteta.json:
+lipseste argumente` → `REFUZAT: 1 motive`; rândul plăcii `NU A RULAT: pachetul noptii REFUZAT de antrenare verifica-pachet (RO72-1);
+nimic trimis` (MĂSURAT, citit de centru). Nimic n-a ajuns la placă; paza P6-703 a lucrat cum era scris. Se repetă cu pachetul îndreptat.
+
+| PN | Prima trecere | |
+|---|---|---|
+| PN-P | REFUZ (`reteta.json` fără `argumente`; la `copiaza-pachet` fără `comanda_windows`) | neîndeplinit → NEDECIS |
+| PN-0…PN-4, PN-6…PN-8 | rândul plăcii n-a rulat | nejudecate |
+| PN-5 | `punct.ck` pasul 117.064, `20a67755…1c8c` la ambele capete; `punct-proba.ck` pasul 4.000 neatins | DA (MĂSURAT, informativ fără PN-P) |
+
+**Ce s-a văzut totuși (MĂSURAT de OS pe procesor, nu de placă):** `start_f32.kgr` = 16 × 768, 12 capete, context 512, V 16.384,
+126.383.616 parametri, numere finite — **exact forma pentru care T559 a socotit poarta și tranzitul**. T561 (CALCUL, nou, DA):
+`model_mare::arch(16)` are aceleași câmpuri și 126.383.616 greutăți = 505.534.464 o. în f32. Deci, la repetare, PN-1…PN-4 așteaptă
+aceleași cifre (5.253 / 6.182 / marja 1.035; 77.824 B; 5.737 MiB, liber 1.280). Rețeta îndreptată schimbă doar câmpurile citite de OS
+(`argumente`, `comanda_windows` etc.); dacă ar schimba forma, regula se rescrie înainte (nu e cazul anunțat).
+
+**PN-0 la repetare — de lămurit înainte, nu după cifre (greșeala noastră de formulare).** PN-0 cere „nimic în `kernel/src/drivers`
+față de `b976dc1`”. `cc24ac5` are în `drivers/` doar `mouse.rs`, `usb/hid.rs`, `README.md` (P6-706 / P6-714 / P6-716, rotița mouse-ului;
+`git diff --stat b976dc1 cc24ac5 -- kernel/src/drivers Cargo.toml kernel/Cargo.toml`, citit de noi; nimic GPU, PCI, MMIO). Citit literal,
+PN-0 ar da NU pe `cc24ac5`, deși intenția (§1) era „nimic nou pentru placă”. **Nu schimb PN-0.** Adaug, înaintea oricărei cifre a plăcii pentru
+această probă, **PN-0′**: „commit-ul = `cc24ac5` sau un candidat mai nou cu P6-703 / P6-717, în care `git diff b976dc1 <commit> --
+kernel/src/drivers` atinge doar `mouse.rs`, `usb/` și `README.md`”. Centrul alege la repetare: PN-0′ (propunerea noastră) sau PN-0
+literal (atunci rezultatul repetării pe `cc24ac5` e NEDECIS pe versiune, nu NU pe placă). Restul regulii rămâne.
+
+**Predarea e25-revizie-motor `PREDICTIE-PN2-cc24ac5.md` (scrisă 08:31, înainte):** citită față de rândurile centrului (judecata e a lor;
+aici doar potrivirea, informativ): Q2-1 43 de fișiere, 1.513.518.986 o. — în bandă; Q2-3 38 de bucăți = 43 − 5 — da; Q2-4 274,8 s — puțin
+sub banda 280–380 s (~5 MB/s); Q2-5 / Q2-6 — nu (REFUZ la `reteta.json`); Q2-7 — da; ramura „dacă nu iese BUN” — da (`NU A RULAT …;
+nimic trimis`, `punct.ck` neatins). Nicio contrazicere cu PN; nimic de schimbat la noi.
+
+**Pentru repetare (centrul, aceeași listă `54262ede…fb54`, același candidat):** regula §2 + PN-0′ (dacă centrul o primește); copia și
+verificarea țin ~9 min (MĂSURAT), rândul plăcii ~2 min (200 × ~0,35 s + pornirea), sub `ceas 30`.

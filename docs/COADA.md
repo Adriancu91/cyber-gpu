@@ -435,6 +435,11 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 560: nicio contrazicere; regula §2 neschimbată; §5 nou = unde se citește fiecare PN pe `08988c7` (citit în codul OS):
    capătul „modelul marit de Kronos in Windows”, poarta cu `forma din reteta (L5, P6-605)`, liberul din RP-1, pierderea pasului 1 din rândul „referinta probei DP”. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §5.
 
+84. [x] **C-216, rezultatul centrului 31 dec 09:54 (proba pe pachetul nou, prima trecere, `cc24ac5` / `cand-908k`): verdictul după regula PN.**
+   Sesiunea 561: **NEDECIS pentru placă** (PN-P: `reteta.json` fără `argumente` / `comanda_windows`; placa n-a rulat, nimic trimis; PN-5 DA).
+   Startul de pe stick = forma porții (T561 CALCUL DA). PN-0 literal ar cădea pe `cc24ac5` (mouse în `drivers/`): PN-0′ propus înaintea cifrelor, alegerea centrului.
+   Predarea e25 `PREDICTIE-PN2-cc24ac5.md` citită: nicio contrazicere. `docs/C-216_PROBA_PACHET_NOU_REGULA.md` §6.
+
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
