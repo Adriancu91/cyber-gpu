@@ -448,6 +448,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 87. [x] **Predarea `e25-revizie-motor` V80-1 (`N1-RAND1-1944.md` §4): rezerva procesorului pe faza pe bucăți.**
    Sesiunea 564: rezerva **MĂSURATĂ** (P + W = 85,3 ± 0,5 ms; W 27,1 ms mediana, 17,8 ms cel mai rău); cauza (citirea ferestrelor) CALCUL; nicio regulă deschisă atinsă.
    Regula probei V80P-1…4 scrisă înainte (proba: centrul, nu urgentă). T564 (CALCUL). `docs/V80-1_REZERVA_PROCESORULUI.md`.
+88. [x] **Predarea `e25-revizie-motor` `V80-RASPUNSURI.md` §1 (R81-1, R81-2): îndreptările la rezerva procesorului.**
+   Sesiunea 565: R81-1 DA (W = W1 + W2, citit în `gpu_i14.rs`; plafonul = margine de sus), R81-2 DA (placa lucrează 114,1 din 114,7 ms; formularea „fereastra plăcii” îndreptată).
+   Cele ~23 ms ale pașilor cu punct: bucata 2 (~6,2 ms) e ascunsă sub S, deci W2 ≈ 0 (DEDUS); predicția PW-1…3 scrisă înainte. T565 (CALCUL). `docs/V80-1_REZERVA_PROCESORULUI.md` §4.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

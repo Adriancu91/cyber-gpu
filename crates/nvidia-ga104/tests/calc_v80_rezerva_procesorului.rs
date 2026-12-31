@@ -233,3 +233,91 @@ fn t564_disk_reads_explain_the_preparation() {
     );
     assert!(without_reads < SYNTH_SYMBOL_PREP_US);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// T565 (hand-over `V80-RASPUNSURI.md` §1 of e25-revizie-motor, R81-1 / R81-2; `docs/V80-1_REZERVA_PROCESORULUI.md` §4).
+// CALCUL only, written AFTER the numbers were seen. Read in the OS code (`gpu_i14.rs` at `40ed9a9`, the two-slot guard
+// branch): the step is P (prepare the next step) → W1 (wait for piece 1) → verdict + send piece 2 (no column) → S (send
+// the next step's piece 1, queued BEHIND piece 2) → W2 (wait for piece 2); W1 and W2 both land in `asteptarea partilor`.
+// So while the processor is in S the board first finishes piece 2 (d2) and then starts the next step's piece 1: x =
+// S − d2 of the next piece 1 is already done when the next step's clock starts. On a step that does not prepare (the
+// checkpoint steps: P = 0, S = 0) the wait is the whole board step minus that head start: W = board − x.
+
+/// `timpul pe pas (median, 129526 pasi): placa 114109 us`, 19:44 run (patch phase).
+const BOARD_PATCH_US: u32 = 114_109;
+/// 13:34 run (symbol phase, synthetic batches): `placa 347211 us`, the one no-prep row `asteptarea partilor 324229`.
+const BOARD_SYMBOL_US: u32 = 347_211;
+const NOPREP_W_SYMBOL_US: u32 = 324_229;
+/// `in afara placii (pasul intreg - placa, median): 609 us` (19:44 run).
+const OUTSIDE_BOARD_US: u32 = 609;
+/// `98022912 parametri` (19:44 run, 16 × 768).
+const PARAMS: u64 = 98_022_912;
+/// RTX 3070 Ti memory bandwidth, public spec: 19 Gbps × 256 bit = 608 GB/s.
+const PEAK_BYTES_PER_S: f64 = 608.0e9;
+
+/// Steps past the first that do not prepare the next one (the 33 checkpoint steps).
+fn no_prep() -> Vec<(u32, u32, u32, u32)> {
+    ROWS.iter()
+        .copied()
+        .filter(|r| r.0 > 1 && r.1 <= 1_000)
+        .collect()
+}
+
+#[test]
+fn t565_no_prep_steps_wait_the_board_minus_a_head_start() {
+    let c = no_prep();
+    assert_eq!(c.len(), 33);
+    assert!(
+        c.iter().all(|r| r.3 == 0),
+        "nothing of the next step is sent"
+    );
+    let w = median(c.iter().map(|r| r.2).collect());
+    assert!((91_000..=92_000).contains(&w), "no-prep wait {w} µs");
+    let x = BOARD_PATCH_US - w;
+    assert!((22_000..=23_200).contains(&x), "head start x = {x} µs");
+    // The symbol phase has the same S (28.8 ms) and the same parameters, hence the same piece 2 and the same x.
+    let x_sym = BOARD_SYMBOL_US - NOPREP_W_SYMBOL_US;
+    assert!(x.abs_diff(x_sym) <= 1_000, "x {x} vs symbol phase {x_sym}");
+}
+
+#[test]
+fn t565_piece_two_is_short_and_hidden_under_s() {
+    let s = median(steady().iter().map(|r| r.3).collect());
+    let w_np = median(no_prep().iter().map(|r| r.2).collect());
+    let x = BOARD_PATCH_US - w_np;
+    let d2 = s - x;
+    assert!((5_000..=7_000).contains(&d2), "piece 2 ≈ {d2} µs");
+    // Piece 2 is the Adam step (p, m, v read + written, g read: 7 × 4 B per parameter) plus the copies back. It cannot
+    // be faster than the bandwidth allows, and ~6 ms is what 98 M parameters need at ~80 % of the peak.
+    let floor_us = (7 * 4 * PARAMS) as f64 / PEAK_BYTES_PER_S * 1e6;
+    assert!(
+        (4_400.0..4_600.0).contains(&floor_us),
+        "Adam floor {floor_us} µs"
+    );
+    assert!(d2 as f64 >= floor_us);
+    // d2 < S: piece 2 ends while the processor is still sending, so W2 ≈ 0 on steady steps (DEDUS) and the
+    // reserve W is in practice W1.
+    assert!(d2 < s / 3);
+}
+
+#[test]
+fn t565_board_time_adds_up() {
+    // piece 1 = P + W + x (W2 ≈ 0), piece 2 = d2: together the board step, within a millisecond.
+    let st = steady();
+    let pw = median(st.iter().map(|r| r.1 + r.2).collect());
+    let s = median(st.iter().map(|r| r.3).collect());
+    let x = BOARD_PATCH_US - median(no_prep().iter().map(|r| r.2).collect());
+    let piece1 = pw + x;
+    let d2 = s - x;
+    assert!(
+        (piece1 + d2).abs_diff(BOARD_PATCH_US) <= 1_000,
+        "{piece1} + {d2} vs {BOARD_PATCH_US}"
+    );
+    // R81-2: the board works ~all the step; the only gap is the verdict + sending piece 2 (no column), ~0.6 ms.
+    let gap = STEP_MEDIAN_US - median(st.iter().map(|r| r.1 + r.2 + r.3).collect());
+    assert!(
+        gap.abs_diff(OUTSIDE_BOARD_US) <= 1_000,
+        "gap {gap} vs outside {OUTSIDE_BOARD_US}"
+    );
+    assert!(BOARD_PATCH_US as f64 / STEP_MEDIAN_US as f64 > 0.99);
+}
