@@ -454,6 +454,10 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 89. [x] **Predarea P6-680 (C-216), a doua parte: rândul 7 al nopții 1 (ciclul 0221, faza pe simboluri) + predarea `e25-revizie-motor` `N1-RAND7-0221.md` §2–§4.**
    Sesiunea 566: **N-1 DA** (micro-loturile 0…2 cel mult 60.160 B < 61.440 B; rândul OS „niciunul” × 3), **N-3 DA** pe datele reale (77.824 B, verificarea DA) → P6-680: toate DA.
    T566 (CALCUL, după cifre): biblioteca 48 / 48 micro-loturi la octet. V80-1 susținut de măsurare, R82-1 notat la plafon (`docs/V80-1_REZERVA_PROCESORULUI.md` §5). `docs/C-216_NOAPTEA1_N1_VERDICT.md`.
+90. [x] **C-221 (A) + (D), nota centrului 1 ian 05:47 (Adrian: drumul RAM → placă „mai rapid decât banda”): întâi pe hârtie, cu cifre măsurate.**
+   Sesiunea 567: la 16 × 768 pe simboluri legătura ia cel mult 1,784 din 349,462 ms (0,51 %; placa 347,6 ms); loturile ~0,3 MB pe pas (~0,025 ms). Câștigul de viteză pe drumul RAM → placă e **mic** azi.
+   Cel mai mare timp în afara pașilor: punctul (~58 s, din care legătura ~0,11 s): 4,2 % pe simboluri, ~11 % pe bucăți. Lista (D) cu 7 rânduri și predicțiile PR / PB / PM / PT, scrise înainte; tabelul (A): Windows nu ne mai trebuie.
+   Îndreptare la V80-1 §3 (126,4 M, nu 98 M parametri; PW neschimbată). T567 (CALCUL) 5 / 5. `docs/C-221_DRUMUL_RAM_PLACA.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

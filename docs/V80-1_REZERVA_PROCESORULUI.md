@@ -115,3 +115,10 @@ Regula nu se schimbă după ce se văd cifrele.
   contează (W ≥ 152 ms). Pe bucăți n-a apărut în 110 pași citiți. **Pentru orice predicție nouă de viteză pe bucăți:**
   plafonul min(câștigul plăcii, W) e pe pașii obișnuiți; dacă R82-1 ar apărea pe bucăți la o placă mai rapidă, acei pași ar
   pierde ~30–60 ms. La proba V80P (dacă vine) citim și rândurile pe pas pentru asta. Nu cerem cod.
+
+## 6. Îndreptare (sesiunea 567, 1 ian 2027): numărul de parametri de la §3
+
+La §3 am folosit 98.022.912 parametri: e modelul vechi de 12 straturi (cel citit de chat), nu forma nopții. Forma 16 × 768 are
+**126.383.616** greutăți (T567-1). Pe ele Adam mută ~3,54 GB: la 608 GB/s cel puțin 5,8 ms, deci bucata 2 de ~6,2 ms ar fi la ~94 %
+din maximul plăcii (nu 73 %). Explicația de la §4.3 rămâne DEDUS, mai strânsă; **regula PW-1…3 nu se schimbă.** Detaliile:
+`docs/C-221_DRUMUL_RAM_PLACA.md` §4.
