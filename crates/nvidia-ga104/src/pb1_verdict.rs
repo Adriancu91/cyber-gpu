@@ -62,6 +62,9 @@ pub enum Why {
     Incomplete,
     /// A loss is not finite or the control's loss is not positive.
     BadLoss,
+    /// R89-3 (session 572): the control M saw non-finite values (m, v or weights) while its loss stayed finite, so
+    /// it cannot be the reference for d.
+    ControlNonFinite,
     /// C passes PB-1b: the measure does not see the broken arm.
     ControlNotSeen,
     /// PB-1b fails at B or B'.
@@ -95,6 +98,8 @@ fn pb1b_ok(a: &Arm) -> bool {
 
 /// The rule, in order (written before any number):
 /// 1. every arm ran 4 000 steps and every loss is finite, the control's positive — else NEDECIS;
+///    1b. (R89-3, added in session 572, still before any PB-1 number) the control M has no non-finite value —
+///    else NEDECIS (C needs no such check: it is only informative);
 /// 2. C must fail PB-1b — else NEDECIS (the measure does not see);
 /// 3. PB-1c at B and B' — else NU; PB-1b at B and B' — else NU;
 /// 4. the guard redid the same number of steps in M, B, B' — else NEDECIS (a loss gap could come from the guard);
@@ -107,6 +112,9 @@ pub fn judge(a: &Pb1Arms) -> Pb1 {
     }
     if all.iter().any(|x| !x.loss_last500.is_finite()) || a.m.loss_last500 <= 0.0 {
         return Pb1::Nedecis(Why::BadLoss);
+    }
+    if a.m.nonfinite > 0 {
+        return Pb1::Nedecis(Why::ControlNonFinite);
     }
     if pb1b_ok(&a.c) {
         return Pb1::Nedecis(Why::ControlNotSeen);
@@ -142,6 +150,7 @@ pub fn text(v: Pb1) -> &'static str {
         Pb1::Nu(_) => "NU",
         Pb1::Nedecis(Why::Incomplete) => "NEDECIS (un brat nu a facut 4.000 de pasi)",
         Pb1::Nedecis(Why::BadLoss) => "NEDECIS (pierdere nefinita)",
+        Pb1::Nedecis(Why::ControlNonFinite) => "NEDECIS (martorul M are valori nefinite)",
         Pb1::Nedecis(Why::ControlNotSeen) => "NEDECIS (C trece PB-1b: masura nu vede)",
         Pb1::Nedecis(Why::GuardDiffers) => "NEDECIS (paza a refacut diferit in brate)",
         Pb1::Nedecis(Why::Noise) => "NEDECIS (|d(B) - d(B')| > 0,15 %: pragul e sub zgomot)",

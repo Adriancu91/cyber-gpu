@@ -477,3 +477,5 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 94. [x] **Predarea `e25-revizie-motor` (sesiunea 88, `PB1-570-CITIRE.md`): §1 cifrele 570, R88-1, R88-2 brațul B′, R88-3 saltul ratei.**
    Sesiunea 571: §1 și R88-1 primite (îndreptare la 570 §3 c). B′ luat (zgomot > 0,15 % → PB-1a NEDECIS; B′ trece și PB-1b, PB-1c); încălzire 200 de pași + rândul pazei pe braț (refaceri diferite → NEDECIS);
    regula întreagă în `nvidia_ga104::pb1_verdict::judge`, predicția scrisă înainte; ~97 min pe placă. T571 3 / 3. `docs/C-221_PB1_570_CITIRE.md`.
+95. [x] **Predarea `e25-revizie-motor` (sesiunea 89, `N2-RAND2-a51a464f.md`): §5 P-5 și R89-2, predicția PB-1 a reviziei; §6 regula în cod, R89-3.**
+   Sesiunea 572: R89-2 refăcut la fel din P-5 (T572-2); predicția reviziei trecută în predare lângă a noastră (a noastră neschimbată); R89-3 luat prin adăugare (M cu nefinite → NEDECIS, pasul 1b în `judge`); pragurile neschimbate. T572 2 / 2. `docs/C-221_PB1_N2_RAND2.md`.
