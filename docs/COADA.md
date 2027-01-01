@@ -451,6 +451,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 88. [x] **Predarea `e25-revizie-motor` `V80-RASPUNSURI.md` §1 (R81-1, R81-2): îndreptările la rezerva procesorului.**
    Sesiunea 565: R81-1 DA (W = W1 + W2, citit în `gpu_i14.rs`; plafonul = margine de sus), R81-2 DA (placa lucrează 114,1 din 114,7 ms; formularea „fereastra plăcii” îndreptată).
    Cele ~23 ms ale pașilor cu punct: bucata 2 (~6,2 ms) e ascunsă sub S, deci W2 ≈ 0 (DEDUS); predicția PW-1…3 scrisă înainte. T565 (CALCUL). `docs/V80-1_REZERVA_PROCESORULUI.md` §4.
+89. [x] **Predarea P6-680 (C-216), a doua parte: rândul 7 al nopții 1 (ciclul 0221, faza pe simboluri) + predarea `e25-revizie-motor` `N1-RAND7-0221.md` §2–§4.**
+   Sesiunea 566: **N-1 DA** (micro-loturile 0…2 cel mult 60.160 B < 61.440 B; rândul OS „niciunul” × 3), **N-3 DA** pe datele reale (77.824 B, verificarea DA) → P6-680: toate DA.
+   T566 (CALCUL, după cifre): biblioteca 48 / 48 micro-loturi la octet. V80-1 susținut de măsurare, R82-1 notat la plafon (`docs/V80-1_REZERVA_PROCESORULUI.md` §5). `docs/C-216_NOAPTEA1_N1_VERDICT.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

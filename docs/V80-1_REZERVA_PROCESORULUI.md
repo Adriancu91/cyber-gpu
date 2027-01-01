@@ -105,3 +105,13 @@ propune revizia — nu cerem cod pentru asta):
 **Judecata:** explicația de la punctul 3 („bucata 2 ~6 ms, ascunsă sub S; rezerva e W1”) **DA** dacă PW-1 și PW-2 sunt DA;
 **NU** dacă W2 mediana pe pașii obișnuiți trece de 5 ms (atunci bucata 2 e mai lungă decât S și cele ~23 ms vin din altă parte).
 Regula nu se schimbă după ce se văd cifrele.
+
+## 5. Sesiunea 566 (1 ian 2027): predarea reviziei `N1-RAND7-0221.md` §2–§3
+
+- **Cauza V80-1 e acum MĂSURATĂ** (rândul 7 al nopții 1, pe simboluri): lotul citit de pe disc în 10,95 ms în medie;
+  P pe ferestre de pe disc 62,6 ms față de 21,9 ms pe loturi sintetice (+40,7 ms; 4 × 10,95 = 43,8 ms). Socoteala noastră
+  din 564 (4 × ~10,3 ms) se potrivește în banda ±6 ms. Regula V80P rămâne cum e scrisă (nu se schimbă după cifre).
+- **R82-1 (de știut pentru plafon):** pe simboluri, ~7,6 % din pași au P și S dublate (P 107–136 ms, S 48–59 ms). Azi nu
+  contează (W ≥ 152 ms). Pe bucăți n-a apărut în 110 pași citiți. **Pentru orice predicție nouă de viteză pe bucăți:**
+  plafonul min(câștigul plăcii, W) e pe pașii obișnuiți; dacă R82-1 ar apărea pe bucăți la o placă mai rapidă, acei pași ar
+  pierde ~30–60 ms. La proba V80P (dacă vine) citim și rândurile pe pas pentru asta. Nu cerem cod.
