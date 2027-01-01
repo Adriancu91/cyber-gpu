@@ -474,3 +474,6 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 93. [x] **Predarea `e25-revizie-motor` (sesiunea 87, `PB1-569.md`): §1 socotelile, §2 SIM-PB1, §3 martorul pozitiv și punctul de pornire.**
    Sesiunea 570: §1 la fel; §2 refăcut independent (T570-3, SIMULARE: fără zar 1,34 / 1,93, cu zar 0,9995). §3: un rând terminat nu se reia (se rescrie), iar la capătul nopții rata e 0 → montajul nou (start din `punct.ck`, rată fixă 3e-4, cod OS la comanda PB);
    martorul pozitiv C (v u8.8 fără zar) adăugat, proba valabilă doar dacă C pică PB-1b; pragurile neschimbate. T570 3 / 3. `docs/C-221_PB1_MARTOR_POZITIV.md`.
+94. [x] **Predarea `e25-revizie-motor` (sesiunea 88, `PB1-570-CITIRE.md`): §1 cifrele 570, R88-1, R88-2 brațul B′, R88-3 saltul ratei.**
+   Sesiunea 571: §1 și R88-1 primite (îndreptare la 570 §3 c). B′ luat (zgomot > 0,15 % → PB-1a NEDECIS; B′ trece și PB-1b, PB-1c); încălzire 200 de pași + rândul pazei pe braț (refaceri diferite → NEDECIS);
+   regula întreagă în `nvidia_ga104::pb1_verdict::judge`, predicția scrisă înainte; ~97 min pe placă. T571 3 / 3. `docs/C-221_PB1_570_CITIRE.md`.
