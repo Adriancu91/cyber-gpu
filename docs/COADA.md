@@ -462,6 +462,9 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 568: luăm A cu o îndreptare — **v pe u8.8 cu zar** (răspunsul la §7; bf16 la cea mai apropiată treaptă: 128 / 128 valori înțepenite, T568-3), **m pe bf16, nu f16** (la 16 × 768 v ≤ 7,9e-9 și m în subnormalele f16, T568-4).
    B doar dacă starea rămâne în RAM (P-3 înaintea lui P-2); D: P-1 gata la noi, `gpu_pci::payload` (doar citire, predicția P1-a…c scrisă înainte). Nimic pe placă, nimic înaintea antrenării a doua.
    T568 (CALCUL) 5 / 5, `gpu_pci::payload` (SIMULARE) 4 / 4. `docs/C-221_STUDIUL_ADRIAN.md`.
+92. [x] **Predarea `e25-revizie-motor` (sesiunea 86, `C221D-CITIRE.md`): §3 copia punctului, §6 regula PB-1.**
+   Sesiunea 569: copia punctului VRAM → RAM **~0,87 s MĂSURAT**, nu 0,11 s (plafonul legăturii singure); concluzia rămâne (~1,6 % din punct), PR-2 neschimbată.
+   PB-1 rescrisă în pereche, înaintea oricărei cifre: PB-1a |d| ≤ 0,15 % (pică 3 / 3 semințe ale brațului stricat din studiu, trece 7 / 7 bune), PB-1b mediana v_braț / v_f32 în [0,90; 1,10], PB-1c 0 NaN. T569 (CALCUL) 5 / 5. `docs/C-221_CITIREA_REVIZIEI.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

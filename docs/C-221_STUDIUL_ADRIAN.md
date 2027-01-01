@@ -78,3 +78,6 @@ de aceea le citim și pe ele.
 - Cele trei hotărâri (P-5 pe TUF, rândul 3 cu u8.8 / bf16, probele P-2 / P-3) sunt ale lui Adrian, prin centru.
 
 Teste: T568 (`crates/nvidia-ga104/tests/calc_c221_stare_scurta.rs`, CALCUL, 5 / 5) și `gpu_pci::payload::tests` (SIMULARE, 4 / 4).
+
+**Îndreptare (569):** PB-1 nu mai rămâne „cum e scris” (±0,5 %): forma în pereche, cu raportul v, e în
+`docs/C-221_CITIREA_REVIZIEI.md` §2 (după R86-4 al reviziei motorului). PB-2 rămâne.

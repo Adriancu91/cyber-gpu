@@ -93,3 +93,9 @@ pe orice calculator.
   `rezultate/2026-12-31-noaptea-1/REZULTAT.md` (1.447 MiB, 50 de puncte, ceasul); `docs/C-210_M1_STAREA_IN_RAM.md` §2 (legătura
   12,4 / 13,5 GB/s, sesiunea 207); `docs/C-216_PROBA24_A_PATRA_VERDICT.md` (T552-4: 307.712 B); `docs/C-216_ZONA_COMENZI.md` (ZC-3).
 - Socotelile: T567. Vechi: `docs/C-157_PCIE_LEGATURA.md`, `docs/C-157_P2_LOT_PRIN_RAM.md`, `docs/V80-1_REZERVA_PROCESORULUI.md`.
+
+## Îndreptare (569, 1 ian 2027, după citirea reviziei motorului `C221D-CITIRE.md` §3 și §6)
+- **Copia punctului:** cele „~0,11 s” de mai sus sunt plafonul legăturii singure (DEDUS). Rândul măsurat `copia VRAM -> RAM`
+  ține **~0,87 s** (852–927 ms, 51 de puncte, MĂSURAT). Concluzia rămâne: ~1,6 % din punct. PR-2 nu se schimbă.
+- **PB-1 (rândul 3):** „±0,5 % față de f32” ar fi lăsat să treacă o sămânță din trei a brațului știut ca stricat. Forma nouă, în
+  pereche, cu raportul v: `docs/C-221_CITIREA_REVIZIEI.md` §2 (T569). PB-2 nu se schimbă.
