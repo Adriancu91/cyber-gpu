@@ -1156,3 +1156,7 @@ T547 (sesiunea 547, 29 dec 2026, COADA nr. 71): citite ca specificație din open
 `src/nvidia/generated/g_rpc-structures.h` (`rpc_rc_triggered_v17_02`: ordinea și tipurile câmpurilor; offset-urile verificate cu `offsetof()` într-un
 program C de probă în afara repo-ului: 16 24 28 32 36 40 44, `sizeof` 48) și `src/common/sdk/nvidia/inc/nverror.h` (numerele Xid 13, 31, 32, 43, 44, 45, 69,
 fără prefixul `ROBUST_CHANNEL_`). Cod scris de noi; nimic copiat, nimic GPL; doar citirea unui mesaj deja primit.
+T568 (sesiunea 568, 1 ian 2027, COADA nr. 91): `gpu_pci::payload` — câmpurile Max_Payload_Size Supported (Device Capabilities 2:0), Max_Payload_Size și
+Max_Read_Request_Size (Device Control 7:5, 14:12), Read Completion Boundary (Link Control bit 3), citite ca specificație din PCI Express Base Specification;
+`TLP_OVERHEAD_BYTES` = 20 ales ca să refacă cifrele studiului lui Adrian (`idei/2027-01-01-adrian-drumul-ram-placa/STUDIU.md` §2). Codurile „u8.8” și bf16 din
+T568 scrise de noi după descrierea din studiu §4.1 (codul lui din `cod/` doar citit, nu copiat). Nimic GPL, nimic străin.

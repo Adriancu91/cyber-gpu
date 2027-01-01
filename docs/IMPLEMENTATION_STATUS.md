@@ -9,7 +9,7 @@ versiunea întreagă din 29 dec (sesiunile 491–544): `docs/arhiva/2026-12-29/I
 
 # Starea implementării — cyber-gpu
 
-Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 1 ian 2027 (sesiunea 567). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
+Rezumat scurt, rescris la curățenia C-192 (8 dec 2026); adus la zi 1 ian 2027 (sesiunea 568). Cel mult 200 de rânduri; ce s-a făcut în fiecare sesiune se adaugă
 jos, la „Ultimele sesiuni”, iar când trece de limită se arhivează (`REGULI.md` §9 din hub). Coada unică: `docs/COADA.md`.
 
 **Etichete:** MĂSURAT = cifră de pe placa reală (RTX 3070 Ti din workstation, prin Cyber Universe OS); SIMULARE = modelul
@@ -188,6 +188,7 @@ Toate scrierile în placă stau în spatele opțiunii `hw-write`, oprită implic
 - **566** (1 ian 2027 04:10–, COADA nr. 89, predarea P6-680 partea a doua: rândul 7 al nopții 1, ciclul 0221, `cc24ac5`, faza pe simboluri, MĂSURAT de centru, citit de noi; + predarea e25 `N1-RAND7-0221.md` §2–§4): CI nu e roșu (`c8c13a4` verde). **N-1 DA** (micro-loturile 0…2 cel mult 60.160 B < 61.440; micro-lotul 3 61.184 B), **N-3 DA** pe datele reale (77.824 B, verificarea DA) → P6-680 toate DA. V80-1 susținut de măsurare (+40,7 ms), R82-1 notat la plafon. **T566 (CALCUL) PASS**, 48 / 48 la octet. `docs/C-216_NOAPTEA1_N1_VERDICT.md`. Pe placă: NOT TESTED (nimic nou pentru placă).
 - **567** (1 ian 2027 06:10–, COADA nr. 90, C-221 (A) + (D), nota centrului 05:47): CI nu e roșu (`c8c13a4` verde, `2005e99` în lucru). **Drumul RAM → placă, pe hârtie:** la 16 × 768 pe simboluri legătura ia cel mult 1,784 din 349,462 ms (0,51 %, MĂSURAT); loturile ~0,3 MB pe pas (~0,025 ms); câștigul de viteză pe legătură e **mic** azi.
   Punctul (~58 s, legătura ~0,11 s) = 4,2 % din timp pe simboluri, ~11 % pe bucăți: cel mai mare câștig (puncte mai rare / punctul prin RAM, cod OS). Mărime: m, v pe 16 biți pe placă +482 MiB; textul pe placă NU (920 MiB, câștig ~0). Predicțiile PR / PB / PM / PT scrise înainte. Îndreptare V80-1 §6 (126,4 M parametri). **T567 (CALCUL) 5 / 5 PASS.** `docs/C-221_DRUMUL_RAM_PLACA.md`. Pe placă: NOT TESTED (nimic nou).
+- **568** (1 ian 2027 08:07–, COADA nr. 91, C-221 (D), nota centrului 08:03: studiul lui Adrian, material de citit): CI nu e roșu (`2005e99` verde, `a8ee9e6` în lucru). Răspunsul la §7: **v pe u8.8 cu zar**, nu bf16 (la cea mai apropiată treaptă bf16 înțepenește 128 / 128 valori); îndreptare: **m pe bf16, nu f16** (la 16 × 768 v ≤ 7,9e-9, m în subnormalele f16). B doar dacă starea rămâne în RAM. **P-1 gata la noi: `gpu_pci::payload`** (doar citire; predicția P1-a…c scrisă înainte). **T568 (CALCUL) 5 / 5 PASS, `gpu_pci::payload` (SIMULARE) 4 / 4 PASS; NOT TESTED pe placă.** `docs/C-221_STUDIUL_ADRIAN.md`.
 ## 9. Următorul pas
 
 **Planul 5 ianuarie (527):** A1 închis (528, TRECE); L-1 închis (Kronos: V = 16.384 / 512, nimic la bibliotecă); A3 TRECE (530); poarta pe faze: OS-ul a luat R45-1 (`bdca408`), verificat (531, T536); **PF-4 TRECE (539, `cand-857q`: trecerea bucăți → simboluri văzută pe placă)**; **A4 TRECE (533: PF-1R, PF-2 DA, A3-5 DA MĂSURAT)**; PF-4 la proba trecerii (535: comutator doar de probă, PT-1…PT-5) sau la prima noapte; P-A pasul 1 doar dacă PF-4 NU; ordinea A2 → A3 → A4 / A6; nimic în afara listei până pe 5 ian.

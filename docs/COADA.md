@@ -458,6 +458,10 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
    Sesiunea 567: la 16 × 768 pe simboluri legătura ia cel mult 1,784 din 349,462 ms (0,51 %; placa 347,6 ms); loturile ~0,3 MB pe pas (~0,025 ms). Câștigul de viteză pe drumul RAM → placă e **mic** azi.
    Cel mai mare timp în afara pașilor: punctul (~58 s, din care legătura ~0,11 s): 4,2 % pe simboluri, ~11 % pe bucăți. Lista (D) cu 7 rânduri și predicțiile PR / PB / PM / PT, scrise înainte; tabelul (A): Windows nu ne mai trebuie.
    Îndreptare la V80-1 §3 (126,4 M, nu 98 M parametri; PW neschimbată). T567 (CALCUL) 5 / 5. `docs/C-221_DRUMUL_RAM_PLACA.md`.
+91. [x] **C-221 (D), nota centrului 1 ian 08:03: studiul lui Adrian „drumul RAM → placă” (material de citit, nu ordin): §4.1, §4.2, §4.4, §7.**
+   Sesiunea 568: luăm A cu o îndreptare — **v pe u8.8 cu zar** (răspunsul la §7; bf16 la cea mai apropiată treaptă: 128 / 128 valori înțepenite, T568-3), **m pe bf16, nu f16** (la 16 × 768 v ≤ 7,9e-9 și m în subnormalele f16, T568-4).
+   B doar dacă starea rămâne în RAM (P-3 înaintea lui P-2); D: P-1 gata la noi, `gpu_pci::payload` (doar citire, predicția P1-a…c scrisă înainte). Nimic pe placă, nimic înaintea antrenării a doua.
+   T568 (CALCUL) 5 / 5, `gpu_pci::payload` (SIMULARE) 4 / 4. `docs/C-221_STUDIUL_ADRIAN.md`.
 
 ## Puncte vii găsite în comenzile vechi (`arhiva/2026-12-08/COMENZI-inchise.md`, verificate la curățenie)
 

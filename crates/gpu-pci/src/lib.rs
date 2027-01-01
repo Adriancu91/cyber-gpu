@@ -7,7 +7,8 @@
 //! Two levels of access:
 //! - **read-only** ([`header`], [`bar::decode_bars`], [`caps`], [`report`]):
 //!   safe on any device, including the primary display GPU; [`link`]
-//!   diagnoses a slow link from the board's and the port's link registers;
+//!   diagnoses a slow link from the board's and the port's link registers and
+//!   [`payload`] reads the packet sizes (C-221 P-1);
 //! - **BAR sizing** ([`bar::size_bars`]): writes to configuration space with
 //!   memory decode disabled. It requires an explicit [`bar::SizingPermit`]
 //!   and restores and verifies every register it touches;
@@ -27,6 +28,7 @@ pub mod flr;
 pub mod header;
 pub mod link;
 pub mod mem_space;
+pub mod payload;
 pub mod report;
 
 pub use bar::{Bar, BarKind, SizingPermit};
