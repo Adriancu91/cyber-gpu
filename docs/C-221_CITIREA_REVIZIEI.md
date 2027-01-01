@@ -75,3 +75,8 @@ modelul de pe TUF e altul (4 × 256, octeți), deci pragul nostru nu se aplică 
 - `echipa-25/e25-revizie-motor/C221D-CITIRE.md` §3, §6 (hub); `idei/2027-01-01-adrian-drumul-ram-placa/STUDIU.md` §6 (tabelul).
 - Codul OS la `cc24ac5`, `kernel/src/drivers/gpu_i14.rs` r. 22336–22355 și 22424–22426 (citit, nescris).
 - Ale noastre: `docs/C-221_DRUMUL_RAM_PLACA.md` (567), `docs/C-221_STUDIUL_ADRIAN.md` (568); T567, T568, T569.
+
+## Îndreptare (570)
+„Brațul și martorul pornesc din același punct (`punct.ck` al aceleiași nopți)” nu se poate azi fără cod OS nou: un rând terminat
+nu se reia, se rescrie (`gpu_i14.rs` r. 24874, 24878 la `956127bd`), iar cu ceasul nopții rata la capăt e exact 0. Montajul nou,
+cu rată fixă la vârf și martorul pozitiv C: `docs/C-221_PB1_MARTOR_POZITIV.md` §3–§4. Pragurile PB-1a…c nu se schimbă.

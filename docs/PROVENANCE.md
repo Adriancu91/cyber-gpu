@@ -1160,3 +1160,4 @@ T568 (sesiunea 568, 1 ian 2027, COADA nr. 91): `gpu_pci::payload` — câmpurile
 Max_Read_Request_Size (Device Control 7:5, 14:12), Read Completion Boundary (Link Control bit 3), citite ca specificație din PCI Express Base Specification;
 `TLP_OVERHEAD_BYTES` = 20 ales ca să refacă cifrele studiului lui Adrian (`idei/2027-01-01-adrian-drumul-ram-placa/STUDIU.md` §2). Codurile „u8.8” și bf16 din
 T568 scrise de noi după descrierea din studiu §4.1 (codul lui din `cod/` doar citit, nu copiat). Nimic GPL, nimic străin.
+- **T570 (570, `crates/nvidia-ga104/tests/calc_c221_pb1_martor_pozitiv.rs`):** simularea lui v (S1) scrisă de noi după descrierea din `echipa-25/e25-revizie-motor/sim-pb1/sim_pb1.py` (hub; citit ca specificație, nu tradus); generatorul xorshift64* + Box-Muller, idei publice clasice; rata din `ClockLr` (codul nostru). Nimic GPL, nimic străin.

@@ -471,3 +471,6 @@ automat, scrierile pe GA106 (laptopul TUF, C-116 pasul 3).
 - Comenzile Cyber-GPU închise sunt fie gata, fie depășite (pornirea plăcii I8–I14, nov), fie continuate de C-183 / C-192.
   Nicio sarcină vie nu lipsește din coada de mai sus. De semnalat (nu sunt sarcini fără comandă): suita întreagă de teste a
   lui `nvidia-ga104` (~270 de fișiere) nu mai încape într-o sesiune — o rulează doar CI-ul.
+93. [x] **Predarea `e25-revizie-motor` (sesiunea 87, `PB1-569.md`): §1 socotelile, §2 SIM-PB1, §3 martorul pozitiv și punctul de pornire.**
+   Sesiunea 570: §1 la fel; §2 refăcut independent (T570-3, SIMULARE: fără zar 1,34 / 1,93, cu zar 0,9995). §3: un rând terminat nu se reia (se rescrie), iar la capătul nopții rata e 0 → montajul nou (start din `punct.ck`, rată fixă 3e-4, cod OS la comanda PB);
+   martorul pozitiv C (v u8.8 fără zar) adăugat, proba valabilă doar dacă C pică PB-1b; pragurile neschimbate. T570 3 / 3. `docs/C-221_PB1_MARTOR_POZITIV.md`.
