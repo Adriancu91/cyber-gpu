@@ -58,8 +58,10 @@ pub struct Pb1Arms {
 /// Why a verdict is not a pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// An arm did not run the 4 000 steps.
+    /// An arm did not run the 4 000 steps (since session 574: M or C, or B / B' stopped by the clock or the list).
     Incomplete,
+    /// R91-1 (session 574): the stop reason contradicts the step count (`gata` short of 4 000, or a stop at 4 000).
+    StopUnclear,
     /// The control M's loss is not finite or not positive (since session 573 only M: a non-finite loss at B or B'
     /// is PB-1c, at C it is read by step 2).
     BadLoss,
@@ -76,7 +78,7 @@ pub enum Why {
     VUnread,
     /// PB-1b fails at B or B'.
     VDrift,
-    /// PB-1c fails at B or B'.
+    /// PB-1c fails at B or B' (since session 574 also: the arm was stopped by the guard or by a non-finite value).
     NonFinite,
     /// |d(B) - d(B')| > 0.15 %: PB-1a is below the noise of the regime.
     Noise,
@@ -113,20 +115,119 @@ fn pb1c_ok(a: &Arm) -> bool {
     a.nonfinite == 0 && a.loss_last500.is_finite()
 }
 
-/// The rule, in order (written before any number; completed in sessions 572 and 573, still before any PB-1 number):
-/// 1. every arm ran 4 000 steps and the control M's loss is finite and positive — else NEDECIS;
+/// R91-1 (session 574): why an arm stopped, read from the arm's report row (`oprit`, see [`parse_arm_row`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// `gata`: the arm ran its 4 000 steps.
+    Done,
+    /// `paza`: the guard stopped the run (too many redos of one step, or S under its floor:
+    /// `RedoVerdict::Stop`).
+    Guard,
+    /// `nefinit`: the run stopped at its first non-finite norm or loss (no guard, as the night run at step 90 290).
+    NonFinite,
+    /// `ceas`: the night's clock or the operator stopped it.
+    Clock,
+    /// `lista`: the list or the program stopped it (an error, a refusal, a missing file).
+    List,
+    /// No `oprit` field: the reading before session 574 (only the step count is looked at).
+    Unknown,
+}
+
+impl Stop {
+    /// A stop that says the arm's numbers broke (R91-1): at B or B' it is PB-1c, not "incomplete".
+    pub fn numeric(self) -> bool {
+        matches!(self, Stop::Guard | Stop::NonFinite)
+    }
+}
+
+/// The stop reasons of the four arms, in the order of [`Pb1Arms`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pb1Stops {
+    pub m: Stop,
+    pub b: Stop,
+    pub b2: Stop,
+    pub c: Stop,
+}
+
+impl Pb1Stops {
+    /// Every arm without an `oprit` field.
+    pub const UNKNOWN: Pb1Stops = Pb1Stops {
+        m: Stop::Unknown,
+        b: Stop::Unknown,
+        b2: Stop::Unknown,
+        c: Stop::Unknown,
+    };
+}
+
+/// R91-1 (b), written before any PB-1 number: where each field of [`Arm`] (and the stop) comes from in the arm's
+/// report row, and what is counted. The OS prints one row per arm:
+///
+/// `pb1 brat <M|B|B'|C> pasi <n> oprit <gata|paza|nefinit|ceas|lista> pierdere500 <x> v_median <x|lipsa> nefinite <n>
+/// refaceri <n>`
+pub const FIELD_SOURCES: [(&str, &str); 6] = [
+    (
+        "steps",
+        "pasi: steps whose opt_step was sent and kept (a redone step counts once, when it is kept)",
+    ),
+    (
+        "stop",
+        "oprit: why the arm ended; gata only with pasi = 4000",
+    ),
+    (
+        "loss_last500",
+        "pierdere500: mean loss of the last 500 kept steps (fewer if the arm stopped early)",
+    ),
+    (
+        "v_ratio_median",
+        "v_median: median of v_arm / v_f32 over all v values at the end; lipsa at M or if not read",
+    ),
+    (
+        "nonfinite",
+        "nefinite: non-finite values that ENTERED the state: the loss of a kept step + NaN / inf in w, m, v after the          arm's last opt_step (or at the stop); a NaN caught by the guard before opt_step is NOT counted here",
+    ),
+    (
+        "guard_redos",
+        "refaceri: steps the guard redid (each non-finite norm or loss caught before opt_step = 1), garda_refaceri",
+    ),
+];
+
+/// The rule before session 574: [`judge_stops`] with no stop reason read ([`Pb1Stops::UNKNOWN`]), so any arm short of
+/// 4 000 steps is NEDECIS (incomplete). Kept for the callers of sessions 571–573; the rule in force is
+/// [`judge_stops`].
+pub fn judge(a: &Pb1Arms) -> Pb1 {
+    judge_stops(a, &Pb1Stops::UNKNOWN)
+}
+
+/// The rule, in order (written before any number; completed in sessions 572, 573 and 574, still before any PB-1
+/// number):
+/// 0. (R91-1, session 574) the stop reason agrees with the step count: `gata` only with 4 000 steps, any other stop
+///    only with fewer — else NEDECIS (`StopUnclear`);
+/// 1. every arm ran 4 000 steps and the control M's loss is finite and positive — else NEDECIS; an arm B or B'
+///    stopped by the guard or by a non-finite value (`paza`, `nefinit`) is not "incomplete": it is read at step 3;
 ///    1b. (R89-3, session 572) the control M has no non-finite value — else NEDECIS;
 /// 2. C must fail PB-1b with a median that was read and is finite — outside [0.90, 1.10]; inside → NEDECIS (the
 ///    measure does not see); missing or not finite → NEDECIS (R90-1, session 573: not shown to see, also when C
 ///    diverged); C's loss and non-finite count are not read otherwise (C is only the check of the measure);
-/// 3. PB-1c at B and B' (no non-finite value, finite loss; R90-2, session 573) — else NU; then the median at B and
+/// 3. PB-1c at B and B' (no non-finite value, finite loss; R90-2, session 573; not stopped by the guard or by a
+///    non-finite value, R91-1, session 574) — else NU; then the median at B and
 ///    B' must be read and finite — else NEDECIS (R90-3, session 573: not measured); PB-1b at B and B' — else NU;
 /// 4. the guard redid the same number of steps in M, B, B' — else NEDECIS (a loss gap could come from the guard);
 /// 5. |d(B) - d(B')| <= 0.15 % — else NEDECIS (PB-1a below the regime's noise, in both directions);
 /// 6. PB-1a at B: |d(B)| <= 0.15 % → TRECE, else NU.
-pub fn judge(a: &Pb1Arms) -> Pb1 {
-    let all = [a.m, a.b, a.b2, a.c];
-    if all.iter().any(|x| x.steps != ARM_STEPS) {
+pub fn judge_stops(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
+    let all = [(a.m, s.m), (a.b, s.b), (a.b2, s.b2), (a.c, s.c)];
+    if all.iter().any(|(x, st)| match st {
+        Stop::Unknown => false,
+        Stop::Done => x.steps != ARM_STEPS,
+        _ => x.steps >= ARM_STEPS,
+    }) {
+        return Pb1::Nedecis(Why::StopUnclear);
+    }
+    // R91-1: B or B' stopped by its numbers goes on to PB-1c; every other short arm (and M, C always) is incomplete.
+    let broke = |x: &Arm, st: Stop| x.steps < ARM_STEPS && st.numeric();
+    let (b_broke, b2_broke) = (broke(&a.b, s.b), broke(&a.b2, s.b2));
+    let short = |x: &Arm| x.steps != ARM_STEPS;
+    if short(&a.m) || short(&a.c) || (short(&a.b) && !b_broke) || (short(&a.b2) && !b2_broke) {
         return Pb1::Nedecis(Why::Incomplete);
     }
     if !a.m.loss_last500.is_finite() || a.m.loss_last500 <= 0.0 {
@@ -141,7 +242,7 @@ pub fn judge(a: &Pb1Arms) -> Pb1 {
     if pb1b_ok(&a.c) {
         return Pb1::Nedecis(Why::ControlNotSeen);
     }
-    if !pb1c_ok(&a.b) || !pb1c_ok(&a.b2) {
+    if b_broke || b2_broke || !pb1c_ok(&a.b) || !pb1c_ok(&a.b2) {
         return Pb1::Nu(Why::NonFinite);
     }
     if !v_read(&a.b) || !v_read(&a.b2) {
@@ -165,6 +266,105 @@ pub fn judge(a: &Pb1Arms) -> Pb1 {
     }
 }
 
+/// Which arm a report row is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmName {
+    M,
+    B,
+    B2,
+    C,
+}
+
+/// R91-1 (b): one arm's report row (format in [`FIELD_SOURCES`]), read field by field. Any field missing, out of order
+/// or not a number is an error: the verdict is then not computed (nothing is guessed). `v_median lipsa`
+/// gives `None`; a median written as `NaN` or `inf` is kept as read (the rule reads it as not read, R90-1 / R90-3).
+pub fn parse_arm_row(row: &str) -> Result<(ArmName, Arm, Stop), &'static str> {
+    let mut w = row.split_whitespace();
+    if w.next() != Some("pb1") || w.next() != Some("brat") {
+        return Err("pb1: randul nu e al unui brat");
+    }
+    let name = match w.next() {
+        Some("M") => ArmName::M,
+        Some("B") => ArmName::B,
+        Some("B'") => ArmName::B2,
+        Some("C") => ArmName::C,
+        _ => return Err("pb1: brat necunoscut"),
+    };
+    let mut key = |k: &'static str| -> Result<&str, &'static str> {
+        if w.next() != Some(k) {
+            return Err("pb1: rand fara campul asteptat");
+        }
+        w.next().ok_or("pb1: camp fara valoare")
+    };
+    let steps = key("pasi")?
+        .parse::<u32>()
+        .map_err(|_| "pb1: pasi nu e numar")?;
+    let stop = match key("oprit")? {
+        "gata" => Stop::Done,
+        "paza" => Stop::Guard,
+        "nefinit" => Stop::NonFinite,
+        "ceas" => Stop::Clock,
+        "lista" => Stop::List,
+        _ => return Err("pb1: oprit necunoscut"),
+    };
+    let loss_last500 = key("pierdere500")?
+        .parse::<f64>()
+        .map_err(|_| "pb1: pierdere500 nu e numar")?;
+    let v_ratio_median = match key("v_median")? {
+        "lipsa" => None,
+        x => Some(x.parse::<f64>().map_err(|_| "pb1: v_median nu e numar")?),
+    };
+    let nonfinite = key("nefinite")?
+        .parse::<u64>()
+        .map_err(|_| "pb1: nefinite nu e numar")?;
+    let guard_redos = key("refaceri")?
+        .parse::<u32>()
+        .map_err(|_| "pb1: refaceri nu e numar")?;
+    if w.next().is_some() {
+        return Err("pb1: campuri in plus");
+    }
+    let arm = Arm {
+        steps,
+        loss_last500,
+        v_ratio_median,
+        nonfinite,
+        guard_redos,
+    };
+    Ok((name, arm, stop))
+}
+
+/// The four rows of one PB-1 report (any order, each arm exactly once), ready for [`judge_stops`].
+pub fn parse_report<'a, I: IntoIterator<Item = &'a str>>(
+    rows: I,
+) -> Result<(Pb1Arms, Pb1Stops), &'static str> {
+    let mut got: [Option<(Arm, Stop)>; 4] = [None; 4];
+    for row in rows {
+        let (name, arm, stop) = parse_arm_row(row)?;
+        let i = name as usize;
+        if got[i].is_some() {
+            return Err("pb1: acelasi brat de doua ori");
+        }
+        got[i] = Some((arm, stop));
+    }
+    match got {
+        [Some(m), Some(b), Some(b2), Some(c)] => Ok((
+            Pb1Arms {
+                m: m.0,
+                b: b.0,
+                b2: b2.0,
+                c: c.0,
+            },
+            Pb1Stops {
+                m: m.1,
+                b: b.1,
+                b2: b2.1,
+                c: c.1,
+            },
+        )),
+        _ => Err("pb1: lipseste un brat"),
+    }
+}
+
 /// The verdict in Romanian, for the status line.
 pub fn text(v: Pb1) -> &'static str {
     match v {
@@ -174,6 +374,7 @@ pub fn text(v: Pb1) -> &'static str {
         Pb1::Nu(Why::LossGap) => "NU (PB-1a: |d| > 0,15 %)",
         Pb1::Nu(_) => "NU",
         Pb1::Nedecis(Why::Incomplete) => "NEDECIS (un brat nu a facut 4.000 de pasi)",
+        Pb1::Nedecis(Why::StopUnclear) => "NEDECIS (motivul opririi nu se potriveste cu pasii)",
         Pb1::Nedecis(Why::BadLoss) => "NEDECIS (pierderea martorului M nefinita)",
         Pb1::Nedecis(Why::ControlNonFinite) => "NEDECIS (martorul M are valori nefinite)",
         Pb1::Nedecis(Why::ControlNotSeen) => "NEDECIS (C trece PB-1b: masura nu vede)",
