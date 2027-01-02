@@ -2,16 +2,19 @@
 //! answer: `docs/C-221_PB1_R92_1.md`). CALCUL only: nothing here runs on, or simulates, the board. No PB-1 number
 //! exists yet, so the order of the rule can still be decided; the thresholds and predictions do not move.
 //!
+//! Since session 577 (R93-1) the rule of session 576 is `judge_stops_576`; this file reads it under the old name
+//! (T577 checks the new rule and that it differs from 576 only by R93-1).
+//!
 //! - T576-1: R92-1 — B or B' stopped by the guard or by a non-finite value is NU as soon as M ran 4 000 clean steps,
 //!   also when the other B arm was cut by the clock (review case E1) or C broke (E2) or C's median is missing.
 //! - T576-2: without a clean M the broken B stays NEDECIS (M short, M with non-finite values, M's loss not finite).
-//! - T576-3: every case R92-1 does not touch reads as in session 574 (`judge_stops` = `judge_stops_574`), and
+//! - T576-3: every case R92-1 does not touch reads as in session 574 (`judge_stops_576` = `judge_stops_574`), and
 //!   `judge` (no stop reasons) is unchanged.
 //! - T576-4: R92-3 — the `nonfinite` source text has no run of spaces; the review's cases E1 / E2 from report rows.
 
 use nvidia_ga104::pb1_verdict::{
-    ARM_STEPS, Arm, FIELD_SOURCES, Pb1, Pb1Arms, Pb1Stops, Stop, Why, judge, judge_stops,
-    judge_stops_574, parse_report,
+    ARM_STEPS, Arm, FIELD_SOURCES, Pb1, Pb1Arms, Pb1Stops, Stop, Why, judge, judge_stops_574,
+    judge_stops_576 as judge_stops, parse_report,
 };
 
 fn arm(loss: f64, v: Option<f64>) -> Arm {

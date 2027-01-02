@@ -220,18 +220,38 @@ pub fn judge(a: &Pb1Arms) -> Pb1 {
 /// steps clean (no non-finite value, finite positive loss) — before C and the other B arm are read. PB-1c needs
 /// neither C (it only checks the v measure, PB-1b) nor the other B arm; it needs M past B's broken step, so that the
 /// break cannot come from the data. Every other case is read as in session 574 ([`judge_stops_574`]).
+///
+/// R93-1 (the motor review's `R92-576.md` §2, session 577, still before any PB-1 number): the same early NU for an
+/// arm B or B' that reached its 4 000 steps (`gata`) but fails PB-1c (a non-finite value counted, or its loss not
+/// finite) — again only with a clean M. PB-1c is then read the same way whether the broken arm stopped or ran to the
+/// end. Without a stop reason ([`judge`], `Stop::Unknown`) nothing changes. The rule of session 576 is kept as
+/// [`judge_stops_576`].
 pub fn judge_stops(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
-    judge_in_order(a, s, true)
+    judge_in_order(a, s, Order::S577)
+}
+
+/// The rule of session 576 (R92-1, before R93-1): a B or B' that reached 4 000 steps with a non-finite value is read
+/// only after M, C and the other B arm are complete. Kept for the record (T576); the rule in force is [`judge_stops`].
+pub fn judge_stops_576(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
+    judge_in_order(a, s, Order::S576)
 }
 
 /// The rule of session 574 (before R92-1): a broken B or B' is read only after M, C and the other B arm are complete,
 /// so a broken B next to a short B' or a broken C is NEDECIS. Kept for the record (T574); the rule in force is
 /// [`judge_stops`].
 pub fn judge_stops_574(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
-    judge_in_order(a, s, false)
+    judge_in_order(a, s, Order::S574)
 }
 
-fn judge_in_order(a: &Pb1Arms, s: &Pb1Stops, r92_1: bool) -> Pb1 {
+/// Which session's order of the rule is read (the thresholds are the same in all three).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Order {
+    S574,
+    S576,
+    S577,
+}
+
+fn judge_in_order(a: &Pb1Arms, s: &Pb1Stops, order: Order) -> Pb1 {
     let all = [(a.m, s.m), (a.b, s.b), (a.b2, s.b2), (a.c, s.c)];
     if all.iter().any(|(x, st)| match st {
         Stop::Unknown => false,
@@ -247,7 +267,12 @@ fn judge_in_order(a: &Pb1Arms, s: &Pb1Stops, r92_1: bool) -> Pb1 {
         && a.m.nonfinite == 0
         && a.m.loss_last500.is_finite()
         && a.m.loss_last500 > 0.0;
-    if r92_1 && m_clean && (b_broke || b2_broke) {
+    if order >= Order::S576 && m_clean && (b_broke || b2_broke) {
+        return Pb1::Nu(Why::NonFinite);
+    }
+    // R93-1: a B / B' that ran to its end (`gata`) but fails PB-1c, next to a clean M, is NU the same way.
+    let end_bad = |x: &Arm, st: Stop| st == Stop::Done && x.steps == ARM_STEPS && !pb1c_ok(x);
+    if order >= Order::S577 && m_clean && (end_bad(&a.b, s.b) || end_bad(&a.b2, s.b2)) {
         return Pb1::Nu(Why::NonFinite);
     }
     let short = |x: &Arm| x.steps != ARM_STEPS;
