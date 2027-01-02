@@ -8,10 +8,13 @@
 //! - T574-3: R91-1 (b) — a NaN caught by the guard and redone counts only in `refaceri`, not in `nefinite`: the
 //!   review's example (B one redo, M none) is NEDECIS (the guard redid differently), by one reading only.
 //! - T574-4: the report rows are read field by field (`parse_arm_row`, `parse_report`); anything missing → error.
+//!
+//! Session 576 (R92-1): the rule in force moved on; these tests keep the 574 rule as written (`judge_stops_574`).
+//! The new order is tested in T576 (`calc_c221_pb1_r91_574.rs`).
 
 use nvidia_ga104::pb1_verdict::{
-    ARM_STEPS, Arm, ArmName, FIELD_SOURCES, Pb1, Pb1Arms, Pb1Stops, Stop, Why, judge, judge_stops,
-    parse_arm_row, parse_report, text,
+    ARM_STEPS, Arm, ArmName, FIELD_SOURCES, Pb1, Pb1Arms, Pb1Stops, Stop, Why, judge,
+    judge_stops_574 as judge_stops, parse_arm_row, parse_report, text,
 };
 
 fn arm(loss: f64, v: Option<f64>) -> Arm {

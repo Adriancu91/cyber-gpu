@@ -183,7 +183,7 @@ pub const FIELD_SOURCES: [(&str, &str); 6] = [
     ),
     (
         "nonfinite",
-        "nefinite: non-finite values that ENTERED the state: the loss of a kept step + NaN / inf in w, m, v after the          arm's last opt_step (or at the stop); a NaN caught by the guard before opt_step is NOT counted here",
+        "nefinite: non-finite values that ENTERED the state: the loss of a kept step + NaN / inf in w, m, v after the arm's last opt_step (or at the stop); a NaN caught by the guard before opt_step is NOT counted here",
     ),
     (
         "guard_redos",
@@ -214,7 +214,24 @@ pub fn judge(a: &Pb1Arms) -> Pb1 {
 /// 4. the guard redid the same number of steps in M, B, B' — else NEDECIS (a loss gap could come from the guard);
 /// 5. |d(B) - d(B')| <= 0.15 % — else NEDECIS (PB-1a below the regime's noise, in both directions);
 /// 6. PB-1a at B: |d(B)| <= 0.15 % → TRECE, else NU.
+///
+/// R92-1 (the motor review's `R91-574.md` §2, session 576, still before any PB-1 number): right after step 0, an arm
+/// B or B' stopped by the guard or by a non-finite value is **NU** (PB-1c) as soon as the control M ran its 4 000
+/// steps clean (no non-finite value, finite positive loss) — before C and the other B arm are read. PB-1c needs
+/// neither C (it only checks the v measure, PB-1b) nor the other B arm; it needs M past B's broken step, so that the
+/// break cannot come from the data. Every other case is read as in session 574 ([`judge_stops_574`]).
 pub fn judge_stops(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
+    judge_in_order(a, s, true)
+}
+
+/// The rule of session 574 (before R92-1): a broken B or B' is read only after M, C and the other B arm are complete,
+/// so a broken B next to a short B' or a broken C is NEDECIS. Kept for the record (T574); the rule in force is
+/// [`judge_stops`].
+pub fn judge_stops_574(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
+    judge_in_order(a, s, false)
+}
+
+fn judge_in_order(a: &Pb1Arms, s: &Pb1Stops, r92_1: bool) -> Pb1 {
     let all = [(a.m, s.m), (a.b, s.b), (a.b2, s.b2), (a.c, s.c)];
     if all.iter().any(|(x, st)| match st {
         Stop::Unknown => false,
@@ -226,6 +243,13 @@ pub fn judge_stops(a: &Pb1Arms, s: &Pb1Stops) -> Pb1 {
     // R91-1: B or B' stopped by its numbers goes on to PB-1c; every other short arm (and M, C always) is incomplete.
     let broke = |x: &Arm, st: Stop| x.steps < ARM_STEPS && st.numeric();
     let (b_broke, b2_broke) = (broke(&a.b, s.b), broke(&a.b2, s.b2));
+    let m_clean = a.m.steps == ARM_STEPS
+        && a.m.nonfinite == 0
+        && a.m.loss_last500.is_finite()
+        && a.m.loss_last500 > 0.0;
+    if r92_1 && m_clean && (b_broke || b2_broke) {
+        return Pb1::Nu(Why::NonFinite);
+    }
     let short = |x: &Arm| x.steps != ARM_STEPS;
     if short(&a.m) || short(&a.c) || (short(&a.b) && !b_broke) || (short(&a.b2) && !b2_broke) {
         return Pb1::Nedecis(Why::Incomplete);
