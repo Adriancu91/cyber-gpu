@@ -83,9 +83,11 @@ fn t571_3_rule() {
     let mut a = good();
     a.b2.v_ratio_median = Some(1.12);
     assert_eq!(judge(&a), Pb1::Nu(Why::VDrift));
+    // Session 573 (R90-3 of the motor review, before any PB-1 number): a median that was not read is no longer
+    // "v drifted" (NU) but "not measured" (NEDECIS); see T573.
     let mut a = good();
     a.b.v_ratio_median = None;
-    assert_eq!(judge(&a), Pb1::Nu(Why::VDrift));
+    assert_eq!(judge(&a), Pb1::Nedecis(Why::VUnread));
 
     // 4. guard redid differently.
     let mut a = good();
